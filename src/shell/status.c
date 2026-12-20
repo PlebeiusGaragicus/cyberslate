@@ -71,12 +71,7 @@ void draw_battery_icon(double cx, double cy, double w, double h, int level, int 
 	int lv = level < 0 ? 0 : level > 100 ? 100 : level;
 	double fw = iw * lv / 100.0;
 	if (lv > 0 && fw < 2) fw = 2;
-	if (fw > 0) {
-		if (charging) draw_tint_begin(28, 138, 66);
-		else if (lv <= 15) draw_tint_begin(204, 36, 36);
-		fill_rect(ix, iy, fw, ih, lv <= 10 && !charging ? GRAY : BLACK);
-		if (charging || lv <= 15) draw_tint_end();
-	}
+	if (fw > 0) fill_rect(ix, iy, fw, ih, lv <= 10 && !charging ? GRAY : BLACK);
 	if (!charging) return;
 	double s = ih * 0.95, bx = cx - 2, by = cy;
 	double bolt[] = {bx + s * 0.12, by - s * 0.62, bx - s * 0.42, by + s * 0.08, bx - s * 0.02, by + s * 0.08,
@@ -243,10 +238,8 @@ static void dots_paint(int lv) {
 	fill_rect(dot_x0, dot_cy - r - 2, dot_pitch * dot_n, 2 * r + 4, WHITE);
 	for (int k = 1; k <= dot_n; k++) {
 		double dx = dot_x0 + dot_pitch * (k - 0.5);
-		if (dot_warm && k <= lv) draw_tint_begin(196, 102, 16);
 		disc(dx, dot_cy, r, BLACK);
 		if (k > lv) disc(dx, dot_cy, r - 2, WHITE);
-		if (dot_warm && k <= lv) draw_tint_end();
 	}
 }
 static int dot_level(double x) {   /* the level under X: left of the first circle 0, right of the last the top */
@@ -644,19 +637,13 @@ static void c_draw(void) {
 		double wy = cy + LIGHT_H / 2 + WARM_H / 2 - 6;
 		int wm = wmx > DOTS_MAX ? DOTS_MAX : wmx;
 		int ref = warmth_is_ref();
-		if (wlv > 0 || ref) draw_tint_begin(32, 92, 168);
 		text_box(SEMI, 9, mx0 - 12, wy - LB / 2, LB + 24, LB, CENTRE, (wlv > 0 || ref) ? BLACK : LIGHT, ref ? "Ref" : "Cool");
-		if (wlv > 0 || ref) draw_tint_end();
 		hot(HOT_P_COOL, mx0 - 8, wy - LB / 2 - 6, LB + 16, LB + 12, LB / 2);
-		if (wlv < wmx) draw_tint_begin(196, 102, 16);
 		text_box(SEMI, 9, ux - 12, wy - LB / 2, LB + 24, LB, CENTRE, wlv < wmx ? BLACK : LIGHT, "Warm");
-		if (wlv < wmx) draw_tint_end();
 		hot(HOT_P_WARM, ux - 8, wy - LB / 2 - 6, LB + 16, LB + 12, LB / 2);
 		dots_use(1);
-		dot_warm = 1;
 		dot_x0 = mx0 + LB + 18, dot_n = wm, dot_cy = wy, dot_pitch = (ux - 18 - dot_x0) / wm;
 		dots_paint(wlv);
-		dot_warm = 0;
 		for (int k = 1; k <= wm; k++)
 			hot_plain(HOT_P_WDOT0 + k, dot_x0 + dot_pitch * (k - 1), wy - LB / 2 - 6, dot_pitch, LB + 12);
 		dots_use(0);

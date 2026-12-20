@@ -22,20 +22,27 @@ unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
 int fb_rgb_on;
 
 static Rect clip;
-static int tint_on, tint_r, tint_g, tint_b;
+static int tint_on, tint_r0, tint_g0, tint_b0, tint_r1, tint_g1, tint_b1;
 
 static inline int clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
-void draw_tint_begin(int r, int g, int b) {
+void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1) {
 	if (!fb_color || !fb_rgb || !fb_rgb_tag || !fb_rgb_luma) { tint_on = 0; return; }
-	tint_r = clamp8(r), tint_g = clamp8(g), tint_b = clamp8(b), tint_on = 1;
+	tint_r0 = clamp8(r0), tint_g0 = clamp8(g0), tint_b0 = clamp8(b0);
+	tint_r1 = clamp8(r1), tint_g1 = clamp8(g1), tint_b1 = clamp8(b1);
+	tint_on = 1;
 }
+void draw_tint_begin(int r, int g, int b) { draw_ramp_begin(r, g, b, 255, 255, 255); }
+void draw_ink_begin(int r, int g, int b) { draw_ramp_begin(0, 0, 0, r, g, b); }
 void draw_tint_end(void) { tint_on = 0; }
 int draw_tint_active(void) { return tint_on; }
-int draw_tint_get(int *r, int *g, int *b) {
+int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1) {
 	if (!tint_on) return 0;
-	if (r) *r = tint_r;
-	if (g) *g = tint_g;
-	if (b) *b = tint_b;
+	if (r0) *r0 = tint_r0;
+	if (g0) *g0 = tint_g0;
+	if (b0) *b0 = tint_b0;
+	if (r1) *r1 = tint_r1;
+	if (g1) *g1 = tint_g1;
+	if (b1) *b1 = tint_b1;
 	return 1;
 }
 
@@ -95,16 +102,30 @@ static inline int dec(unsigned char v) { return inv_gray ? 255 - v : v; }
 static inline void blend(int x, int y, int g, int a) {
 	unsigned char *p = fb + (size_t)y * stride + x;
 	if (!tint_on) {
-		if (fb_rgb_on && fb_rgb_tag) fb_rgb_tag[(size_t)y * (size_t)W + (size_t)x] = 0;
-		if (a >= 255) { *p = enc(g); return; }
-		int d = dec(*p);
-		*p = enc(d + ((g - d) * a + 127) / 255);
+		size_t idx = (size_t)y * (size_t)W + (size_t)x;
+		if (a >= 255) {
+			if (fb_rgb_on && fb_rgb_tag) fb_rgb_tag[idx] = 0;
+			*p = enc(g);
+			return;
+		}
+		int d = dec(*p), nv = d + ((g - d) * a + 127) / 255;
+		if (fb_rgb_on && fb_rgb_tag && fb_rgb_tag[idx] && *p == fb_rgb_luma[idx]) {
+			int or_ = fb_rgb[idx * 3u], og_ = fb_rgb[idx * 3u + 1u], ob_ = fb_rgb[idx * 3u + 2u];
+			fb_rgb[idx * 3u] = (unsigned char)(or_ + ((g - or_) * a + 127) / 255);
+			fb_rgb[idx * 3u + 1u] = (unsigned char)(og_ + ((g - og_) * a + 127) / 255);
+			fb_rgb[idx * 3u + 2u] = (unsigned char)(ob_ + ((g - ob_) * a + 127) / 255);
+			*p = enc(nv);
+			fb_rgb_luma[idx] = *p;
+			return;
+		}
+		if (fb_rgb_on && fb_rgb_tag) fb_rgb_tag[idx] = 0;
+		*p = enc(nv);
 		return;
 	}
 	size_t idx = (size_t)y * (size_t)W + (size_t)x;
-	int tr = tint_r + ((255 - tint_r) * g + 127) / 255;
-	int tg = tint_g + ((255 - tint_g) * g + 127) / 255;
-	int tb = tint_b + ((255 - tint_b) * g + 127) / 255;
+	int tr = tint_r0 + ((tint_r1 - tint_r0) * g + 127) / 255;
+	int tg = tint_g0 + ((tint_g1 - tint_g0) * g + 127) / 255;
+	int tb = tint_b0 + ((tint_b1 - tint_b0) * g + 127) / 255;
 	int nr, ng, nb;
 	if (a >= 255) {
 		*p = enc(g);
@@ -137,9 +158,9 @@ static void span(int y, int x0, int x1, int g) {   /* solid, [x0, x1) */
 		unsigned char pv = enc(g);
 		memset(fb + (size_t)y * stride + x0, pv, x1 - x0);
 		if (tint_on) {
-			unsigned char tr = (unsigned char)(tint_r + ((255 - tint_r) * g + 127) / 255);
-			unsigned char tg = (unsigned char)(tint_g + ((255 - tint_g) * g + 127) / 255);
-			unsigned char tb = (unsigned char)(tint_b + ((255 - tint_b) * g + 127) / 255);
+			unsigned char tr = (unsigned char)(tint_r0 + ((tint_r1 - tint_r0) * g + 127) / 255);
+			unsigned char tg = (unsigned char)(tint_g0 + ((tint_g1 - tint_g0) * g + 127) / 255);
+			unsigned char tb = (unsigned char)(tint_b0 + ((tint_b1 - tint_b0) * g + 127) / 255);
 			size_t row = (size_t)y * (size_t)W + (size_t)x0;
 			int n = x1 - x0;
 			memset(fb_rgb_tag + row, 1, (size_t)n);
@@ -580,9 +601,9 @@ void image_draw(const Gray *g, int devx, int devy) {
 			} else if (use_tint) {
 				size_t idx = (size_t)yy * (size_t)W + (size_t)xx;
 				int sv = src[x];
-				fb_rgb[idx * 3u] = (unsigned char)(tint_r + ((255 - tint_r) * sv + 127) / 255);
-				fb_rgb[idx * 3u + 1u] = (unsigned char)(tint_g + ((255 - tint_g) * sv + 127) / 255);
-				fb_rgb[idx * 3u + 2u] = (unsigned char)(tint_b + ((255 - tint_b) * sv + 127) / 255);
+				fb_rgb[idx * 3u] = (unsigned char)(tint_r0 + ((tint_r1 - tint_r0) * sv + 127) / 255);
+				fb_rgb[idx * 3u + 1u] = (unsigned char)(tint_g0 + ((tint_g1 - tint_g0) * sv + 127) / 255);
+				fb_rgb[idx * 3u + 2u] = (unsigned char)(tint_b0 + ((tint_b1 - tint_b0) * sv + 127) / 255);
 				fb_rgb_tag[idx] = 1;
 				fb_rgb_luma[idx] = pxv;
 			} else if (fb_rgb_on && fb_rgb_tag) {

@@ -339,17 +339,12 @@ def round_button(d: Draw, hot: int, cx: float, cy: float, r: float) -> None:
 
 
 def record_art(d: Draw, cx: float, cy: float, r: float) -> None:
-    """A record: black, its grooves, a center label (crimson on color panels, white on monochrome), the hole."""
+    """A record: black, its grooves, a white label, the hole."""
     d.disc(cx, cy, r, BLACK)
     for k in (0.86, 0.72, 0.58):
         d.ring(cx, cy, r * k, 2, DARK)
     d.disc(cx, cy, r * 0.34, WHITE)
-    if d.app.color:
-        with d.tint(196, 44, 72):
-            d.disc(cx, cy, r * 0.33, 0x22)
-        d.ring(cx, cy, r * 0.24, 2, WHITE)
-    else:
-        d.ring(cx, cy, r * 0.24, 2, LIGHT)
+    d.ring(cx, cy, r * 0.24, 2, LIGHT)
     d.disc(cx, cy, r * 0.05, BLACK)
 
 
@@ -509,9 +504,8 @@ class NowPlaying(kit.KitScreen):
         f = min(1.0, a.ms / n) if n > 0 else 0.0
         kx = x0 + (x1 - x0) * f
         d.line(x0, y, x1, y, 6, LIGHT)
-        with d.tint(28, 92, 168):
-            d.line(x0, y, kx, y, 8, BLACK)
-            d.disc(kx, y, 13, BLACK)
+        d.line(x0, y, kx, y, 8, BLACK)
+        d.disc(kx, y, 13, BLACK)
         d.hot_plain(HOT_SCRUB, MARGIN - 10, y - 34, DW - 2 * MARGIN + 20, 68)
         d.text_box(SANS, 9, MARGIN, y + 18, 200, 40, LEFT, DARK, clock(a.ms))
         d.text_box(SANS, 9, DW - MARGIN - 200, y + 18, 200, 40, RIGHT, DARK, "-" + clock(n - a.ms) if n else "")

@@ -37,7 +37,7 @@
 static struct { char path[700]; long long mtime, size; int n, g; Gray pic; unsigned used; } kept[SVG_KEPT];
 static unsigned tick;
 
-static Gray svg_make_fd(int fd, int n, int g) {   /* open regular SVG fd drawn N px square as ink G; px NULL: can't */
+static Gray svg_make_fd(int fd, int n, int g, int want_color) {   /* open regular SVG fd drawn N px square as ink G; px NULL: can't */
 	Gray out = {0, 0, NULL, NULL};
 	static char b[SVG_MAX + 1];
 	size_t len = 0;
@@ -56,11 +56,43 @@ static Gray svg_make_fd(int fd, int n, int g) {   /* open regular SVG fd drawn N
 			float sc = (float)n / (im->width > im->height ? im->width : im->height);
 			nsvgRasterize(r, im, ((float)n - im->width * sc) / 2, ((float)n - im->height * sc) / 2, sc, rgba, n, n, n * 4);
 			int bg = g == WHITE ? BLACK : WHITE;
+			int has_chroma = 0;
+			if (want_color) {
+				for (int i = 0; i < n * n; i++) {
+					const unsigned char *p = rgba + 4 * (size_t)i;
+					if (p[3] < 8) continue;
+					int hi = p[0] > p[1] ? (p[0] > p[2] ? p[0] : p[2]) : (p[1] > p[2] ? p[1] : p[2]);
+					int lo = p[0] < p[1] ? (p[0] < p[2] ? p[0] : p[2]) : (p[1] < p[2] ? p[1] : p[2]);
+					if (hi - lo > 24) { has_chroma = 1; break; }
+				}
+				if (has_chroma) out.rgb = malloc((size_t)n * (size_t)n * 3u);
+			}
 			for (int i = 0; i < n * n; i++) {
 				const unsigned char *p = rgba + 4 * (size_t)i;
-				double ink = p[3] / 255.0 * (1 - (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) / 255.0);
-				int v = (int)lround(bg + (g - bg) * ink);
-				out.px[i] = (unsigned char)((v + 8) / 17 * 17);   /* (one of the panel's 16 greys: image_draw leaves it be) */
+				double al = p[3] / 255.0;
+				if (out.rgb) {
+					int hi = p[0] > p[1] ? (p[0] > p[2] ? p[0] : p[2]) : (p[1] > p[2] ? p[1] : p[2]);
+					int lo = p[0] < p[1] ? (p[0] < p[2] ? p[0] : p[2]) : (p[1] < p[2] ? p[1] : p[2]);
+					int sr, sg_, sb;
+					if (hi - lo > 24) {   /* chromatic stroke/fill: keep its RGB color over bg */
+						sr = p[0], sg_ = p[1], sb = p[2];
+					} else {   /* neutral ink: black becomes glyph ink G, white cuts out toward bg */
+						double ink = 1.0 - (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) / 255.0;
+						sr = sg_ = sb = (int)lround(bg + (g - bg) * ink);
+					}
+					int cr = (int)lround(bg + (sr - bg) * al);
+					int cg = (int)lround(bg + (sg_ - bg) * al);
+					int cb = (int)lround(bg + (sb - bg) * al);
+					out.rgb[3 * (size_t)i] = (unsigned char)(cr < 0 ? 0 : cr > 255 ? 255 : cr);
+					out.rgb[3 * (size_t)i + 1] = (unsigned char)(cg < 0 ? 0 : cg > 255 ? 255 : cg);
+					out.rgb[3 * (size_t)i + 2] = (unsigned char)(cb < 0 ? 0 : cb > 255 ? 255 : cb);
+					int lum = (77 * cr + 150 * cg + 29 * cb + 128) >> 8;
+					out.px[i] = (unsigned char)((lum + 8) / 17 * 17);
+				} else {
+					double ink = al * (1 - (0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]) / 255.0);
+					int v = (int)lround(bg + (g - bg) * ink);
+					out.px[i] = (unsigned char)((v + 8) / 17 * 17);   /* (one of the panel's 16 greys: image_draw leaves it be) */
+				}
 			}
 			out.w = out.h = n;
 		} else free(out.px), out.px = NULL;
@@ -74,19 +106,29 @@ int svg_icon(const char *path, double cx, double cy, double s, int g) {   /* (ui
 	struct stat st;
 	int n = px(s), k = -1, old = 0;
 	if (!path || !path[0] || n < 8 || n > 1024) return 0;
-	int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+	char col_path[720];
+	const char *use = path;
+	int want_color = 0;
+	if (fb_color) {   /* optional sibling <stem>-color.svg on color panels (monochrome untouched) */
+		size_t pl = strlen(path);
+		if (pl > 4 && pl + 6 < sizeof(col_path) && !strcmp(path + pl - 4, ".svg")) {
+			snprintf(col_path, sizeof(col_path), "%.*s-color.svg", (int)(pl - 4), path);
+			if (access(col_path, R_OK) == 0) use = col_path, want_color = 1;
+		}
+	}
+	int fd = open(use, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode)) { if (fd >= 0) close(fd); return 0; }
 	for (int i = 0; i < SVG_KEPT; i++) {
-		if (!strcmp(kept[i].path, path) && kept[i].mtime == (long long)st.st_mtime && kept[i].size == (long long)st.st_size &&
+		if (!strcmp(kept[i].path, use) && kept[i].mtime == (long long)st.st_mtime && kept[i].size == (long long)st.st_size &&
 		    kept[i].n == n && kept[i].g == g) { k = i; break; }
 		if (kept[i].used < kept[old].used) old = i;
 	}
 	if (k < 0) {   /* (drawn once; one that can't be drawn is kept too, as that) */
 		k = old;
 		gray_free(&kept[k].pic);
-		snprintf(kept[k].path, sizeof(kept[k].path), "%s", path);
+		snprintf(kept[k].path, sizeof(kept[k].path), "%s", use);
 		kept[k].mtime = (long long)st.st_mtime, kept[k].size = (long long)st.st_size, kept[k].n = n, kept[k].g = g;
-		kept[k].pic = svg_make_fd(fd, n, g);
+		kept[k].pic = svg_make_fd(fd, n, g, want_color);
 	}
 	close(fd);
 	kept[k].used = ++tick;

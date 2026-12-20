@@ -373,6 +373,13 @@ def trash_icon(d: Draw, cx: float, cy: float, s: float, g: int = BLACK) -> None:
     """A small bin S across, centred on (CX, CY): the lid and its handle, the can, three ribs (the players' own)."""
     w = h = s * 0.62
     t = max(2.5, s * 0.07)
+    if d.app.color and g == BLACK:
+        with d.tint(156, 22, 26):
+            d.hline(cx - w / 2 - s * 0.1, cx + w / 2 + s * 0.1, cy - h / 2, t, BLACK)
+            d.round_frame(cx - s * 0.13, cy - h / 2 - s * 0.14, s * 0.26, s * 0.16, 2, t * 0.8, BLACK)
+            d.round_rect(cx - w / 2, cy - h / 2 + t, w, h, 4, BLACK)
+        for k in (-1, 0, 1): d.line(cx + k * w * 0.24, cy - h / 2 + t + s * 0.12, cx + k * w * 0.24, cy + h / 2 - s * 0.04, t * 0.72, WHITE)
+        return
     d.hline(cx - w / 2 - s * 0.1, cx + w / 2 + s * 0.1, cy - h / 2, t, g)
     d.round_frame(cx - s * 0.13, cy - h / 2 - s * 0.14, s * 0.26, s * 0.16, 2, t * 0.8, g)
     d.round_frame(cx - w / 2, cy - h / 2 + t, w, h, 4, t, g)
@@ -385,9 +392,8 @@ TRASH_W, TRASH_H = 88.0, 64.0
 def trash_button(d: Draw, id: int, x: float, y: float) -> None:
     """The slate's Delete: a small outlined button with a bin in it, TRASH_W x TRASH_H at (X, Y), put off to a side
     (a screen's foot, at the right). Its tap (ID) deletes nothing: it opens kit.Confirm, which asks."""
-    with d.tint(196, 36, 36):
-        d.small_button(id, x, y, TRASH_W, TRASH_H, "")
-        trash_icon(d, x + TRASH_W / 2, y + TRASH_H / 2 + 2, 40)
+    d.small_button(id, x, y, TRASH_W, TRASH_H, "")
+    trash_icon(d, x + TRASH_W / 2, y + TRASH_H / 2 + 2, 40)
 
 
 CLEAR_R = 22.0
@@ -445,7 +451,7 @@ class Confirm(Screen):
         d.button(HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Cancel", 0)
         low = (self.yes or "").lower()
         if low.startswith(("delete", "remove", "wipe", "reset", "discard")):
-            with d.tint(196, 36, 36):
+            with d.tint(176, 26, 30):
                 d.button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, self.yes, 1)
         else:
             d.button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, self.yes, 1)

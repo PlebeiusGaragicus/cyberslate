@@ -168,25 +168,32 @@ void icon_storytime(double cx, double cy, double s, int g) {
 }
 
 static void icon_readalong(double cx, double cy, double s, int g) {   /* a shelf of books with spines worth reading */
-	int ink = g == WHITE ? BLACK : WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
 	gL(4, 88, 96, 88, 5, g);                                  /* the shelf */
-	gRR(8, 30, 15, 56, 2.5, g);                               /* 1: bands top and bottom, a title plate */
+	if (col) draw_ink_begin(224, 58, 58);                     /* 1: crimson, bands top and bottom, a title plate */
+	gRR(8, 30, 15, 56, 2.5, g);
 	gL(10, 37, 21, 37, 1.6, ink), gL(10, 40, 21, 40, 1.6, ink), gL(10, 77, 21, 77, 1.6, ink), gL(10, 80, 21, 80, 1.6, ink);
 	gRR(11, 48, 9, 16, 1, ink), gRR(12.5, 49.5, 6, 13, 1, g);
-	gRR(26, 40, 12, 46, 2.5, g);                              /* 2: an emblem */
+	if (col) draw_ink_begin(242, 178, 38);                    /* 2: amber gold, an emblem */
+	gRR(26, 40, 12, 46, 2.5, g);
 	gD(32, 56, 4, ink), gD(32, 56, 2, g);
 	gL(28, 72, 36, 72, 1.4, ink), gL(28, 75, 36, 75, 1.4, ink);
-	gRR(41, 24, 17, 62, 2.5, g);                              /* 3: tall, ribbed */
+	if (col) draw_ink_begin(42, 178, 96);                     /* 3: emerald, tall, ribbed */
+	gRR(41, 24, 17, 62, 2.5, g);
 	for (int k = 0; k < 3; k++) gL(43, 32 + k * 3.5, 56, 32 + k * 3.5, 1.4, ink);
 	gL(45, 46, 54, 46, 2.4, ink), gL(45, 51, 52, 51, 2.4, ink);   /* (its title) */
 	for (int k = 0; k < 3; k++) gL(43, 73 + k * 3.5, 56, 73 + k * 3.5, 1.4, ink);
-	gRR(61, 36, 11, 50, 2.5, g);                              /* 4: one band */
+	if (col) draw_ink_begin(62, 140, 236);                    /* 4: cobalt blue, one band */
+	gRR(61, 36, 11, 50, 2.5, g);
 	gL(63, 44, 70, 44, 3, ink);
-	double tilt[] = {74, 40, 85, 36, 97, 82, 86, 86};          /* 5: leaning */
+	if (col) draw_ink_begin(238, 118, 42);                    /* 5: tangerine, leaning */
+	double tilt[] = {74, 40, 85, 36, 97, 82, 86, 86};
 	gP(tilt, 4, g);
 	gL(79, 47, 87, 44, 1.6, ink), gL(88, 76, 95, 73.5, 1.6, ink);
-	gRR(6, 20, 28, 8, 2, g), gL(9, 24, 31, 24, 1.2, ink);     /* a book lying on top of 1 and 2 */
+	if (col) draw_ink_begin(174, 96, 220);                    /* a violet book lying on top of 1 and 2 */
+	gRR(6, 20, 28, 8, 2, g), gL(9, 24, 31, 24, 1.2, ink);
+	if (col) draw_tint_end();
 }
 
 /* Audiobooks: a cassette tape with "Audiobook" written on its label in marker */
@@ -251,7 +258,7 @@ void icon_bitchat(double cx, double cy, double s, int g) {
 /* Messages (White Noise and Bitchat in one tile): two speech bubbles, "What's" and "up?", both words at the same font
  * size (as large as "What's" fits), each bubble sized to its word */
 void icon_messages(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
 	const char *A = "What's", *B = "up?";
 	double pt = 10, wa = text_w(BOLD, pt, A) / gs_, cap = cap_h(BOLD, pt) / gs_;
@@ -260,15 +267,20 @@ void icon_messages(double cx, double cy, double s, int g) {
 	double wb = text_w(BOLD, pt, B) / gs_, bh = cap + 19, r = bh / 2.4;
 	double y1 = (100 - (2 * bh + 1 + 13)) / 2;                         /* (the pair, its tails too, centred) */
 	double w1 = wa + 18, x1 = 1;                                       /* the first, top left */
+	if (col) draw_ink_begin(30, 158, 70);                              /* "What's": green bubble */
 	gRR(x1, y1, w1, bh, r, g);
 	double t1[] = {x1 + 12, y1 + bh - 4, x1 + 28, y1 + bh - 4, x1 + 6, y1 + bh + 14};
 	gP(t1, 3, g);
+	if (col) draw_tint_end();
 	double w2 = wb + 22, x2 = 99 - w2, y2 = y1 + bh + 1;               /* the answer, below right, a gap round it */
-	gRR(x2 - 4, y2 - 4, w2 + 8, bh + 8, r + 4, ink), gRR(x2, y2, w2, bh, r, g);
+	gRR(x2 - 4, y2 - 4, w2 + 8, bh + 8, r + 4, ink);
+	if (col) draw_ink_begin(34, 120, 228);                             /* "up?": blue bubble */
+	gRR(x2, y2, w2, bh, r, g);
 	double t2[] = {x2 + w2 - 26, y2 + bh - 4, x2 + w2 - 10, y2 + bh - 4, x2 + w2 - 3, y2 + bh + 13};
 	gP(t2, 3, g);
-	text_box(BOLD, pt, GX(x1), GY(y1), GS(w1), GS(bh), CENTRE, ink, A);
-	text_box(BOLD, pt, GX(x2), GY(y2), GS(w2), GS(bh), CENTRE, ink, B);
+	if (col) draw_tint_end();
+	text_box(BOLD, pt, GX(x1), GY(y1), GS(w1), GS(bh), CENTRE, col ? WHITE : ink, A);
+	text_box(BOLD, pt, GX(x2), GY(y2), GS(w2), GS(bh), CENTRE, col ? WHITE : ink, B);
 }
 
 void icon_whitenoise(double cx, double cy, double s, int g) {   /* a cloud of a speech bubble: shh */
@@ -371,7 +383,7 @@ static void pg_text(int f, double pt, double u, double v, int col, const char *s
 	for (int j = 0; j < h; j++) memcpy(keep + (size_t)j * w, fb + (size_t)j * stride, w);
 	for (int j = 0; j < h; j++) memset(fb + (size_t)j * stride, inv_gray ? 255 : 0, w);
 	Rect was = current_clip();
-	int tr = 0, tg = 0, tb = 0, had_tint = draw_tint_get(&tr, &tg, &tb);
+	int r0 = 0, g0_ = 0, b0 = 0, r1 = 255, g1_ = 255, b1 = 255, had_tint = draw_ramp_get(&r0, &g0_, &b0, &r1, &g1_, &b1);
 	int was_rgb = fb_rgb_on;
 	if (had_tint) draw_tint_end();
 	fb_rgb_on = 0;   /* (scratch render into (0..w,0..h): never touch fb_rgb_tag under the header) */
@@ -379,7 +391,7 @@ static void pg_text(int f, double pt, double u, double v, int col, const char *s
 	text(f, pt, (pad - OX) / U, (pad - OY) / U, WHITE, s);
 	set_clip(was);
 	fb_rgb_on = was_rgb;
-	if (had_tint) draw_tint_begin(tr, tg, tb);
+	if (had_tint) draw_ramp_begin(r0, g0_, b0, r1, g1_, b1);
 	for (int j = 0; j < h; j++)
 		for (int i = 0; i < w; i++) {
 			int b = fb[(size_t)j * stride + i];
@@ -419,6 +431,7 @@ static void pg_text(int f, double pt, double u, double v, int col, const char *s
 }
 /* the page: a sheet turned DEG, W x H, a corner folded, faint rules and the words in Allura on them */
 static void jpaper(double cx, double cy, double w, double h, double deg, int rules, int g, int ink) {
+	int col = fb_color && g == WHITE;
 	pg0(cx, cy, deg);
 	double hw = w / 2, hh = h / 2, ear = w * 0.16, o = 1.6;
 	double out[] = {-hw - o, -hh - o, hw + o, -hh - o, hw + o, hh - ear, hw - ear, hh + o, -hw - o, hh + o};
@@ -430,36 +443,47 @@ static void jpaper(double cx, double cy, double w, double h, double deg, int rul
 	static const char *L[4] = {"Here's to the crazy", "ones. The misfits.", "The rebels. The", "troublemakers..."};
 	int n = h > w * 0.9 ? 4 : 3;
 	double lh = (h - h * 0.24) / n, x0 = -hw + w * 0.1, top = -hh + h * 0.14;
-	if (rules)
+	if (rules) {
+		if (col) draw_tint_begin(40, 108, 212);   /* soft notebook-blue rules */
 		for (int k = 0; k < n; k++) pgL(x0 - w * 0.03, top + lh * (k + 1), hw - w * 0.08, top + lh * (k + 1), 0.7, 0xA8);
+		if (col) draw_tint_end();
+	}
 	double wmax = 0;
 	for (int k = 0; k < n; k++) wmax = fmax(wmax, text_w(SCRIPT, 10, L[k]));
 	double pt = wmax > 0 ? 10 * GS(w * 0.8) / wmax : 10, a0 = ascent(SCRIPT, 10);
 	if (a0 > 0 && 10 * GS(lh * 0.95) / a0 < pt) pt = 10 * GS(lh * 0.95) / a0;
 	int was = text_bold;
 	text_bold = 1;
+	if (col) draw_tint_begin(24, 50, 118);   /* fountain-pen blue-black ink */
 	for (int k = 0; k < n; k++) pg_text(SCRIPT, pt, x0, top + lh * (k + 1) - ascent(SCRIPT, pt) / gs_ - 0.6, ink, L[k]);
+	if (col) draw_tint_end();
 	text_bold = was;
 }
 /* a fountain pen from its nib's point (TX, TY) to its end (EX, EY), W wide: the nib (its slit, its hole), the grip,
  * the barrel, a band, the clip; outlined in INK so it reads over the page and over the tile */
 static void jpen(double tx, double ty, double ex, double ey, double w, int g, int ink) {
+	int col = fb_color && g == WHITE;
 	double L = hypot(ex - tx, ey - ty), dx = (ex - tx) / L, dy = (ey - ty) / L, nx = -dy, ny = dx, h = w / 2, o = 1.6;
 #define PU(u, v) tx + dx * (u) + nx * (v), ty + dy * (u) + ny * (v)
 	double nib = L * 0.2, grip = L * 0.3;
 	double out[] = {PU(-o * 1.5, 0), PU(nib, h * 0.75 + o), PU(grip, h * 0.8 + o), PU(grip + 1, h + o), PU(L - h, h + o),
 			PU(L + o, 0), PU(L - h, -h - o), PU(grip + 1, -h - o), PU(grip, -h * 0.8 - o), PU(nib, -h * 0.75 - o)};
 	gP(out, 10, ink);
+	if (col) draw_ink_begin(244, 192, 52);                                   /* gold nib */
 	double nb[] = {PU(0, 0), PU(nib * 0.55, h * 0.5), PU(nib, h * 0.75), PU(nib, -h * 0.75), PU(nib * 0.55, -h * 0.5)};
 	gP(nb, 5, g);                                                            /* the nib */
 	gL(PU(0.5, 0), PU(nib * 0.7, 0), 0.8, ink);                              /* its slit */
 	gD(PU(nib * 0.72, 0), w * 0.09, ink);                                    /* its hole */
+	if (col) draw_tint_end();
 	double gr[] = {PU(nib + 0.6, h * 0.75), PU(grip, h * 0.8), PU(grip, -h * 0.8), PU(nib + 0.6, -h * 0.75)};
 	gP(gr, 4, 0x80);                                                         /* the grip */
+	if (col) draw_ink_begin(52, 130, 232);                                   /* sapphire barrel */
 	double br[] = {PU(grip + 1, h), PU(L - h, h), PU(L, 0), PU(L - h, -h), PU(grip + 1, -h)};
 	gP(br, 5, g);                                                            /* the barrel */
 	gL(PU(L * 0.62, h), PU(L * 0.62, -h), 1.1, ink);                         /* the cap's band */
-	gL(PU(L * 0.68, -h * 0.35), PU(L * 0.93, -h * 0.35), w * 0.18, 0x80);    /* the clip */
+	if (col) draw_ink_begin(244, 192, 52);                                   /* gold clip */
+	gL(PU(L * 0.68, -h * 0.35), PU(L * 0.93, -h * 0.35), w * 0.18, col ? g : 0x80);    /* the clip */
+	if (col) draw_tint_end();
 #undef PU
 }
 /* the brain of icon_journal, centred at (X, Y), scaled by K (1: 9–92 across) */
@@ -531,6 +555,7 @@ static void jtile_end(void) {   /* what was drawn over the corners, outside thei
 			if (cov < 0) cov = 0;
 			int v = inv_gray ? 255 - *p : *p, nv = (int)lround(v * cov + 255 * (1 - cov));
 			*p = (unsigned char)(inv_gray ? 255 - nv : nv);
+			if (fb_rgb_on && fb_rgb_tag) fb_rgb_tag[(size_t)yy * (size_t)W + (size_t)xx] = 0;
 		}
 	}
 	free(jt_keep), jt_keep = NULL;
@@ -544,18 +569,24 @@ static void jpen_at(double w, double h, int k, double frac, double ex, double ey
  * pen standing up from its first line (WHITE on Apps' black tile; anything else: icon_journal) */
 static void icon_journal_paper(double cx, double cy, double s, int g) {
 	if (g != WHITE) { icon_journal(cx, cy, s, g); return; }
-	int ink = BLACK;
+	int ink = BLACK, col = fb_color;
 	g0(cx, cy, s);
 	jtile_begin();
+	if (col) draw_ink_begin(240, 140, 158);   /* coral-rose brain */
 	jbrain(58, 15, 0.92, g, ink);
+	if (col) draw_ink_begin(248, 198, 44);    /* warm gold sparkles & dust */
 	static const double D[][3] = {{44, 46, 1.4}, {36, 50, 5.4}, {52, 51, 1.2}, {26, 46, 1.3}, {60, 47, 2.6}, {18, 52, 2.8},
 				      {30, 56, 1.2}, {46, 57, 2.2}, {12, 46, 1}, {22, 60, 1}, {68, 50, 1}, {40, 62, 1},
 				      {8, 58, 2.4}, {28, 41, 2.2}, {53, 41, 1.2}, {16, 40, 1.1}, {54, 61, 1.2}, {33, 65, 1.1},
 				      {5, 50, 1}, {42, 39, 1}, {24, 66, 2}, {62, 57, 1}};
 	jdust(D, 22, g);
+	if (col) draw_tint_end();
 	jpaper(42, 95, 68, 64, -12, 1, g, ink);
-	sparkle(PGX(-18, -24), PGY(-18, -24), 2.8, 0x90), sparkle(PGX(-2, -27), PGY(-2, -27), 1.9, 0x90);   /* (landed) */
-	sparkle(PGX(-28, -27), PGY(-28, -27), 1.6, 0x90), jD_grey(PGX(-10, -27.5), PGY(-10, -27.5));
+	if (col) draw_tint_begin(214, 148, 16);   /* gold sparkles landed on the white page */
+	sparkle(PGX(-18, -24), PGY(-18, -24), 2.8, col ? 0x30 : 0x90), sparkle(PGX(-2, -27), PGY(-2, -27), 1.9, col ? 0x30 : 0x90);   /* (landed) */
+	sparkle(PGX(-28, -27), PGY(-28, -27), 1.6, col ? 0x30 : 0x90);
+	if (col) gD(PGX(-10, -27.5), PGY(-10, -27.5), 1, 0x30), draw_tint_end();
+	else jD_grey(PGX(-10, -27.5), PGY(-10, -27.5));
 	jpen_at(68, 64, 1, 0.7, 95, 42, 8.5, g, ink);
 	jtile_end();
 }
@@ -615,26 +646,35 @@ static void icon_news_pile(double cx, double cy, double s, int g) {
 
 /* Papers: a detailed arXiv paper with a second sheet behind it */
 static void icon_papers(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
+	if (col) draw_ink_begin(228, 222, 210);                         /* warm ivory sheet behind */
 	double back[] = {24, 4, 90, 8, 86, 90, 20, 86};                 /* the one behind, askew */
 	gP(back, 4, g);
+	if (col) draw_tint_end();
 	double bo[] = {11, 9, 69, 9, 82, 22, 82, 97, 11, 97};           /* the front: an outline, */
 	gP(bo, 5, ink);
 	double fr[] = {14, 12, 67, 12, 79, 24, 79, 94, 14, 94};
 	gP(fr, 5, g);
+	if (col) draw_tint_begin(186, 36, 48);                          /* arXiv crimson dog-ear & title bar */
 	double ear[] = {67, 12, 67, 24, 79, 24};                        /* its corner turned down */
 	gP(ear, 3, ink);
-	gL(26, 20, 58, 20, 3.2, ink);                                   /* the title, the authors, */
-	gL(32, 26, 52, 26, 1.4, ink);
+	gL(26, 20, 58, 20, 3.2, ink);                                   /* the title, */
+	if (col) draw_tint_end();
+	gL(32, 26, 52, 26, 1.4, ink);                                   /* the authors, */
 	for (int k = 0; k < 2; k++) gL(22, 32 + k * 3.5, 71, 32 + k * 3.5, 1.1, ink);   /* the abstract */
 	for (int k = 0; k < 7; k++) gL(19, 44 + k * 4.5, 44, 44 + k * 4.5, 1.2, ink);   /* the left column */
+	if (col) draw_tint_begin(26, 86, 178);                          /* cobalt integral equation */
 	text_box(SERIF_I, s * 0.07, GX(19), GY(74), GS(26), GS(12), CENTRE, ink, "∫ f(x)dx");   /* an equation */
+	if (col) draw_tint_end();
 	for (int k = 0; k < 2; k++) gL(19, 87 + k * 3.5, 44, 87 + k * 3.5, 1.2, ink);
 	gL(50, 43, 50, 64, 1.2, ink), gL(50, 64, 75, 64, 1.2, ink);     /* the right column: a figure, */
 	double bars[] = {54, 58, 60, 52, 66, 55, 72, 47};
+	if (col) draw_tint_begin(34, 110, 206);                         /* cobalt bars */
 	for (int k = 0; k < 4; k++) gL(bars[2 * k], 63, bars[2 * k], bars[2 * k + 1], 3.2, ink);
+	if (col) draw_tint_begin(218, 58, 36);                          /* crimson trend line */
 	gL(52, 56, 58, 50, 1.2, ink), gL(58, 50, 64, 52, 1.2, ink), gL(64, 52, 74, 44, 1.2, ink);
+	if (col) draw_tint_end();
 	for (int k = 0; k < 5; k++) gL(50, 70 + k * 4.5, 75, 70 + k * 4.5, 1.2, ink);   /* and text */
 }
 
@@ -799,7 +839,13 @@ static int tile_picture(int k, const char *file, double cx, double cy, double s,
 	double tile = s / 0.78, side = tile;
 	char p[600];
 	struct stat st;
-	snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
+	if (fb_color) {   /* optional color variant <stem>-color.png beside <stem>.png on color panels */
+		size_t fl = strlen(file);
+		if (fl > 4 && !strcmp(file + fl - 4, ".png")) {
+			snprintf(p, sizeof(p), "%s/icons/%.*s-color.png", cs_dir, (int)(fl - 4), file);
+			if (stat(p, &st) != 0) snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
+		} else snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
+	} else snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
 	long mt = stat(p, &st) == 0 ? (long)st.st_mtime : 0;
 	if (tried_w != px(side) || tried_mt != mt) {
 		gray_free(&pic);
@@ -1102,82 +1148,9 @@ enum { HOT_APP0 = 100, HOT_WORDMARK = 90 };
 int apps_depth;   /* where Apps is on the stack (its apps' ✕ come back to it: cyberslate.c), 0 when it isn't */
 static int wn_unread = -1;
 
-/* Kaleido 3 app-icon palette (deep, saturated hues that read richly over a color filter array without washing out).
- * Returns 1 and fills (r, g, b) when fb_color is active; 0 on monochrome panels (strict no-op). */
-static int app_color(const RApp *a, int *r, int *g, int *b) {
-	if (!fb_color || !a || !a->id) return 0;
-	static const struct { const char *id; int r, g, b; } PAL[] = {
-		/* First-party page 1 */
-		{"chat",        34,  72, 168},   /* Assistant — royal indigo */
-		{"calendar",   196,  44,  44},   /* Calendar — classic crimson */
-		{"journal",    176,  98,  22},   /* Journal — warm ochre leather */
-		{"reader",      24, 118,  72},   /* Read Along — bookcloth emerald */
-		{"storytime",   46,  56, 144},   /* Storytime — starry-night indigo */
-		{"podcasts",   128,  38, 168},   /* Podcasts — vivid purple */
-		{"audiobooks", 204,  88,  20},   /* Audiobooks — cassette tangerine */
-		{"papers",     148,  32,  54},   /* Papers — arXiv burgundy */
-		{"debate",      54,  72,  98},   /* Debate — slate bronze */
-		{"academy",    138,  56,  38},   /* Academy — Raphael terracotta */
-		{"logic",       24,  96, 108},   /* Logic — Aegean teal */
-		{"math",        26,  92, 168},   /* Math — blueprint cobalt */
-		{"photos",      18,  72, 136},   /* Images — Hokusai Prussian blue */
-		{"messages",    28, 138,  66},   /* Messages — emerald green */
-		{"experiments", 20, 114, 124},   /* Experiments — lab teal */
-		{"utilities",   64,  76,  92},   /* Settings — metallic slate */
-		/* Experiments folder */
-		{"cashu",      194, 120,  14},   /* Cashu — mint gold */
-		{"talk",        28, 112, 174},   /* Talk — cerulean voice */
-		{"pray",        74,  58, 138},   /* Pray — contemplative indigo */
-		{"music",      196,  38,  86},   /* Music — vinyl rose-red */
-		{"ocr",         34, 102, 116},   /* OCR — scanner teal */
-		/* Page 2 & tools */
-		{"vibecoder",  112,  42, 158},   /* Vibe code — creative violet */
-		{"pinknoise",   28, 110, 132},   /* Pink Noise — ocean teal */
-		{"hotspot",    184,  82,  26},   /* Hotspot Hunt — radar amber */
-		{"blockclock", 208, 106,  18},   /* Bitcoin — classic orange */
-		/* Settings folder glyphs (subtle thematic accents inside black dotted ring) */
-		{"wifi",        26,  96, 172},
-		{"bluetooth",   32,  76, 176},
-		{"battery",     28, 132,  66},
-		{"ssh",         26, 114,  84},
-		{"localsend",   20, 118, 124},
-		{"nightshift",  68,  54, 148},
-		{"display",    184, 104,  22},
-		{"screensaver", 78,  68, 132},
-		{"sync",        26, 104, 152},
-		{"kindle",     168,  68,  34},
-		{"startup",     44,  96, 144},
-		{"button",      72,  82,  98},
-		{"keyboard",    58,  76, 112},
-		{"unlock",     162,  48,  56},
-		{"providers",  112,  52, 148},
-		{"studio",     112,  52, 148},
-		{"webconfig",   34, 106, 118},
-		{"vibecode",   148,  54,  84},
-		{"piggyback",   34, 124,  82},
-		{"wordmark",    92,  58, 134},
-		{"hidden",      84,  84,  94},
-		{"about",       52,  82, 118},
-	};
-	for (size_t i = 0; i < sizeof(PAL) / sizeof(PAL[0]); i++)
-		if (!strcmp(PAL[i].id, a->id)) { *r = PAL[i].r, *g = PAL[i].g, *b = PAL[i].b; return 1; }
-	/* deterministic jewel tone for user vibe-coded apps or any unlisted app */
-	static const int VIBE[][3] = {
-		{32, 92, 158}, {158, 48, 72}, {26, 122, 86}, {168, 92, 24},
-		{104, 52, 148}, {24, 112, 126}, {142, 62, 42}, {58, 76, 124},
-	};
-	unsigned h = 2166136261u;
-	for (const char *p = a->id; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
-	const int *c = VIBE[h % (sizeof(VIBE) / sizeof(VIBE[0]))];
-	*r = c[0], *g = c[1], *b = c[2];
-	return 1;
-}
 static void tile(int i, double cx, double cy, double s) {
-	int r, g, b, col = app_color(&APPS_[i], &r, &g, &b);
-	if (col) draw_tint_begin(r, g, b);
 	icon_tile(cx, cy, s);
 	rapp_icon(&APPS_[i], cx, cy, s * 0.78, WHITE);
-	if (col) draw_tint_end();
 }
 /* Draw an app tile of size S at (CX, CY) — used on Apps' grid, folders, and each app's settings page so styling stays
  * consistent: Settings items are white in a dotted ring, vibe-coded apps are outlined white with a black glyph (or
@@ -1194,20 +1167,13 @@ static void app_tile(int i, double cx, double cy, double s) {
 		if (a->icon || a->icon_svg || a->icon_ops) rapp_icon(a, cx, cy, s * 0.78, LIGHT);   /* (its glyph, once it has one) */
 		round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 4 * k, GRAY);
 		making_ring(cx, cy, 24 * k, a->making);
-	} else if (util) {   /* Settings item: black dotted ring with a subtly tinted glyph on color panels */
-		int r, g, b, col = app_color(a, &r, &g, &b);
-		dotted_frame(cx, cy, s, 0);
-		if (col) draw_tint_begin(r, g, b);
-		rapp_icon(a, cx, cy, s * 0.78, BLACK);
-		if (col) draw_tint_end();
-	} else if (a->vibe) {   /* a vibe-coded app: an outline, the glyph in black (or jewel-tinted on color panels).
-				 * The Vibe code app, the first of their page, is core: a solid tile like page 1 */
-		int r, g, b, col = app_color(a, &r, &g, &b);
-		if (col) draw_tint_begin(r, g, b);
+	} else if (util) dotted_frame(cx, cy, s, 0), rapp_icon(a, cx, cy, s * 0.78, BLACK);   /* (Settings item: black
+		glyph on white inside a dotted ring) */
+	else if (a->vibe) {   /* a vibe-coded app: an outline, the glyph in black (a picture: framed). The Vibe code app,
+				* the first of their page, is core: a black tile as the first page's */
 		if (a->icon == icon_socrates || a->icon == icon_academy || a->icon == icon_aristotle) rapp_icon(a, cx, cy, s * 0.78, WHITE);
 		else round_rect(cx - s / 2, cy - s / 2, s, s, s * 0.24, WHITE), rapp_icon(a, cx, cy, s * 0.78, BLACK);
 		round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 4 * k, BLACK);
-		if (col) draw_tint_end();
 	} else tile(i, cx, cy, s);
 	tile_dark_end(cx, cy, s, util && !waits);
 }
@@ -1216,10 +1182,8 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
 	snprintf(u, sizeof(u), wn_unread > 99 ? "99+" : "%d", wn_unread);
 	double w = fmax(40, text_w(SEMI, 9, u) + 22), bx = cx + TILE / 2 - w / 2 + 6, by = cy - TILE / 2 - 14;
 	round_rect(bx - 4, by - 4, w + 8, 40, 20, WHITE);
-	draw_tint_begin(204, 36, 36);
 	round_rect(bx, by, w, 32, 16, BLACK);
 	text_box(SEMI, 9, bx, by, w, 32, CENTRE, WHITE, u);
-	draw_tint_end();
 }
 /* Paged Apps grid: PAGE_ROWS rows of four per page, turned by left/right swipe on release (no slide animation on
  * e-ink), with page indicator dots at the foot (no < > buttons).

@@ -1190,9 +1190,7 @@ static void draw_progress(void) {
 	double kx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * f;
 	scrub_kx = kx;
 	line(P_TRACK_X0, y, P_TRACK_X1, y, 6, LIGHT);   /* the chapter's bar: the knob can be slid */
-	draw_tint_begin(28, 92, 168);
 	line(P_TRACK_X0, y, kx, y, 8, BLACK);
-	draw_tint_end();
 	for (int c = 1; c < pb.nch && len > 0; c++) {   /* (chapter starts: ticks across the bar) */
 		double cx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * (pb.ch[c].ms / len > 1 ? 1 : pb.ch[c].ms / len);
 		line(cx, y - 12, cx, y + 12, 3, pb.ch[c].ms <= at ? BLACK : GRAY);
@@ -1202,10 +1200,8 @@ static void draw_progress(void) {
 		disc(rx, y, 16, WHITE);
 		ring(rx, y, 13, 4, BLACK);
 	}
-	draw_tint_begin(28, 92, 168);
 	disc(kx, y, scrubbing ? 18 : 13, BLACK);
 	if (scrubbing) disc(kx, y, 11, WHITE);
-	draw_tint_end();
 	char a[24], b[32], c[96];
 	fmt_clock(at, a, sizeof(a));
 	fmt_clock(len - at, b + 1, sizeof(b) - 1), b[0] = '-';
@@ -1310,11 +1306,7 @@ static void p_draw(void) {
 			line(sx, ry - 26, sx, ry + 26, 3, BLACK);
 			disc(sx, ry + KNOB[k], 7.5, BLACK);
 		}
-		if (as.smart || as.boost) {
-			draw_tint_begin(28, 138, 66);
-			disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: an effect is on) */
-			draw_tint_end();
-		}
+		if (as.smart || as.boost) disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: an effect is on) */
 		hot(HOT_FX, rx - 44, ry - 44, 88, 88, 44);
 	}
 	if (audiobooks_ai) {   /* the AI button: under the effects (Audiobooks: level with Contents), the Agent's sign */
@@ -1322,15 +1314,8 @@ static void p_draw(void) {
 		char d[800];
 		int pct = 0, st = ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = wifi_held();
 		icon_agent(rx, ry, 58, off && st != TR_DONE ? GRAY : BLACK);
-		if (st == TR_DONE) {
-			draw_tint_begin(28, 138, 66);
-			disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: its transcript is here) */
-			draw_tint_end();
-		} else if (st == TR_RUNNING) {
-			draw_tint_begin(28, 92, 168);
-			ring(rx + 26, ry - 26, 7, 2.5, BLACK);   /* (being made) */
-			draw_tint_end();
-		}
+		if (st == TR_DONE) disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: its transcript is here) */
+		else if (st == TR_RUNNING) ring(rx + 26, ry - 26, 7, 2.5, BLACK);   /* (being made) */
 		hot(HOT_AI, rx - 44, ry - 44, 88, 88, 44);
 	}
 	/* while playing, draw the bottom-edge LOCK tab over the power button (pressing opens the sleep screen); hide it

@@ -92,11 +92,9 @@ void player_contents_icon(double mx, double my, int id) {
 }
 void player_bookmark_icon(double mx, double my, int id) {
 	double rib[] = {mx - 20, my - 32, mx + 20, my - 32, mx + 20, my + 32, mx, my + 16, mx - 20, my + 32};
-	draw_tint_begin(192, 38, 42);
 	polygon(rib, 5, BLACK);
 	hline(mx - 10, mx + 10, my - 9, 4, WHITE);
 	line(mx, my - 19, mx, my + 1, 4, WHITE);
-	draw_tint_end();
 	hot(id, mx - 44, my - 44, 88, 88, 44);
 }
 
@@ -449,10 +447,8 @@ static void mc_draw(void) {
 	fit_text(t, sizeof(t), SEMI, 13, MC_W - 270);
 	text_box(SEMI, 13, MC_X + 110, MC_Y + 40, MC_W - 270, 60, LEFT, BLACK, t);
 	double dx = MC_X + MC_W - 40, dy = MC_Y + 70;
-	draw_tint_begin(196, 36, 36);
 	round_frame(dx - 60, dy - 30, 60, 60, 30, 2.5, DARK);
 	icon_trash(dx - 30, dy, 34, fb_color ? BLACK : DARK);
-	draw_tint_end();
 	hot_shape(HOT_MC_DEL, dx - 74, dy - 44, 88, 88, dx - 60, dy - 30, 60, 60, 30);
 	double bw = (MC_W - 3 * 30) / 2;
 	button(HOT_MC_NOTE, MC_X + 30, MC_Y + MC_H - 100, bw, 74, "Add a note", 1);

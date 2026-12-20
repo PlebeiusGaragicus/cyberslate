@@ -611,13 +611,11 @@ static void header_btn(const HeaderBtn *b, double x, double w) {
 	if (!plus && !dots && !bin && !ls) { small_button(b->hot, x, y, w, h, b->label, 0); return; }
 	int g = b->hot ? BLACK : GRAY;   /* (hot 0: grey, not tappable) */
 	round_rect(x, y, w, h, h / 2, WHITE);
-	if (bin && b->hot) draw_tint_begin(196, 36, 36);
 	round_frame(x, y, w, h, h / 2, 3, g);
 	if (plus) line(cx - 13, cy, cx + 13, cy, 4.5, g), line(cx, cy - 13, cx, cy + 13, 4.5, g);
 	else if (bin) icon_trash(cx, cy + 2, 36, g);
 	else if (ls) icon_localsend(cx, cy + 1, 42, g);
 	else for (int i = -1; i <= 1; i++) disc(cx + i * 13, cy, 4, g);
-	if (bin && b->hot) draw_tint_end();
 	if (b->hot) hot(b->hot, x, y, w, h, h / 2);
 }
 /* "‹ LABEL" in bold in an outlined pill, its left edge at X (ui.h); its touch is the pill's own shape, 10 round it */
@@ -742,11 +740,7 @@ void progress_bar(double x, double y, double w, double h, double frac) {
 	if (frac > 1) frac = 1;
 	round_frame(x, y, w, h, h / 2, 2.5, BLACK);
 	double iw = (w - 10) * frac;
-	if (iw > 0) {
-		draw_tint_begin(28, 92, 168);
-		round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
-		draw_tint_end();
-	}
+	if (iw > 0) round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
 }
 /* page dots (or "2 / 15") between two wide ‹ › buttons (greyed at the ends); swipes and page keys also turn pages */
 void pager(double y, int page, int npages) {
@@ -922,7 +916,7 @@ static void confirm_draw(void) {
 	double bw = (w - 60 - 20) / 2;
 	button(HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Cancel", 0);
 	int danger = !strncasecmp(yes, "Delete", 6) || !strncasecmp(yes, "Remove", 6) || !strncasecmp(yes, "Wipe", 4) || !strncasecmp(yes, "Reset", 5);
-	if (danger) draw_tint_begin(196, 36, 36);
+	if (danger) draw_tint_begin(176, 26, 30);
 	button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, yes, 1);
 	if (danger) draw_tint_end();
 }

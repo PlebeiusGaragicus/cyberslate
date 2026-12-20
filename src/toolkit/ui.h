@@ -80,11 +80,13 @@ void free_saved(Saved *s);
 extern int (*panel_inverted)(void);   /* set where the panel can invert what it shows (dark mode): pictures drawn inverted */
 void blur_rect(Rect r, int rad, int fade);   /* soften what is there (device px radius), washed toward white by FADE 0–255 */
 
-/* color tint mode (no-op when !fb_color): maps logical grey 0..255 between (r,g,b) and white into the RGB overlay */
-void draw_tint_begin(int r, int g, int b);
+/* color tint mode (no-op when !fb_color): maps logical grey 0..255 between two RGB endpoints into the RGB overlay */
+void draw_tint_begin(int r, int g, int b);                        /* 0 (BLACK) -> (r,g,b), 255 (WHITE) -> white */
+void draw_ink_begin(int r, int g, int b);                         /* 0 (BLACK) -> black, 255 (WHITE) -> (r,g,b) */
+void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1);
 void draw_tint_end(void);
 int draw_tint_active(void);
-int draw_tint_get(int *r, int *g, int *b);        /* 1 if active (fills *r,*g,*b), else 0 */
+int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1);
 void draw_blend_px(int x, int y, int g, int a);   /* clip-free antialiased pixel write honoring tint & RGB tag */
 void draw_rgb_clear_rect(Rect r);                 /* clear RGB tags over R (used when blurring or painting grey backdrops) */
 int draw_write_png(const char *path);             /* save framebuffer PNG: 3-ch RGB when color pixels exist, else 1-ch grey */
