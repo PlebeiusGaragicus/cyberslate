@@ -1,11 +1,64 @@
 #!/bin/sh
-# kssh — SSH into your CyberSlate Kindle with your local Ed25519 key.
+# kssh — SSH into your CyberSlate Kindle (or Kobo with --kobo) using your local Ed25519 key.
 #
 #   tools/kssh [IP | NAME.local] [command...]
+#   tools/kssh --kobo [IP | NAME.local] [command...]
 #
-# Host lookup order: CLI argument -> $CYBERSLATE_HOST -> ssh/host -> ssh/last_ip -> cyberslate.local
-# Generate your local key first with: tools/init-ssh.sh
+# Host lookup order (Kindle): CLI argument -> $CYBERSLATE_HOST -> ssh/host -> ssh/last_ip -> cyberslate.local
+# Host lookup order (Kobo):   CLI argument -> $CYBERSLATE_KOBO_HOST -> ssh/kobo_host -> kobo.local
+# Generate your local Kindle key first with: tools/init-ssh.sh
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+KOBO=0
+[ "$1" = --kobo ] && { KOBO=1; shift; }
+
+if [ "$KOBO" = 1 ]; then
+	KEY="$ROOT/ssh/kobo_ed25519"
+	[ -f "$KEY" ] || KEY="$ROOT/../.build/kobo-ssh/id_ed25519"
+	[ -f "$KEY" ] || KEY="$ROOT/ssh/cyberslate_ed25519"
+	[ -f "$KEY" ] || KEY="$ROOT/ssh/kindle_ed25519"
+	[ -f "$KEY" ] || { echo "kssh --kobo: no SSH key found in $ROOT/ssh/" >&2; exit 1; }
+	KH="$ROOT/ssh/kobo_known_hosts"
+	[ -f "$KH" ] || [ ! -f "$ROOT/../.build/kobo-ssh/known_hosts" ] || KH="$ROOT/../.build/kobo-ssh/known_hosts"
+	case "$1" in
+	[0-9]*.* | *.local) IP=$1; shift ;;
+	*)
+		if [ -n "$CYBERSLATE_KOBO_HOST" ]; then IP=$CYBERSLATE_KOBO_HOST
+		elif [ -s "$ROOT/ssh/kobo_host" ]; then IP=$(cat "$ROOT/ssh/kobo_host")
+		else IP=kobo.local; fi
+		;;
+	esac
+	# Split leading ssh options (e.g. -T, -o BatchMode=yes) from any remote command. Kobo's OpenSSH uses a
+	# ForceCommand login shell that executes stdin rather than SSH_ORIGINAL_COMMAND, so commands are fed via stdin.
+	SSH_OPTS=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		-o) SSH_OPTS="$SSH_OPTS -o $2"; shift 2 ;;
+		-T|-n|-q|-v) SSH_OPTS="$SSH_OPTS $1"; shift ;;
+		--) shift; break ;;
+		-*) SSH_OPTS="$SSH_OPTS $1"; shift ;;
+		*) break ;;
+		esac
+	done
+	# shellcheck disable=SC2086
+	if [ $# -gt 0 ]; then
+		printf '%s\n' "$*" | ssh -T -i "$KEY" -p 22 \
+			-o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=accept-new \
+			-o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
+			$SSH_OPTS root@"$IP"
+		exit $?
+	elif [ ! -t 0 ]; then
+		exec ssh -T -i "$KEY" -p 22 \
+			-o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=accept-new \
+			-o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
+			$SSH_OPTS root@"$IP"
+	else
+		exec ssh -i "$KEY" -p 22 \
+			-o IdentitiesOnly=yes -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=accept-new \
+			-o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
+			$SSH_OPTS root@"$IP"
+	fi
+fi
 
 KEY="$ROOT/ssh/cyberslate_ed25519"
 [ -f "$KEY" ] || KEY="$ROOT/ssh/kindle_ed25519"

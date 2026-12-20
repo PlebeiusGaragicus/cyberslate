@@ -14,6 +14,8 @@
 #   kobo-startup.sh kobo            stop CyberSlate + daemons and start stock hindenburg & nickel on demand
 #   kobo-startup.sh reclaim         stop stock Kobo UI + daemons and launch CyberSlate
 #   kobo-startup.sh usb on|off      export/unexport /mnt/onboard FAT32 over USB-C via Kobo's configfs g1 script
+#   kobo-startup.sh app [APP]       start/restart CyberSlate (default: apps), forwarding CYBERSLATE_RESUME*
+#   kobo-startup.sh powerd-restart|netd-restart|btd-restart|guard-restart   restart individual daemons
 #   kobo-startup.sh poweroff|reboot stop daemons cleanly, sync, and poweroff or reboot
 #
 # Safety contract (guaranteed way back to stock Kobo UI):
@@ -54,6 +56,7 @@ BTD_PCM=${CYBERSLATE_BTD_PCM:-/var/run/cyberslate/a2dp.pcm}
 BTD_LOG=${CYBERSLATE_BTD_LOG:-$HOME_DIR/logs/btd.txt}
 BTD_DEV=${CYBERSLATE_BTD_DEV:-/dev/stpbt}
 APP_PID=${CYBERSLATE_APP_PID:-/tmp/cyberslate/app.pid}
+DEPLOY_DIR=${CYBERSLATE_DEPLOY_DIR:-$DIR/.deploy}
 LOG=${CYBERSLATE_STARTUP_LOG:-$HOME_DIR/logs/startup.txt}
 
 GUARD_POLL=${CYBERSLATE_GUARD_POLL:-15}
@@ -149,13 +152,21 @@ migrate_wpa_conf() {
 }
 
 # ---- CyberSlate daemons ----------------------------------------------------------------------------------------------
+deploy_swapping() {
+	[ -d "$DEPLOY_DIR" ] || return 1
+	now=$(date +%s 2>/dev/null || echo 0)
+	mt=$(stat -c %Y "$DEPLOY_DIR" 2>/dev/null || echo 0)
+	[ "$now" -gt 0 ] && [ "$mt" -gt 0 ] && [ $((now - mt)) -lt 600 ]
+}
+
 start_powerd() {
+	init_fl=${1:-10}
 	[ -S "$POWERD_SOCK" ] && pid_alive "$POWERD_PID" && return 0
 	[ -x "$DIR/bin/cyberslate-powerd" ] || { note "powerd: binary missing"; return 1; }
 	rm -f "$POWERD_SOCK"
 	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
 	CYBERSLATE_POWERD_COVER_CONF="$HOME_DIR/config/startup.conf" \
-	CYBERSLATE_POWERD_INIT_LIGHT="10" \
+	CYBERSLATE_POWERD_INIT_LIGHT="$init_fl" \
 	CYBERSLATE_POWERD_POWEROFF_CMD="/sbin/poweroff" \
 	setsid "$DIR/bin/cyberslate-powerd" </dev/null >>"$POWERD_LOG" 2>&1 &
 	echo $! > "$POWERD_PID"
@@ -208,6 +219,7 @@ start_btd() {
 }
 
 start_app() {
+	app=${1:-apps}
 	kill_pidfile "$APP_PID" cyberslate
 	killall on-animator.sh 2>/dev/null || true
 	mkdir -p "$HOME_DIR/logs" "$HOME_DIR/config" /mnt/onboard/books /mnt/onboard/received /mnt/onboard/audiobooks /mnt/onboard/podcasts 2>/dev/null || true
@@ -228,9 +240,11 @@ start_app() {
 	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
 	CYBERSLATE_NETD_SOCK="$NETD_SOCK" \
 	CYBERSLATE_BTD_SOCK="$BTD_SOCK" \
-	setsid "$DIR/bin/cyberslate" apps </dev/null >>"$HOME_DIR/logs/apps.txt" 2>&1 &
+	CYBERSLATE_RESUME="${CYBERSLATE_RESUME:-}" \
+	CYBERSLATE_RESUME_PLAY="${CYBERSLATE_RESUME_PLAY:-}" \
+	setsid "$DIR/bin/cyberslate" "$app" </dev/null >>"$HOME_DIR/logs/apps.txt" 2>&1 &
 	echo $! > "$APP_PID"
-	note "app: started cyberslate apps (pid $(cat "$APP_PID" 2>/dev/null))"
+	note "app: started cyberslate $app (pid $(cat "$APP_PID" 2>/dev/null))"
 }
 
 stop_all_cyberslate() {
@@ -287,6 +301,8 @@ run_guard() {
 	while [ ! -f "$CHOSEN" ] && [ ! -f "$FALLBACK" ]; do
 		sleep "$GUARD_POLL"
 		[ -f "$CHOSEN" ] || [ -f "$FALLBACK" ] && break
+		# Skip checks while a deploy swap is in flight
+		if deploy_swapping; then continue; fi
 		# Skip checks while sleeping/suspended
 		if [ -S "$POWERD_SOCK" ]; then
 			st=$(CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/cyberslate-powerd" --cmd state 2>/dev/null | head -n 1)
@@ -534,6 +550,30 @@ reclaim)
 fallback) do_fallback "${2:-manual}" ;;
 usb)      do_usb "$2" ;;
 ssh)      do_ssh "$2" ;;
+app)      start_app "${2:-apps}" ;;
+powerd-restart)
+	cur_fl=""
+	if [ -S "$POWERD_SOCK" ] && [ -x "$DIR/bin/cyberslate-powerd" ]; then
+		cur_fl=$(CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" "$DIR/bin/cyberslate-powerd" --cmd "light get" 2>/dev/null | awk '{print $2}')
+	fi
+	kill_pidfile "$POWERD_PID" cyberslate-powerd
+	rm -f "$POWERD_SOCK"
+	start_powerd "$cur_fl"
+	;;
+netd-restart)
+	kill_pidfile "$NETD_PID" cyberslate-netd
+	rm -f "$NETD_SOCK"
+	start_netd
+	;;
+btd-restart)
+	kill_pidfile "$BTD_PID" cyberslate-btd
+	rm -f "$BTD_SOCK" "$BTD_PCM"
+	start_btd
+	;;
+guard-restart)
+	kill_pidfile "$GUARD_PID" ""
+	detach /bin/sh "$0" guard
+	;;
 poweroff)
 	note "poweroff requested"
 	stop_all_cyberslate
@@ -547,6 +587,6 @@ reboot)
 	/sbin/reboot
 	;;
 *)
-	echo "usage: $0 on|off|status|boot|launch|guard|kobo|reclaim|fallback|usb|poweroff|reboot" >&2
+	echo "usage: $0 on|off|status|boot|launch|guard|guard-restart|app|powerd-restart|netd-restart|btd-restart|kobo|reclaim|fallback|usb|ssh|poweroff|reboot" >&2
 	exit 2 ;;
 esac
