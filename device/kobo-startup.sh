@@ -246,6 +246,8 @@ start_app() {
 	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
 	CYBERSLATE_NETD_SOCK="$NETD_SOCK" \
 	CYBERSLATE_BTD_SOCK="$BTD_SOCK" \
+	WNKIT_SH="$DIR/whitenoise/wnkit.sh" \
+	WNKIT_RUN="/tmp/cyberslate/wnkit" \
 	CYBERSLATE_RESUME="${CYBERSLATE_RESUME:-}" \
 	CYBERSLATE_RESUME_PLAY="${CYBERSLATE_RESUME_PLAY:-}" \
 	$SETSID "$DIR/bin/cyberslate" "$app" </dev/null >>"$HOME_DIR/logs/apps.txt" 2>&1 &

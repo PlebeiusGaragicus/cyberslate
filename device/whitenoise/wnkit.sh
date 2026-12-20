@@ -17,14 +17,19 @@
 # /var/local/whitenoise-kit (ext4, root only). The screen's files: /var/run/wnkit (RAM). Log: /mnt/us/whitenoise/
 # wnkit.txt (wnkit's own: never a key) and log.txt (this script's).
 
-DIR=/mnt/us/whitenoise
-DATA=/var/local/whitenoise-kit
-RUN=/var/run/wnkit
+DIR=${WNKIT_DIR:-/opt/cyberslate/whitenoise}
+BIN=${WNKIT_BIN:-/opt/cyberslate/bin/wnkit}
+[ -x "$BIN" ] || BIN=$DIR/bin/wnkit
+DATA=${WNKIT_DATA:-/var/local/whitenoise-kit}
+RUN=${WNKIT_RUN:-/tmp/cyberslate/wnkit}
 PID=/var/run/wnkit.pid
 GUARD=/var/run/wnkit-guard.pid
 HOLD=/var/run/wnkit.hold
-LOG=$DIR/log.txt
+LOG_DIR=${WNKIT_LOG_DIR:-/mnt/onboard/cyberslate/logs}
+LOG=$LOG_DIR/wnkit-ctl.txt
 MAX_RSS=${WN_MAX_RSS_KB:-204800}
+
+mkdir -p "$RUN" "$LOG_DIR" 2>/dev/null || true
 
 log() { echo "$(date '+%F %T') wnkit.sh: $*" >> $LOG; }
 alive() { p=$(cat $PID 2> /dev/null) && [ -n "$p" ] && [ -d /proc/$p ]; }
@@ -43,7 +48,7 @@ start() {
 	if ! alive; then
 		log "start"
 		rm -f $RUN/status $RUN/net   # (the last run's: not this one's network)
-		start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "exec $DIR/bin/wnkit $DATA $RUN >> $DIR/wnkit.txt 2>&1"
+		start-stop-daemon -S -b -m -p $PID -x /bin/sh -- -c "exec $BIN $DATA $RUN >> $LOG_DIR/wnkit.txt 2>&1"
 	fi
 	start-stop-daemon -K -t -p $GUARD > /dev/null 2>&1 ||
 		start-stop-daemon -S -b -m -p $GUARD -x /bin/sh -- "$0" guard

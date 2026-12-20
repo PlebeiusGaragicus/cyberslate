@@ -46,6 +46,7 @@ manifest() {
 	if [ -f "$ROOT/../.build/kobo-kmod/bin/monza_sco.ko" ]; then echo "$ROOT/../.build/kobo-kmod/bin/monza_sco.ko bin/monza_sco.ko p"
 	elif [ -f "$ROOT/../.build/kobo-kmod/monza_sco.ko" ]; then echo "$ROOT/../.build/kobo-kmod/monza_sco.ko bin/monza_sco.ko p"; fi
 	for f in kobo-startup.sh kobo-ssh.sh dhcp.sh storytime-sync.sh hostnet.sh transcribe.sh; do echo "device/$f $f p"; done
+	[ -f "device/whitenoise/wnkit.sh" ] && echo "device/whitenoise/wnkit.sh whitenoise/wnkit.sh p"
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f icons/${f##*/} p" ;; esac; done
 	for f in device/fonts/*; do echo "$f fonts/${f##*/} p"; done
 	for f in device/dict/en.txt device/dict/LICENSE.txt; do echo "$f dict/${f##*/} p"; done
