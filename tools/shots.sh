@@ -175,8 +175,8 @@ mkdir -p "$W/dir/bin"   # (no helpers: cyberslate-tts, -play, -bitchat aren't bu
 mkdir -p "$W/secrets/grants" && echo books=1 > "$W/secrets/grants/blankslate"   # (Blank Slate's grant: a chat about the seed's book)
 
 # a battery (status.c's slot reads sysfs): 72 %, not charging
-mkdir -p "$W/batt" && echo 72 > "$W/batt/capacity" && echo Discharging > "$W/batt/status"
-export CYBERSLATE_BATT="$W/batt"
+mkdir -p "$W/batt" "$W/run" && echo 72 > "$W/batt/capacity" && echo Discharging > "$W/batt/status"
+export CYBERSLATE_BATT="$W/batt" CYBERSLATE_RUN_DIR="$W/run"
 export PATH="$W/bin:$PATH" CYBERSLATE_DIR="$W/dir" CYBERSLATE_HOME="$H" \
 	CYBERSLATE_BOOKS="$H/media/books" AUDIOBOOKS_DIR="$H/media/audiobooks" PODCASTS_DIR="$H/media/podcasts" \
 	WNKIT_RUN="$H/wnkit" WNKIT_SH="$W/bin/wnkit.sh" WNKIT_HOLD="$W/wnkit.hold" WNKIT_DATA="$H/wnkit-data" \

@@ -25,6 +25,7 @@
 #include "reader/reader.h"
 #include "json.h"
 #include "call.h"
+#include "media_session.h"
 #include "cyberslate.h"
 #include "shell.h"
 #include "editor.h"
@@ -32,34 +33,6 @@
 #include "vault.h"
 
 const char *const prog_dir = "/opt/cyberslate", *const prog_exe = "cyberslate";
-static int last_state(char *t, size_t tn, char *s, size_t sn);   /* (the last played: below) */
-static void last_toggle(void), last_open(void), headphones(int b);
-/* (cyberslate.h) before a Voice mode call or voice memo recording/playback: every player of ours stops and ends its
- * helper process. A paused player keeps its audio stream open, an open stream keeps A2DP active, and a headset sends
- * nothing on SCO while A2DP is active */
-static int last_playing(void);
-static int quiet_was;   /* audio_quiet found the last played playing: audio_back plays it on */
-void audio_quiet(const char *who) {
-	quiet_was |= last_playing();   /* (kept from a quiet before this one: a call begun as a recording closes) */
-	logm("%s: every player lets go of the audio", who);
-	audiobooks_release();   /* (Audiobooks and Podcasts) */
-	reader_release();       /* (Read Along's Listen) */
-	speak_close();          /* (the Agent's read-aloud) */
-	pinknoise_release();
-	pyapp_sound_quiet();    /* (a Python app's: Journal playing a voice memo, Music) */
-}
-/* (apps.h) a media player starts or resumes playback: every other player (C and Python) lets go so two
- * players never mix over each other or fight for AVRCP headphone buttons, and quiet_was is cleared (an explicit
- * player switch must not make a later call/recording's audio_back resume an older player). */
-void audio_claim(const char *who, unsigned keep) {
-	quiet_was = 0;
-	logm("%s: claiming the audio", who);
-	if (!(keep & AUDIO_ABOOK)) audiobooks_release();
-	if (!(keep & AUDIO_READER)) reader_release();
-	if (!(keep & AUDIO_SPEAK)) speak_close();
-	if (!(keep & AUDIO_PINKNOISE)) pinknoise_release();
-	if (!(keep & AUDIO_PYAPP)) pyapp_sound_quiet();
-}
 
 static void headset_told(const char *what, int value) { (void)what; headset_event(value); }
 static void voice_press(void) {
@@ -67,20 +40,11 @@ static void voice_press(void) {
 	if (call_busy()) call_end();
 	else journal_voice_press();
 }
-/* (prog_sleeping, at `power 1`) Lock Cashu vault, pause powermenu/awake, and grab screen for "None" sleep mode. */
-static void sleeping_grab(void) {
-	vault_on_sleep();   /* (lock Cashu vault and close any .secure screens before sleep or screensaver grab) */
-	power_sleeping();   /* (powermenu.c: the button's presses are powerd's till the wake) */
-	awake_sleeping();   /* (awake.c: the wake's reason is looked for from here) */
-	if (strcmp(screensaver_mode(), "none")) return;
-	if (lock_showing()) {
-		close(open(run_path("sleep-under.keep"), O_WRONLY | O_CREAT | O_TRUNC, 0600));
-		logm("sleep: none: the lock is up: the last sleep's frame stays");
-		return;
-	}
-	double t = now_ms();
-	int r = sleep_grab(run_path("sleep-under.app"));
-	logm("sleep: none: the screen grabbed%s (%.0f ms)", r ? " … failed" : "", now_ms() - t);
+/* (prog_sleeping, at `power 1`) Lock Cashu vault and pause powermenu/awake. */
+static void on_sleeping(void) {
+	vault_on_sleep();
+	power_sleeping();
+	awake_sleeping();
 }
 /* the control center's second row: To-do, Today (over whatever is in front; a swipe up closes it), and Dream catcher.
  * Calendar is a Python app (pyapps/calendar): To-do is its first tab and Today is both its sleep face and a page of
@@ -173,17 +137,18 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	status_row2_share[0] = status_row2_share[1] = 1, status_row2_share[2] = 2;   /* (Today, To-do small; Dream catcher wide) */
 	ui_blur = blur_backdrop;   /* (popups with .blur: the screen behind them blurred; Bitchit: none, its PW4 ghosts) */
 	ssh_share_open = ssh_share_push;   /* (SSH › Add a computer: a key for a laptop, sshshare.c; never on Bitchit) */
-	status_play = (StatusPlay){last_state, last_toggle, last_open};   /* (the control center's play row) */
+	status_play = (StatusPlay){media_last_state, media_last_toggle, media_last_open};   /* (the control center's play row) */
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
 	status_bt_linked = headset_linked;   /* (… and "connected" when the headset is there for calls alone) */
 	prog_told = headset_told;
 	headset_voice = voice_press, headset_changed = headset_ui_changed;
-	prog_headphones = headphones;
+	prog_headphones = media_avrcp;
 	status_sync = &srow_status_sync;   /* (its Sync row: statusrow.c) */
 	screensaver_cols = 3;   /* (its cards 3 across; Updates while asleep lives in Sync) */
-	prog_sleeping = sleeping_grab;
+	prog_sleeping = on_sleeping;
 	prog_woke = woke;   /* (the power button: held again, the wake's press no tap: powermenu.c; what woke it: awake.c) */
 	logs_keep = 1;   /* (the logs kept for good, by month: sys.c) */
+	media_init();    /* (media_session.c: unified exclusive playback, AVRCP, and Now Playing) */
 	awake_init();    /* (who keeps the Kindle awake, seen and logged: awake.c; battery.tsv's four columns) */
 	radio_init();    /* (Boondocking, No emissions: radio.c answers every radio-on's question) */
 	sleep_ssh_on_wake_file = 0;   /* (a wake starts SSH only if it was on at the sleep, or Stay on) */
@@ -237,105 +202,6 @@ void journal_quick_note_image(const char *path) {   /* (cyberslate.h) a quick no
 	char at[80];
 	snprintf(at, sizeof(at), "quick:%s", b ? b + 1 : path);
 	pyapp_push_at(pyapp_screen("journal"), at);
-}
-/* Last played (player_ui.h's lastplay, updated when Podcasts, Audiobooks, or Read Along Listen starts).
- * The control center's play row (status_play) and the headphones' Play button (prog_headphones, or the watcher's
- * `launch.sh resume` when no app of ours is up) resume it: if already loaded in its player it plays in place, otherwise
- * the front app closes and its app opens at the saved position. Never opens over the lock screen or while asleep. */
-static PlayerLast last;
-static const char *app_label(const char *a) {
-	return !strcmp(a, "podcasts") ? "Podcasts" : !strcmp(a, "audiobooks") ? "Audiobooks" : !strcmp(a, "reader") ? "Read Along" : a;
-}
-static int last_audio(void) { return strcmp(last.app, "reader") != 0; }
-static int last_live(void) {   /* 1: it's in its player now */
-	if (last_audio()) {
-		const AbBook *b = ab_now();
-		return b && !strcmp(b->id, last.id);
-	}
-	const char *s = reader_open_sha();
-	return s && !strcmp(s, last.id);
-}
-static int last_playing(void) {   /* the last played is in its player, playing */
-	if (!player_last(&last) || !last_live()) return 0;
-	return (last_audio() ? ab_state() : reader_listen_state()) == 1;
-}
-/* (cyberslate.h) after a call or recording ends: resume whatever audio_quiet stopped, in its player in place (no screen
- * changes); does nothing if nothing was playing when audio_quiet ran */
-void audio_back(const char *who) {
-	if (!quiet_was) return;
-	/* (another mic consumer is still active — e.g. a recorder's `done` arrives after a call has already started;
-	 * wait until that consumer ends to resume) */
-	if (call_busy() || (pyapp_sound_busy() & 1) || dictate_state() == 1) return;
-	quiet_was = 0;
-	if (!player_last(&last) || !last_live()) { logm("%s: what was playing isn't in its player any more: not played on", who); return; }
-	logm("%s: what was playing plays on (%s)", who, last.title);
-	if (last_audio()) { if (ab_state() != 1) ab_toggle_play(); }
-	else if (reader_listen_state() != 1) reader_listen_toggle();
-}
-static int last_state(char *t, size_t tn, char *s, size_t sn) {   /* (status_play.state) */
-	if (!player_last(&last)) return 0;
-	snprintf(t, tn, "%s", last.title[0] ? last.title : app_label(last.app));
-	snprintf(s, sn, "%s%s%s", app_label(last.app), last.sub[0] ? " \xc2\xb7 " : "", last.sub);
-	return last_live() && (last_audio() ? ab_state() : reader_listen_state()) == 1 ? 1 : 2;
-}
-static void resume_last(int play, const char *why) {
-	if (lock_showing()) { logm("the last played (%s): the lock is up: nothing", why); return; }
-	if (!player_last(&last)) { logm("the last played (%s): nothing played yet", why); return; }
-	while (top() && top()->overlay) pop();   /* (the control center, a card) */
-	logm("the last played (%s): %s %s (%s)%s", why, last.app, last.id, last.title, play ? ", playing" : "");
-	if (last_live()) {   /* (in its player: on there) */
-		if (last_audio()) {
-			if (play && ab_state() != 1) ab_toggle_play();
-			int at = stack_has(&audiobook_screen);   /* (if the player is already on the stack, pop down to it
-				instead of pushing a duplicate) */
-			if (at) while (depth() > at) pop();
-			else push(&audiobook_screen);
-		} else if (play && reader_listen_state() != 1) reader_listen_toggle();
-		redraw(RD_FAST);
-		return;
-	}
-	cyberslate_close_app();   /* (one app at a time: two of the player's hosts at once would share its one player) */
-	const char *e = NULL;
-	cyberslate_open(last_audio() ? last.app : "reader");
-	if (!last_audio()) e = reader_resume_last(last.id, last.sub, last.cover, play) ? NULL : "the book isn't in Read Along any more";
-	else e = !strcmp(last.app, "podcasts") ? podcasts_resume(last.id, play) : audiobooks_resume(last.id, play);
-	if (e) logm("the last played: %s", e), pop();
-}
-static void last_toggle(void) {   /* (status_play.toggle: in its player, ⏯ there; else opened, playing) */
-	if (player_last(&last) && last_live()) {
-		if (last_audio()) ab_toggle_play();
-		else reader_listen_toggle();
-		return;
-	}
-	resume_last(1, "the control center's play");
-}
-static void last_open(void) { resume_last(0, "the control center"); }
-static void headphones(int b) {   /* (prog_headphones: AVRCP 0 Play, 1 Pause, 2 Stop, 3 Next, 4 Prev) */
-	if (b < 0 || b > 4) return;
-	/* during dictation, a Voice mode call, or a voice memo, a short press may arrive as AVRCP Play or Pause
-	 * (or AT+CHUP translated to Play); use it to stop/toggle capture instead of resuming or controlling media */
-	if (b == 0 || b == 1) {
-		if (dictate_state() == 1) { logm("the headphones' Play/Pause: dictating: done"); dictate_tap(); return; }
-		if (call_busy() && (pyapp_headset_press(CHAT_APP) || pyapp_headset_press("assistant"))) return;   /* (a session's call: Play/Pause is Talk, then Send) */
-		if (call_busy()) { logm("the headphones' Play/Pause: in a call: it ends"); call_end(); return; }
-		if (pyapp_sound_busy() & 1) {
-			const char *mic = pyapp_mic_owner();
-			if (mic && !strcmp(mic, "journal")) { logm("the headphones' Play/Pause: a recording: it stops"); journal_voice_press(); }
-			else { logm("the headphones' Play/Pause: %s recording: it stops", mic ? mic : "app"); pyapp_record_stop_active(); }
-			return;
-		}
-	}
-	/* Under cyberslate-btd, route AVRCP media buttons centrally to the active player (audio helpers do not subscribe
-	 * to btd.sock). Under legacy Amazon Bluetooth, each helper runs receive-broadcast itself, so yield when running. */
-	if (btd_active()) {
-		if (ab_media_button(b) || reader_media_button(b) || pinknoise_media_button(b) || pyapp_play_media_button(b)) return;
-	} else if (ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons() || pyapp_play_hears_buttons()) {
-		return;
-	}
-	if ((b == 0 || b == 1) && pyapp_speak_button(b)) return;   /* (an app reading aloud, or paused by this button: Play/Pause toggles it) */
-	if (b != 0) return;   /* (idle Pause/Stop/Next/Prev never launch or resume last played media) */
-	if (!cyberslate_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
-	resume_last(1, "the headphones' Play");
 }
 /* the header: ✕ where Back leaves the app (a first screen, Calendar's To-do tab, and Journal), ‹
  * elsewhere; the Wi-Fi icon only on the apps' main screens */
@@ -430,7 +296,7 @@ static const char *app_alias(const char *app) {
 	return app;
 }
 void cyberslate_open(const char *app) {
-	if (!strcmp(app, "resume")) { resume_last(1, "resume"); return; }   /* (the watcher's, at the headphones' Play) */
+	if (!strcmp(app, "resume")) { media_resume_last(1, "resume"); return; }   /* (the watcher's, at the headphones' Play) */
 	app = app_alias(app);
 	if (!strcmp(app, "messages")) {   /* the chosen protocol; none yet: the cards, with nothing started */
 		if (!*messages_proto()) { logm("apps: open messages (choose a protocol)"); push(&messages_pick_screen); return; }
@@ -577,7 +443,7 @@ void prog_start_push(const Start *st) {
 	const char *rp = getenv("CYBERSLATE_RESUME_PLAY");
 	if (rp && *rp == '1') {
 		unsetenv("CYBERSLATE_RESUME_PLAY");   /* (not for our children) */
-		resume_last(1, "a deploy");
+		media_resume_last(1, "a deploy");
 	}
 	if (st->light) status_open_soon();
 	if (st->util) push(st->util == 2 ? &experiments_screen : &settings_screen);

@@ -11,6 +11,7 @@
 extern pid_t shell_main_pid;
 
 int shell_power_state(char *st, size_t n);
+int shell_render_sleepscreen(const char *why);
 void power_state_tick(void);
 
 void watchers_start_all(int live_hw, int live_bus);

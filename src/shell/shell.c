@@ -103,6 +103,70 @@ int sleep_state_ok(void) {
 
 int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 
+/* In-shell single-owner sleep screen render: draws directly into the live framebuffer without disturbing the
+ * active Screen stack, flushes a crisp GC16 frame to the panel, saves run_path("last-sleep.png") for the wake
+ * lock blur, and restores the backing canvas so the active app underneath stays intact. */
+int shell_render_sleepscreen(const char *why) {
+	if (!fb || W < 1 || H < 1) return -1;
+	double t0 = now_ms();
+	const char *mode = screensaver_mode();
+	if (!strcmp(mode, "none")) {
+		if (lock_showing() && exists(run_path("last-sleep.png"))) {
+			logm("sleepscreen: none: lock showing (%s): keeping last sleep frame", why ? why : "sleep");
+			return 0;
+		}
+		if (sleep_grab_fb(SLEEP_UNDER, fb, W, H, stride, fb_rotate) != 0)
+			logm("sleepscreen: none: fb grab failed (%s)", why ? why : "sleep");
+	}
+	Screen *s = prog_sleep_screen(&mode);
+	if (!s) return -1;
+
+	size_t fsz = (size_t)stride * (size_t)H;
+	size_t npix = (size_t)W * (size_t)H;
+	unsigned char *was_fb = malloc(fsz);
+	if (was_fb) memcpy(was_fb, fb, fsz);
+	int was_rgb_on = fb_rgb_on;
+	unsigned char *was_rgb = NULL, *was_tag = NULL, *was_luma = NULL;
+	if (was_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma) {
+		was_rgb = malloc(npix * 3u);
+		was_tag = malloc(npix);
+		was_luma = malloc(npix);
+		if (was_rgb && was_tag && was_luma) {
+			memcpy(was_rgb, fb_rgb, npix * 3u);
+			memcpy(was_tag, fb_rgb_tag, npix);
+			memcpy(was_luma, fb_rgb_luma, npix);
+		} else {
+			free(was_rgb), free(was_tag), free(was_luma);
+			was_rgb = was_tag = was_luma = NULL;
+		}
+	}
+
+	int was_hold = rb_hold_refresh;
+	rb_hold_refresh = 0;
+	sleep_form = 1;
+	if (s->enter) s->enter();
+	if (s->draw) s->draw();
+	update_all(WF_GC16, 1);
+	sleepscreen_save(fb, W, H, stride);
+	if (s->leave) s->leave();
+	sleep_form = 0;
+	rb_hold_refresh = was_hold;
+
+	if (was_fb) { memcpy(fb, was_fb, fsz); free(was_fb); }
+	if (was_rgb && was_tag && was_luma && fb_rgb && fb_rgb_tag && fb_rgb_luma) {
+		memcpy(fb_rgb, was_rgb, npix * 3u);
+		memcpy(fb_rgb_tag, was_tag, npix);
+		memcpy(fb_rgb_luma, was_luma, npix);
+		fb_rgb_on = was_rgb_on;
+	} else if (fb_rgb_tag) {
+		memset(fb_rgb_tag, 0, npix);
+		fb_rgb_on = 0;
+	}
+	free(was_rgb), free(was_tag), free(was_luma);
+	logm("sleepscreen: %s drawn (%s, %.0f ms)", mode, why ? why : "sleep", now_ms() - t0);
+	return 0;
+}
+
 static int sleepscreen_render(int argc, char **argv) {
 	int force = 0;
 	const char *mode = NULL, *png = NULL;

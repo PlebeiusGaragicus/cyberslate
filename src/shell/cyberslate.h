@@ -194,6 +194,10 @@ void srow_sync_charger(void);   /* a sync of everything now, not the user's (sta
 void awake_tick(void);       /* (prog_tick, once a second) */
 void awake_sleeping(void);   /* (prog_sleeping, `power 1`) */
 void awake_woke(void);       /* (prog_woke, `power 0`) */
+void awake_lease_acquire(const char *name, const char *why, double ttl_ms); /* explicit scoped wake lease */
+void awake_lease_release(const char *name);
+int awake_lease_held(const char *name);
+int awake_lease_count(void);
 const char *awake_ssh_pidfile(void);   /* sshd's pid file (/var/run/kssh.pid; CYBERSLATE_SSH_PID in tests) */
 /* the sleep screens' cards in the power menu (powermenu.c): in that box, NCOLS across; a card's hot chooses it (1) */
 void screensaver_cards_open(double x, double y, double w, double h, int ncols);
@@ -438,25 +442,26 @@ int cover_on(void);
 void cover_set(int on);
 void cover_apply(const char *why);   /* the sensor as the choice says (the watcher's start, the choice) */
 void cover_woke(int src);            /* power 0: SRC, powerd's outOfScreenSaver number (6: the cover) */
-/* sleepscreen.c: the sleep screen's daemon, a child of the gesture watcher */
-void sleepd_start(const char *self);
-extern const char *sleep_wake_modes;   /* the sleep screens a wake updates, by id ("today"; Bitchit: "blockclock mempool") */
+/* sleepscreen.c: sleep frame capture/saving, RTC wake schedule, SSH wake resume, and sleep-wake Wi-Fi helpers */
+extern const char *sleep_wake_modes;   /* the sleep screens a wake updates, by id ("today") */
 extern int (*sleep_has_data)(const char *mode);     /* MODE has cached data (0: fetch before draw) */
 extern int (*sleep_mode_syncs)(const char *mode);   /* MODE wakes to sync even if not in sleep_wake_modes */
 extern int (*screensaver_faces)(const char **ids, const char **names, int max);   /* Python apps' sleep faces */
-extern int (*sleep_ssh_may_start)(void);   /* the program's: SSH may come back at a wake (NULL: always; the CyberSlate:
+extern int (*sleep_ssh_may_start)(void);   /* the program's: SSH may come back at a wake (NULL: always; CyberSlate:
 					    * not while the user holds Wi-Fi off, wifi_need.c) */
 extern void (*screensaver_chosen)(const char *id);   /* app_screensaver.c: the program's, as a sleep screen is chosen */
-int sleep_wifi_up(int *was, char *seen, size_t n);   /* a sleep wake's Wi-Fi: on, connected (1), or not within 100 s */
+int sleep_wifi_up(int *was, char *seen, size_t n);   /* a sleep wake's Wi-Fi: on, connected (1), or not within 45 s */
 void sleep_wifi_done(int was);                       /* off again if it was off */
-int sleepscreen_save(const unsigned char *px, int w, int h, int stride);   /* the frame → Amazon's custom sleep images */
-void sleepscreen_unsave(void);   /* those gone again (only if they're ours) */
-/* the screen at the sleep, for "None": /dev/fb0 as it was, "RSU1" + w, h, stride, rotate (int32)
- * + h rows; in RAM, gone at the wake. SLEEP_UNDER is the one drawn; .app (the app's, before its lock lands in the fb)
- * and .watch (the daemon's) are the two grabs it is chosen from */
+int sleepscreen_save(const unsigned char *px, int w, int h, int stride);   /* save frame → run_path("last-sleep.png") */
+void sleepscreen_unsave(void);
+int sleep_mode_wakes(const char *mode);   /* 1: MODE has scheduled RTC wakes enabled (and Wi-Fi not held off by mode) */
+int sleep_next_wake_s(void);              /* seconds to next scheduled RTC wake slot (0: none) */
+void sleep_ssh_resume_on_wake(void);      /* restart SSH on wake if Stay on or kssh.resume is present */
+/* the screen at the sleep, for "None": "RSU1" + w, h, stride, rotate (int32) + h rows in RAM */
 #define SLEEP_UNDER run_path("sleep-under")
 #define LOCK_SHOWN run_path("lock-shown")   /* the app's pid while its lock shows after a wake (lockscreen.c) */
 int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
+int sleep_grab_fb(const char *path, const unsigned char *px, int w, int h, int stride, int rot);
 const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; CYBERSLATE_SLEEP_UNDER: tests) */
 
 /* app_bluetooth.c: Bluetooth: on/off, the connection, paired devices (Connect/Disconnect), through acsbtfd;

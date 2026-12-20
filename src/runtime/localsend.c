@@ -347,12 +347,14 @@ static void ls_enter(void) {
 	}
 	spool_clean();
 	wifi_need_on("localsend", 1, 0);
+	awake_lease_acquire("localsend", "LocalSend receiving", QUIET_MS);
 	if (wifi_online()) sv_start();
 	else L.state = W_WIFI;
 }
 static void ls_leave(void) {
 	helper_stop(&L.sv);
 	wifi_need_off("localsend");
+	awake_lease_release("localsend");
 	if (L.n) snprintf(L.why, sizeof(L.why), "done");
 	logm("localsend: closed (%s, %d things)", L.why, L.n);
 	if (L.done) L.done(L.it, L.n, L.why, L.ctx);
@@ -379,7 +381,7 @@ static void ls_tick(void) {
 	}
 	if (L.receiving || L.asking) L.quiet_from = t;
 	if (t - L.quiet_from > QUIET_MS) { ls_close("timeout"); return; }
-	keep_awake();   /* (asleep, Wi-Fi goes: awake while the card is up, QUIET_MS at most with nothing coming) */
+	awake_lease_acquire("localsend", "LocalSend receiving", QUIET_MS);
 	if (L.receiving && t - L.drawn_at > 2500) show();
 }
 static Rect ls_area(void) { return drect(LC_X - 4, LC_Y - 4, LC_W + 12, LC_H + 14); }

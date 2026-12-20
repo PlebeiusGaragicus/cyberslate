@@ -64,6 +64,10 @@ static void powerd_line(const char *l) {
 		on_power("power", 2);
 	} else if (!strncmp(l, "event sleep_prepare", 19)) {
 		on_power("sleep_prepare", 1);
+	} else if (!strncmp(l, "event rtc_wake", 14)) {
+		on_power("rtc_wake", 1);
+	} else if (!strncmp(l, "event charger_wake", 18)) {
+		on_power("charger_wake", 1);
 	} else if (!strncmp(l, "event sleep", 11)) {
 		on_power("power", 1);
 	} else if (!strncmp(l, "event wake", 10)) {

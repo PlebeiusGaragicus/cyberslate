@@ -1,16 +1,22 @@
 /*
- * power_state.c — sleep/wake lifecycle, radio suspension across sleep, and power/radio/headset dispatch.
+ * power_state.c — sleep/wake lifecycle, in-shell screensaver & RTC wake sync, radio suspension across sleep,
+ * and power/radio/headset dispatch.
  */
+#include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "player_ui.h"
 #include "shell_int.h"
 
 static int slept;
 static int pending_rot = -1;
+static int prep_rendered;
+static int sync_running;
 
 static void hold_release(const char *why) {
 	if (!rb_hold_refresh) return;
@@ -55,6 +61,33 @@ static void radio_tick(void) {
 	if (radio_off_at && now_ms() >= radio_off_at) radios_off("100 s asleep");
 }
 
+static void on_sleep_sync_done(int st, const char *out, void *ctx) {
+	(void)out;
+	int is_rtc = (int)(intptr_t)ctx;
+	sync_running = 0;
+	logm("sleep: %s sync finished (rc=%d, %s)", is_rtc ? "rtc_wake" : "charger_wake", st,
+	     cyberslate_awake() ? "awake now" : "still asleep");
+	if (!cyberslate_awake() && is_rtc && !getenv("CYBERSLATE_NO_SLEEPSCREEN"))
+		shell_render_sleepscreen("rtc_wake");
+	if (powerd_active()) powerd_cmd("unhold sleep-sync", NULL, 0);
+}
+
+static void start_sleep_sync(int is_rtc) {
+	const char *what = is_rtc ? "rtc_wake" : "charger_wake";
+	if (cyberslate_awake() || sync_running) return;
+	if (wifi_mode_held()) {
+		logm("sleep: %s: skipped (%s holds Wi-Fi off)", what, wifi_mode_held());
+		return;
+	}
+	if (powerd_active()) powerd_cmd("hold sleep-sync", NULL, 0);
+	char q[600], cmd[700];
+	sh_quote(q, sizeof(q), self_exe);
+	snprintf(cmd, sizeof(cmd), "%s sleep-sync >/dev/null 2>&1", q);
+	sync_running = 1;
+	logm("sleep: %s: running background sleep-sync", what);
+	spawn(cmd, on_sleep_sync_done, (void *)(intptr_t)is_rtc);
+}
+
 void on_power(const char *what, int value) {
 	if (!strcmp(what, "rot")) {
 		if (value == 1 || value == 3) {
@@ -86,17 +119,35 @@ void on_power(const char *what, int value) {
 		return;
 	}
 	if (!strcmp(what, "sleep_prepare")) {
+		/* Lock Cashu vault & close any .secure screen BEFORE screensaver grab/render so secrets never appear. */
+		Screen *before = top();
+		prog_closing();
+		if (top() != before) ui_draw_now();
+		if (!getenv("CYBERSLATE_NO_SLEEPSCREEN")) shell_render_sleepscreen("sleep_prepare");
+		rb_hold_refresh = 1, rb_held = 0;
+		prep_rendered = 1;
 		if (powerd_active()) powerd_cmd("sleep_ready", NULL, 0);
+		return;
+	}
+	if (!strcmp(what, "rtc_wake")) {
+		start_sleep_sync(1);
+		return;
+	}
+	if (!strcmp(what, "charger_wake")) {
+		start_sleep_sync(0);
 		return;
 	}
 	if (!strcmp(what, "power")) {
 		if (value == 1) {
 			slept = 1;
+			rb_hold_refresh = 1, rb_held = 0;
+			int afd = open(run_path("asleep"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+			if (afd >= 0) close(afd);
 			wifi_sleeping();
 			light_sleeping();
 			if (prog_sleeping) prog_sleeping();
 			lock_arm();
-			rb_hold_refresh = 1, rb_held = 0;
+			prep_rendered = 0;
 			radio_wifi = -1, radio_bt = -1;
 			if (netd_active() && netd_status(&radio_wifi, NULL, 0, NULL, NULL, 0, NULL, 0) != 0) radio_wifi = -1;
 			if (btd_active() && btd_status(NULL, &radio_bt, NULL, NULL, 0, NULL) != 0) radio_bt = -1;
@@ -107,7 +158,19 @@ void on_power(const char *what, int value) {
 			     radio_bt > 0 ? "off in 100 s if still asleep" : "was off");
 		} else if (value == 2) {
 			radios_off("the suspend's countdown");
+			int wake_s = sleep_next_wake_s();
+			if (wake_s > 0 && powerd_active()) {
+				char cmd[64];
+				snprintf(cmd, sizeof(cmd), "rtc +%d", wake_s);
+				if (powerd_cmd(cmd, NULL, 0) == 0)
+					logm("sleep: wake in %d s (cyberslate-powerd rtc)", wake_s);
+				else
+					logm("sleep: rtc +%d refused (cyberslate-powerd)", wake_s);
+			}
 		} else {
+			unlink(run_path("asleep"));
+			prep_rendered = 0;
+			if (sync_running && powerd_active()) powerd_cmd("unhold sleep-sync", NULL, 0);
 			radio_off_at = 0;
 			hold_release("power 0");
 			light_woke();
@@ -122,6 +185,7 @@ void on_power(const char *what, int value) {
 			if (wifi_back && netd_active()) netd_cmd("on", NULL, 0);
 			if (bt_back && btd_active()) btd_cmd("on", NULL, 0);
 			wifi_woke();
+			sleep_ssh_resume_on_wake();
 			logm("power 0: awake; %s",
 			     wifi_back ? (bt_back ? "Wi-Fi and Bluetooth back on" : "Wi-Fi back on")
 				       : bt_back ? "Bluetooth back on"

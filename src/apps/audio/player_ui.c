@@ -164,12 +164,7 @@ void player_speed(double sx, double ry, int rate, int hot_slower, int hot_faster
 
 /* ---- the light -------------------------------------------------------------------------------------------------------- */
 int player_light_get(void) {
-	if (powerd_active()) {
-		char b[64];
-		int lv = -1, mx = 24;
-		if (powerd_cmd("light get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) >= 1) return lv;
-		return -1;
-	}
+	light_read();
 	return light_level();
 }
 void player_light_set(int v) {

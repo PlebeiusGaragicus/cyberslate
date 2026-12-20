@@ -11,19 +11,13 @@
  *   - pin (when lock_pin is set): 4–8 digits on a keypad then OK, stored as salted SHA-256 in "unlock-pin". Setting
  *     either a PIN or a pattern deletes the other.
  *
- * In Apps mode, going to sleep (power 1) pushes lock_screen on top while xfbink.c holds refreshes, so wake (power 0)
- * shows the lock immediately and starts LOCK_IDLE_MS (10 s) before sleeping again via player_sleep_kindle. Behind the
- * lock sits a blurred copy of the last sleep frame from custom_screensavers/bg_ssNN.png, or
- * the time and date when none is available (Book cover mode). After FAILS_MAX wrong patterns/PINs, input locks out for
- * LOCKOUT_MS. Disabling or changing a pattern/PIN requires entering it first, and disabling deletes the stored hash
- * (any leftover hash while disabled is deleted when Unlock opens) so a forgotten secret can never lock the device later.
- * Recovery if forgotten: delete the hash file over SSH to fall back to Slide. A wake that relaunches our app
- * (startup_wake) starts locked via CYBERSLATE_LOCK=1; cold power-on is not locked.
- *
- * Visibility after wake: winmgr pushes two full-screen updates ~1–1.5 s after outOfScreenSaver that can overwrite our
- * initial frame. If untouched for REASSERT_MS after wake, lock_screen redraws with full GC16; any touch off the knob
- * also redraws (at most every FLASH_GAP_MS) and resets the 10 s timer. While X reports our window obscured (x_obscured,
- * e.g. a system dialog or another window on top), lock_screen never redraws over it and pauses the 10 s sleep timer.
+ * Going to sleep (power 1) pushes lock_screen on top while xfbink.c holds refreshes, so wake (power 0) shows the lock
+ * immediately and starts LOCK_IDLE_MS (10 s) before sleeping again via player_sleep_kindle. Behind the lock sits a
+ * blurred copy of the last sleep frame saved by shell_render_sleepscreen() at run_path("last-sleep.png"), or the time
+ * and date when none is available. After FAILS_MAX wrong patterns/PINs, input locks out for LOCKOUT_MS. Disabling or
+ * changing a pattern/PIN requires entering it first, and disabling deletes the stored hash (any leftover hash while
+ * disabled is deleted when Unlock opens) so a forgotten secret can never lock the device later. Recovery if forgotten:
+ * delete the hash file over SSH to fall back to Slide.
  */
 #include <dirent.h>
 #include <fcntl.h>
@@ -42,10 +36,8 @@
 #include "shell.h"
 
 #define LOCK_IDLE_MS 10000.0
-#define REASSERT_MS 2500.0   /* untouched this long after the wake: drawn again, GC16 */
 #define FLASH_GAP_MS 1500.0  /* a touch off the knob: drawn again, GC16, at most this often */
 #define LOCK_FADE 70   /* (the panel's BLUR_FADE: the same wash toward white) */
-#define SS_DIR "/var/local/custom_screensavers"
 enum { L_NONE, L_SLIDE, L_PATTERN, L_PIN };
 int lock_pin;   /* (cyberslate.h) enable PIN mode (CyberSlate: 1; Bitchit: 0, three modes only) */
 
@@ -280,6 +272,7 @@ static char msg[80];
 static int sleep_frame(char *p, size_t n) {   /* our last sleep frame's file (CYBERSLATE_SLEEP_FRAME in previews) */
 	const char *e = getenv("CYBERSLATE_SLEEP_FRAME");
 	if (e) { snprintf(p, n, "%s", e); return exists(p); }
+	if (getenv("CYBERSLATE_PREVIEW")) return 0;
 	snprintf(p, n, "%s", run_path("last-sleep.png"));
 	return exists(p);
 }

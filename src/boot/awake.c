@@ -77,14 +77,12 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "abook.h"
 #include "apps.h"
 #include "cfg.h"
 #include "player_ui.h"
-#include "call.h"
+#include "media_session.h"
 #include "cyberslate.h"
 #include "shell.h"
-#include "speak.h"
 
 #define PUB env_or("CYBERSLATE_AWAKE_FILE", run_path("awake"))
 #define PUB_MS 5000.0
@@ -93,6 +91,91 @@
 static double job_at = -1e9;   /* a job was last seen asking (keep_awake, Podcasts fetching) */
 static double job_since_ms;     /* … since (0: no job now) */
 static char job_why[80];
+
+/* ---- Explicit scoped wake leases -------------------------------------------------------------------------------- */
+#define WAKE_LEASES_MAX 16
+typedef struct {
+	int active;
+	char name[32];
+	char why[80];
+	double since_ms;
+	double expires_ms;     /* 0: held until released (subject to job_cap_ms) */
+} WakeLease;
+static WakeLease wake_leases[WAKE_LEASES_MAX];
+
+void awake_lease_acquire(const char *name, const char *why, double ttl_ms) {
+	if (!name || !*name) return;
+	double now = now_ms();
+	double exp = ttl_ms > 0 ? now + ttl_ms : 0;
+	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
+		if (wake_leases[i].active && !strcmp(wake_leases[i].name, name)) {
+			if (why && *why) snprintf(wake_leases[i].why, sizeof(wake_leases[i].why), "%s", why);
+			wake_leases[i].expires_ms = exp;
+			return;
+		}
+	}
+	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
+		if (!wake_leases[i].active) {
+			wake_leases[i].active = 1;
+			snprintf(wake_leases[i].name, sizeof(wake_leases[i].name), "%s", name);
+			snprintf(wake_leases[i].why, sizeof(wake_leases[i].why), "%s", (why && *why) ? why : name);
+			wake_leases[i].since_ms = now;
+			wake_leases[i].expires_ms = exp;
+			logm("hold: lease %s on (%s)", wake_leases[i].name, wake_leases[i].why);
+			return;
+		}
+	}
+}
+
+void awake_lease_release(const char *name) {
+	if (!name || !*name) return;
+	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
+		if (wake_leases[i].active && !strcmp(wake_leases[i].name, name)) {
+			logm("hold: lease %s off (%s)", wake_leases[i].name, wake_leases[i].why);
+			wake_leases[i].active = 0;
+			return;
+		}
+	}
+}
+
+int awake_lease_held(const char *name) {
+	if (!name || !*name) return 0;
+	double now = now_ms();
+	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
+		if (!wake_leases[i].active || strcmp(wake_leases[i].name, name) != 0) continue;
+		if (wake_leases[i].expires_ms > 0 && now >= wake_leases[i].expires_ms) continue;
+		return 1;
+	}
+	return 0;
+}
+
+int awake_lease_count(void) {
+	double now = now_ms();
+	int n = 0;
+	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
+		if (!wake_leases[i].active) continue;
+		if (wake_leases[i].expires_ms > 0 && now >= wake_leases[i].expires_ms) continue;
+		n++;
+	}
+	return n;
+}
+
+static int lease_tick_why(double now, char *out, size_t n) {
+	int found = 0;
+	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
+		if (!wake_leases[i].active) continue;
+		if (wake_leases[i].expires_ms > 0 && now >= wake_leases[i].expires_ms) {
+			logm("hold: lease %s expired (%s)", wake_leases[i].name, wake_leases[i].why);
+			wake_leases[i].active = 0;
+			continue;
+		}
+		if (!found) {
+			found = 1;
+			if (out && n) snprintf(out, n, "%s", wake_leases[i].why);
+		}
+	}
+	return found;
+}
 static double job_cap_ms(void) {   /* a job holds this long untouched at most (CYBERSLATE_JOB_CAP_S: tests) */
 	static double v = -1;
 	if (v < 0) v = atoi(env_or("CYBERSLATE_JOB_CAP_S", "1800")) * 1000.0, v = v > 0 ? v : 1800000.0;
@@ -186,16 +269,7 @@ static void hold(int h, int on, const char *why, time_t since) {
 }
 
 /* ---- what is looked at -------------------------------------------------------------------------------------------- */
-static const char *sounding(void) {   /* what plays; NULL: nothing */
-	if (ab_state() == 1) return "the player";
-	if (reader_listen_state() == 1) return "Read Along's Listen";
-	if (pinknoise_playing()) return "Pink Noise";
-	if (pyapp_sound_busy() & 1) return "a voice memo";
-	if (pyapp_sound_busy() & 2) return "an app's player";   /* (app.play: Music, a memo played back) */
-	if (call_busy()) return "a call";
-	if (speak_busy()) return "read aloud";
-	return NULL;
-}
+static const char *sounding(void) { return media_sounding(); }
 static int ssh_on, ssh_alive, ssh_counts, stay_on, plugged, batt_pct;   /* the files' answers, every FILES_EVERY ticks */
 static time_t ssh_since, stay_since, login_at;
 static int stay_expired;   /* Stay on went by itself: the SSH still running holds nothing (it is being stopped) */
@@ -381,7 +455,7 @@ static int sleep_ask(const char *who, const char *why, int automatic) {
 	asked_at = now;
 	light_sleep_coming();   /* (light.c: the sleep screens' light back up waits for the wake, no fade racing powerd's off) */
 	power_menu_close();
-	ab_sleep_prep(), reader_sleep_prep(), pinknoise_sleep_prep();   /* (their sleep screens closed, the button given back) */
+	media_sleep_prep();   /* (their sleep screens closed, the button given back) */
 	logm("%s: %s: the Kindle sleeps", who, why);
 	player_sleep_kindle();
 	return 1;
@@ -473,7 +547,10 @@ void awake_tick(void) {
 	 * own tick (they ask it each second while they play) */
 	double k = keep_awake_at(), touch = last_touch();
 	if (!start_ms) start_ms = now;
+	char lwhy[80] = "";
+	int lease_on = lease_tick_why(now, lwhy, sizeof(lwhy));
 	if (podcasts_net_busy()) job_at = now, snprintf(job_why, sizeof(job_why), "Podcasts is fetching");
+	else if (lease_on) job_at = now, snprintf(job_why, sizeof(job_why), "%s", lwhy);
 	else if (!snd && now - k < 2000 && k - ui_last_input() > 2000 && k - played_at > 2000) {
 		const char *f = cyberslate_front_now();
 		job_at = now, snprintf(job_why, sizeof(job_why), "keep_awake asked, %s in front", f && *f ? f : "apps");
@@ -483,7 +560,7 @@ void awake_tick(void) {
 	static double capped_at;
 	static int capped;
 	double job_since = job_since_ms;
-	int job = now - job_at < JOB_MS;
+	int job = lease_on || (now - job_at < JOB_MS);
 	if (!job) job_since = 0, capped = 0;
 	else if (!job_since) job_since = now;
 	if (capped && touch > capped_at) capped = 0, job_since = now;
@@ -494,7 +571,7 @@ void awake_tick(void) {
 	job_since_ms = job_since;
 	job = job && !capped;
 	int lock = lock_showing(), bt = bt_now();
-	hold(H_PLAY, snd != NULL, snd ? snd : ab_state() == 2 || reader_listen_state() == 2 ? "paused" : "stopped", 0);
+	hold(H_PLAY, snd != NULL, snd ? snd : media_any_paused() ? "paused" : "stopped", 0);
 	hold(H_JOB, job, job ? job_why : capped ? "capped" : "not asked for 30 s", 0);
 	hold(H_SSH, ssh_counts, ssh_counts || ssh_alive ? ssh_why : cyberslate_awake() ? "sshd stopped" : "sshd stopped: asleep",
 	     stay_on ? 0 : ssh_since);

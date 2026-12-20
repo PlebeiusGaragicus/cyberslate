@@ -521,6 +521,8 @@ if os.path.exists(CYBERSLATE_HOST):
         shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), home)
         os.makedirs(os.path.join(home, "logs"), exist_ok=True)
         os.makedirs(os.path.join(home, "config"), exist_ok=True)
+        run_dir = os.path.join(app_tmp, "run")
+        os.makedirs(run_dir, exist_ok=True)
         wfile(os.path.join(home, "config/startup.conf"), "start=apps\ncover=on\n")
         touch_fifo = os.path.join(app_tmp, "touch.ev")
         os.mkfifo(touch_fifo)
@@ -530,6 +532,7 @@ if os.path.exists(CYBERSLATE_HOST):
             CYBERSLATE_HOME=home,
             CYBERSLATE_DIR=drive.cs_dir(ROOT),
             CYBERSLATE_SECRETS=os.path.join(app_tmp, "sec"),
+            CYBERSLATE_RUN_DIR=run_dir,
             CYBERSLATE_STORAGE_TEST="1",
             CYBERSLATE_LOG=log,
             CYBERSLATE_SCREEN="1072x1448@300",

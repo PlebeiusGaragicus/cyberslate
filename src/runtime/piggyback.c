@@ -173,6 +173,7 @@ static void net_stop(const char *why) {   /* everything of it ends; the Kindle's
 }
 static void stopped(const char *why) {
 	snprintf(note, sizeof(note), "%s", why);
+	awake_lease_release("piggyback");
 	net_stop(why);
 	show();
 }
@@ -251,7 +252,10 @@ void piggyback_tick(void) {   /* (prog_tick: once a second, whatever is in front
 			show();
 		} else busy = 1;
 	}
-	if (busy || top() == &piggyback_screen || top() == &piggyback_ask) keep_awake();
+	if (busy || top() == &piggyback_screen || top() == &piggyback_ask)
+		awake_lease_acquire("piggyback", "Piggyback relay", 30000);
+	else
+		awake_lease_release("piggyback");
 	if (lnk == L_ASKED && top() == &piggyback_screen) push(&piggyback_ask);
 }
 

@@ -191,14 +191,20 @@ try:
     ev_p = subprocess.Popen([host, "audiobooks"], env=ev_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         check("btd socket: radio watcher subscribed to MockBtd", wait_for(lambda: len(btd.subs) > 0, 5.0))
-        own_in = f"{ev_dir}/run/input.{ev_p.pid}"
-        wait_for(lambda: os.path.exists(own_in) and "loaded " in read_f(ev_log), 6.0)
+        wait_for(lambda: "loaded " in read_f(ev_log), 6.0)
         time.sleep(0.3)
-        cs = int(time.time() * 100) + 1000
-        with open(own_in, "w") as inf:
-            px, py = round(200 * 1072 / 758), round(220 * 1072 / 758)
-            inf.write(f"{cs} down {px} {py} 0 0\n{cs + 8} up {px} {py} 0 0\n")
-            inf.flush()
+        import struct
+        def pack_ev(sec, usec, typ, code, val):
+            return struct.pack("<IIHHi", sec, usec, typ, code, val)
+        px, py = round(200 * 1072 / 758), round(220 * 1072 / 758)
+        pkt_down = (pack_ev(10, 0, 0x03, 0x2F, 0) + pack_ev(10, 0, 0x03, 0x39, 100) +
+                    pack_ev(10, 0, 0x03, 0x35, px) + pack_ev(10, 0, 0x03, 0x36, py) +
+                    pack_ev(10, 0, 0x01, 0x14A, 1) + pack_ev(10, 0, 0x00, 0x00, 0))
+        pkt_up = (pack_ev(10, 80000, 0x03, 0x2F, 0) + pack_ev(10, 80000, 0x03, 0x39, -1) +
+                  pack_ev(10, 80000, 0x01, 0x14A, 0) + pack_ev(10, 80000, 0x00, 0x00, 0))
+        os.write(tfd, pkt_down)
+        time.sleep(0.08)
+        os.write(tfd, pkt_up)
         check("btd socket: audiobook playback started", wait_for(lambda: "\ngo " in read_f(play_log), 6.0), read_f(play_log))
         btd.emit("event media 1 pause")
         check("btd socket: event media 1 pause routes through btd_dispatch_line to pause",

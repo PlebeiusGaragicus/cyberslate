@@ -788,6 +788,7 @@ static void enter_wake(const char *reason) {
 		g_state = ST_ACTIVE;
 		g_prep_deadline = 0;
 		logf("wake (%s) cancelled sleep_prepare", reason);
+		broadcast("wake %s", reason);
 		return;
 	}
 	g_state = ST_ACTIVE;
