@@ -118,7 +118,7 @@ static int look(void) {
 
 static void btd_refresh(void) {
 	char d[4096];
-	if (!btd_active() || btd_dump(d, sizeof(d)) != 0) return;
+	if (!os_bt_available() || os_bt_dump(d, sizeof(d)) != 0) return;
 	BtDev nd[MAXDEV], fd[MAXDEV];
 	int nn = 0, nf = 0, s = -1, route = 3, sco = 0, pin_code = -1;
 	BtdSlot sl[2];
@@ -255,7 +255,7 @@ static void btd_refresh(void) {
 
 void bt_tick(int every_ms) {
 	if (ndev < 0) cache_load();
-	if (!btd_active()) return;
+	if (!os_bt_available()) return;
 	int scanning = scan_at > 0 && now_ms() - scan_at < SCAN_MS + 5000;
 	if (want >= 0 || acting[0] || pairing[0] || scanning) every_ms = 500;
 	if (now_ms() - asked_at < every_ms - 100) return;
@@ -301,7 +301,7 @@ void bt_connect_last(void) {
 	const char *a = "";
 	for (int i = 0; i < ndev; i++) if (!strcmp(dev[i].name, name) || !strcmp(dev[i].addr, name)) { a = dev[i].addr; break; }
 	if (!addr_ok(a)) return;
-	if (bt_mode_held()) { logm("bluetooth: connect %s asked: %s holds Bluetooth off", name, bt_mode_held()); return; }
+	if (os_bt_mode_held()) { logm("bluetooth: connect %s asked: %s holds Bluetooth off", name, os_bt_mode_held()); return; }
 	logm("bluetooth: connect %s for Listen", name);
 	if (os_bt_available()) {
 		os_bt_set_radio(1);
@@ -310,7 +310,7 @@ void bt_connect_last(void) {
 	}
 }
 static void bt_switch(int on) {
-	if (on && bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", bt_mode_held()); return; }
+	if (on && os_bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", os_bt_mode_held()); return; }
 	logm("bluetooth: %s", on ? "on" : "off");
 	if (os_bt_available()) os_bt_set_radio(on);
 	want = on, want_at = now_ms(), asked_at = 0;
@@ -373,7 +373,7 @@ static int full_look(void) {
 	unsigned h = (unsigned)look() * 7 + (unsigned)nfound * 3 + (unsigned)scanning() + (pairing[0] ? 911u : 0u) +
 		     (unsigned)pk * 4099 +
 		     (unsigned)(headset_battery() + 2) * 19 + (unsigned)headset_battery_charging() * 53 +
-		     (unsigned)radio_mode() * 13 + (unsigned)bt_idle_on() * 29 +
+		     (unsigned)os_radio_mode() * 13 + (unsigned)bt_idle_on() * 29 +
 		     (unsigned)(ne_armed > 0 && now_ms() - ne_armed < 4000) * 61;
 	for (int i = 0; i < nfound; i++) {
 		for (const char *p = found[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
@@ -580,10 +580,10 @@ static void bt_draw(void) {
 	hline(MARGIN, DW - MARGIN, ry + 40, 1.5, LIGHT);
 	ry += 42;
 	static const double sh_row = 70.0;
-	int rm = radio_mode();
+	int rm = os_radio_mode();
 	char boon_sub[120];
 	if (rm == RADIO_BOONDOCKING) {
-		time_t t = (time_t)radio_mode_since();
+		time_t t = (time_t)os_radio_mode_since();
 		char d[40] = "";
 		if (t) strftime(d, sizeof(d), " \xc2\xb7 since %b %e", localtime(&t));
 		snprintf(boon_sub, sizeof(boon_sub), "Wi-Fi off, whatever asks%s", d);
@@ -624,19 +624,19 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->hot == HOT_BOON) {
-		radio_mode_set(radio_mode() == RADIO_BOONDOCKING ? RADIO_NORMAL : RADIO_BOONDOCKING, "Settings \xe2\x80\xba Bluetooth");
+		os_radio_mode_set(os_radio_mode() == RADIO_BOONDOCKING ? RADIO_NORMAL : RADIO_BOONDOCKING, "Settings \xe2\x80\xba Bluetooth");
 		redraw(RD_FAST);
 		return;
 	}
 	if (e->hot == HOT_NOEMIT) {
-		int is_on = radio_mode() == RADIO_NO_EMISSIONS;
+		int is_on = os_radio_mode() == RADIO_NO_EMISSIONS;
 		if (!is_on && bt_sounding() && !(ne_armed > 0 && now_ms() - ne_armed < 4000)) {
 			ne_armed = now_ms();
 			redraw(RD_FAST);
 			return;
 		}
 		ne_armed = 0;
-		radio_mode_set(is_on ? RADIO_NORMAL : RADIO_NO_EMISSIONS, "Settings \xe2\x80\xba Bluetooth");
+		os_radio_mode_set(is_on ? RADIO_NORMAL : RADIO_NO_EMISSIONS, "Settings \xe2\x80\xba Bluetooth");
 		redraw(RD_FAST);
 		return;
 	}

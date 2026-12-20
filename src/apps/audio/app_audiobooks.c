@@ -260,7 +260,7 @@ void ab_draw_now(const char *title) {
 		gray_free(&pill_cover);
 		snprintf(pill_for, sizeof(pill_for), "%s", ab_pb.id);
 		pill_mt = mt;
-		if (mt && ab_pb.cover[0]) pill_cover = image_load(ab_pb.cover, px(NOW_ART), px(NOW_ART));
+		if (mt && ab_pb.cover[0]) pill_cover = image_load_mono(ab_pb.cover, px(NOW_ART), px(NOW_ART));
 	}
 	if (pill_cover.px) {
 		double cw = pill_cover.w / U, ch = pill_cover.h / U, ix = x + 8 + (NOW_ART - cw) / 2, iy = cy - ch / 2;
@@ -465,7 +465,7 @@ static void p_draw(void) {
 		gray_free(&p_cover);
 		snprintf(p_cover_for, sizeof(p_cover_for), "%s", ab_pb.id);
 		p_cover_mt = cmt;
-		if (cmt && ab_pb.cover[0]) p_cover = image_load(ab_pb.cover, px(P_COVER), px(P_COVER));
+		if (cmt && ab_pb.cover[0]) p_cover = image_load_mono(ab_pb.cover, px(P_COVER), px(P_COVER));
 	}
 	if (!ab_host && !p_cover.px) cassette(&ab_pb, (DW - P_COVER) / 2, P_COVER_Y + P_COVER * 0.19, P_COVER, P_COVER * 0.62);   /* (no cover: its tape) */
 	else cover_or_card(&p_cover, (DW - P_COVER) / 2, P_COVER_Y, P_COVER, ab_pb.title, 15, 6);
@@ -813,7 +813,7 @@ static void dz_draw(void) {
 		gray_free(&dz_art);
 		snprintf(dz_art_for, sizeof(dz_art_for), "%s", ab_pb.id);
 		dz_art_mt = dmt;
-		if (dmt && p[0]) dz_art = image_load(p, px(s), px(s));
+		if (dmt && p[0]) dz_art = image_load_mono(p, px(s), px(s));
 	}
 	if (dz_art.px) image_draw(&dz_art, (int)lround(X((DW - dz_art.w / U) / 2)), (int)lround(Y(DZ_TOP + (s - dz_art.h / U) / 2)));
 	else if (!ab_host) cassette(&ab_pb, MARGIN, DZ_TOP + (s - (DW - 2 * MARGIN) * 0.62) / 2, DW - 2 * MARGIN, (DW - 2 * MARGIN) * 0.62);   /* (a book without a cover: its tape) */

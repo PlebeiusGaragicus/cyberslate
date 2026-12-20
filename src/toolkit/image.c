@@ -120,14 +120,14 @@ static Gray fit_decoded_rgb(const unsigned char *src, int w, int h, int maxw, in
 	return g;
 }
 
-static Gray load_fp(FILE *f, int maxw, int maxh, int shrink_only) {
+static Gray load_fp(FILE *f, int maxw, int maxh, int shrink_only, int want_color) {
 	Gray g = {0, 0, NULL, NULL};
 	int w, h, n;
 	if (!f || !clamp_box(&maxw, &maxh)) return g;
 	fseek(f, 0, SEEK_SET);
 	if (!stbi_info_from_file(f, &w, &h, &n) || w < 1 || h < 1 || (long long)w * h > 30000000LL) return g;   /* no 300 MB bitmaps */
 	fseek(f, 0, SEEK_SET);
-	if (fb_color && n >= 3) {
+	if (want_color && fb_color && n >= 3) {
 		int alpha = (n == 4);
 		unsigned char *src = stbi_load_from_file(f, &w, &h, &n, alpha ? 4 : 3);
 		if (!src) return g;
@@ -150,26 +150,27 @@ static Gray load_fp(FILE *f, int maxw, int maxh, int shrink_only) {
 	return g;
 }
 
-static Gray load(const char *path, int maxw, int maxh, int shrink_only) {
+static Gray load(const char *path, int maxw, int maxh, int shrink_only, int want_color) {
 	Gray g = {0, 0, NULL, NULL};
 	FILE *f = fopen(path, "rb");
 	if (!f) return g;
-	g = load_fp(f, maxw, maxh, shrink_only);
+	g = load_fp(f, maxw, maxh, shrink_only, want_color);
 	fclose(f);
 	return g;
 }
-Gray image_load(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 0); }
+Gray image_load(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 0, 1); }
+Gray image_load_mono(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 0, 0); }
 Gray image_load_fd(int fd, int maxw, int maxh) {
 	Gray g = {0, 0, NULL, NULL};
 	int dupfd = dup(fd);
 	if (dupfd < 0) return g;
 	FILE *f = fdopen(dupfd, "rb");
 	if (!f) { close(dupfd); return g; }
-	g = load_fp(f, maxw, maxh, 0);
+	g = load_fp(f, maxw, maxh, 0, 1);
 	fclose(f);
 	return g;
 }
-Gray image_load_shrunk(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 1); }
+Gray image_load_shrunk(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 1, 1); }
 
 /* ---- photos: EXIF orientation, a pixel budget, refitting ---------------------------------- */
 static unsigned rd16(const unsigned char *p, int le) { return le ? p[0] | p[1] << 8 : p[0] << 8 | p[1]; }
@@ -263,7 +264,7 @@ Gray image_load_photo(const char *path, int maxw, int maxh, long max_px) {
 	int w, h, n;
 	if (!stbi_info(path, &w, &h, &n) || (long long)w * h > max_px) return g;
 	int o = image_orientation(path);
-	g = o >= 5 ? load(path, maxh, maxw, 0) : load(path, maxw, maxh, 0);
+	g = o >= 5 ? load(path, maxh, maxw, 0, 1) : load(path, maxw, maxh, 0, 1);
 	return orient(g, o);
 }
 

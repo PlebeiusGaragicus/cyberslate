@@ -132,7 +132,7 @@ void icon_storytime(double cx, double cy, double s, int g) {
 }
 
 void icon_readalong(double cx, double cy, double s, int g) {   /* a shelf of books with spines worth reading */
-	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = 0;
 	g0(cx, cy, s);
 	gL(4, 88, 96, 88, 5, g);                                  /* the shelf */
 	if (col) draw_ink_begin(224, 58, 58);                     /* 1: crimson, bands top and bottom, a title plate */
@@ -222,7 +222,7 @@ void icon_bitchat(double cx, double cy, double s, int g) {
 /* Messages (White Noise and Bitchat in one tile): two speech bubbles, "What's" and "up?", both words at the same font
  * size (as large as "What's" fits), each bubble sized to its word */
 void icon_messages(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = 0;
 	g0(cx, cy, s);
 	const char *A = "What's", *B = "up?";
 	double pt = 10, wa = text_w(BOLD, pt, A) / gs_, cap = cap_h(BOLD, pt) / gs_;
@@ -346,7 +346,7 @@ static void pg_text(int f, double pt, double u, double v, int col, const char *s
 }
 /* the page: a sheet turned DEG, W x H, a corner folded, faint rules and the words in Allura on them */
 static void jpaper(double cx, double cy, double w, double h, double deg, int rules, int g, int ink) {
-	int col = fb_color && g == WHITE;
+	int col = 0;
 	pg0(cx, cy, deg);
 	double hw = w / 2, hh = h / 2, ear = w * 0.16, o = 1.6;
 	double out[] = {-hw - o, -hh - o, hw + o, -hh - o, hw + o, hh - ear, hw - ear, hh + o, -hw - o, hh + o};
@@ -380,7 +380,7 @@ static void jpaper(double cx, double cy, double w, double h, double deg, int rul
 /* a fountain pen from its nib's point (TX, TY) to its end (EX, EY), W wide: the nib (its slit, its hole), the grip,
  * the barrel, a band, the clip; outlined in INK so it reads over the page and over the tile */
 static void jpen(double tx, double ty, double ex, double ey, double w, int g, int ink) {
-	int col = fb_color && g == WHITE;
+	int col = 0;
 	double L = hypot(ex - tx, ey - ty), dx = (ex - tx) / L, dy = (ey - ty) / L, nx = -dy, ny = dx, h = w / 2, o = 1.6;
 #define PU(u, v) tx + dx * (u) + nx * (v), ty + dy * (u) + ny * (v)
 	double nib = L * 0.2, grip = L * 0.3;
@@ -487,7 +487,7 @@ static void jpen_at(double w, double h, int k, double frac, double ex, double ey
  * pen standing up from its first line (WHITE on Apps' black tile; anything else: icon_journal) */
 void icon_journal_paper(double cx, double cy, double s, int g) {
 	if (g != WHITE) { icon_journal(cx, cy, s, g); return; }
-	int ink = BLACK, col = fb_color;
+	int ink = BLACK, col = 0;
 	g0(cx, cy, s);
 	jtile_begin();
 	if (col) draw_ink_begin(240, 140, 158);   /* coral-rose brain */
@@ -564,7 +564,7 @@ void icon_news_pile(double cx, double cy, double s, int g) {
 
 /* Papers: a detailed arXiv paper with a second sheet behind it */
 void icon_papers(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = 0;
 	g0(cx, cy, s);
 	if (col) draw_ink_begin(228, 222, 210);                         /* warm ivory sheet behind */
 	double back[] = {24, 4, 90, 8, 86, 90, 20, 86};                 /* the one behind, askew */
@@ -598,7 +598,7 @@ void icon_papers(double cx, double cy, double s, int g) {
 
 /* Calendar: a desk calendar, its days (this month's, laid out from its first weekday), today ringed, its last page curling up */
 void icon_calendar_page(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = 0;
 	g0(cx, cy, s);
 	time_t now = time(NULL);
 	struct tm tm;
@@ -762,17 +762,11 @@ static int tile_picture(int k, const char *file, double cx, double cy, double s,
 	double tile = s / 0.78, side = tile;
 	char p[600];
 	struct stat st;
-	if (fb_color) {   /* optional color variant <stem>-color.png beside <stem>.png on color panels */
-		size_t fl = strlen(file);
-		if (fl > 4 && !strcmp(file + fl - 4, ".png")) {
-			snprintf(p, sizeof(p), "%s/icons/%.*s-color.png", cs_dir, (int)(fl - 4), file);
-			if (stat(p, &st) != 0) snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
-		} else snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
-	} else snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
+	snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
 	long mt = stat(p, &st) == 0 ? (long)st.st_mtime : 0;
 	if (tried_w != px(side) || tried_mt != mt) {
 		gray_free(&pic);
-		pic = image_load(p, px(side), px(side));
+		pic = image_load_mono(p, px(side), px(side));
 		tried_w = px(side), tried_mt = mt;
 	}
 	if (pic.px) {

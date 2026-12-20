@@ -106,20 +106,10 @@ int svg_icon(const char *path, double cx, double cy, double s, int g) {   /* (ui
 	struct stat st;
 	int n = px(s), k = -1, old = 0;
 	if (!path || !path[0] || n < 8 || n > 1024) return 0;
-	char col_path[720];
 	const char *use = path;
 	int want_color = 0;
 	size_t pl = strlen(path);
-	int is_col = pl > 10 && !strcmp(path + pl - 10, "-color.svg");
-	if (is_col) {
-		if (!fb_color) return 0;   /* color-only icon: fall back to monochrome ops/glyph */
-		want_color = 1;
-	} else if (fb_color) {   /* optional sibling <stem>-color.svg on color panels (monochrome untouched) */
-		if (pl > 4 && pl + 6 < sizeof(col_path) && !strcmp(path + pl - 4, ".svg")) {
-			snprintf(col_path, sizeof(col_path), "%.*s-color.svg", (int)(pl - 4), path);
-			if (access(col_path, R_OK) == 0) use = col_path, want_color = 1;
-		}
-	}
+	if (pl > 10 && !strcmp(path + pl - 10, "-color.svg")) return 0;
 	int fd = open(use, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
 	if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode)) { if (fd >= 0) close(fd); return 0; }
 	for (int i = 0; i < SVG_KEPT; i++) {

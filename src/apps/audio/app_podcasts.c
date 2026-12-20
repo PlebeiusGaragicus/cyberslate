@@ -144,7 +144,7 @@ static const Gray *thumb(const PodShow *s, double size) {
 	if (nth == 40) thumbs_free();
 	Thumb *t = &th[nth++];
 	snprintf(t->id, sizeof(t->id), "%s", s->id);
-	t->size = size, t->g = image_load(p, px(size), px(size));
+	t->size = size, t->g = image_load_mono(p, px(size), px(size));
 	return t->g.px ? &t->g : NULL;
 }
 static void glyph_pod(double cx, double cy, double s, int g) {   /* a dot sending out waves, on a stem */
@@ -248,8 +248,8 @@ static void art_start(PodShow *s) {
 	sh_quote(q4, sizeof(q4), dst), sh_quote(q5, sizeof(q5), big);
 	/* (fetched, then decoded and saved at both sizes by `pod-art`, all in the child: the rows' 360 DU one and the
 	 * sleep screen's, as wide as the panel) */
-	snprintf(cmd, sizeof(cmd), "curl -sS -f -L -m 60 -A '%s' -o %s %s 2>&1 && %s pod-art %s %s %s %d %d%s; s=$?; rm -f %s; exit $s", UA, q1,
-		 q2, q3, q1, q4, q5, px(360), px(DW), fb_color ? " color" : "", q1);
+	snprintf(cmd, sizeof(cmd), "curl -sS -f -L -m 60 -A '%s' -o %s %s 2>&1 && %s pod-art %s %s %s %d %d; s=$?; rm -f %s; exit $s", UA, q1,
+		 q2, q3, q1, q4, q5, px(360), px(DW), q1);
 	if (nart_tried < 64) snprintf(art_tried[nart_tried++], 17, "%s", s->id);
 	snprintf(art_sid, sizeof(art_sid), "%s", s->id);
 	art_busy = 1;
@@ -1616,7 +1616,7 @@ static void s_draw(void) {
 		double ry = y + k * HIT_H, tx = MARGIN + HIT_ART + 20, tw = DW - MARGIN - 90 - tx;
 		char p[1300];
 		snprintf(p, sizeof(p), "%s/t%d.jpg", s_dir, i);
-		if (!hit_th[i].px && exists(p)) hit_th[i] = image_load(p, px(HIT_ART), px(HIT_ART));
+		if (!hit_th[i].px && exists(p)) hit_th[i] = image_load_mono(p, px(HIT_ART), px(HIT_ART));
 		if (hit_th[i].px) {
 			image_draw(&hit_th[i], (int)lround(X(MARGIN)), (int)lround(Y(ry + 12)));
 			round_frame(MARGIN - 1, ry + 11, hit_th[i].w / U + 2, hit_th[i].h / U + 2, 3, 1.5, BLACK);

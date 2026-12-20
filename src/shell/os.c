@@ -1,8 +1,9 @@
 /*
  * os.c — Typed OS service boundary implementation (src/shell/os.h).
  *
- * Wraps power/light policy, wake leases, MediaSession, netd_cli, and btd_cli so application code
- * under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
+ * Wraps display orientation, power/light policy, wake leases, MediaSession, netd_cli/wifi/radio,
+ * btd_cli, and navigation so application code under src/apps/ never formats raw daemon commands
+ * or reads hardware sysfs files directly.
  */
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +12,16 @@
 #include "media_session.h"
 #include "os.h"
 #include "player_ui.h"
+
+/* ---- Display & Orientation -------------------------------------------------------------------------------------- */
+int os_display_orient(void) {
+	return (fb_rotate == OS_ORIENT_PORTRAIT_RH || fb_rotate == OS_ORIENT_PORTRAIT_LH) ? fb_rotate : OS_ORIENT_LANDSCAPE;
+}
+
+int os_display_set_orient(int orient) {
+	if (orient != OS_ORIENT_LANDSCAPE && orient != OS_ORIENT_PORTRAIT_RH && orient != OS_ORIENT_PORTRAIT_LH) return -1;
+	return ui_set_rotate(orient);
+}
 
 /* ---- Frontlight & Warmth ---------------------------------------------------------------------------------------- */
 int os_light_level(void) { return light_level(); }
@@ -35,10 +46,23 @@ void os_media_quiet(const char *who) { media_quiet(who); }
 void os_media_back(const char *who) { media_back(who); }
 void os_media_stop_all(const char *why) { media_stop_all(why); }
 int os_media_is_playing(void) { return media_is_playing(); }
+int os_media_play(void) { return media_route_button(OS_MEDIA_PLAY); }
+int os_media_pause(void) { return media_route_button(OS_MEDIA_PAUSE); }
 int os_media_route_button(int avrcp_code) { return media_route_button(avrcp_code); }
 
-/* ---- Wi-Fi Network Service -------------------------------------------------------------------------------------- */
+/* ---- Wi-Fi Network & Radio Policy ------------------------------------------------------------------------------- */
 int os_net_available(void) { return netd_active(); }
+int os_net_status(int *radio_out) {
+	if (!netd_active()) return -1;
+	return netd_status(radio_out, NULL, 0, NULL, NULL, 0, NULL, 0);
+}
+int os_net_online(void) { return wifi_online(); }
+int os_net_ip(char *out, size_t n) { return wifi_ip(out, n); }
+void os_net_auto_on(void) { wifi_auto_on(); }
+void os_net_need(const char *who, double ms, int user) { wifi_need_for(who, ms, user); }
+int os_net_held(void) { return wifi_held(); }
+const char *os_net_mode_held(void) { return wifi_mode_held(); }
+
 int os_net_on(void) { return netd_active() ? netd_cmd("on", NULL, 0) : -1; }
 int os_net_off(void) { return netd_active() ? netd_cmd("off", NULL, 0) : -1; }
 int os_net_ensure(void) { return netd_active() ? netd_cmd("ensure", NULL, 0) : -1; }
@@ -74,8 +98,13 @@ int os_net_add_file(const char *path, char *reply, size_t n) {
 
 int os_net_dump(char *out, size_t n) { return netd_active() ? netd_dump(out, n) : -1; }
 
+int os_radio_mode(void) { return radio_mode(); }
+long os_radio_mode_since(void) { return radio_mode_since(); }
+void os_radio_mode_set(int mode, const char *who) { radio_mode_set(mode, who); }
+
 /* ---- Bluetooth Service ------------------------------------------------------------------------------------------ */
 int os_bt_available(void) { return btd_active(); }
+const char *os_bt_mode_held(void) { return bt_mode_held(); }
 int os_bt_set_radio(int on) { return btd_active() ? btd_cmd(on ? "on" : "off", NULL, 0) : -1; }
 
 int os_bt_scan(int secs) {
@@ -133,3 +162,12 @@ int os_bt_pin(int slot, const char *addr_or_none) {
 }
 
 int os_bt_dump(char *out, size_t n) { return btd_active() ? btd_dump(out, n) : -1; }
+
+/* ---- Navigation & App Settings ---------------------------------------------------------------------------------- */
+void os_open(const char *target) {
+	if (target && *target) cyberslate_open(target);
+}
+
+int os_app_settings_open(const char *app_id) {
+	return app_id && *app_id ? apps_info(app_id) : 0;
+}

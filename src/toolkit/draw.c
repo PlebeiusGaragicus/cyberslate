@@ -23,41 +23,25 @@ unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
 int fb_rgb_on;
 
 static Rect clip;
-#define TINT_MAX 4
-typedef struct { int on, r0, g0, b0, r1, g1, b1; } TintState;
-static TintState tint_stk[TINT_MAX];
-static int tint_sp;
 static int tint_on, tint_r0, tint_g0, tint_b0, tint_r1, tint_g1, tint_b1;
 
 static inline int clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
-static void tint_sync(void) {
-	if (tint_sp <= 0) { tint_on = 0; return; }
-	TintState *s = &tint_stk[tint_sp - 1];
-	tint_on = s->on;
-	tint_r0 = s->r0, tint_g0 = s->g0, tint_b0 = s->b0;
-	tint_r1 = s->r1, tint_g1 = s->g1, tint_b1 = s->b1;
-}
 void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1) {
-	TintState s = {0, 0, 0, 0, 255, 255, 255};
 	if (fb_color && fb_rgb && fb_rgb_tag && fb_rgb_luma) {
-		s.on = 1;
-		s.r0 = clamp8(r0), s.g0 = clamp8(g0), s.b0 = clamp8(b0);
-		s.r1 = clamp8(r1), s.g1 = clamp8(g1), s.b1 = clamp8(b1);
+		tint_on = 1;
+		tint_r0 = clamp8(r0), tint_g0 = clamp8(g0), tint_b0 = clamp8(b0);
+		tint_r1 = clamp8(r1), tint_g1 = clamp8(g1), tint_b1 = clamp8(b1);
+	} else {
+		tint_on = 0;
 	}
-	if (tint_sp < TINT_MAX) tint_stk[tint_sp++] = s;
-	else tint_stk[TINT_MAX - 1] = s;
-	tint_sync();
 }
 void draw_tint_begin(int r, int g, int b) {
 	int bg = (panel_inverted && panel_inverted()) ? 0 : 255;
 	draw_ramp_begin(r, g, b, bg, bg, bg);
 }
 void draw_ink_begin(int r, int g, int b) { draw_ramp_begin(0, 0, 0, r, g, b); }
-void draw_tint_end(void) {
-	if (tint_sp > 0) tint_sp--;
-	tint_sync();
-}
-void draw_tint_reset(void) { tint_sp = 0; tint_on = 0; }
+void draw_tint_end(void) { tint_on = 0; }
+void draw_tint_reset(void) { tint_on = 0; }
 int draw_tint_active(void) { return tint_on; }
 int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1) {
 	if (!tint_on) return 0;

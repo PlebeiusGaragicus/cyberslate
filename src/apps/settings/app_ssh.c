@@ -106,7 +106,7 @@ static int count_keys(void) {
 }
 static int signature(void) {   /* what's on screen: on/off, IP, minute */
 	char ip[32];
-	wifi_ip(ip, sizeof(ip));
+	os_net_ip(ip, sizeof(ip));
 	int h = ssh_running() * 7919 + (int)(time(NULL) / 60) + radio * 131 + wifi_working * 17;
 	for (char *c = ip; *c; c++) h = h * 31 + *c;
 	return h;
@@ -123,9 +123,9 @@ static void got_radio(int st, const char *out, void *ctx) {
 }
 static void ask_radio(void) {
 	if (radio_busy) return;
-	if (netd_active()) {
+	if (os_net_available()) {
 		int r = -1;
-		if (netd_status(&r, NULL, 0, NULL, NULL, 0, NULL, 0) == 0) {
+		if (os_net_status(&r) == 0) {
 			char b[8];
 			snprintf(b, sizeof(b), "%d\n", r);
 			got_radio(0, b, NULL);
@@ -166,7 +166,7 @@ static void draw(void) {
 	char s[256], ip[32];
 	clear_screen(WHITE);
 	header("SSH", ssh_share_open ? "Add a computer" : NULL, ssh_share_open ? HOT_SHARE : 0);
-	int on = ssh_running(), have_ip = wifi_ip(ip, sizeof(ip));
+	int on = ssh_running(), have_ip = os_net_ip(ip, sizeof(ip));
 	shown_sig = signature();
 	/* status pill */
 	double cy = 150;
@@ -252,8 +252,8 @@ static void done(int st, const char *out, void *ctx) {
 
 static void event(const Ev *e) {
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { pop(); return; }
-	if (e->type == EV_TAP && e->hot == HOT_WIFI && !wifi_working && wifi_mode_held()) {
-		snprintf(msg, sizeof(msg), "%s holds Wi-Fi off", wifi_mode_held());
+	if (e->type == EV_TAP && e->hot == HOT_WIFI && !wifi_working && os_net_mode_held()) {
+		snprintf(msg, sizeof(msg), "%s holds Wi-Fi off", os_net_mode_held());
 		redraw(RD_FAST);
 		return;
 	}
@@ -297,7 +297,7 @@ static void event(const Ev *e) {
 
 static void tick(void) {
 	char ip[32];
-	int have_ip = wifi_ip(ip, sizeof(ip));
+	int have_ip = os_net_ip(ip, sizeof(ip));
 	if (now_ms() - checked < (wifi_working ? 1500 : 3000) || busy) return;
 	checked = now_ms();
 	/* "working…" until an address shows up (20 s at most: a known network may be out of range) */

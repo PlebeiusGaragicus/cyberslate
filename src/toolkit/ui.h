@@ -131,6 +131,7 @@ int glyph_exists(int f, unsigned cp);                                  /* the fo
 /* ---- images ------------------------------------------------------------------ */
 typedef struct { int w, h; unsigned char *px; unsigned char *rgb; } Gray; /* 8-bit grey w*h; optional RGB w*h*3 on color panels */
 Gray image_load(const char *path, int maxw, int maxh);                 /* device px box, fitted; px NULL = failed */
+Gray image_load_mono(const char *path, int maxw, int maxh);            /* fitted 8-bit greyscale only (never RGB) */
 Gray image_load_fd(int fd, int maxw, int maxh);                        /* from an already-opened regular file fd */
 Gray image_load_shrunk(const char *path, int maxw, int maxh);          /* the same, but never enlarged */
 int image_save_jpg(const Gray *g, const char *path, int quality);     /* JPEG (color if g->rgb, else grey) */

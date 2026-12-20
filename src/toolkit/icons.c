@@ -252,26 +252,6 @@ void icon_agent(double cx, double cy, double s, int g) {
 	double tail[] = {24, 68, 46, 68, 20, 92};
 	double big[] = {44, 19, 49.5, 37.5, 68, 43, 49.5, 48.5, 44, 67, 38.5, 48.5, 20, 43, 38.5, 37.5};
 	double small[] = {72, 22, 74.6, 29.4, 82, 32, 74.6, 34.6, 72, 42, 69.4, 34.6, 62, 32, 69.4, 29.4};
-	if (fb_color && (g == WHITE || g == BLACK)) {
-		int on_dark = g == WHITE;
-		double o = on_dark ? 3.2 : 3.4;
-		/* contrasted outline: luminous yellow on black tiles/cards, crisp black on isolated white-background buttons */
-		if (on_dark) draw_ink_begin(254, 214, 42);
-		RR(8 - o, 12 - o, 84 + 2 * o, 62 + 2 * o, 20 + o, g);
-		L(24, 68, 20, 92, 2 * o, g);
-		L(46, 68, 20, 92, 2 * o, g);
-		P(tail, 3, g);
-		/* royal purple bubble interior */
-		draw_ink_begin(on_dark ? 132 : 128, on_dark ? 52 : 48, on_dark ? 214 : 212);
-		RR(8, 12, 84, 62, 20, WHITE);
-		P(tail, 3, WHITE);
-		/* bright yellow sparkles inside */
-		draw_ink_begin(254, 214, 42);
-		P(big, 8, WHITE);
-		P(small, 8, WHITE);
-		draw_tint_end();
-		return;
-	}
 	RR(8, 12, 84, 62, 20, g);
 	P(tail, 3, g);
 	P(big, 8, ink);
