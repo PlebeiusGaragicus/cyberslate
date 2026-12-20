@@ -224,7 +224,7 @@ fi
 if grep -q '^bin/cyberslate-btd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/cyberslate/btd.sock ] && [ -x "$D/kobo-startup.sh" ]; then
 	sh "$D/kobo-startup.sh" btd-restart >> $L 2>&1
 fi
-if grep -q '^kobo-startup.sh ' $S/MANIFEST 2>/dev/null && [ -x "$D/kobo-startup.sh" ]; then
+if grep -q '^kobo-startup.sh ' $S/MANIFEST 2>/dev/null && [ -f /tmp/cyberslate/guard.pid ] && [ -x "$D/kobo-startup.sh" ]; then
 	sh "$D/kobo-startup.sh" guard-restart >> $L 2>&1
 fi
 if [ "$RESTART" = 1 ] && [ -n "$up" ]; then
