@@ -140,6 +140,32 @@ s.tap(519, 502, 2.0)   # the card's Delete
 check("5b. Delete: the picture, its original and its line are gone; two are left", newest not in index() and len(index()) == 2
       and not os.path.exists(f"{P}/received/{newest}.jpg") and not os.path.exists(orig) and "received picture %s deleted" % newest in log(),
       (index(), tree(f"{P}/received")))
+
+# 6. Images home top-bar LocalSend icon button receives a real PNG and opens Received
+s.tap(40, 44, 1.5)     # Back to ImagesHome
+PNG = open(f"{ROOT}/device/icons/ss-today.png", "rb").read()
+assert PNG[:4] == b"\x89PNG"
+s.tap(533, 44, 2.0)    # LocalSend icon button in Images top bar
+check("6a. Images top-bar LocalSend button opens the receive card", wait(serving), log()[-300:])
+res2 = {}
+def ask2(): res2["r"] = req("prepare-upload", json.dumps({"info": {"alias": "Ana's Mac", "deviceModel": "Mac"}, "files": {
+    "p": {"id": "p", "fileName": "diagram.png", "size": len(PNG), "fileType": "image/png"}}}))
+th2 = threading.Thread(target=ask2); th2.start()
+wait(lambda: "Ana's Mac asks to send 1 files" in log())
+s.tap(516, 720, 1.0); th2.join(8)   # Accept
+st2, body2 = res2.get("r", (0, b""))
+ses2 = json.loads(body2) if st2 == 200 else {}
+up2 = [req("upload?sessionId=%s&fileId=%s&token=%s" % (ses2.get("sessionId"), k, t), PNG)[0] for k, t in ses2.get("files", {}).items()]
+wait(lambda: "Ana's Mac is in (1 files so far)" in log())
+s.tap(379, 773, 2.0)   # Done
+wait(lambda: any(v["name"] == "diagram.png" for v in index().values()))
+ix2 = index()
+pid_png = next((k for k, v in ix2.items() if v["name"] == "diagram.png"), "")
+check("6b. real PNG received via top-bar button, kept intact, and Received opened",
+      st2 == 200 and up2 == [200] and bool(pid_png) and ix2[pid_png]["orig"].endswith(".png")
+      and open(f"{P}/received/orig/{ix2[pid_png]['orig']}", "rb").read() == PNG
+      and os.path.getsize(f"{P}/received/{pid_png}.jpg") > 0 and log().count("photos: album received") >= 2,
+      (st2, up2, ix2.get(pid_png), log()[-400:]))
 s.close()
 if all(ok) and not os.environ.get("KEEP"): shutil.rmtree(tmp, ignore_errors=True)
 else: print("its pictures:", tmp)

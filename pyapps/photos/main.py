@@ -36,7 +36,7 @@ import slate
 from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, PALE, PG_POP, RD_FAST,
                    RD_FLASH, RD_FULL, RD_QUIET, RIGHT, SANS, SEMI, SERIF, WHITE, Screen, log)
 
-HOT_RIGHT = 900
+HOT_RIGHT, HOT_LOCALSEND = 900, 901
 
 
 def _studio_ui():
@@ -276,6 +276,7 @@ class Lib:
         self.pic_drawn_at, self.pic_due = -1e12, 0.0
         self.albums_key, self.alayout_dirty = None, True
         self._recv = None   # received/index.json, read when first wanted (recv_index)
+        self.recv_pending = 0
 
     def ensure_net(self):
         if self.net is None:
@@ -974,7 +975,8 @@ class ImagesHome(Screen):
         L = self.app.L
         w = DW - 2 * MARGIN
         d.clear(WHITE)
-        d.header("Images", "Shots" if self.have_shots() else None, HOT_RIGHT if self.have_shots() else 0)
+        btns = ([("Shots", HOT_RIGHT)] if self.have_shots() else []) + [("localsend", HOT_LOCALSEND)]
+        d.header_n("Images", btns)
 
         # ---- Top Hero Row: [ + Create ]  |  [ ★ Favorites ] ----
         y = HEADER_H + 14
@@ -1081,10 +1083,18 @@ class ImagesHome(Screen):
 
     def event(self, e):
         L = self.app.L
+        if e.type == "localsend":
+            if self.app.take_received(e.data.get("files") or []):
+                L.cur_album = RECV_ALBUM
+                self.app.push(AlbumScreen)
+            return
         if e.type != "tap":
             return
         if e.hot == HOT_BACK:
             self.app.pop()
+            return
+        if e.hot == HOT_LOCALSEND:
+            self.app.localsend(kinds=["image"])
             return
         if e.hot == HOT_RIGHT and self.have_shots():
             L.cur_album = LOCAL_ALBUM
@@ -1357,8 +1367,16 @@ class FavoritesScreen(Screen):
 
     def event(self, e):
         L = self.app.L
+        if e.type == "localsend":
+            if self.app.take_received(e.data.get("files") or []):
+                L.cur_album = RECV_ALBUM
+                self.app.push(AlbumScreen)
+            return
         if e.type == "tap" and e.hot == HOT_BACK:
             self.app.pop()
+            return
+        if e.type == "tap" and e.hot == HOT_LOCALSEND:
+            self.app.localsend(kinds=["image"])
             return
         if e.type == "tap" and e.hot == HOT_RIGHT:
             su = _studio_ui()
@@ -1437,7 +1455,7 @@ class GalleryScreen(Screen):
     def draw(self, d):
         L = self.app.L
         d.clear(WHITE)
-        d.header("Gallery", "+ Create", HOT_RIGHT)
+        d.header_n("Gallery", [("+ Create", HOT_RIGHT), ("localsend", HOT_LOCALSEND)])
         y = HEADER_H + 10
         pill(d, 270, MARGIN, y, 152, 38, "All Albums", L.gallery_sub == 0, pt=9.0)
         pill(d, 271, MARGIN + 160, y, 144, 38, "Lab Tests", L.gallery_sub == 1, pt=9.0)
@@ -1483,8 +1501,16 @@ class GalleryScreen(Screen):
 
     def event(self, e):
         L = self.app.L
+        if e.type == "localsend":
+            if self.app.take_received(e.data.get("files") or []):
+                L.cur_album = RECV_ALBUM
+                self.app.push(AlbumScreen)
+            return
         if e.type == "tap" and e.hot == HOT_BACK:
             self.app.pop()
+            return
+        if e.type == "tap" and e.hot == HOT_LOCALSEND:
+            self.app.localsend(kinds=["image"])
             return
         if e.type == "tap" and e.hot == HOT_RIGHT:
             su = _studio_ui()
@@ -1576,7 +1602,11 @@ class AlbumScreen(Screen):
         up = sum(1 for p in L.photos if p.vote > 0)
         stars = sum(1 for p in L.photos if L.is_starred(p.id, p.starred))
         n = len(L.photos)
-        line = st if st and not n else "%d picture%s" % (n, "" if n == 1 else "s")
+        if recv and L.recv_pending > 0:
+            line = ("%d picture%s · importing…" % (n, "" if n == 1 else "s")) if n else (
+                "Importing %d picture%s…" % (L.recv_pending, "" if L.recv_pending == 1 else "s"))
+        else:
+            line = st if st and not n else "%d picture%s" % (n, "" if n == 1 else "s")
         d.text_box(SANS, 9, MARGIN, HEADER_H + 4, DW - 2 * MARGIN, 34, LEFT, DARK, line)
         if not L.is_local():
             w = DW - 2 * MARGIN
@@ -1590,9 +1620,10 @@ class AlbumScreen(Screen):
         if not vis:
             L.page_waits = not n and not L.is_local()
             if recv:
-                d.text_wrap(SANS, 11, MARGIN + 20, P_GRID_Y + 80, DW - 2 * MARGIN - 40, 5, 0, CENTRE, DARK,
-                            "Pictures sent from your phone or computer are kept here. Tap + Receive, then send them "
-                            "with the LocalSend app.")
+                msg = ("Importing received picture%s…" % ("" if L.recv_pending == 1 else "s") if L.recv_pending > 0 else
+                       "Pictures sent from your phone or computer are kept here. Tap + Receive, then send them "
+                       "with the LocalSend app.")
+                d.text_wrap(SANS, 11, MARGIN + 20, P_GRID_Y + 80, DW - 2 * MARGIN - 40, 5, 0, CENTRE, DARK, msg)
             elif n:
                 d.text_wrap(SANS, 11, MARGIN, P_GRID_Y + 80, DW - 2 * MARGIN, 4, 0, CENTRE, DARK,
                             "No %s pictures in this album yet." % self.flt)
@@ -2140,13 +2171,13 @@ class ImagesApp(slate.App):
 
     def take_received(self, paths):
         """Pictures that came by LocalSend (paths in inbox/localsend/) into the Received album: each kept as it came
-        (received/orig/) and as a grey, screen-sized JPEG beside it (image_shrink: decoded apart). What isn't a
-        picture is deleted. The album shows them as each is ready."""
+        (received/orig/) and as a screen-sized JPEG beside it (image_shrink: decoded apart, colour on colour panels).
+        What isn't a picture is deleted. The album shows them as each is ready. Returns how many were queued."""
         L = self.L
         rd = L.pdir(RECV_ALBUM)
         os.makedirs(os.path.join(rd, "orig"), exist_ok=True)
         W, H = self.hello.get("fb_w", 1072), self.hello.get("fb_h", 1448)
-        stamp, n = time.strftime("%Y%m%d-%H%M%S"), 0
+        stamp, n, started = time.strftime("%Y%m%d-%H%M%S"), 0, 0
         for src in paths:
             name = os.path.basename(src)
             ext = os.path.splitext(name)[1].lower()
@@ -2163,11 +2194,14 @@ class ImagesApp(slate.App):
             except OSError: self.logm("photos: %s not kept" % name); continue
 
             def shrunk(v, err, pid=pid, orig=orig, name=name):
+                L.recv_pending = max(0, L.recv_pending - 1)
                 if not v:   # (not a picture after all)
                     self.logm("photos: %s isn't a picture (%s): dropped" % (name, err))
                     for f in (orig, os.path.join(rd, pid + ".jpg")):
                         try: os.unlink(f)
                         except OSError: pass
+                    t = self.top()
+                    if isinstance(t, AlbumScreen) and L.cur_album == RECV_ALBUM: self.redraw(RD_FAST)
                     return
                 L.recv_index()[pid] = {"w": v["w"], "h": v["h"], "name": name[:120], "orig": os.path.basename(orig), "take_id": ""}
                 L.recv_save()
@@ -2176,7 +2210,10 @@ class ImagesApp(slate.App):
                 t = self.top()
                 if isinstance(t, AlbumScreen) and L.cur_album == RECV_ALBUM: L.photos_load(); self.redraw(RD_FULL)
                 elif isinstance(t, (GalleryScreen, ImagesHome)): L.albums_load(); self.redraw(RD_FAST)
+            L.recv_pending += 1
+            started += 1
             self.image_shrink(orig, os.path.join(rd, pid + ".jpg"), W, H, shrunk, 85)
+        return started
 
     def open_take_list(self, items, chosen_id, title=""):
         """Open View on an arbitrary list of studio takes (from BatchScreen, Favorites, or Lineage)."""

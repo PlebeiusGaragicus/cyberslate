@@ -281,7 +281,6 @@ void localsend_route(const LsItem *items, int n);   /* a DONE's whole work where
 void localsend_audiobooks(void);   /* the card for Audiobooks: audio files, filed as books (Audiobooks' + › LocalSend) */
 void localsend_books(void);        /* … for Read Along: books, to the Reader's folder (its +) */
 extern Screen localsend_screen, localsend_ask, localsend_app_screen;
-void icon_localsend(double cx, double cy, double s, int g);
 int web_config_main(int argc, char **argv);
 
 /* xfbink.c / host_stubs.c: direct /dev/fb0 dark mode (X11-free mode: CYBERSLATE_EVDEV=1 / CYBERSLATE_NOWINDOW=1) */

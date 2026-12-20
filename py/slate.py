@@ -573,7 +573,8 @@ class Draw:
         self._op("header", title, right_label, right_hot)
 
     def header_n(self, title: str, buttons: "list[tuple[str, int]]") -> None:
-        """The header with several buttons: [(label, hot), …], the first at the right edge ("+" and "…" are round icon buttons)."""
+        """The header with several buttons: [(label, hot), …], the first at the right edge ("+", "…", "trash" and
+        "localsend" are round icon buttons)."""
         self._op("header_n", title, [[l, h] for l, h in buttons])
 
     def button(self, id: int, x: float, y: float, w: float, h: float, label: str, primary: bool | int = 0) -> None:

@@ -683,14 +683,3 @@ static void app_event(const Ev *e) {
 }
 static void app_resume(void) { hist_load(); }   /* (the card closed: what it filed) */
 Screen localsend_app_screen = {.name = "localsend", .enter = app_enter, .draw = app_draw, .event = app_event, .resume = app_resume};
-
-/* the tile: an arrow down into a tray */
-void icon_localsend(double cx, double cy, double s, int g) {
-	int bg = g == WHITE ? BLACK : WHITE;
-	double w = s * 0.64, h = s * 0.30, x = cx - w / 2, y = cy + s * 0.10;
-	round_rect(x, y, w, h, s * 0.08, g);
-	round_rect(x + s * 0.07, y - s * 0.04, w - s * 0.14, h - s * 0.04, s * 0.03, bg);
-	line(cx, cy - s * 0.36, cx, cy + s * 0.14, s * 0.08, g);
-	line(cx - s * 0.17, cy - s * 0.03, cx, cy + s * 0.15, s * 0.08, g);
-	line(cx + s * 0.17, cy - s * 0.03, cx, cy + s * 0.15, s * 0.08, g);
-}

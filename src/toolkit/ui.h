@@ -258,8 +258,8 @@ enum { HOT_BACK = 9000 };
 void header(const char *title, const char *right_label, int right_hot);
 /* the title as a button: NAME in an outlined pill with a down chevron (a tap: PILL_HOT); returns its right edge */
 double header_switch(const char *title, const char *right_label, int right_hot, int pill_hot);
-/* the same with N buttons on the right, B[0] at the right edge (NULL labels skipped); a label "+", "…" or "trash" is
- * drawn as a round icon button (a plus, three dots, a bin; grey and not tappable when its hot is 0) */
+/* the same with N buttons on the right, B[0] at the right edge (NULL labels skipped); a label "+", "…", "trash" or
+ * "localsend" is drawn as a round icon button (grey and not tappable when its hot is 0) */
 typedef struct { const char *label; int hot; } HeaderBtn;
 void header_n(const char *title, const HeaderBtn *b, int n);
 /* bold outlined stop/hangup pill ("‹ LABEL") at X, Y with height H (touch target matches pill shape, hot ID); returns

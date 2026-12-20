@@ -442,6 +442,15 @@ void icon_trash(double cx, double cy, double s, int g) {   /* a small bin: lid w
 	round_frame(cx - w / 2, cy - h / 2 + t, w, h, 4, t, g);
 	for (int k = -1; k <= 1; k++) line(cx + k * w * 0.24, cy - h / 2 + t + s * 0.1, cx + k * w * 0.24, cy + h / 2 - s * 0.06, t * 0.8, g);
 }
+void icon_localsend(double cx, double cy, double s, int g) {   /* an arrow down into a tray */
+	int bg = g == WHITE ? BLACK : WHITE;
+	double w = s * 0.64, h = s * 0.30, x = cx - w / 2, y = cy + s * 0.10;
+	round_rect(x, y, w, h, s * 0.08, g);
+	round_rect(x + s * 0.07, y - s * 0.04, w - s * 0.14, h - s * 0.04, s * 0.03, bg);
+	line(cx, cy - s * 0.36, cx, cy + s * 0.14, s * 0.08, g);
+	line(cx - s * 0.17, cy - s * 0.03, cx, cy + s * 0.15, s * 0.08, g);
+	line(cx + s * 0.17, cy - s * 0.03, cx, cy + s * 0.15, s * 0.08, g);
+}
 /* a speech bubble: a thick dotted outline (dots along a rounded rectangle) with a small tail at the
  * bottom right, below it */
 void dotted_bubble(double x, double y, double w, double h, double r) {

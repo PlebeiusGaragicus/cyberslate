@@ -33,6 +33,7 @@ void icon_calendar(double cx, double cy, double s, int g);
 void icon_news(double cx, double cy, double s, int g);     /* newspaper (Today) */
 void icon_brain(double cx, double cy, double s, int g);    /* a brain (the Agent's thinking, under its box); on white */
 void icon_trash(double cx, double cy, double s, int g);    /* a small bin (a delete: the header's "trash", a card's) */
+void icon_localsend(double cx, double cy, double s, int g); /* an arrow down into a tray (LocalSend tile and header icon) */
 void icon_paper(double cx, double cy, double s, int g);    /* a paper (Papers) */
 void icon_nostr(double cx, double cy, double s, int g);
 /* a speech bubble for the user's own words: a dotted outline, its small tail (16 high) under its bottom right */
