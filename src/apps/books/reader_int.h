@@ -63,8 +63,8 @@ typedef struct {
 #define FOOT_TALL 92.0
 #define FOOT_REPAINT 80.0
 #define BAR_H HEADER_H
-#define SHEET_ROW 84.0
-#define SHEET_H (6 * SHEET_ROW + 44)
+#define SHEET_ROW (DH < 900 ? 70.0 : 80.0)
+#define SHEET_H (7 * SHEET_ROW + 34.0)
 
 extern const double RD_PT_STEPS[NPT];
 extern const double RD_SPACINGS[3];

@@ -86,6 +86,71 @@ void player_transport_small(double x0, double x1, double cy, int playing, const 
 		hot_shape(i ? h->fwd : h->back, cx - sw / 2, cy - r - 8, sw, 2 * r + 16, cx - sr * 1.35, sy - sr * 1.35, sr * 2.7, sr * 2.7, sr * 1.35);
 	}
 }
+static void dbl_chev(double cx, double cy, int fwd, int g) {
+	double d = fwd ? 1.0 : -1.0, h = 7.5, w = 6.5;
+	for (int k = 0; k < 2; k++) {
+		double x0 = cx + (k ? 4.5 : -4.5) * d;
+		line(x0 - w * 0.5 * d, cy - h, x0 + w * 0.5 * d, cy, 2.8, g);
+		line(x0 + w * 0.5 * d, cy, x0 - w * 0.5 * d, cy + h, 2.8, g);
+	}
+}
+void player_spatial_dock(double y, int playing, const SpatialDockHots *h) {
+	fill_rect(0, y, DW, PLAYER_DOCK_H, WHITE);
+	hline(0, DW, y, 2.0, BLACK);
+	double bh = 62.0, by = y + (PLAYER_DOCK_H - bh) / 2.0, cy = by + bh / 2.0, r = bh / 2.0;
+	double gw = fmin(372.0, (DW - 2 * MARGIN - 28.0) / 2.0);
+	double gap = DW > 900 ? 72.0 : 28.0;
+	double lx = (DW - 2 * gw - gap) / 2.0, rx = lx + gw + gap;
+	double sw = fmin(148.0, gw * 0.40), mw = gw - sw;
+	int live = playing >= 0;
+	int pause_on = live && playing != 1, play_on = live && playing == 1;
+	int fg_frame = live ? BLACK : LIGHT, fg_idle = live ? BLACK : GRAY;
+
+	/* Left group: [ « back_s | ⏸ Pause ] directly above Left physical bezel button */
+	round_rect(lx, by, gw, bh, r, WHITE);
+	if (pause_on) {
+		round_rect(lx + sw, by, mw, bh, r, BLACK);
+		fill_rect(lx + sw, by, r, bh, BLACK);
+	}
+	round_frame(lx, by, gw, bh, r, 2.5, fg_frame);
+	if (!pause_on) line(lx + sw, by + 12, lx + sw, by + bh - 12, 2.0, LIGHT);
+	char sb[16];
+	snprintf(sb, sizeof(sb), "%ds", (h && h->back_s > 0) ? h->back_s : 30);
+	double stw = text_w(SEMI, 10.0, sb), stot = 20.0 + 6.0 + stw, sx0 = lx + (sw - stot) / 2.0 + 3.0;
+	dbl_chev(sx0 + 8.0, cy, 0, fg_idle);
+	text_box(SEMI, 10.0, sx0 + 23.0, by, stw + 6.0, bh, LEFT, fg_idle, sb);
+	int pg = pause_on ? WHITE : fg_idle;
+	double ptw = text_w(SEMI, 10.5, "Pause"), ptot = 18.0 + 10.0 + ptw, px0 = lx + sw + (mw - ptot) / 2.0 - 2.0;
+	round_rect(px0, cy - 11.0, 6.5, 22.0, 2.0, pg);
+	round_rect(px0 + 11.5, cy - 11.0, 6.5, 22.0, 2.0, pg);
+	text_box(SEMI, 10.5, px0 + 28.0, by, ptw + 8.0, bh, LEFT, pg, "Pause");
+	if (live && h) {
+		if (h->back > 0) hot_shape(h->back, lx - 6, y + 2, sw + 6, PLAYER_DOCK_H - 4, lx + 3, by + 3, sw - 4, bh - 6, r - 3);
+		if (h->pause > 0) hot_shape(h->pause, lx + sw, y + 2, mw + 6, PLAYER_DOCK_H - 4, lx + sw + 2, by + 3, mw - 5, bh - 6, r - 3);
+	}
+
+	/* Right group: [ ▶ Play | fwd_s » ] directly above Right physical bezel button */
+	round_rect(rx, by, gw, bh, r, WHITE);
+	if (play_on) {
+		round_rect(rx, by, mw, bh, r, BLACK);
+		fill_rect(rx + mw - r, by, r, bh, BLACK);
+	}
+	round_frame(rx, by, gw, bh, r, 2.5, fg_frame);
+	if (!play_on) line(rx + mw, by + 12, rx + mw, by + bh - 12, 2.0, LIGHT);
+	int qg = play_on ? WHITE : fg_idle;
+	double qtw = text_w(SEMI, 10.5, "Play"), qtot = 18.0 + 10.0 + qtw, qx0 = rx + (mw - qtot) / 2.0 + 2.0;
+	player_tri(qx0, cy, 22.0, 1, qg);
+	text_box(SEMI, 10.5, qx0 + 27.0, by, qtw + 8.0, bh, LEFT, qg, "Play");
+	char sf[16];
+	snprintf(sf, sizeof(sf), "%ds", (h && h->fwd_s > 0) ? h->fwd_s : 15);
+	double ftw = text_w(SEMI, 10.0, sf), ftot = ftw + 6.0 + 20.0, fx0 = rx + mw + (sw - ftot) / 2.0 - 2.0;
+	text_box(SEMI, 10.0, fx0, by, ftw + 6.0, bh, LEFT, fg_idle, sf);
+	dbl_chev(fx0 + ftw + 15.0, cy, 1, fg_idle);
+	if (live && h) {
+		if (h->play > 0) hot_shape(h->play, rx - 6, y + 2, mw + 6, PLAYER_DOCK_H - 4, rx + 3, by + 3, mw - 5, bh - 6, r - 3);
+		if (h->fwd > 0) hot_shape(h->fwd, rx + mw, y + 2, sw + 6, PLAYER_DOCK_H - 4, rx + mw + 1, by + 3, sw - 4, bh - 6, r - 3);
+	}
+}
 void player_contents_icon(double mx, double my, int id) {
 	for (int k = -1; k <= 1; k++) round_rect(mx - 24, my + k * 16 - 3, 48, 6, 3, BLACK);
 	hot(id, mx - 44, my - 44, 88, 88, 44);
@@ -261,9 +326,9 @@ int light_card_event(const LightCard *c, const Ev *e) {
 }
 
 /* ---- No headphones ---------------------------------------------------------------------------------------------------- */
-#define AC_W (DW - 2 * MARGIN)
+#define AC_W fmin(640.0, DW - 2 * MARGIN)
 #define AC_H 430.0
-#define AC_X MARGIN
+#define AC_X ((DW - AC_W) / 2)
 #define AC_Y ((DH - AC_H) / 2)
 #define AC_WAIT_MS 25000.0   /* Connect: "Connecting…" this long, then "didn't connect" */
 enum { HOT_AC_CONNECT = 1, HOT_AC_BT, HOT_AC_CLOSE };
@@ -416,10 +481,10 @@ static struct {
 } mc;
 void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *));   /* (cyberslate.h: field.c) */
 enum { HOT_MC_NOTE = 1, HOT_MC_DONE, HOT_MC_DEL };
-#define MC_W (DW - 2 * MARGIN + 28)
+#define MC_W fmin(640.0, DW - 2 * MARGIN + 28)
 #define MC_H 250.0
-#define MC_X (MARGIN - 14)   /* (wider than the progress bar under it: none of it peeks out) */
-#define MC_Y (DH - MC_H - 150)
+#define MC_X ((DW - MC_W) / 2)
+#define MC_Y ((DH - MC_H) / 2)
 /* the player is blurred behind the card via Screen.blur */
 static Rect mc_area(void) { return drect(MC_X - 6, MC_Y - 6, MC_W + 18, MC_H + 18); }
 static void mc_draw(void) {
@@ -638,7 +703,7 @@ void player_session_power_key(PlayerSession *s, int playing, int can_doze, const
 	logm("%s: power button: the sleep screen", s->who);
 	while (top() && top()->overlay) pop();
 	if (s->push_player) {
-		if (top() != s->player_screen) push(s->player_screen);
+		if (top() != s->player_screen && (!top() || strcmp(top()->name, "audio") != 0)) push(s->player_screen);
 	} else if (top() != s->player_screen) return;
 	push(s->doze_screen);
 	redraw(RD_FLASH);
@@ -680,12 +745,22 @@ int player_timer_tick(PlayerTimer *t, int playing, double *gain_scale) {
 }
 
 enum { HOT_PSC0 = 1, HOT_PSCCARD = 20 };
+static void psc_geom(const PlayerSleepCard *c, double *x, double *y, double *w) {
+	*w = fmin(640.0, DW - 2 * MARGIN);
+	*x = (DW - *w) / 2;
+	double yy = c->bottom_ref - c->h;
+	if (yy + c->h > DH - 20 || yy < 20) yy = (DH - c->h) / 2;
+	if (yy < 16) yy = 16;
+	*y = yy;
+}
 Rect player_sleep_card_area(const PlayerSleepCard *c) {
-	double x = MARGIN, w = DW - 2 * MARGIN, y = c->bottom_ref - c->h;
+	double x, y, w;
+	psc_geom(c, &x, &y, &w);
 	return drect(x - 8, y - 8, w + 16, c->h + 16);
 }
 void player_sleep_card_draw(const PlayerSleepCard *c) {
-	double x = MARGIN, w = DW - 2 * MARGIN, y = c->bottom_ref - c->h;
+	double x, y, w;
+	psc_geom(c, &x, &y, &w);
 	card_frame(x, y, w, c->h);
 	hot_plain(HOT_PSCCARD, x, y, w, c->h);
 	if (c->moon_icon) c->moon_icon(x + 50, y + 50);

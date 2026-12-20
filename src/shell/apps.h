@@ -6,7 +6,7 @@
 #include "ui.h"
 
 /* Screens shared between the shell and app modules */
-extern Screen ssh_screen, books_screen, book_sheet_screen, reader_screen, reader_toc_screen, app_info_screen;
+extern Screen ssh_screen, books_screen, book_sheet_screen, book_info_screen, reader_screen, reader_toc_screen, app_info_screen;
 extern char self_exe[];   /* path to this binary for spawning subcommands */
 
 /* SSH paths and hooks (app_ssh.c, awake.c) */
@@ -69,8 +69,8 @@ void awake_set_listen_doze(int on);
 int player_dozing(void);
 void awake_sleep(const char *who, const char *why);
 
-/* Audiobooks & Podcasts (app_audiobooks.c, app_podcasts.c) */
-extern Screen audiobooks_screen, audiobook_screen, audiobook_contents_screen;
+/* Audiobooks, Podcasts & unified Audio (app_audio.c, app_audiobooks.c, app_podcasts.c) */
+extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen;
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
 extern Screen ab_doze_screen, ab_src_screen;
 extern const char *audiobooks_play_cmd;

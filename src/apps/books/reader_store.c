@@ -25,8 +25,8 @@ void rd_layout_opts(LayoutOpts *o) {
 	o->x = RD_MARGINS[rd_rs.margin];
 	o->w = DW - 2 * RD_MARGINS[rd_rs.margin];
 	o->top = TEXT_TOP;
-	/* (room for the footer's controls or Read Along: stops 6 units above their tops) */
-	o->bottom = rd_foot_room() ? DH - FOOT_TALL + 8 : FOOT_Y - 14;
+	/* (room for the footer's controls or Read Along: stops cleanly clear of their tops) */
+	o->bottom = rd_foot_room() ? DH - FOOT_TALL - 6 : FOOT_Y - 14;
 	o->justify = rd_rs.justify;
 	o->serif = rd_rs.serif;
 	o->spacing = RD_SPACINGS[rd_rs.spacing];

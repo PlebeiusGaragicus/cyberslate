@@ -103,14 +103,15 @@ typedef struct {
 } RApp;
 void rapp_icon(const RApp *a, double cx, double cy, double s, int g);   /* its glyph, S across at (CX, CY), in G */
 double messages_settings(double y), papers_settings(double y);
-double audiobooks_settings(double y), podcasts_settings(double y);
-double storytime_settings(double y);
+double audio_settings(double y), audiobooks_settings(double y), podcasts_settings(double y);
+double reader_settings(double y), storytime_settings(double y);
 extern Screen example_screen;
 void icon_example(double cx, double cy, double s, int g);
 double example_settings(double y);
 int example_settings_tap(const Ev *e);
 int messages_settings_tap(const Ev *e), papers_settings_tap(const Ev *e);
-int audiobooks_settings_tap(const Ev *e), podcasts_settings_tap(const Ev *e), storytime_settings_tap(const Ev *e);
+int audio_settings_tap(const Ev *e), audiobooks_settings_tap(const Ev *e), podcasts_settings_tap(const Ev *e);
+int reader_settings_tap(const Ev *e), storytime_settings_tap(const Ev *e);
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */
 void rapps_tick(void);               /* every row's tick (shell.c's, each second) */
 void rapps_online(void);             /* every row's online (Wi-Fi connected or dropped) */

@@ -29,6 +29,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "os.h"
 #include "reader/bookcache.h"
 #include "icons.h"
 #include "reader/reader.h"
@@ -48,8 +49,8 @@ static int page;
 static Book *sel;
 extern Screen book_sheet_screen;
 
-#define COLS 4
-#define ROWS 4
+#define COLS (DW > 900 ? 5 : 4)
+#define ROWS (DH < 900 ? 2 : 4)
 #define PER_PAGE (COLS * ROWS)
 #define GRID_Y (HEADER_H + 22)
 #define PAGER_Y (DH - 64)
@@ -244,6 +245,7 @@ static void load(int force) {
 }
 
 static void enter(void) {
+	if (os_display_orient() != OS_ORIENT_LANDSCAPE) os_display_set_orient(OS_ORIENT_LANDSCAPE);
 	char p[512], v[16];
 	snprintf(p, sizeof(p), "%s/library.sort", cs_home);
 	if (read_file(p, v, sizeof(v)) > 0 && !strncmp(v, "az", 2)) snprintf(sort_mode, sizeof(sort_mode), "az");
@@ -254,6 +256,7 @@ static void enter(void) {
 	ui_run_since(m, getenv("CYBERSLATE_PREVIEW") ? 5000 : 1500);
 }
 static void resume(void) {   /* back from the Reader: its progress and order changed */
+	if (os_display_orient() != OS_ORIENT_LANDSCAPE) os_display_set_orient(OS_ORIENT_LANDSCAPE);
 	note[0] = 0;
 	unsigned m = spawn_mark();
 	load(1);
@@ -310,12 +313,12 @@ static void draw(void) {
 	HeaderBtn hb[] = {{strcmp(sort_mode, "az") ? "Recent" : "A–Z", HOT_SORT}, {"+", HOT_LOCALSEND}};   /* (+: books from a phone, LocalSend) */
 	header_n("Read Along", hb, 2);
 	if (!loaded_once) {
-		text_box(SANS, 12, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK, "Loading…");
+		text_box(SANS, 12, MARGIN, DH * 0.44, DW - 2 * MARGIN, 60, CENTRE, DARK, "Loading…");
 		return;
 	}
 	if (!nbooks) {
-		text_box(SEMI, 14, MARGIN, 380, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No books yet");
-		text_wrap(SANS, 10, MARGIN + 30, 460, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
+		text_box(SEMI, 14, MARGIN, DH * 0.4, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No books yet");
+		text_wrap(SANS, 10, MARGIN + 30, DH * 0.4 + 74, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
 			  "Tap + to send EPUB books from your phone or computer with the LocalSend app.");
 		return;
 	}
@@ -479,9 +482,9 @@ static void sheet_draw(void) {
 	if (small.px) image_draw(&small, (int)lround(X(x)), (int)lround(Y(y)));
 	else {
 		round_rect(x, y, w, h, 6, BLACK);
-		double ay = y + h - 140;   /* (the authors at the foot; the title above them, as many lines as fit) */
-		text_wrap(BOLD, 20, x + 56, y + 110, w - 100, (int)((ay - 40 - (y + 110)) / line_h(BOLD, 20)), 0, CENTRE, WHITE, d.title);
-		if (d.authors[0]) text_wrap(SANS, 12, x + 56, ay, w - 100, 2, 0, CENTRE, WHITE, d.authors);
+		double tpt = h < 540 ? 17.0 : 20.0, top_pad = h < 540 ? 78.0 : 110.0, ay = y + h - (h < 540 ? 104.0 : 140.0);
+		text_wrap(BOLD, tpt, x + 40, y + top_pad, w - 80, (int)((ay - 30 - (y + top_pad)) / line_h(BOLD, tpt)), 0, CENTRE, WHITE, d.title);
+		if (d.authors[0]) text_wrap(SANS, 11.5, x + 40, ay, w - 80, 2, 0, CENTRE, WHITE, d.authors);
 	}
 	round_frame(x - 1, y - 1, w + 2, h + 2, 6, 2.5, BLACK);   /* the front board's edge */
 	line(x + 20, y + 3, x + 20, y + h - 3, 1.8, small.px ? BLACK : DARK);   /* the hinge, a groove */
@@ -557,10 +560,10 @@ Screen book_sheet_screen = {.name = "book_sheet", .enter = sheet_enter, .draw = 
 			    .resume = sheet_resume, .leave = sheet_leave, .overlay = 1, .area = sheet_area};
 
 /* ---- Book Info popup (...) and separate Delete Confirmation popup (AGENTS.md: no single-tap delete) ---- */
-#define BI_X MARGIN
-#define BI_W (DW - 2 * MARGIN)
-#define BI_H 540.0
-#define BI_Y 236.0
+#define BI_W fmin(640.0, DW - 2 * MARGIN)
+#define BI_H 500.0
+#define BI_X ((DW - BI_W) / 2)
+#define BI_Y ((DH - BI_H) / 2)
 enum { HOT_BI_CARD = 70, HOT_BI_CLOSE, HOT_BI_DEL };
 
 static int book_can_delete(const Book *b) {

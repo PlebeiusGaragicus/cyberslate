@@ -408,7 +408,8 @@ void prog_start_push(const Start *st) {
 	/* restore state after a deploy (tools/deploy.sh passes CYBERSLATE_RESUME for the screen on top): reopen the
 	 * player if it still has a loaded book or episode */
 	const char *rs_ = getenv("CYBERSLATE_RESUME");
-	if (rs_ && (!strcmp(rs_, "audiobook") || !strcmp(rs_, "podcast_sleep")) && ab_now()) push(&audiobook_screen);
+	if (rs_ && (!strcmp(rs_, "audiobook") || !strcmp(rs_, "podcast_sleep")) && ab_now() && top() != &audio_screen)
+		push(&audiobook_screen);
 	/* if audio was playing before the deploy closed us, resume it in its player */
 	const char *rp = getenv("CYBERSLATE_RESUME_PLAY");
 	if (rp && *rp == '1') {
@@ -501,7 +502,8 @@ static void listen_at(const char *dir, double s) {
 	const char *id = strchr(key, ':') + 1;
 	logm("the Agent: %s from %.0f s", key, s);
 	cyberslate_close_app();
-	cyberslate_open(pod ? "podcasts" : "audiobooks");
+	const char *all = getenv("CYBERSLATE_ALL_APPS");
+	cyberslate_open((all && *all == '1') ? (pod ? "podcasts" : "audiobooks") : "audio");
 	const char *e = s < 0 ? (pod ? podcasts_resume(id, 0) : audiobooks_resume(id, 0)) : pod ? podcasts_open_at(id, s * 1000) : audiobooks_open_at_s(id, s);
 	if (e) toast(e);
 }
@@ -526,7 +528,7 @@ void prog_setup_late(void) {
 }
 Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen further in, pushed over APP's */
 	static const struct { const char *name; Screen *s; } LIST[] = {
-		{"book_sheet", &book_sheet_screen},
+		{"book_sheet", &book_sheet_screen}, {"book_info", &book_info_screen},
 		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen}, {"models", &agent_models_screen},
 		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
 		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},

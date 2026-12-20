@@ -39,8 +39,9 @@ void ab_save_conf(void) {
 	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
 	conf_path(p, sizeof(p));
-	int n = snprintf(b, sizeof(b), "rate=%d\nvolume=%d\nlight_off=%d\nskip_back=%d\nskip_fwd=%d\n", ab_as.rate, ab_as.vol, ab_as.dark, ab_as.back, ab_as.fwd);
-	if (ab_host) snprintf(b + n, sizeof(b) - (size_t)n, "smart_speed=%d\nvoice_boost=%d\n", ab_as.smart, ab_as.boost);
+	int n = snprintf(b, sizeof(b), "rate=%d\nvolume=%d\nlight_off=%d\nskip_back=%d\nskip_fwd=%d\nsmart_speed=%d\nvoice_boost=%d\n",
+			 ab_as.rate, ab_as.vol, ab_as.dark, ab_as.back, ab_as.fwd, ab_as.smart, ab_as.boost);
+	(void)n;
 	write_file(p, b);
 }
 /* the skips' seconds of app CONF's player ("podcasts", "audiobooks"), for Apps' page; and setting one (FWD: ⏩) */
@@ -152,7 +153,7 @@ int ab_want_try(void) {
 			else {
 				if (want.resume == 1) ab_play_book(&ab_bk[i]);
 				else ab_cue(&ab_bk[i]);
-				if (top() != &audiobook_screen) push(&audiobook_screen);
+				if (top() != &audiobook_screen && top() != &audio_screen) push(&audiobook_screen);
 			}
 			return 1;
 		}
@@ -164,8 +165,12 @@ const char *audiobooks_resume(const char *id, int play) {
 	if (ab_pb_open && !strcmp(ab_pb.id, id)) {   /* (in the player already) */
 		if (play && ab_playing == 2) ab_pause(0);
 		else if (play && !ab_playing) ab_play_book(&ab_pb);
-		if (top() != &audiobook_screen) push(&audiobook_screen);
+		if (top() != &audiobook_screen && top() != &audio_screen) push(&audiobook_screen);
 		return NULL;
+	}
+	if (ab_host != NULL) {
+		ab_save_place(1);
+		ab_use(NULL);
 	}
 	want.on = 1, want.resume = play ? 1 : 2;
 	snprintf(want.id, sizeof(want.id), "%s", id);
@@ -190,9 +195,9 @@ static void indexed(int st, const char *out, void *ctx) {
 	logm("audiobooks: index: %s%s", out ? out : "", st ? " (failed)" : "");
 	ab_reload();
 	if (want.on && !ab_want_try() && !ab_index_again) want.on = 0, logm("audiobooks: a bookmark: the book isn't here");
-	if (!ab_host) ab_cue_last();   /* (the first index: nothing was there to put in the player) */
+	if (!ab_host && !ab_pb_open) ab_cue_last();   /* (the first index: nothing was there to put in the player) */
 	if (ab_index_again) ab_index_again = 0, ab_index_start();   /* (asked again while it ran: the folder changed since) */
-	if (top() == &audiobooks_screen) redraw(RD_FULL);
+	if (top() == &audiobooks_screen || top() == &audio_screen) redraw(RD_FULL);
 }
 void ab_index_start(void) {   /* abook-index in a child */
 	if (ab_indexing) { ab_index_again = 1; return; }
@@ -282,7 +287,8 @@ void ab_save_place(int now) {
  * pause, stop, leaving the player for the list/Apps/Home, opening the Light card, or closing the app. Checked each tick
  * (ab_tick_all) so every exit path restores brightness. */
 void ab_light_sync(void) {
-	player_session_light_sync(&ab_sess, ab_as.dark && ab_playing == 1 && top_base() == &audiobook_screen);
+	player_session_light_sync(&ab_sess, ab_as.dark && ab_playing == 1 &&
+					    (top_base() == &audiobook_screen || top_base() == &audio_screen));
 }
 /* the book playing: from its place (or the start, if it was finished) */
 void ab_play_book(const AbBook *b) {
@@ -307,7 +313,7 @@ void ab_play_book(const AbBook *b) {
 	}
 	ab_pl_send("gain %.4f", ab_vol_gain());
 	ab_pl_send("rate %.2f", PLAYER_RATES[ab_as.rate]);
-	if (ab_host) ab_pl_send("smart %d", ab_as.smart), ab_pl_send("boost %d", ab_as.boost);
+	ab_pl_send("smart %d", ab_as.smart), ab_pl_send("boost %d", ab_as.boost);
 	for (int i = 0; i < ab_pb.nf; i++) {   /* (an M4B's chapters: parts of the one file) */
 		int part = ab_pb.f[i].start > 0 || (i + 1 < ab_pb.nf && !strcmp(ab_pb.f[i + 1].path, ab_pb.f[i].path));
 		if (part) ab_pl_send("part %.0f %.0f %s", ab_pb.f[i].start, ab_pb.f[i].start + ab_pb.f[i].ms, ab_pb.f[i].path);
@@ -411,7 +417,7 @@ void ab_redraw(int full) {   /* (the player, or a list with its pill: Audiobooks
 		if (!redraw_pending() && !ab_sess.kindle_sleeping) ab_dz_strip();
 		return;
 	}
-	if (t == &audiobook_screen || t == &audiobooks_screen || (ab_host && t && !t->overlay && t != &ab_add_screen))
+	if (t == &audiobook_screen || t == &audiobooks_screen || t == &audio_screen || (ab_host && t && !t->overlay && t != &ab_add_screen))
 		redraw(full ? RD_FULL : RD_FAST);
 }
 static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pause/Stop pause, Next/Previous skip) */
@@ -589,6 +595,7 @@ void ab_tick_all(void) {
 	ab_light_sync();   /* (the player left for the list, or come back to: the light follows) */
 	if (ab_host && ab_host->tick) ab_host->tick();
 	if (top() == &audiobook_screen) ab_prog_repaint();
+	else if (top() == &audio_screen) audio_prog_repaint();
 }
 double ab_cpop_until;   /* the struck-through Contents' popover is up till then (a host's episode with neither) */
 int ab_ticking(void) { return pl.rfd >= 0 || end_pending; }
@@ -601,12 +608,16 @@ int ab_tick_ms(void) {
 	return 0;
 }
 void ab_tick(void) {
-	if (ab_dz_preview_open && ab_pb_open && top() == &audiobook_screen) { ab_dz_preview_open = 0; push(&ab_doze_screen); return; }
+	if (ab_dz_preview_open && ab_pb_open && (top() == &audiobook_screen || top() == &audio_screen)) {
+		ab_dz_preview_open = 0;
+		push(&ab_doze_screen);
+		return;
+	}
 	ab_tick_all();
 	Screen *t = top();
 	if (ab_cpop_until > 0 && now_ms() >= ab_cpop_until) {   /* (the popover's time up) */
 		ab_cpop_until = 0;
-		if (t == &audiobook_screen && !redraw_pending()) redraw(RD_FAST);
+		if ((t == &audiobook_screen || t == &audio_screen) && !redraw_pending()) redraw(RD_FAST);
 	}
 	if (t) t->tick_ms = ab_indexing ? 250 : ab_tick_ms();
 }
@@ -664,7 +675,7 @@ void ab_play_at(const AbBook *b, int file, double ms) {
 	ab_pb.file = file, ab_pb.at = ms, ab_pb.finished = 0;
 	ab_play_book(&ab_pb);
 	ab_ret_landed = abook_elapsed(&ab_pb);
-	if (top() != &audiobook_screen && top() != &ab_transcript_screen) push(&audiobook_screen);   /* (the transcript: read along there) */
+	if (top() != &audiobook_screen && top() != &audio_screen && top() != &ab_transcript_screen) push(&audiobook_screen);   /* (the transcript: read along there) */
 }
 const AbBook *ab_now(void) { return ab_pb_open ? &ab_pb : NULL; }
 int ab_state(void) { return ab_pb_open ? ab_playing : 0; }

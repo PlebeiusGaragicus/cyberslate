@@ -15,16 +15,19 @@ static Gray pl_cover;
 static int pl_from_books;   /* opened by Books' Listen: ‹ goes back to the Library */
 static char pl_note[80];
 static double pl_note_until;
-enum { HOT_PL_READ = 1, HOT_PL_PREVCH, HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_FWD30, HOT_PL_NEXTCH, HOT_PL_SLOWER, HOT_PL_FASTER,
+enum { HOT_PL_READ = 1, HOT_PL_PREVCH, HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_PAUSE, HOT_PL_FWD30, HOT_PL_NEXTCH, HOT_PL_SLOWER, HOT_PL_FASTER,
        HOT_PL_MARK, HOT_PL_MARKS, HOT_PL_EXPR, HOT_PL_LIGHT, HOT_PL_AUTO, HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_VOLBAR };
 static const RowHots PL_ROW = {HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_SLOWER, HOT_PL_FASTER, HOT_PL_EXPR, 0, 0};
 #define PL_COVER_Y (HEADER_H + 30)
-#define PL_COVER_H 390.0
-#define PL_COVER_W 277.0
+#define PL_COVER_H (DW > 900 ? 310.0 : 390.0)
+#define PL_COVER_W (DW > 900 ? 220.0 : 277.0)
 #define PL_INFO_Y (PL_COVER_Y + PL_COVER_H + 24)
+#define PL_PROG_X0 (DW > 900 ? 416.0 : MARGIN)
+#define PL_PROG_W (DW - MARGIN - PL_PROG_X0)
+#define PL_CUR_PROG_Y (DW > 900 ? 344.0 : (PL_INFO_Y + 150))
 #define PL_PROG_Y (PL_INFO_Y + 150)
 #define PL_CTRL_Y (PL_PROG_Y + 154)   /* the big row's centre (its play disc clear of the progress band's repaint) */
-#define PL_ROW2_Y (PL_CTRL_Y + 116)   /* bottom controls row (~40 units above the bottom edge) */
+#define PL_ROW2_Y (DW > 900 ? 512.0 : (PL_CTRL_Y + 116))   /* bottom controls row */
 static int pl_word(void) {   /* where it is: the sentence being heard, else Listen's place, else the page's top */
 	if (rd_cur_a >= 0) return rd_cur_a;
 	int w = rd_lp_word();
@@ -49,20 +52,21 @@ static long pl_key(void) {
 	return (long)(el / 30) * 100000L + (long)(rem / 30) * 10 + rd_rchapter % 10;
 }
 static void pl_draw_progress(void) {
-	fill_rect(0, PL_PROG_Y - 6, DW, 80, WHITE);
+	double x0 = PL_PROG_X0, w = PL_PROG_W, py = PL_CUR_PROG_Y;
+	fill_rect(x0 - 8, py - 6, w + 16, 80, WHITE);
 	double el, rem;
 	pl_times(&el, &rem);
 	pl_shown = pl_key();
-	progress_bar(MARGIN, PL_PROG_Y, DW - 2 * MARGIN, 14, el + rem > 0 ? el / (el + rem) : 0);
+	progress_bar(x0, py, w, 14, el + rem > 0 ? el / (el + rem) : 0);
 	char a[24], b[32], c[64];
 	fmt_clock(el * 1000, a, sizeof(a));
 	fmt_clock(rem * 1000, b + 1, sizeof(b) - 1), b[0] = '-';
-	text_box(SANS, 9, MARGIN, PL_PROG_Y + 24, 200, 40, LEFT, DARK, a);
-	text_box(SANS, 9, DW - MARGIN - 200, PL_PROG_Y + 24, 200, 40, RIGHT, DARK, b);
+	text_box(SANS, 9, x0, py + 24, 160, 40, LEFT, DARK, a);
+	text_box(SANS, 9, x0 + w - 160, py + 24, 160, 40, RIGHT, DARK, b);
 	/* centre: percent of the book, or a temporary note ("Bookmarked") or voice error */
 	const char *st = now_ms() < pl_note_until ? pl_note : rd_tts_err;
 	snprintf(c, sizeof(c), "%d%% of the book", (int)(rd_book_frac() * 100 + 0.5));
-	text_box(SANS, 9, MARGIN + 160, PL_PROG_Y + 24, DW - 2 * MARGIN - 320, 40, CENTRE, st[0] ? DARK : GRAY, st[0] ? st : c);
+	text_box(SANS, 9, x0 + 130, py + 24, w - 260, 40, CENTRE, st[0] ? DARK : GRAY, st[0] ? st : c);
 }
 /* frontlight control: powerd's flIntensity 0–flMaxIntensity (24 on the Basic). With "Dim while listening"
  * (reader.conf's `light_off`; slow fade to 1 via statusrow.c light_mode), the light dims while the player is open and
@@ -131,10 +135,56 @@ void reader_sleep_prep(void) {   /* (apps.h) close the sleep screen so wake retu
 	player_session_sleep_prep(&rd_rz_sess, pl_open, 1);
 }
 void rd_listen_bg_tick(void) { rd_tts_poll(); rd_ofl_tick(); }
+static void player_draw_landscape(void) {
+	double dim_x = player_dim_button(rd_rs.dark, HOT_PL_LIGHT);
+	double auto_x = player_auto_button(HOT_PL_AUTO, dim_x);
+	player_header_title(rd_rtitle[0] ? rd_rtitle : "Listening", auto_x);
+
+	/* Left column: color book cover + Contents / Bookmark+ / Read page pill */
+	double lx = MARGIN + 48.0, ly = HEADER_H + 22.0;
+	if (pl_cover.px) {
+		double cw = pl_cover.w / U, ch = pl_cover.h / U;
+		double x = lx + (PL_COVER_W - cw) / 2, y = ly + (PL_COVER_H - ch) / 2;
+		image_draw(&pl_cover, (int)lround(X(x)), (int)lround(Y(y)));
+		round_frame(x - 1, y - 1, cw + 2, ch + 2, 3, 1.5, BLACK);
+	} else {
+		round_rect(lx, ly, PL_COVER_W, PL_COVER_H, 10, WHITE);
+		round_frame(lx, ly, PL_COVER_W, PL_COVER_H, 10, 3, BLACK);
+		text_wrap(SEMI, 13, lx + 18, ly + 36, PL_COVER_W - 36, 6, 0, CENTRE, BLACK, rd_rtitle);
+	}
+	double iy = ly + PL_COVER_H + 46.0;
+	player_contents_icon(MARGIN + 40, iy, HOT_PL_MARKS);
+	player_bookmark_icon(MARGIN + 124, iy, HOT_PL_MARK);
+	small_button(HOT_PL_READ, MARGIN + 178, iy - 24, 174, 48, "Read page", 0);
+
+	/* Right column: title, author, section + section step, progress, volume/speed/voice */
+	double rx = PL_PROG_X0, rw = PL_PROG_W;
+	text_wrap(BOLD, 14, rx, HEADER_H + 26, rw, 2, 0, LEFT, BLACK, rd_rtitle);
+	if (reader_author[0]) text_box(SANS, 10.2, rx, HEADER_H + 116, rw, 36, LEFT, DARK, reader_author);
+	int s = sec_heard();
+	const char *ct = s >= 0 ? rd_toc[s].title : "";
+	char cb[96];
+	if (!ct[0]) snprintf(cb, sizeof(cb), "Section %d of %d", rd_rchapter + 1, rd_nchapters), ct = cb;
+	text_box(SEMI, 10.2, rx, HEADER_H + 156, rw, 38, LEFT, BLACK, ct);
+	small_button(HOT_PL_PREVCH, rx, HEADER_H + 202, 148, 42, "\xe2\x80\xb9 Section", 0);
+	small_button(HOT_PL_NEXTCH, rx + 162, HEADER_H + 202, 148, 42, "Section \xe2\x80\xba", 0);
+
+	pl_draw_progress();
+
+	double ry = PL_ROW2_Y, sx = DW - MARGIN - 72.0 - PLAYER_ROW_GAP - PLAYER_SPEED_W;
+	double vw = sx - PLAYER_ROW_GAP - rx;
+	player_volume_at(rx, ry, vw, player_vol_now(rd_rs.vol), HOT_PL_VOLDOWN, HOT_PL_VOLUP);
+	player_speed(sx, ry, rd_rs.rate, HOT_PL_SLOWER, HOT_PL_FASTER);
+	rd_voice_icon_button(HOT_PL_EXPR, DW - MARGIN - 72.0, ry - 36.0, 72.0);
+
+	SpatialDockHots dh = {HOT_PL_BACK30, HOT_PL_PAUSE, HOT_PL_PLAY, HOT_PL_FWD30, 30, 30};
+	player_spatial_dock(DH - PLAYER_DOCK_H, rd_listening ? rd_listening : 2, &dh);
+}
 static void player_draw(void) {
 	clear_screen(WHITE);
 	rd_play_drawn = rd_listening;
 	header("", NULL, 0);   /* title is drawn below beside the header controls; header() draws back and status indicators */
+	if (DW > 900) { player_draw_landscape(); return; }
 	double dim_x = player_dim_button(rd_rs.dark, HOT_PL_LIGHT);   /* (Playback Dimming, in the header) */
 	double auto_x = player_auto_button(HOT_PL_AUTO, dim_x);    /* (Auto Sleep beside it: player_ui.h) */
 	player_header_title(rd_rtitle[0] ? rd_rtitle : "Listening", auto_x);
@@ -267,7 +317,17 @@ static void pl_skip_tap(int d, int secs) {   /* D: 1 on, -1 back; SECS of the vo
 }
 static void player_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
-	if (rd_volume_tap(e, PL_ROW2_Y, &PL_ROW)) return;
+	if (DW > 900 && (e->hot == HOT_PL_VOLDOWN || e->hot == HOT_PL_VOLUP)) {
+		int v = rd_rs.vol;
+		if (player_vol_step(&v, e->hot == HOT_PL_VOLUP ? 1 : -1)) rd_vol_set(v);
+		if (!redraw_pending()) {
+			double sx = DW - MARGIN - 72.0 - PLAYER_ROW_GAP - PLAYER_SPEED_W, vw = sx - PLAYER_ROW_GAP - PL_PROG_X0;
+			player_volume_at(PL_PROG_X0, PL_ROW2_Y, vw, player_vol_now(rd_rs.vol), HOT_PL_VOLDOWN, HOT_PL_VOLUP);
+			update(drect(PL_PROG_X0 - 8, PL_ROW2_Y - 36, vw + 16, 72), WF_GL16, 0);
+		}
+		return;
+	}
+	if (DW <= 900 && rd_volume_tap(e, PL_ROW2_Y, &PL_ROW)) return;
 	int nw = layout_nwords(rd_rlay);
 	switch (e->hot) {
 	case HOT_BACK:
@@ -275,7 +335,15 @@ static void player_event(const Ev *e) {
 		else pop();
 		return;
 	case HOT_PL_READ: pl_from_books = 0; pop(); return;   /* (the page being read; the voice goes on) */
-	case HOT_PL_PLAY: pl_toggle_tap(); break;
+	case HOT_PL_PAUSE:
+		if (rd_listening == 1) { rd_listen_pause(1); rd_tts_send("click pause"); }
+		break;
+	case HOT_PL_PLAY:
+		if (DW > 900) {
+			if (!rd_listening) rd_listen_start();
+			else if (rd_listening != 1) { rd_listen_pause(0); rd_tts_send("click play"); }
+		} else pl_toggle_tap();
+		break;
 	case HOT_PL_BACK30: case HOT_PL_FWD30: pl_skip_tap(e->hot == HOT_PL_FWD30 ? 1 : -1, 30); break;
 	case HOT_PL_PREVCH: case HOT_PL_NEXTCH: {   /* step by TOC sections when present, else by chapters */
 		int fwd = e->hot == HOT_PL_NEXTCH, secs = rd_has_sections(), s = !secs ? -1 : fwd ? rd_sec_next() : rd_sec_prev();
@@ -316,7 +384,7 @@ static void player_tick(void) {
 		rd_player_dirty = 0;
 		if (pl_key() != pl_shown) {
 			pl_draw_progress();
-			update(drect(0, PL_PROG_Y - 6, DW, 80), WF_GL16, 0);
+			update(drect(PL_PROG_X0 - 8, PL_CUR_PROG_Y - 6, PL_PROG_W + 16, 80), WF_GL16, 0);
 		}
 	}
 	static int was_note;
@@ -324,7 +392,7 @@ static void player_tick(void) {
 	if (note != was_note && !redraw_pending()) {
 		was_note = note;
 		pl_draw_progress();
-		update(drect(0, PL_PROG_Y - 6, DW, 80), WF_GL16, 0);
+		update(drect(PL_PROG_X0 - 8, PL_CUR_PROG_Y - 6, PL_PROG_W + 16, 80), WF_GL16, 0);
 	}
 }
 static void player_enter(void) {
@@ -345,7 +413,7 @@ Screen rd_player_screen = {.name = "player", .enter = player_enter, .draw = play
  * (reader_powerkey) to open this screen (three small transport buttons, full-width cover, section title, WAKE).
  * Pressing power here returns to the player; when paused, the power button belongs to powerd and sleeps the Kindle.
  * The frontlight turns off here and restores (or dims if "Dim while listening" is enabled) on leaving. */
-enum { HOT_RZ_BACK = 1, HOT_RZ_PLAY, HOT_RZ_FWD };
+enum { HOT_RZ_BACK = 1, HOT_RZ_PLAY, HOT_RZ_FWD, HOT_RZ_PAUSE };
 static Gray rz_art;
 static int rz_shown = -1;
 Screen reader_doze_screen;
@@ -357,20 +425,50 @@ static const char *rz_section(char *b, size_t n) {
 }
 static void rz_draw(void) {
 	clear_screen(WHITE);
+	char sec[300];
+	rz_section(sec, sizeof(sec));
+	if (DW > 900) {
+		double side = 420.0;
+		if (!rz_art.px && reader_cover[0]) rz_art = image_load(reader_cover, px(340), px(side));
+		if (rz_art.px) {
+			double cw = rz_art.w / U, ch = rz_art.h / U;
+			double ix = 84 + (340 - cw) / 2, iy = (DH - PLAYER_DOCK_H - ch) / 2;
+			image_draw(&rz_art, (int)lround(X(ix)), (int)lround(Y(iy)));
+			round_frame(ix - 1, iy - 1, cw + 2, ch + 2, 3, 1.5, BLACK);
+		} else {
+			round_frame(96, (DH - PLAYER_DOCK_H - 360) / 2, 260, 360, 10, 3, BLACK);
+			text_wrap(SEMI, 15, 114, (DH - PLAYER_DOCK_H - 360) / 2 + 40, 224, 5, 0, CENTRE, BLACK, rd_rtitle);
+		}
+		double rx = 476.0, rw = DW - MARGIN - rx;
+		text_wrap(BOLD, 15, rx, 200, rw, 3, 0, LEFT, BLACK, rd_rtitle);
+		text_wrap(SANS, 11, rx, 330, rw, 2, 0, LEFT, DARK, sec);
+		text_box(SANS, 9.2, rx, DH - PLAYER_DOCK_H - 54, rw, 34, LEFT, GRAY, "Press power button to wake screen");
+		SpatialDockHots dh = {HOT_RZ_BACK, HOT_RZ_PAUSE, HOT_RZ_PLAY, HOT_RZ_FWD,
+				      PLAYER_DZ_SKIP_MS / 1000, PLAYER_DZ_SKIP_MS / 1000};
+		player_spatial_dock(DH - PLAYER_DOCK_H, rd_listening ? rd_listening : 2, &dh);
+		rz_shown = rd_listening * 32 + player_doze_noting();
+		return;
+	}
 	double side = player_doze_side();
 	if (!rz_art.px && reader_cover[0]) rz_art = image_load(reader_cover, px(DW), px(side));
 	if (rz_art.px) image_draw(&rz_art, (int)lround(X((DW - rz_art.w / U) / 2)), (int)lround(Y(PLAYER_DZ_TOP + (side - rz_art.h / U) / 2)));
 	else text_wrap(SEMI, 18, MARGIN + 30, PLAYER_DZ_TOP + side / 3, DW - 2 * MARGIN - 60, 5, 0, CENTRE, BLACK, rd_rtitle);
-	char sec[300];
-	player_doze_lines(rd_rtitle, rz_section(sec, sizeof(sec)));
+	player_doze_lines(rd_rtitle, sec);
 	player_doze_buttons(rd_listening == 1, HOT_RZ_BACK, PLAYER_DZ_SKIP_MS / 1000, PLAYER_DZ_SKIP_MS / 1000);
 	rz_shown = rd_listening * 32 + player_doze_noting();
 }
 static void rz_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
-	if (e->hot == HOT_RZ_PLAY) pl_toggle_tap();
-	else if (e->hot == HOT_RZ_BACK || e->hot == HOT_RZ_FWD) pl_skip_tap(e->hot == HOT_RZ_FWD ? 1 : -1, PLAYER_DZ_SKIP_MS / 1000);
-	else return;
+	if (e->hot == HOT_RZ_PAUSE) {
+		if (rd_listening == 1) { rd_listen_pause(1); rd_tts_send("click pause"); }
+	} else if (e->hot == HOT_RZ_PLAY) {
+		if (DW > 900) {
+			if (!rd_listening) rd_listen_start();
+			else if (rd_listening != 1) { rd_listen_pause(0); rd_tts_send("click play"); }
+		} else pl_toggle_tap();
+	} else if (e->hot == HOT_RZ_BACK || e->hot == HOT_RZ_FWD) {
+		pl_skip_tap(e->hot == HOT_RZ_FWD ? 1 : -1, PLAYER_DZ_SKIP_MS / 1000);
+	} else return;
 	redraw(RD_FAST);
 }
 static void rz_tick(void) {   /* (the headphones' buttons: ⏯ as it is now; the voice stopped: back to the player) */
@@ -593,12 +691,12 @@ void rd_voice_icon_button(int id, double x, double y, double s) {
 	rd_icon_wave(x + s / 2, y + s / 2, s, BLACK);
 	hot(id, x - 6, y - 6, s + 12, s + 12, 18);
 }
-#define VP_X 26.0
-#define VP_W (DW - 2 * VP_X)
-#define VP_ROW 100.0
+#define VP_W fmin(680.0, DW - 52.0)
+#define VP_X ((DW - VP_W) / 2)
+#define VP_ROW (DH < 900 ? 86.0 : 100.0)
 /* when Studio voices are available, the panel keeps a fixed taller height regardless of the Studio/Kindle selection
  * (overlays keep a constant area): Voices Studio | Kindle on top, and under Characters the Offline row and status */
-#define VP_H (92 + (rd_studio_here() ? 4 * VP_ROW + 170 : 3 * VP_ROW) + 8)
+#define VP_H (88 + (rd_studio_here() ? 4 * VP_ROW + 156 : 3 * VP_ROW) + 8)
 #define VP_Y ((DH - VP_H) / 2)
 enum { HOT_VP_EXPR = 1, HOT_VP_NAR0, HOT_VP_NAR1, HOT_VP_NDEEP, HOT_VP_CHR0, HOT_VP_CHR1, HOT_VP_CDEEP, HOT_VP_SHEET,
        HOT_VP_SRC0, HOT_VP_SRC1, HOT_VP_NPICK, HOT_VP_CPICK, HOT_VP_SAVE, HOT_VP_DEL };

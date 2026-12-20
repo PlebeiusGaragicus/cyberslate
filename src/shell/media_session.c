@@ -8,6 +8,7 @@
  * players cleanly and resume the last active player once dictation, call, or voice memo finishes.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "abook.h"
@@ -195,9 +196,10 @@ void media_resume_last(int play, const char *why) {
 	if (last_live()) {
 		if (last_audio()) {
 			if (play && ab_state() != 1) ab_toggle_play();
-			int at = stack_has(&audiobook_screen);
+			int at = stack_has(&audio_screen);
+			if (!at) at = stack_has(&audiobook_screen);
 			if (at) while (depth() > at) pop();
-			else push(&audiobook_screen);
+			else push(getenv("CYBERSLATE_ALL_APPS") ? &audiobook_screen : &audio_screen);
 		} else if (play && reader_listen_state() != 1) {
 			reader_listen_toggle();
 		}
@@ -206,7 +208,8 @@ void media_resume_last(int play, const char *why) {
 	}
 	cyberslate_close_app();
 	const char *e = NULL;
-	cyberslate_open(last_audio() ? g_last.app : "reader");
+	const char *all = getenv("CYBERSLATE_ALL_APPS");
+	cyberslate_open(!last_audio() ? "reader" : (all && *all == '1') ? g_last.app : "audio");
 	if (!last_audio()) e = reader_resume_last(g_last.id, g_last.sub, g_last.cover, play) ? NULL : "the book isn't in Read Along any more";
 	else e = !strcmp(g_last.app, "podcasts") ? podcasts_resume(g_last.id, play) : audiobooks_resume(g_last.id, play);
 	if (e) logm("the last played: %s", e), pop();

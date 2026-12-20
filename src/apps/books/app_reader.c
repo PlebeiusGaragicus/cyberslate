@@ -3,6 +3,8 @@
  * reading menu, Aa sheet, footer controls, and table of contents.
  */
 #include "reader_int.h"
+#include "os.h"
+#include "settings.h"
 
 /* ---- shared state ------------------------------------------------------------ */
 char rd_rdir[1200];          /* the cache dir of the open book */
@@ -47,6 +49,7 @@ enum {
 	HOT_LISTEN = 90, HOT_SLOWER, HOT_FASTER, HOT_PLAYPAUSE, HOT_STOP, HOT_EXPR, HOT_TOPLAYER, HOT_VOICE,
 	HOT_FVOLDOWN = 900, HOT_FVOLUP, HOT_FSLOWER, HOT_FFASTER, HOT_FPLAY,   /* (the footer's, while listening) */
 	HOT_FREADALONG,   /* (the footer's Read Along, reading silently) */
+	HOT_ORIENT0 = 950, HOT_FPAUSE = 955,
 };
 int rd_menu;   /* 0 reading, 1 the menu (top bar + the band under it), 2 the Aa sheet */
 int rd_toc_resume;   /* Contents opened while playing (it pauses): play on when it closes */
@@ -180,7 +183,9 @@ static void reader_enter(void) {
 	if (getenv("CYBERSLATE_READER_VOICE") && top() == &reader_screen) {   /* (previews: the Voice panel; 2, 3: picking the narrator's,
 						the characters' voice. CYBERSLATE_READER_STUDIO=1: as if the Studio's key were there) */
 		int v = atoi(getenv("CYBERSLATE_READER_VOICE"));
+		int had_tts = reader_tts_cmd != NULL;
 		reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
+		if (!had_tts && rd_rlay) rd_relayout();
 		push(&rd_voice_screen);
 		if (v > 1) rd_pick_who = v == 3, push(&rd_pick_screen);
 	}
@@ -220,20 +225,35 @@ static double row_rx(const RowHots *h) { return h->rx > 0 ? h->rx : DW - MARGIN;
 static double speed_x(const RowHots *h) { return h->play ? PLAYER_VOL_X + VOL_PW + PLAYER_ROW_GAP : row_rx(h) - 72 - PLAYER_ROW_GAP - PLAYER_SPEED_W; }
 static double vol_w(const RowHots *h) { return speed_x(h) - PLAYER_ROW_GAP - PLAYER_VOL_X; }
 static void draw_volume(double ry, const RowHots *h) { player_volume(ry, vol_w(h), player_vol_now(rd_rs.vol), h->down, h->up); }
-static void draw_playpause(double ry, const RowHots *h) {   /* the footer's: a wide rounded rectangle, icon and word */
-	double x = speed_x(h) + PLAYER_SPEED_W + PLAYER_ROW_GAP, w = row_rx(h) - x, hh = PLAYER_ROW_H;
-	round_rect(x, ry - hh / 2, w, hh, 18, BLACK);
-	const char *label = rd_listening == 2 ? "Play" : "Pause";
-	double tw = text_w(SEMI, 10.5, label), iw = 30, gx = x + (w - iw - 14 - tw) / 2;
-	if (rd_listening == 2) {
-		double tri[] = {gx + 2, ry - 15, gx + 2, ry + 15, gx + iw, ry};
-		polygon(tri, 3, WHITE);
-	} else {
-		round_rect(gx + 2, ry - 14, 9, 28, 2.5, WHITE);
-		round_rect(gx + 19, ry - 14, 9, 28, 2.5, WHITE);
+static void draw_playpause(double ry, const RowHots *h) {   /* stateless [ ⏸ Pause | ▶ Play ] split pill */
+	double x = speed_x(h) + PLAYER_SPEED_W + PLAYER_ROW_GAP, w = row_rx(h) - x, hh = PLAYER_ROW_H, r = hh / 2.0;
+	double hw = w / 2.0;
+	int pause_on = rd_listening != 1, play_on = rd_listening == 1;
+	round_rect(x, ry - r, w, hh, r, WHITE);
+	if (pause_on) {
+		round_rect(x, ry - r, hw, hh, r, BLACK);
+		fill_rect(x + hw - r, ry - r, r, hh, BLACK);
 	}
-	text_box(SEMI, 10.5, gx + iw + 14, ry - 25, tw + 4, 50, LEFT, WHITE, label);
-	hot(h->play, x - PLAYER_ROW_GAP / 2, ry - hh / 2 - 4, w + PLAYER_ROW_GAP / 2 + MARGIN, DH - (ry - hh / 2 - 4), 0);   /* (to the screen's edges) */
+	if (play_on) {
+		round_rect(x + hw, ry - r, w - hw, hh, r, BLACK);
+		fill_rect(x + hw, ry - r, r, hh, BLACK);
+	}
+	round_frame(x, ry - r, w, hh, r, 2.5, BLACK);
+	int pg = pause_on ? WHITE : BLACK, qg = play_on ? WHITE : BLACK;
+	if (w >= 260.0) {
+		double ptw = text_w(SEMI, 9.8, "Pause"), px0 = x + (hw - (18 + 8 + ptw)) / 2;
+		round_rect(px0, ry - 10, 6, 20, 2, pg), round_rect(px0 + 10.5, ry - 10, 6, 20, 2, pg);
+		text_box(SEMI, 9.8, px0 + 25, ry - 25, ptw + 6, 50, LEFT, pg, "Pause");
+		double qtw = text_w(SEMI, 9.8, "Play"), qx0 = x + hw + (hw - (18 + 8 + qtw)) / 2 + 2;
+		player_tri(qx0, ry, 20, 1, qg);
+		text_box(SEMI, 9.8, qx0 + 24, ry - 25, qtw + 6, 50, LEFT, qg, "Play");
+	} else {
+		double px0 = x + hw / 2 - 8;
+		round_rect(px0, ry - 11, 6.5, 22, 2, pg), round_rect(px0 + 11, ry - 11, 6.5, 22, 2, pg);
+		player_tri(x + hw + hw / 2 - 7, ry, 22, 1, qg);
+	}
+	hot_shape(HOT_FPAUSE, x - 4, ry - r - 4, hw + 4, DH - (ry - r - 4), x + 2, ry - r + 2, hw - 3, hh - 4, r - 2);
+	hot_shape(h->play, x + hw, ry - r - 4, hw + MARGIN, DH - (ry - r - 4), x + hw + 1, ry - r + 2, hw - 3, hh - 4, r - 2);
 }
 void rd_bottom_row(double ry, const RowHots *h) {
 	draw_volume(ry, h);
@@ -608,20 +628,20 @@ static int pt_index(void) {
 #define SHEET_LX (MARGIN + 6)
 #define SHEET_CX (MARGIN + 170)
 #define SHEET_CW (DW - MARGIN - SHEET_CX)
-static double sheet_row_y(int r) { return DH - SHEET_H + 4 + r * SHEET_ROW; }
+static double sheet_row_y(int r) { return DH - SHEET_H + 6 + r * SHEET_ROW; }
 static void draw_size_row(void) {
-	double y = sheet_row_y(0), h = 60;
+	double y = sheet_row_y(0), h = DH < 900 ? 54.0 : 60.0;
 	char v[24];
-	fill_rect(0, y - 12, DW, SHEET_ROW, WHITE);
+	fill_rect(0, y - 8, DW, SHEET_ROW, WHITE);
 	snprintf(v, sizeof(v), "Size %g", rd_rs.pt);
 	text_box(SANS, 10, SHEET_LX, y, 160, h, LEFT, DARK, v);
 	int f = rd_rs.serif ? SERIF : SANS;
 	slider(HOT_SIZE, SHEET_CX, y, SHEET_CW, h, NPT, pt_index(), "A", "A", f, f, 8, 15);
 }
 static void draw_bold_row(void) {
-	double y = sheet_row_y(1), h = 60;
+	double y = sheet_row_y(1), h = DH < 900 ? 54.0 : 60.0;
 	char v[24];
-	fill_rect(0, y - 12, DW, SHEET_ROW, WHITE);
+	fill_rect(0, y - 8, DW, SHEET_ROW, WHITE);
 	if (rd_rs.bold) snprintf(v, sizeof(v), "Bold %d", rd_rs.bold);
 	else snprintf(v, sizeof(v), "Bold off");
 	text_box(SANS, 10, SHEET_LX, y, 160, h, LEFT, DARK, v);
@@ -636,7 +656,7 @@ static void draw_sheet(void) {
 	hot(HOT_SHEET, 0, y0 - 24, DW, SHEET_H + 24, 0);   /* (taps between the controls stay in the sheet) */
 	draw_size_row();
 	draw_bold_row();
-	double lx = SHEET_LX, cx = SHEET_CX, cw = SHEET_CW, h = 60, y = sheet_row_y(2);
+	double lx = SHEET_LX, cx = SHEET_CX, cw = SHEET_CW, h = DH < 900 ? 54.0 : 60.0, y = sheet_row_y(2);
 	text_box(SANS, 10, lx, y, 150, h, LEFT, DARK, "Font");
 	static const char *fl[] = {"Sans", "Serif"};
 	static const int ff[] = {SANS, SERIF};
@@ -653,6 +673,12 @@ static void draw_sheet(void) {
 	text_box(SANS, 10, lx, y, 150, h, LEFT, DARK, "Align");
 	static const char *jl[] = {"Left", "Justified"};
 	segmented_pill(HOT_JUSTIFY0, cx, y, cw, h, jl, NULL, 2, rd_rs.justify);
+	y += SHEET_ROW;
+	text_box(SANS, 10, lx, y, 150, h, LEFT, DARK, "View");
+	static const char *ol[] = {"Landscape", "Right hand", "Left hand"};
+	int cur_or = os_display_orient();
+	int osel = cur_or == OS_ORIENT_PORTRAIT_RH ? 1 : cur_or == OS_ORIENT_PORTRAIT_LH ? 2 : 0;
+	segmented_pill(HOT_ORIENT0, cx, y, cw, h, ol, NULL, 3, osel);
 }
 
 /* the chrome around the page: title centred at the top, % at top right, hairline progress along the top edge, and
@@ -697,7 +723,8 @@ static int footer_tap(const Ev *e) {   /* reading, listening: the footer's contr
 	if (rd_volume_tap(e, F_ROW_Y, &F_ROW)) return 1;
 	switch (e->hot) {
 	case HOT_FSLOWER: case HOT_FFASTER: rd_listen_rate(e->hot == HOT_FFASTER ? 1 : -1); break;
-	case HOT_FPLAY: rd_listen_pause(rd_listening == 1); break;
+	case HOT_FPAUSE: if (rd_listening == 1) rd_listen_pause(1); break;
+	case HOT_FPLAY: if (rd_listening != 1) rd_listen_pause(0); break;
 	default: return 0;
 	}
 	rd_footer_refresh();
@@ -732,7 +759,7 @@ static int drag_slider(const Ev *e) {
 			if (bold) rd_rs.bold = i, draw_bold_row();
 			else rd_rs.pt = RD_PT_STEPS[i], draw_size_row();
 			double y = sheet_row_y(bold ? 1 : 0);
-			update(drect(0, y - 12, DW, SHEET_ROW), WF_DU, 0);
+			update(drect(0, y - 8, DW, SHEET_ROW), WF_DU, 0);
 		}
 		if (e->type == EV_UP) {
 			sliding = 0;
@@ -744,6 +771,7 @@ static int drag_slider(const Ev *e) {
 	}
 	return e->type == EV_TAP || e->type == EV_HOLD || e->type == EV_SWIPE;   /* (the end of the same touch) */
 }
+static int rd_saved_orient;
 static void set_menu(int m) {
 	if (m != rd_menu && (m == 1 || m == 0)) menu_jumped = 0;   /* (a visit begins or ends: the next jump marks Back afresh) */
 	if (m != 1) rd_scrubbing = 0;
@@ -788,7 +816,11 @@ static void reader_event(const Ev *e) {
 			rd_listen_pause(1);   /* (the Agent's turn: the voice waits; play goes on from the menu) */
 			rd_save_state();
 			if (reader_from_chat) pop();   /* (opened from that chat's Read ›: back to it, not a new one on top) */
-			else chat_about_pick(rd_rdir, rd_rtitle);
+			else {
+				rd_saved_orient = os_display_orient();
+				if (rd_saved_orient != OS_ORIENT_LANDSCAPE) os_display_set_orient(OS_ORIENT_LANDSCAPE);
+				chat_about_pick(rd_rdir, rd_rtitle);
+			}
 			return;
 		case HOT_RLIGHT: rd_menu = 0; push(&rd_light_screen); return;   /* (the Light panel, as the player's) */
 		case HOT_CONTENTS: rd_menu = 0; rd_toc_resume = rd_listening == 1; rd_listen_pause(1); push(&reader_toc_screen); return;
@@ -806,6 +838,16 @@ static void reader_event(const Ev *e) {
 		else if (h >= HOT_SPACING0 && h < HOT_SPACING0 + 3) rd_rs.spacing = h - HOT_SPACING0;
 		else if (h >= HOT_MARGIN0 && h < HOT_MARGIN0 + 3) rd_rs.margin = h - HOT_MARGIN0;
 		else if (h >= HOT_JUSTIFY0 && h < HOT_JUSTIFY0 + 2) rd_rs.justify = h - HOT_JUSTIFY0;
+		else if (h >= HOT_ORIENT0 && h < HOT_ORIENT0 + 3) {
+			int idx = h - HOT_ORIENT0;
+			int want = idx == 1 ? OS_ORIENT_PORTRAIT_RH : idx == 2 ? OS_ORIENT_PORTRAIT_LH : OS_ORIENT_LANDSCAPE;
+			if (os_display_orient() != want) {
+				os_display_set_orient(want);
+				rd_relayout();
+				redraw(RD_FLASH);
+			}
+			return;
+		}
 		else if (h == HOT_SHEET) return;
 		else { set_menu(0); return; }   /* a tap above the sheet closes it */
 		if (changed) rd_save_settings(), rd_relayout(), redraw(RD_FAST);
@@ -817,9 +859,18 @@ static void reader_event(const Ev *e) {
 	else if (e->x > DW * 0.7) rd_turn(1);
 	else set_menu(1);
 }
-static void reader_resume(void) { rd_scrubbing = 0, menu_jumped = 0; }   /* preserve menu across overlays like Voice */
+static void reader_resume(void) {
+	rd_scrubbing = 0, menu_jumped = 0;
+	if (rd_saved_orient && rd_saved_orient != os_display_orient()) {
+		os_display_set_orient(rd_saved_orient);
+		rd_saved_orient = 0;
+		if (rd_rlay) rd_relayout();
+	}
+}   /* preserve menu across overlays like Voice */
 int reader_from_chat;   /* opened from BookChat's book bar (Read ›): Ask goes back to that chat */
 static void reader_leave(void) {
+	rd_saved_orient = 0;
+	if (os_display_orient() != OS_ORIENT_LANDSCAPE) os_display_set_orient(OS_ORIENT_LANDSCAPE);
 	rd_listen_stop();
 	rd_tts_kill();
 	rd_ofl_close();
@@ -883,4 +934,47 @@ void rd_toc_event(const Ev *e) {
 Screen reader_screen = {.name = "reader", .enter = reader_enter, .draw = reader_draw, .event = reader_event,
 			.tick = reader_tick, .resume = reader_resume, .leave = reader_leave, .moves = 1};
 Screen reader_toc_screen = {.name = "reader_toc", .enter = toc_enter, .draw = rd_toc_draw, .event = rd_toc_event};
+
+/* ---- Genie (`✦`) Settings for Read Along ------------------------------------------------------------------------ */
+enum {
+	HOT_RDS_FONT0    = SETTING_HOT0,
+	HOT_RDS_SPACE0   = SETTING_HOT0 + 5,
+	HOT_RDS_MARGIN0  = SETTING_HOT0 + 10,
+	HOT_RDS_ALIGN0   = SETTING_HOT0 + 15,
+	HOT_RDS_EXPR     = SETTING_HOT0 + 20,
+	HOT_RDS_DIM      = SETTING_HOT0 + 21,
+	HOT_RDS_AUTO     = SETTING_HOT0 + 22,
+};
+double reader_settings(double y) {
+	static const char *const FL[] = {"Sans", "Serif"};
+	static const char *const SL[] = {"Tight", "Normal", "Loose"};
+	static const char *const ML[] = {"Narrow", "Normal", "Wide"};
+	static const char *const JL[] = {"Left", "Justified"};
+	if (!rd_rdir[0]) rd_load_settings();
+	y = setting_section(y, "PAGE LAYOUT");
+	y = setting_choice(y, "Font", FL, 2, rd_rs.serif, HOT_RDS_FONT0);
+	y = setting_choice(y, "Line spacing", SL, 3, rd_rs.spacing, HOT_RDS_SPACE0);
+	y = setting_choice(y, "Margins", ML, 3, rd_rs.margin, HOT_RDS_MARGIN0);
+	y = setting_choice(y, "Alignment", JL, 2, rd_rs.justify, HOT_RDS_ALIGN0);
+	y = setting_section(y, "LISTEN & DISPLAY");
+	y = setting_switch(y, HOT_RDS_EXPR, "Expressive voices", "Natural pauses, tone, and character voices", rd_rs.expr);
+	y = setting_switch(y, HOT_RDS_DIM, "Playback dimming", "Fades frontlight down while listening", rd_rs.dark);
+	y = setting_switch(y, HOT_RDS_AUTO, "Auto sleep screen", "Locks touch onto the sleep screen after idle timeout", awake_listen_doze());
+	return y;
+}
+int reader_settings_tap(const Ev *e) {
+	int relayout = 0;
+	if (e->hot >= HOT_RDS_FONT0 && e->hot < HOT_RDS_FONT0 + 2) rd_rs.serif = e->hot - HOT_RDS_FONT0, relayout = 1;
+	else if (e->hot >= HOT_RDS_SPACE0 && e->hot < HOT_RDS_SPACE0 + 3) rd_rs.spacing = e->hot - HOT_RDS_SPACE0, relayout = 1;
+	else if (e->hot >= HOT_RDS_MARGIN0 && e->hot < HOT_RDS_MARGIN0 + 3) rd_rs.margin = e->hot - HOT_RDS_MARGIN0, relayout = 1;
+	else if (e->hot >= HOT_RDS_ALIGN0 && e->hot < HOT_RDS_ALIGN0 + 2) rd_rs.justify = e->hot - HOT_RDS_ALIGN0, relayout = 1;
+	else if (e->hot == HOT_RDS_EXPR) rd_rs.expr = !rd_rs.expr;
+	else if (e->hot == HOT_RDS_DIM) rd_rs.dark = !rd_rs.dark, rd_pl_light_sync();
+	else if (e->hot == HOT_RDS_AUTO) { awake_set_listen_doze(!awake_listen_doze()); redraw(RD_FAST); return 1; }
+	else return 0;
+	rd_save_settings();
+	if (relayout && rd_rlay) rd_relayout();
+	redraw(RD_FAST);
+	return 1;
+}
 

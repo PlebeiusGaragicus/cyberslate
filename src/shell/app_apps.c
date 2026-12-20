@@ -25,8 +25,8 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
 	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, .settings = agent_settings, .settings_tap = agent_settings_tap},
-	{"audio", "Audio", "Podcasts and audio files", icon_podcasts, 0, &podcasts_screen, 0, podcasts_bg_tick, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
-	{"reader", "Read Along", "Books read to you", icon_readalong, 0, &books_screen, 0},
+	{"audio", "Audio", "Podcasts and audio files", icon_podcasts, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap},
+	{"reader", "Read Along", "Books read to you", icon_readalong, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 0, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},

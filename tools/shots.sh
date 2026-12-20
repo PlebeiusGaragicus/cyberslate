@@ -113,6 +113,11 @@ entry() {
 	reader-sleep) A=reader+reader+listen_sleep E="$R CYBERSLATE_READER_LISTEN=1 CYBERSLATE_READER_PLAYER=1" ;;
 	reader-voice) A=reader+reader E="$R CYBERSLATE_READER_VOICE=1" ;;
 	audiobooks-page2) A=audiobooks E="CYBERSLATE_PAGE=1" ;;
+	audio-shows) A=audio E="CYBERSLATE_POD_TAB=1" ;;
+	audio-files) A=audio E="CYBERSLATE_AUDIO_TAB=1" ;;
+	audio-clips) A=audio E="CYBERSLATE_AUDIO_TAB=2" ;;
+	audio-playing) A=audio E="CYBERSLATE_POD_NOW=1" ;;
+	audio-doze) A=audio+podcast_sleep E="CYBERSLATE_POD_NOW=1 CYBERSLATE_DOZE_PLAYING=1" ;;
 	pinknoise-mix) A=pinknoise E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1 CYBERSLATE_PN_TIMER=45" ;;   # (Pink Noise: a mix playing, the timer set)
 	pinknoise-five) A=pinknoise E="CYBERSLATE_PN_MIX=rain:80,thunder:60,ocean:40,birds:30,cafe:100" ;;   # (… the most: the rest grey)
 	pinknoise-mixes) A=pinknoise+pn_mixes E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1" ;;

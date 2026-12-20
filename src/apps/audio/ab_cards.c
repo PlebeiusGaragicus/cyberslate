@@ -165,7 +165,7 @@ static void sl_moon(double cx, double cy) { ab_icon_moon(cx, cy, 46, BLACK); }
 static void sl_sub(char *s, size_t n) {
 	if (ab_sleep_eoc >= 0) snprintf(s, n, "Stops at the end of this chapter");
 	else if (ab_timer.at > 0) snprintf(s, n, "Stops in %d min", player_timer_mins_left(&ab_timer));
-	else snprintf(s, n, "Pauses the %s, then the Kindle sleeps", ab_host ? "episode" : "book");
+	else snprintf(s, n, "Pauses the %s, then the slate sleeps", ab_host ? "episode" : "book");
 }
 static void sl_pick(int i, int m) {
 	player_timer_set(&ab_timer, m);
@@ -184,11 +184,11 @@ static void sl_event(const Ev *e) { PlayerSleepCard c = sl_card(); player_sleep_
 Screen ab_sleep_screen = {.name = "audiobook_sleep", .draw = sl_draw, .event = sl_event, .overlay = 1, .area = sl_area,
 				 .tick = ab_tick, .blur = 1};
 
-/* Effects (a host's: Podcasts): Smart Speed and Voice Boost, each a row with a switch (cyberslate-play's audio_fx.c) */
-#define SL_W (DW - 2 * MARGIN)
-#define SL_X MARGIN
+/* Effects: Smart Speed and Voice Boost, each a row with a switch (cyberslate-play's audio_fx.c) */
+#define SL_W fmin(700.0, DW - 2 * MARGIN)
+#define SL_X ((DW - SL_W) / 2)
 #define FX_H 420.0
-#define FX_Y (P_ROW_Y - 60 - FX_H)
+#define FX_Y ((DH - FX_H) / 2)
 enum { HOT_FX_SMART = 1, HOT_FX_BOOST, HOT_FXCARD };
 static Rect fx_area(void) { return drect(SL_X - 8, FX_Y - 8, SL_W + 16, FX_H + 16); }
 static void fx_switch(double x, double cy, int on) {
@@ -208,8 +208,8 @@ static void fx_draw(void) {
 	static const char *S[] = {"Shortens long pauses, never the words", "Evens out loudness: quiet voices louder"};
 	for (int i = 0; i < 2; i++) {
 		double y = FX_Y + 96 + i * 112;
-		text_box(SEMI, 12, SL_X + 30, y + 8, SL_W - 200, 48, LEFT, BLACK, T[i]);
-		text_box(SANS, 9.5, SL_X + 30, y + 54, SL_W - 200, 40, LEFT, DARK, S[i]);
+		text_box(SEMI, 12, SL_X + 30, y + 8, SL_W - 180, 48, LEFT, BLACK, T[i]);
+		text_box(SANS, 9.5, SL_X + 30, y + 54, SL_W - 180, 40, LEFT, DARK, S[i]);
 		fx_switch(SL_X + SL_W - 30 - 104, y + 50, i ? ab_as.boost : ab_as.smart);
 		hot(HOT_FX_SMART + i, SL_X + 10, y, SL_W - 20, 104, 16);
 		hline(SL_X + 30, SL_X + SL_W - 30, y + 106, 1, LIGHT);
@@ -246,7 +246,7 @@ void ab_out_card(int lost) {
 	ab_out_lost = lost;
 	out_card_auto(&OC);
 	if (top() == &ab_out_screen) { redraw(RD_FAST); return; }
-	if (top() == &audiobook_screen || top() == &audiobooks_screen) {
+	if (top() == &audiobook_screen || top() == &audiobooks_screen || top() == &audio_screen) {
 		if (redraw_pending()) redraw_now(RD_FAST);
 		push(&ab_out_screen);
 	}
@@ -267,9 +267,9 @@ Screen ab_out_screen = {.name = "audiobook_headphones", .draw = ac_draw, .event 
 			       .tick = ac_tick};
 
 /* a book's actions (a hold on its row): Start over, Mark as finished (or not), Remove from Kindle (asked again) */
-#define BA_W (DW - 2 * MARGIN)
+#define BA_W fmin(600.0, DW - 2 * MARGIN)
 #define BA_H 470.0
-#define BA_X MARGIN
+#define BA_X ((DW - BA_W) / 2)
 #define BA_Y ((DH - BA_H) / 2)
 enum { HOT_BA_START = 1, HOT_BA_FINISH, HOT_BA_REMOVE, HOT_BA_CARD };
 static Rect ba_area(void) { return drect(BA_X - 8, BA_Y - 8, BA_W + 16, BA_H + 16); }
@@ -365,31 +365,34 @@ Screen ab_actions_screen = {.name = "audiobook_actions", .enter = ba_enter, .dra
  * Over the Kindle's own network (ownnet.c); each option is shown only when rossini set its hook. */
 enum { HOT_SRC_YT = 1, HOT_SRC_WIFI, HOT_SRC_OWN, HOT_SRC_CARD, HOT_SRC_LS };
 static int add_own;   /* ab_add_screen on the Kindle's own network (set by the card, until it closes) */
-#define SRC_W (DW - 2 * MARGIN)
+#define SRC_W fmin(660.0, DW - 2 * MARGIN)
+#define SRC_X ((DW - SRC_W) / 2)
+#define SRC_ROW_H (DH < 900 ? 112.0 : 128.0)
 typedef struct { int hot; const char *label, *sub; } SrcRow;
 static int src_rows(SrcRow *r) {
 	int n = 0;
-	if (audiobooks_youtube) r[n++] = (SrcRow){HOT_SRC_YT, "Search YouTube", "A video's sound, kept as a book"};
+	const char *all = getenv("CYBERSLATE_ALL_APPS");
+	if (audiobooks_youtube && all && *all == '1') r[n++] = (SrcRow){HOT_SRC_YT, "Search YouTube", "A video's sound, kept as a book"};
 	r[n++] = (SrcRow){HOT_SRC_WIFI, "Over Wi-Fi", "From a computer or phone on this Wi-Fi"};
 	if (audiobooks_localsend) r[n++] = (SrcRow){HOT_SRC_LS, "From the LocalSend app", "A phone or computer on this Wi-Fi sends them"};
-	if (audiobooks_ownnet) r[n++] = (SrcRow){HOT_SRC_OWN, "Over the Kindle's own network", "From a phone, where there's no Wi-Fi"};
+	if (audiobooks_ownnet) r[n++] = (SrcRow){HOT_SRC_OWN, "Direct Wi-Fi hotspot", "From a phone, where there's no Wi-Fi"};
 	return n;
 }
-static double src_h(void) { SrcRow r[4]; return 110 + src_rows(r) * 128.0 + 40; }
-static Rect src_area(void) { double h = src_h(); return drect(MARGIN - 8, (DH - h) / 2 - 8, SRC_W + 16, h + 16); }
+static double src_h(void) { SrcRow r[4]; return 104 + src_rows(r) * SRC_ROW_H + 38; }
+static Rect src_area(void) { double h = src_h(); return drect(SRC_X - 8, (DH - h) / 2 - 8, SRC_W + 16, h + 16); }
 static void src_draw(void) {
 	SrcRow r[4];
 	int n = src_rows(r);
-	double h = src_h(), x = MARGIN, y = (DH - h) / 2, bw = SRC_W - 60;
+	double h = src_h(), x = SRC_X, y = (DH - h) / 2, bw = SRC_W - 60;
 	card_frame(x, y, SRC_W, h);
 	hot_plain(HOT_SRC_CARD, x, y, SRC_W, h);
-	text_box(SEMI, 13, x + 30, y + 28, bw, 50, LEFT, BLACK, "Add audiobooks");
+	text_box(SEMI, 13, x + 30, y + 24, bw, 50, LEFT, BLACK, "Add audio files");
 	for (int i = 0; i < n; i++) {
-		double by = y + 110 + i * 128.0;
-		button(r[i].hot, x + 30, by, bw, 72, r[i].label, i == 0);
-		text_box(SANS, 9, x + 30, by + 78, bw, 36, CENTRE, DARK, r[i].sub);
+		double by = y + 104 + i * SRC_ROW_H;
+		button(r[i].hot, x + 30, by, bw, 66, r[i].label, i == 0);
+		text_box(SANS, 9, x + 30, by + 70, bw, 34, CENTRE, DARK, r[i].sub);
 	}
-	text_box(SANS, 9, x + 30, y + h - 46, bw, 36, CENTRE, GRAY, "A tap outside closes this");
+	text_box(SANS, 9, x + 30, y + h - 44, bw, 36, CENTRE, GRAY, "A tap outside closes this");
 }
 static void src_event(const Ev *e) {
 	if (e->type != EV_TAP || e->hot == HOT_SRC_CARD) return;
@@ -460,21 +463,28 @@ static void sv_poll(void) {
 		sv_dirty = 2;
 	}
 }
+static Rect add_status_rect(void) {
+	if (DW > 900 && !add_own) return drect(DW / 2 + 12, HEADER_H + 170, DW / 2 - MARGIN - 12, DH - 114 - (HEADER_H + 170));
+	double y = DH < 900 ? 500.0 : SV_STATUS_Y;
+	return drect(0, y, DW, DH - 110 - y);
+}
 static void add_status(void) {   /* what came in: the file coming, the files and MB so far, the last three */
-	double y = SV_STATUS_Y;
-	fill_rect(0, y, DW, DH - 110 - y, WHITE);
+	int two = DW > 900 && !add_own;
+	double x = two ? DW / 2 + 20 : MARGIN, w = two ? DW - MARGIN - x : DW - 2 * MARGIN;
+	double y = two ? HEADER_H + 174 : (DH < 900 ? 504.0 : SV_STATUS_Y);
+	fill_rect(x - 4, y, w + 8, DH - 114 - y, WHITE);
 	sv_drawn = now_ms(), sv_dirty = 0;
 	char t[200];
 	if (sv_cur[0]) {
 		snprintf(t, sizeof(t), "Receiving %s", sv_cur);
-		text_box(SEMI, 10, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, BLACK, t);
-		progress_bar(MARGIN, y + 46, DW - 2 * MARGIN, 14, sv_size > 0 ? (double)sv_done / sv_size : 0);
-	} else if (sv_err[0]) text_box(SEMI, 10, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, BLACK, sv_err);
+		text_box(SEMI, 10, x, y, w, 40, LEFT, BLACK, t);
+		progress_bar(x, y + 46, w, 14, sv_size > 0 ? (double)sv_done / sv_size : 0);
+	} else if (sv_err[0]) text_box(SEMI, 10, x, y, w, 40, LEFT, BLACK, sv_err);
 	if (!sv_files) return;
 	if (ab_host) snprintf(t, sizeof(t), "Received %d list%s", sv_files, sv_files == 1 ? "" : "s");
 	else snprintf(t, sizeof(t), "Added %d file%s, %.0f MB", sv_files, sv_files == 1 ? "" : "s", sv_bytes / 1e6);
-	text_box(SEMI, 10, MARGIN, y + 76, DW - 2 * MARGIN, 40, LEFT, BLACK, t);
-	for (int i = 0; i < 3 && sv_last[i][0]; i++) text_box(SANS, 9, MARGIN, y + 118 + i * 34, DW - 2 * MARGIN, 32, LEFT, DARK, sv_last[i]);
+	text_box(SEMI, 10, x, y + 72, w, 38, LEFT, BLACK, t);
+	for (int i = 0; i < 3 && sv_last[i][0]; i++) text_box(SANS, 9, x, y + 112 + i * 32, w, 30, LEFT, DARK, sv_last[i]);
 }
 enum { HOT_ADD_DONE = 1 };
 static int add_ip(char *ip, size_t n) {   /* the address the page is served at: Wi-Fi's, or the Kindle's own network's */
@@ -488,59 +498,76 @@ static void own_draw(void) {   /* the Kindle's own network: 1. join it (a WIFI: 
 	const AbNet *o = audiobooks_ownnet_state ? audiobooks_ownnet_state() : NULL;
 	char url[160], wq[200];
 	if (!o || o->state != 2 || !sv_ready) {
-		const char *m = sv_err[0] ? sv_err : o && o->state < 0 ? o->why : !o || o->state != 2 ? "Starting the Kindle's own network…" : "Starting…";
-		text_wrap(SANS, 12, MARGIN + 20, 400, DW - 2 * MARGIN - 40, 4, 0, CENTRE, DARK, m);
+		const char *m = sv_err[0] ? sv_err : o && o->state < 0 ? o->why : !o || o->state != 2 ? "Starting the slate's own network…" : "Starting…";
+		text_wrap(SANS, 12, MARGIN + 20, DH * 0.4, DW - 2 * MARGIN - 40, 4, 0, CENTRE, DARK, m);
 		return;
 	}
 	snprintf(url, sizeof(url), "http://%s:%d/%s", o->ip, SV_PORT, sv_code);
 	snprintf(wq, sizeof(wq), "WIFI:T:WPA;S:%s;P:%s;;", o->ssid, o->psk);
-	double cw = (DW - 2 * MARGIN - 30) / 2, q = 300, y = HEADER_H + 22;
+	double cw = (DW - 2 * MARGIN - 30) / 2, q = DH < 900 ? 210 : 300, y = HEADER_H + 14;
 	for (int k = 0; k < 2; k++) {
 		double cx = MARGIN + cw / 2 + k * (cw + 30);
-		text_box(SEMI, 11, cx - cw / 2, y, cw, 40, CENTRE, BLACK, k ? "2. Then open" : "1. Join its Wi-Fi");
-		if (audiobooks_qr) audiobooks_qr(k ? url : wq, cx, y + 52, q);
-		else round_frame(cx - q / 2, y + 52, q, q, 8, 2, LIGHT);
+		text_box(SEMI, 11, cx - cw / 2, y, cw, 38, CENTRE, BLACK, k ? "2. Then open" : "1. Join its Wi-Fi");
+		if (audiobooks_qr) audiobooks_qr(k ? url : wq, cx, y + 46, q);
+		else round_frame(cx - q / 2, y + 46, q, q, 8, 2, LIGHT);
 	}
-	double ty = y + 52 + q + 14, lx = MARGIN, rx = MARGIN + cw + 30;
+	double ty = y + 46 + q + 12, lx = MARGIN, rx = MARGIN + cw + 30;
 	double pt = 10;
 	while (pt > 7 && text_w(MONO_BOLD, pt, o->ssid) > cw) pt -= 0.5;
-	text_box(MONO_BOLD, pt, lx, ty, cw, 34, CENTRE, BLACK, o->ssid);
+	text_box(MONO_BOLD, pt, lx, ty, cw, 32, CENTRE, BLACK, o->ssid);
 	double kw = text_w(SANS, 9.5, "Password "), pw = text_w(MONO_BOLD, 10, o->psk), px0 = lx + (cw - kw - pw) / 2;
-	text_box(SANS, 9.5, px0, ty + 38, kw, 34, LEFT, DARK, "Password ");
-	text_box(MONO_BOLD, 10, px0 + kw, ty + 38, cw - (px0 + kw - lx), 34, LEFT, BLACK, o->psk);
+	text_box(SANS, 9.5, px0, ty + 34, kw, 32, LEFT, DARK, "Password ");
+	text_box(MONO_BOLD, 10, px0 + kw, ty + 34, cw - (px0 + kw - lx), 32, LEFT, BLACK, o->psk);
 	pt = 10;
 	while (pt > 7 && text_w(MONO_BOLD, pt, url) > cw) pt -= 0.5;
-	text_box(MONO_BOLD, pt, rx, ty, cw, 34, CENTRE, BLACK, url);
-	text_wrap(SANS, 9.5, MARGIN + 10, ty + 86, DW - 2 * MARGIN - 20, 2, 0, CENTRE, DARK,
+	text_box(MONO_BOLD, pt, rx, ty, cw, 32, CENTRE, BLACK, url);
+	text_wrap(SANS, 9.2, MARGIN + 10, ty + 74, DW - 2 * MARGIN - 20, 2, 0, CENTRE, DARK,
 		  "A phone stays on its mobile data beside it. Drop a book's folder of MP3s, or an M4B, on the page.");
 }
 static void add_draw(void) {
 	clear_screen(WHITE);
-	header(ab_host && ab_host->add_title ? ab_host->add_title : add_own ? "Kindle's own network" : "Add audiobooks", NULL, 0);
+	header(ab_host && ab_host->add_title ? ab_host->add_title : add_own ? "Slate's own network" : "Add audio files", NULL, 0);
 	char ip[64] = "", url[160];
 	if (add_own) {
 		own_draw();
 		add_status();
-		button(HOT_ADD_DONE, MARGIN, DH - 100, DW - 2 * MARGIN, 72, "Done", 1);
+		button(HOT_ADD_DONE, MARGIN, DH - 94, DW - 2 * MARGIN, 68, "Done", 1);
 		return;
 	}
 	int has_ip = wifi_ip(ip, sizeof(ip));
 	if (!has_ip || !sv_ready) {
 		const char *m = sv_err[0] ? sv_err : !has_ip && now_ms() - sv_opened > 45000 ? "Wi-Fi isn't connected. Connect it in Apps › Settings › Wi-Fi, then come back."
 			      : !has_ip ? "Turning on Wi-Fi…" : "Starting…";
-		text_wrap(SANS, 12, MARGIN + 20, 400, DW - 2 * MARGIN - 40, 4, 0, CENTRE, DARK, m);
-	} else {
-		snprintf(url, sizeof(url), "http://%s:%d/%s", ip, SV_PORT, sv_code);
-		text_box(SANS, 11, MARGIN, HEADER_H + 24, DW - 2 * MARGIN, 40, CENTRE, DARK, "On a computer or phone on this Wi-Fi, open");
-		double pt = 14;   /* (as large as fits: it's what gets typed) */
-		while (pt > 8 && text_w(MONO_BOLD, pt, url) > DW - 2 * MARGIN) pt -= 0.5;
-		text_box(MONO_BOLD, pt, MARGIN, HEADER_H + 70, DW - 2 * MARGIN, 50, CENTRE, BLACK, url);
-		if (audiobooks_qr) audiobooks_qr(url, DW / 2, HEADER_H + 136, 340);
-		else round_frame(DW / 2 - 170, HEADER_H + 136, 340, 340, 8, 2, LIGHT);
-		text_wrap(SANS, 10, MARGIN + 20, HEADER_H + 490, DW - 2 * MARGIN - 40, 3, 0, CENTRE, DARK,
-			  ab_host && ab_host->add_hint ? ab_host->add_hint
-						 : "Drop a book's folder of MP3s, or an M4B, on the page. Keep this screen open until they're in.");
+		text_wrap(SANS, 12, MARGIN + 20, DH * 0.4, DW - 2 * MARGIN - 40, 4, 0, CENTRE, DARK, m);
+		button(HOT_ADD_DONE, MARGIN, DH - 94, DW - 2 * MARGIN, 68, "Done", 1);
+		return;
 	}
+	snprintf(url, sizeof(url), "http://%s:%d/%s", ip, SV_PORT, sv_code);
+	if (DW > 900) {
+		double lw = DW / 2 - MARGIN - 20, lcx = MARGIN + lw / 2, q = 300.0;
+		if (audiobooks_qr) audiobooks_qr(url, lcx, HEADER_H + 34, q);
+		else round_frame(lcx - q / 2, HEADER_H + 34, q, q, 8, 2, LIGHT);
+		double pt = 12.5;
+		while (pt > 8 && text_w(MONO_BOLD, pt, url) > lw) pt -= 0.5;
+		text_box(MONO_BOLD, pt, MARGIN, HEADER_H + 34 + q + 18, lw, 44, CENTRE, BLACK, url);
+		double rx = DW / 2 + 20, rw = DW - MARGIN - rx;
+		text_box(SEMI, 12, rx, HEADER_H + 34, rw, 40, LEFT, BLACK, "Send over Wi-Fi");
+		text_wrap(SANS, 9.8, rx, HEADER_H + 80, rw, 3, 0, LEFT, DARK,
+			  ab_host && ab_host->add_hint ? ab_host->add_hint
+						 : "Scan the QR code or open the address on this Wi-Fi. Drop folders of MP3s or M4B/M4A files on the page.");
+		add_status();
+		button(HOT_ADD_DONE, rx, DH - 96, rw, 68, "Done", 1);
+		return;
+	}
+	text_box(SANS, 11, MARGIN, HEADER_H + 24, DW - 2 * MARGIN, 40, CENTRE, DARK, "On a computer or phone on this Wi-Fi, open");
+	double pt = 14;
+	while (pt > 8 && text_w(MONO_BOLD, pt, url) > DW - 2 * MARGIN) pt -= 0.5;
+	text_box(MONO_BOLD, pt, MARGIN, HEADER_H + 70, DW - 2 * MARGIN, 50, CENTRE, BLACK, url);
+	if (audiobooks_qr) audiobooks_qr(url, DW / 2, HEADER_H + 136, 340);
+	else round_frame(DW / 2 - 170, HEADER_H + 136, 340, 340, 8, 2, LIGHT);
+	text_wrap(SANS, 10, MARGIN + 20, HEADER_H + 490, DW - 2 * MARGIN - 40, 3, 0, CENTRE, DARK,
+		  ab_host && ab_host->add_hint ? ab_host->add_hint
+					 : "Drop a book's folder of MP3s, or an M4B, on the page. Keep this screen open until they're in.");
 	add_status();
 	button(HOT_ADD_DONE, MARGIN, DH - 100, DW - 2 * MARGIN, 72, "Done", 1);
 }
@@ -561,7 +588,7 @@ static void add_tick(void) {   /* (a book may be playing under it: its lines and
 	if (sv_dirty == 2 || (!add_own && !has_ip && now_ms() - sv_opened > 45000 && now_ms() - sv_drawn > 45000)) { redraw(RD_FAST); sv_dirty = 0; sv_drawn = now_ms(); return; }
 	if (sv_dirty && now_ms() - sv_drawn > 1500) {
 		add_status();
-		update(drect(0, SV_STATUS_Y, DW, DH - 110 - SV_STATUS_Y), WF_GL16, 0);
+		update(add_status_rect(), WF_GL16, 0);
 	}
 }
 static void add_event(const Ev *e) {

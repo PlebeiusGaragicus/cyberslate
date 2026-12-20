@@ -17,6 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "ab_int.h"
 #include "abook.h"
 #include "apps.h"
 #include "editor.h"
@@ -30,6 +31,7 @@
 void (*podcasts_wifi_on)(void);   /* Wi-Fi on, if it's off (rossini's wifi_auto_on); NULL: never turned on from here */
 void (*podcasts_wifi_user)(void); /* Wi-Fi for user-initiated actions (download, search); NULL: podcasts_wifi_on */
 Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
+static const AbHost HOST;
 
 #define UA "KindlePodcasts/1.0 (a personal e-reader)"
 /* a feed is auto-refreshed after 6 h, matching the shared sync's AUTO_SYNC_S (statusrow.c), so opening Podcasts with
@@ -95,7 +97,7 @@ static void say(const char *fmt, ...) {
 }
 static int ours_on_top(void) {
 	Screen *t = top();
-	return t == &podcasts_screen || t == &podcast_show_screen || t == &podcast_search_screen;
+	return t == &podcasts_screen || t == &podcast_show_screen || t == &podcast_search_screen || t == &audio_screen;
 }
 static void pod_redraw(void) { if (ours_on_top()) redraw(RD_FAST); }
 
@@ -508,10 +510,14 @@ const char *podcasts_resume(const char *id, int play) {
 	PodShow *s = ep_find(id, &e);
 	if (!s || !e) return "That episode isn't in Podcasts any more";
 	if (!pod_have(s, e)) return "That episode isn't on the Kindle any more";
+	if (ab_host != &HOST) {
+		ab_save_place(1);
+		ab_use(&HOST);
+	}
 	if (play && playing_this(e) && ab_state() == 2) ab_toggle_play();   /* (paused in the player: on) */
 	else if (play && (!playing_this(e) || !ab_state())) play_ep(s, e);
 	else if (!play && !playing_this(e)) cue_ep(s, e);
-	if (top() != &audiobook_screen) push(&audiobook_screen);
+	if (top() != &audiobook_screen && top() != &audio_screen) push(&audiobook_screen);
 	return NULL;
 }
 /* cue the most recently played unfinished downloaded episode when the app opens, so it appears in the top bar for
@@ -909,7 +915,8 @@ static void ac_build(void) {
 		are labeled "Not interested", stored the same as played) */
 	if (e->added && !e->played) ADD(have ? "Remove from Episodes (deletes it)" : "Remove from Episodes", A_REMOVE);
 	ADD("Notes", A_NOTES);
-	if (top_drawn() != &podcast_show_screen) ADD("Go to the show", A_SHOW);
+	if (top_drawn() != &podcast_show_screen && top_drawn() != &audio_screen) ADD("Go to the show", A_SHOW);
+	else if (top_drawn() == &audio_screen) ADD("Go to the show", A_SHOW);
 #undef ADD
 }
 #define AC_BH 76.0
@@ -999,8 +1006,10 @@ static void ac_event(const Ev *e) {
 	switch (code) {
 	case A_PLAY:
 		pop();
+		if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
 		if (!playing_this(ep) || !ab_state()) play_ep(s, ep);
-		push(&audiobook_screen);
+		if (top() != &audio_screen) push(&audiobook_screen);
+		else redraw(RD_FAST);
 		return;
 	case A_DOWNLOAD:
 		ep->added = ep->added ? ep->added : (long)time(NULL), ep->played = 0;
@@ -1031,7 +1040,11 @@ static void ac_event(const Ev *e) {
 		pop();
 		push(&podcast_notes_screen);
 		return;
-	case A_SHOW: pop(); open_show(s->id); return;
+	case A_SHOW:
+		pop();
+		if (top() == &audio_screen) audio_open_show(s->id);
+		else open_show(s->id);
+		return;
 	case A_CHECK: s->checked = 0, net_kick(); break;
 	case A_UNSUB:
 		ui_confirm(e->y, "Unsubscribe from this show?",
@@ -1806,3 +1819,151 @@ static void nt_enter(void) {
 static void nt_leave(void) { nt_free(); }
 Screen podcast_notes_screen = {.name = "podcast_notes", .enter = nt_enter, .draw = nt_draw, .event = nt_event,
 			       .leave = nt_leave, .tick = pc_tick};
+
+/* ---- Unified Audio app bridges (ab_int.h) ------------------------------------------------------------------------ */
+const AbHost *podcasts_host(void) { return &HOST; }
+Pods *podcasts_state(void) { return &P; }
+void podcasts_lib_enter(int cue) {
+	bg_feeds = 0;
+	if (pod_bg) pod_bg = 0, pod_have_reset(&P), logm("podcasts: open again (its downloads went on)");
+	else pod_load(&P), pod_gen++;
+	pod_open = 1;
+	for (int i = 0; i < P.n; i++)
+		for (int k = 0; k < P.s[i].nep; k++)
+			if (P.s[i].ep[k].played) pod_drop_file(&P.s[i], &P.s[i].ep[k]);
+	if (cue) {
+		ab_use(&HOST);
+		cue_last();
+	}
+	if (getenv("CYBERSLATE_POD_NOW")) {
+		ab_use(&HOST);
+		build_eps();
+		for (int i = 0; i < nref; i++)
+			if (pod_have(refs[i].s, refs[i].e)) { play_ep(refs[i].s, refs[i].e); break; }
+	}
+	if (getenv("CYBERSLATE_POD_IMPORT")) say("%s", h_added(getenv("CYBERSLATE_POD_IMPORT")));
+	net_kick();
+}
+void podcasts_lib_leave(void) {
+	pod_save(&P);
+	thumbs_free();
+	free(refs), refs = NULL, nref = cref = 0;
+	pod_open = 0;
+	if (!offline() && bg_wanted()) {
+		pod_bg = 1;
+		logm("podcasts: closed; the downloads go on%s", dl_busy ? "" : " (waiting)");
+		return;
+	}
+	pod_stop();
+}
+void podcasts_lib_tick(void) { h_tick(); }
+void podcasts_status_line(char *out, size_t n, int *is_note) {
+	status_text(out, n);
+	if (is_note) *is_note = (now_ms() < note_until);
+}
+void podcasts_refresh_tap(void) {
+	if (!rf_busy && !dl_busy) refresh_all(), wifi_user();
+}
+int podcasts_ep_count(void) {
+	build_eps();
+	return nref;
+}
+PodShow *podcasts_ep_at(int i, PodEp **ep_out) {
+	if (i < 0 || i >= nref) { if (ep_out) *ep_out = NULL; return NULL; }
+	if (ep_out) *ep_out = refs[i].e;
+	return refs[i].s;
+}
+int podcasts_shows_build(int **order_out) {
+	int n = build_shows();
+	if (order_out) *order_out = shows_order;
+	return n;
+}
+void podcasts_art_draw(const PodShow *s, double x, double y, double size) { art_draw(s, x, y, size); }
+int podcasts_ep_new(const PodShow *s, const PodEp *e) { return ep_new(s, e); }
+double podcasts_ep_heard(const PodEp *e) { return ep_heard(e); }
+int podcasts_ep_is_dl(const PodShow *s, const PodEp *e) { return is_dl(s, e); }
+int podcasts_ep_wants_dl(const PodShow *s, const PodEp *e) { return wants_dl(s, e); }
+const char *podcasts_ep_failed(const char *eid) { return failed(eid); }
+void podcasts_ep_play(PodShow *s, PodEp *e) {
+	if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
+	play_ep(s, e);
+}
+void podcasts_ep_cue(PodShow *s, PodEp *e) {
+	if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
+	cue_ep(s, e);
+}
+void podcasts_ep_dl_tap(PodShow *s, PodEp *ep, int stay_here) {
+	if (pod_have(s, ep)) {
+		if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
+		if (!playing_this(ep) || !ab_state()) play_ep(s, ep);
+		if (!stay_here) push(&audiobook_screen);
+		else redraw(RD_FAST);
+		return;
+	}
+	dl_tap(s, ep);
+}
+void podcasts_ep_row_tap(PodShow *s, PodEp *ep, int stay_here) {
+	if (pod_have(s, ep)) {
+		if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
+		if (!playing_this(ep) || !ab_state()) play_ep(s, ep);
+		if (!stay_here) push(&audiobook_screen);
+		else redraw(RD_FAST);
+		return;
+	}
+	if (is_dl(s, ep)) say("Downloading: it plays once it's here");
+	else if (failed(ep->id)) fail_clear(ep->id), net_kick();
+	else if (wants_dl(s, ep)) say("It downloads once the ones before it are done");
+	else {
+		ep->added = (long)time(NULL), ep->played = 0;
+		fail_clear(ep->id);
+		pod_save(&P);
+		if (!have_ip()) wifi_user();
+		logm("podcasts: download asked: %s", ep->title);
+		net_kick();
+	}
+	redraw(RD_FAST);
+}
+void podcasts_actions_open(const PodShow *s, const PodEp *e) { ac_open(s, e); }
+int podcasts_bm_reload(void) { bm_load(); return nbm; }
+int podcasts_bm_info(int i, const char **label, const char **nt, double *ms, long *when, int *way) {
+	if (i < 0 || i >= nbm) return 0;
+	if (label) *label = bm[i].label;
+	if (nt) *nt = bm[i].note;
+	if (ms) *ms = bm[i].ms;
+	if (when) *when = bm[i].when;
+	if (way) *way = bm_way(&bm[i]);
+	return 1;
+}
+void podcasts_bm_tap(int i, int stay_here) {
+	if (i < 0 || i >= nbm) return;
+	const PodMark *m = &bm[i];
+	int way = bm_way(m);
+	if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
+	if (way == 1) {
+		static char title[460], file[1500];
+		AbBook b;
+		AbFile f;
+		memset(&b, 0, sizeof(b)), memset(&f, 0, sizeof(f));
+		bm_clip_path(m->clip, file, sizeof(file));
+		snprintf(title, sizeof(title), "Clip \xc2\xb7 %.400s", m->label);
+		snprintf(b.id, sizeof(b.id), "c%.15s", m->id);
+		b.dir = (char *)pod_root(), b.title = title, b.author = (char *)"Saved 60s bookmark clip", b.cover = (char *)"";
+		f.path = file, f.name = (char *)"Clip";
+		b.f = &f, b.nf = 1;
+		logm("podcasts: a bookmark's clip: %s", m->clip);
+		ab_play_at(&b, 0, 0);
+		if (!stay_here && top() != &audiobook_screen) push(&audiobook_screen);
+		else redraw(RD_FAST);
+		return;
+	}
+	if (way < 0) { say("That episode isn't in Podcasts any more, and no clip was kept"); redraw(RD_FAST); return; }
+	const char *why = podcasts_open_at(m->id, m->ms);
+	if (why) say("%s", why);
+	else if (way == 2 && !stay_here && top() != &audiobook_screen) { push(&audiobook_screen); return; }
+	redraw(RD_FAST);
+}
+void podcasts_bm_ask_delete(int i, double tap_y) {
+	if (i < 0 || i >= nbm) return;
+	bm_del_idx = i;
+	ui_confirm(tap_y, "Delete this bookmark?", "Its note and saved clip go with it.", "Delete", bm_del_yes, NULL);
+}

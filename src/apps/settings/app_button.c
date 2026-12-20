@@ -201,9 +201,9 @@ static int audio_active(void) {
 	Screen *t = top();
 	if (t && t->overlay) return 0;
 	if (os_media_is_playing()) return 1;
-	if (t && (!strcmp(t->name, "audio") || t == &audiobook_screen || t == &ab_doze_screen)) return ab_now() != NULL;
+	if (t && (!strcmp(t->name, "audio") || t == &audiobook_screen || t == &ab_doze_screen)) return 1;
 	if (t == &pinknoise_screen || t == &pn_doze_screen) return pinknoise_hears_buttons();
-	if (t && (!strcmp(t->name, "player") || !strcmp(t->name, "listen_sleep"))) return reader_hears_buttons();
+	if (t && (!strcmp(t->name, "player") || !strcmp(t->name, "listen_sleep"))) return 1;
 	if (t && pyapp_has(t) && pyapp_play_hears_buttons()) return 1;
 	return 0;
 }

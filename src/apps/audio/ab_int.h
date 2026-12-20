@@ -39,7 +39,7 @@ typedef struct { int rate, vol, dark, smart, boost, back, fwd; } AbSettings;
 enum { HOT_MINI = AB_HOT_MINI, HOT_MINI_PLAY = AB_HOT_MINI_PLAY };
 int wifi_held(void);
 
-extern Screen audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
+extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_doze_screen, ab_src_screen;
 extern Screen ab_ai_screen;
 
@@ -114,6 +114,9 @@ int ab_marks_load(void);
 
 /* Player UI, library grid, and doze screen (app_audiobooks.c) */
 void ab_icon_moon(double cx, double cy, double s, int g);
+void ab_cassette(const AbBook *b, double x, double y, double w, double h);
+void ab_book_line(const AbBook *b, char *o, size_t n);
+void ab_bookmark_add(int ask);
 void ab_prog_repaint(void);
 void ab_ret_tick(void);
 void ab_marks_path(char *p, size_t n);
@@ -122,5 +125,34 @@ int ab_is_playing_book(const AbBook *b);
 void ab_dz_strip(void);
 void ab_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int ab_lib_added_flag(int set);
+
+/* Unified Audio app & Podcasts host bridges (app_podcasts.c, app_audio.c) */
+const AbHost *podcasts_host(void);
+Pods *podcasts_state(void);
+void podcasts_lib_enter(int cue);
+void podcasts_lib_leave(void);
+void podcasts_lib_tick(void);
+void podcasts_status_line(char *out, size_t n, int *is_note);
+void podcasts_refresh_tap(void);
+int podcasts_ep_count(void);
+PodShow *podcasts_ep_at(int i, PodEp **ep_out);
+int podcasts_shows_build(int **order_out);
+void podcasts_art_draw(const PodShow *s, double x, double y, double size);
+int podcasts_ep_new(const PodShow *s, const PodEp *e);
+double podcasts_ep_heard(const PodEp *e);
+int podcasts_ep_is_dl(const PodShow *s, const PodEp *e);
+int podcasts_ep_wants_dl(const PodShow *s, const PodEp *e);
+const char *podcasts_ep_failed(const char *eid);
+void podcasts_ep_play(PodShow *s, PodEp *e);
+void podcasts_ep_cue(PodShow *s, PodEp *e);
+void podcasts_ep_dl_tap(PodShow *s, PodEp *e, int stay_here);
+void podcasts_ep_row_tap(PodShow *s, PodEp *e, int stay_here);
+void podcasts_actions_open(const PodShow *s, const PodEp *e);
+int podcasts_bm_reload(void);
+int podcasts_bm_info(int i, const char **label, const char **note, double *ms, long *when, int *way);
+void podcasts_bm_tap(int i, int stay_here);
+void podcasts_bm_ask_delete(int i, double tap_y);
+void audio_open_show(const char *sid);
+void audio_prog_repaint(void);
 
 #endif

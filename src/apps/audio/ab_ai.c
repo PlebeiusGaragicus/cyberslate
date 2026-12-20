@@ -99,7 +99,7 @@ static void ai_go(const char *chat_name) {   /* open Agent chat about this recor
 #define AI_CH_HEAD 84.0
 #define AI_CROW 92.0
 #define AI_EMPTY_H 74.0
-#define AI_CPER 4
+#define AI_CPER (DH < 900 ? 2 : 4)
 #define AI_CMAX 60
 enum { HOT_AI_CARD = 1, HOT_AI_TRANSCRIBE, HOT_AI_READ, HOT_AI_REDO, HOT_AI_NEW, HOT_AI_PREV, HOT_AI_NEXT, HOT_AI_CHAT0 = 100 };
 static char ai_d[800];

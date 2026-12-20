@@ -27,7 +27,7 @@ static void cover_or_card(const Gray *g, double x, double y, double s, const cha
 static double speed_x(void) { return DW - MARGIN - SLEEP_W - PLAYER_ROW_GAP - PLAYER_SPEED_W; }
 static double vol_w(void) { return speed_x() - PLAYER_ROW_GAP - PLAYER_VOL_X; }
 enum {
-	HOT_ROW0 = 100, HOT_ADD = AB_HOT_MINI_PLAY + 1, HOT_PLAY, HOT_BACK30, HOT_FWD30,
+	HOT_ROW0 = 100, HOT_ADD = AB_HOT_MINI_PLAY + 1, HOT_PLAY, HOT_PAUSE, HOT_BACK30, HOT_FWD30,
 	HOT_PREVCH, HOT_NEXTCH, HOT_VOLDOWN, HOT_VOLUP, HOT_SLOWER, HOT_FASTER, HOT_SLEEP, HOT_LIGHT, HOT_AUTO, HOT_MARKS, HOT_MARK,
 	HOT_SCRUB, HOT_NOTES, HOT_FX, HOT_RET, HOT_RETPILL, HOT_MARKS_NONE, HOT_CPOP, HOT_AI,
 };
@@ -77,7 +77,7 @@ static int l_per(void) {
 	return 2 * (rows < 1 ? 1 : rows);
 }
 static int l_pages(void) { return ab_nbk > 0 ? (ab_nbk + l_per() - 1) / l_per() : 1; }
-static void book_line(const AbBook *b, char *o, size_t n) {   /* "2 h 10 min left · 45%", "Not started · 4 h", "Finished" */
+void ab_book_line(const AbBook *b, char *o, size_t n) {   /* "2 h 10 min left · 45%", "Not started · 4 h", "Finished" */
 	char t[48];
 	if (b->finished) {
 		ab_fmt_long(b->ms, t, sizeof(t));
@@ -89,6 +89,7 @@ static void book_line(const AbBook *b, char *o, size_t n) {   /* "2 h 10 min lef
 	ab_fmt_long(b->ms - e, t, sizeof(t));
 	snprintf(o, n, "%s left · %d%%", t, b->ms > 0 ? (int)(e * 100 / b->ms) : 0);
 }
+static void book_line(const AbBook *b, char *o, size_t n) { ab_book_line(b, o, n); }
 int ab_is_playing_book(const AbBook *b) { return ab_pb_open && !strcmp(b->id, ab_pb.id); }
 /* S in up to MAX lines of W (whole words; a word wider than W alone on its line); *REST: what didn't fit */
 static int wrap_words(const char *s, int f, double pt, double w, char ln[][200], int max, const char **rest) {
@@ -217,6 +218,7 @@ static void cassette(const AbBook *b, double x, double y, double w, double h) {
 	round_frame(wx, wy, ww, wh, 5 * sc, 2 * sc, BLACK);
 	label_text(b, lx + 12 * sc, ly + 5 * sc, lw - 24 * sc, by - 4 * sc - (ly + 5 * sc), sc);
 }
+void ab_cassette(const AbBook *b, double x, double y, double w, double h) { cassette(b, x, y, w, h); }
 /* a book's card: its cassette (the tapes of a book of chapters standing behind), under it the author and the time left */
 static void draw_card(int i, double x, double y) {
 	AbBook *b = &ab_bk[i];
@@ -331,8 +333,13 @@ static void lib_enter(void) {
 	logm("audiobooks: %d books%s", ab_nbk > 0 ? ab_nbk : 0, ab_indexing ? ", indexing" : "");
 }
 static int lib_added;   /* a book came in (audiobooks_added): looked for at once */
+int ab_lib_added_flag(int set) {
+	int was = lib_added;
+	if (set >= 0) lib_added = set;
+	return was;
+}
 void audiobooks_added(void) {
-	if (top() == &audiobooks_screen) ab_index_start();   /* (one running: it runs again after) */
+	if (top() == &audiobooks_screen || top() == &audio_screen) ab_index_start();   /* (one running: it runs again after) */
 	else lib_added = 1;
 }
 static void lib_resume(void) {   /* back from the player, or another screen: the list as it is now */
@@ -354,8 +361,10 @@ Screen audiobooks_screen = {.name = "audiobooks", .enter = lib_enter, .draw = li
 
 /* ---- the player ----------------------------------------------------------------------------------------------------------- */
 
-#define P_TRACK_X0 MARGIN
+#define P_TRACK_X0 (DW > 900 ? 416.0 : MARGIN)
 #define P_TRACK_X1 (DW - MARGIN)
+#define P_CUR_PROG_Y (DW > 900 ? 356.0 : P_PROG_Y)
+#define P_CUR_ROW_Y (DW > 900 ? 520.0 : P_ROW_Y)
 static Gray p_cover;
 static char p_cover_for[17];
 static long p_cover_mt;
@@ -373,22 +382,22 @@ static long prog_key(void) {   /* the band's times, to the nearest 10 s: drawn a
 	return ab_pb_open ? (long)(ab_pb.at / 10000) * 1000 + ab_pb.file * 7 + (now_ms() < ab_note_until) + ab_playing * 3 + (ab_ret_file >= 0) * 500 : -1;
 }
 static void draw_progress(void) {
-	double y = P_PROG_Y;
-	fill_rect(0, y - 30, DW, 104, WHITE);
+	double y = P_CUR_PROG_Y, x0 = P_TRACK_X0, x1 = P_TRACK_X1, tw = x1 - x0;
+	fill_rect(x0 - 20, y - 30, tw + 40, 104, WHITE);
 	ab_prog_shown = prog_key();
 	if (!ab_pb_open) return;
 	double len = ab_pb.f[ab_pb.file].ms, at = scrubbing ? scrub_ms : ab_pb.at, f = len > 0 ? at / len : 0;
 	if (f > 1) f = 1;
-	double kx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * f;
+	double kx = x0 + tw * f;
 	scrub_kx = kx;
-	line(P_TRACK_X0, y, P_TRACK_X1, y, 6, LIGHT);   /* the chapter's bar: the knob can be slid */
-	line(P_TRACK_X0, y, kx, y, 8, BLACK);
+	line(x0, y, x1, y, 6, LIGHT);   /* the chapter's bar: the knob can be slid */
+	line(x0, y, kx, y, 8, BLACK);
 	for (int c = 1; c < ab_pb.nch && len > 0; c++) {   /* (chapter starts: ticks across the bar) */
-		double cx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * (ab_pb.ch[c].ms / len > 1 ? 1 : ab_pb.ch[c].ms / len);
+		double cx = x0 + tw * (ab_pb.ch[c].ms / len > 1 ? 1 : ab_pb.ch[c].ms / len);
 		line(cx, y - 12, cx, y + 12, 3, ab_pb.ch[c].ms <= at ? BLACK : GRAY);
 	}
 	if (ab_ret_file == ab_pb.file && len > 0) {   /* the open circle: back to where it was */
-		double rx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * (ab_ret_ms / len > 1 ? 1 : ab_ret_ms / len);
+		double rx = x0 + tw * (ab_ret_ms / len > 1 ? 1 : ab_ret_ms / len);
 		disc(rx, y, 16, WHITE);
 		ring(rx, y, 13, 4, BLACK);
 	}
@@ -397,33 +406,34 @@ static void draw_progress(void) {
 	char a[24], b[32], c[96];
 	fmt_clock(at, a, sizeof(a));
 	fmt_clock(len - at, b + 1, sizeof(b) - 1), b[0] = '-';
-	text_box(SANS, 9, MARGIN, y + 20, 200, 40, LEFT, scrubbing ? BLACK : DARK, a);
-	text_box(SANS, 9, DW - MARGIN - 200, y + 20, 200, 40, RIGHT, scrubbing ? BLACK : DARK, b);
+	text_box(SANS, 9, x0, y + 20, 160, 40, LEFT, scrubbing ? BLACK : DARK, a);
+	text_box(SANS, 9, x1 - 160, y + 20, 160, 40, RIGHT, scrubbing ? BLACK : DARK, b);
 	int pill = ab_ret_kept && ab_ret_file >= 0 && !scrubbing && now_ms() >= ab_note_until;
 	if (now_ms() < ab_note_until) snprintf(c, sizeof(c), "%s", ab_note);
-	else if (pill) {   /* (a bookmark's way back: "Back to 1:02:10", its chapter's number if it's another) */
+	else if (pill) {
 		char t[24];
 		fmt_clock(ab_ret_ms, t, sizeof(t));
 		if (ab_ret_file != ab_pb.file && ab_pb.nf > 1) snprintf(c, sizeof(c), "Back to %d \xc2\xb7 %s", ab_ret_file + 1, t);
 		else snprintf(c, sizeof(c), "Back to %s", t);
 	} else {
-		double e = abook_elapsed(&ab_pb) - ab_pb.at + at;   /* (percentage only: remaining time is already shown at the bar's right end) */
+		double e = abook_elapsed(&ab_pb) - ab_pb.at + at;
 		snprintf(c, sizeof(c), "%d%%", ab_pb.ms > 0 ? (int)(e * 100 / ab_pb.ms) : 0);
 	}
+	double mid = x0 + tw / 2;
 	if (pill) {
-		double tw = text_w(SEMI, 9, c), bw = tw + 64, bx = (DW - bw) / 2, by = y + 22, bh = 40;
+		double ctw = text_w(SEMI, 9, c), bw = ctw + 64, bx = mid - bw / 2, by = y + 22, bh = 40;
 		round_frame(bx, by, bw, bh, bh / 2, 2.5, BLACK);
 		back_arrow(bx + 24, by + bh / 2, 22, BLACK);
-		text_box(SEMI, 9, bx + 42, by, tw + 4, bh, LEFT, BLACK, c);
-	} else text_box(SANS, 9, MARGIN + 160, y + 20, DW - 2 * MARGIN - 320, 40, CENTRE, now_ms() < ab_note_until ? BLACK : GRAY, c);
-	hot_plain(HOT_SCRUB, P_TRACK_X0 - 16, y - 30, (P_TRACK_X1 - P_TRACK_X0) + 32, 64);
-	if (ab_ret_file == ab_pb.file && len > 0 && !scrubbing) {   /* (after the bar's: it wins where they overlap) */
-		double rx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * (ab_ret_ms / len > 1 ? 1 : ab_ret_ms / len);
+		text_box(SEMI, 9, bx + 42, by, ctw + 4, bh, LEFT, BLACK, c);
+	} else text_box(SANS, 9, x0 + 120, y + 20, tw - 240, 40, CENTRE, now_ms() < ab_note_until ? BLACK : GRAY, c);
+	hot_plain(HOT_SCRUB, x0 - 16, y - 30, tw + 32, 64);
+	if (ab_ret_file == ab_pb.file && len > 0 && !scrubbing) {
+		double rx = x0 + tw * (ab_ret_ms / len > 1 ? 1 : ab_ret_ms / len);
 		hot_plain(HOT_RET, rx - 30, y - 30, 60, 64);
 	}
-	if (pill) {   /* (the pill's tap: after the bar's, so it wins) */
+	if (pill) {
 		double bw = text_w(SEMI, 9, c) + 64;
-		hot_plain(HOT_RETPILL, (DW - bw) / 2 - 10, y + 16, bw + 20, 54);
+		hot_plain(HOT_RETPILL, mid - bw / 2 - 10, y + 16, bw + 20, 54);
 	}
 }
 void ab_ret_tick(void) {   /* (ab_tick_all) the circle goes once 5 minutes were listened past the last jump */
@@ -450,12 +460,97 @@ void ab_prog_repaint(void) {   /* (the tick) the band, if its times moved on */
 	}
 	if (scrubbing || redraw_pending() || prog_key() == ab_prog_shown) return;
 	draw_progress();
-	update(drect(0, P_PROG_Y - 30, DW, 104), WF_GL16, 0);
+	update(drect(P_TRACK_X0 - 20, P_CUR_PROG_Y - 30, (P_TRACK_X1 - P_TRACK_X0) + 40, 104), WF_GL16, 0);
+}
+static void p_draw_landscape(void) {
+	double dim_x = player_dim_button(ab_as.dark, HOT_LIGHT);
+	double auto_x = player_auto_button(HOT_AUTO, dim_x);
+	player_header_title(ab_host ? ab_host->name : "Audio", auto_x);
+	double cov_s = 280.0, lx = MARGIN + 18, ly = HEADER_H + 28;
+	long cmt = cover_sig(ab_pb.cover);
+	if (strcmp(p_cover_for, ab_pb.id) || p_cover_mt != cmt) {
+		gray_free(&p_cover);
+		snprintf(p_cover_for, sizeof(p_cover_for), "%s", ab_pb.id);
+		p_cover_mt = cmt;
+		if (cmt && ab_pb.cover[0]) p_cover = image_load_mono(ab_pb.cover, px(cov_s), px(cov_s));
+	}
+	if (!ab_host && !p_cover.px) cassette(&ab_pb, lx, ly + 44, 332, 332 * 0.62);
+	else cover_or_card(&p_cover, lx + 26, ly, cov_s, ab_pb.title, 14, 5);
+
+	/* Action icons row beneath cover */
+	double iy = ly + cov_s + 54, ix0 = lx + 34, igap = 74.0;
+	int c_none = 0;
+	if (!ab_host) player_contents_icon(ix0, iy, HOT_MARKS);
+	else {
+		int nm = ab_marks_load();
+		c_none = ab_pb.nch <= 0 && nm <= 0;
+		player_contents_icon(ix0, iy, c_none ? HOT_MARKS_NONE : HOT_MARKS);
+		if (c_none) line(ix0 - 28, iy + 24, ix0 + 28, iy - 24, 9, WHITE), line(ix0 - 24, iy + 21, ix0 + 24, iy - 21, 3.5, BLACK);
+	}
+	player_bookmark_icon(ix0 + igap, iy, HOT_MARK);
+	double nx = ix0 + 2 * igap;
+	if (ab_host && ab_host->notes) {
+		round_frame(nx - 20, iy - 28, 40, 56, 5, 3, BLACK);
+		for (int k = 0; k < 3; k++) hline(nx - 10, nx + (k == 2 ? 2 : 10), iy - 12 + k * 12, 3, BLACK);
+		hot(HOT_NOTES, nx - 36, iy - 38, 72, 76, 36);
+		nx += igap;
+	}
+	static const double KNOB[] = {-10, 12, -2};
+	for (int k = 0; k < 3; k++) {
+		double sx = nx + (k - 1) * 14;
+		line(sx, iy - 24, sx, iy + 24, 3, BLACK);
+		disc(sx, iy + KNOB[k], 7, BLACK);
+	}
+	if (ab_as.smart || ab_as.boost) disc(nx + 24, iy - 24, 5.5, BLACK);
+	hot(HOT_FX, nx - 36, iy - 38, 72, 76, 36);
+	nx += igap;
+	if (audiobooks_ai) {
+		char d[800];
+		int pct = 0, st = ab_ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = wifi_held();
+		icon_agent(nx, iy, 52, off && st != TR_DONE ? GRAY : BLACK);
+		if (st == TR_DONE) disc(nx + 24, iy - 24, 5.5, BLACK);
+		else if (st == TR_RUNNING) ring(nx + 24, iy - 24, 6.5, 2.5, BLACK);
+		hot(HOT_AI, nx - 36, iy - 38, 72, 76, 36);
+	}
+
+	/* Right pane: metadata, scrub bar, chapter step, volume/speed/sleep */
+	double rx = P_TRACK_X0, rw = P_TRACK_X1 - rx;
+	text_wrap(BOLD, 13.5, rx, HEADER_H + 34, rw, 2, 0, LEFT, BLACK, ab_pb.title);
+	if (ab_pb.author[0]) text_box(SANS, 10.2, rx, HEADER_H + 126, rw, 36, LEFT, DARK, ab_pb.author);
+	char ch[400];
+	int c = ab_ch_now();
+	if (c >= 0) {
+		char nm[300], tail[32];
+		snprintf(tail, sizeof(tail), "  \xc2\xb7  %d of %d", c + 1, ab_pb.nch);
+		snprintf(nm, sizeof(nm), "%s", ab_pb.ch[c].name);
+		fit_text(nm, sizeof(nm), SEMI, 10.0, rw - text_w(SEMI, 10.0, tail));
+		snprintf(ch, sizeof(ch), "%s%s", nm, tail);
+	} else if (ab_pb.nf > 1) snprintf(ch, sizeof(ch), "%s  \xc2\xb7  %d of %d", ab_pb.f[ab_pb.file].name, ab_pb.file + 1, ab_pb.nf);
+	else snprintf(ch, sizeof(ch), "%s", ab_pb.f[ab_pb.file].name);
+	text_box(SEMI, 10.0, rx, HEADER_H + 168, rw, 38, LEFT, BLACK, ch);
+	p_ch_shown = c;
+
+	if (ab_pb.nch > 1 || ab_pb.nf > 1) {
+		int has_next = ab_pb.nch > 0 ? (c + 1 < ab_pb.nch) : (ab_pb.file + 1 < ab_pb.nf);
+		small_button(HOT_PREVCH, rx, HEADER_H + 212, 148, 42, "\xe2\x80\xb9 Chapter", 0);
+		if (has_next) small_button(HOT_NEXTCH, rx + 162, HEADER_H + 212, 148, 42, "Chapter \xe2\x80\xba", 0);
+	}
+	draw_progress();
+
+	double ry = P_CUR_ROW_Y, sx = DW - MARGIN - SLEEP_W - PLAYER_ROW_GAP - PLAYER_SPEED_W;
+	double vw = sx - PLAYER_ROW_GAP - rx;
+	player_volume_at(rx, ry, vw, player_vol_now(ab_as.vol), HOT_VOLDOWN, HOT_VOLUP);
+	player_speed(sx, ry, ab_as.rate, HOT_SLOWER, HOT_FASTER);
+	sleep_btn(ry);
+
+	SpatialDockHots dh = {HOT_BACK30, HOT_PAUSE, HOT_PLAY, HOT_FWD30, ab_as.back, ab_as.fwd};
+	player_spatial_dock(DH - PLAYER_DOCK_H, ab_playing, &dh);
 }
 static void p_draw(void) {
 	clear_screen(WHITE);
 	header_n("", NULL, 0);
-	if (!ab_pb_open) { text_box(SANS, 12, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK, "Nothing playing"); return; }
+	if (!ab_pb_open) { text_box(SANS, 12, MARGIN, DH * 0.44, DW - 2 * MARGIN, 60, CENTRE, DARK, "Nothing playing"); return; }
+	if (DW > 900) { p_draw_landscape(); return; }
 	double dim_x = player_dim_button(ab_as.dark, HOT_LIGHT);   /* (Playback Dimming, in the header: the player's light control) */
 	double auto_x = player_auto_button(HOT_AUTO, dim_x);    /* (Auto Sleep beside it: player_ui.h) */
 	player_header_title(ab_host ? ab_host->name : "Audiobooks", auto_x);
@@ -636,6 +731,7 @@ static void bookmark_add(int ask) {   /* ASK: the player's + (a card: a note?), 
 	if (ab_sess.dozing) player_doze_note(ab_note);
 	else if (ask) player_mark_card(l, ab_state, ab_toggle_play, mark_undo, mark_note);
 }
+void ab_bookmark_add(int ask) { bookmark_add(ask); }
 /* (apps.h) the power button's screenshot's Bookmark (screenshot.c): what the player has open, where it is now. DRY: only
  * whether there is one. 1: made (there is one) */
 int audiobooks_bookmark_now(int dry) {
@@ -674,7 +770,7 @@ static int p_scrub(const Ev *e) {
 		if (e->type == EV_MOVE && fabs(P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * f - scrub_kx) < 4) return 1;
 		scrub_ms = ms;
 		draw_progress();
-		update_free(drect(0, P_PROG_Y - 30, DW, 104), WF_DU);
+		update_free(drect(P_TRACK_X0 - 20, P_CUR_PROG_Y - 30, (P_TRACK_X1 - P_TRACK_X0) + 40, 104), WF_DU);
 		return 1;
 	}
 	if (e->type == EV_UP) {
@@ -702,12 +798,28 @@ static void p_event(const Ev *e) {
 	}
 	switch (e->hot) {
 	case HOT_BACK: pop(); return;
-	case HOT_PLAY: ab_toggle_tap(); break;
+	case HOT_PAUSE:
+		if (ab_playing == 1) ab_toggle_tap();
+		break;
+	case HOT_PLAY:
+		if (DW > 900) {
+			if (ab_playing != 1) ab_toggle_tap();
+		} else ab_toggle_tap();
+		break;
 	case HOT_BACK30: case HOT_FWD30: ab_skip_tap(e->hot == HOT_FWD30 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0); break;
 	case HOT_PREVCH: case HOT_NEXTCH: ab_chapter(e->hot == HOT_NEXTCH ? 1 : -1); break;
 	case HOT_VOLDOWN: case HOT_VOLUP:
 		vol_step(e->hot == HOT_VOLUP ? 1 : -1);
-		if (!redraw_pending()) draw_volume(P_ROW_Y), update(player_volume_area(P_ROW_Y, vol_w()), WF_GL16, 0);
+		if (!redraw_pending()) {
+			if (DW > 900) {
+				double sx = DW - MARGIN - SLEEP_W - PLAYER_ROW_GAP - PLAYER_SPEED_W;
+				double vw = sx - PLAYER_ROW_GAP - P_TRACK_X0;
+				player_volume_at(P_TRACK_X0, P_CUR_ROW_Y, vw, player_vol_now(ab_as.vol), HOT_VOLDOWN, HOT_VOLUP);
+				update(drect(P_TRACK_X0 - 8, P_CUR_ROW_Y - 36, vw + 16, 72), WF_GL16, 0);
+			} else {
+				draw_volume(P_ROW_Y), update(player_volume_area(P_ROW_Y, vol_w()), WF_GL16, 0);
+			}
+		}
 		return;
 	case HOT_SLOWER: case HOT_FASTER: {
 		int r = ab_as.rate + (e->hot == HOT_FASTER ? 1 : -1);
@@ -772,7 +884,7 @@ Screen audiobook_screen = {.name = "audiobook", .enter = p_enter, .draw = p_draw
  * foot. Only the buttons answer (.moves 0; taps and swipes elsewhere are ignored). Partial refreshes update only the
  * button strip and footer lines on taps, headphone buttons, or track/state changes. */
 #define DZ_TOP PLAYER_DZ_TOP   /* (shared sleep-screen layout in player_ui.h) */
-enum { HOT_DZ_BACK = 1, HOT_DZ_PLAY, HOT_DZ_FWD };
+enum { HOT_DZ_BACK = 1, HOT_DZ_PLAY, HOT_DZ_FWD, HOT_DZ_PAUSE };
 static Gray dz_art;
 static char dz_art_for[17];
 static long dz_art_mt;
@@ -780,23 +892,54 @@ void ab_cover_refresh(void) {
 	gray_free(&p_cover), p_cover_for[0] = 0, p_cover_mt = 0;
 	gray_free(&pill_cover), pill_for[0] = 0, pill_mt = 0;
 	gray_free(&dz_art), dz_art_for[0] = 0, dz_art_mt = 0;
-	if (top() == &audiobook_screen || top() == &ab_doze_screen) redraw(RD_FAST);
+	if (top() == &audiobook_screen || top() == &ab_doze_screen || top() == &audio_screen) redraw(RD_FAST);
 }
 static long dz_shown = -1;
-static double dz_side(void) { return player_doze_side(); }
+static double dz_side(void) { return DW > 900 ? 380.0 : player_doze_side(); }
 static double dz_lines_y(void) { return player_doze_lines_y(); }
-static long dz_key(void) { return ab_pb_open ? (long)(ab_pb.nch > 0 ? ab_ch_now() : ab_pb.file) * 256 + ab_playing * 2 + ab_dz_ended + player_doze_noting() * 8 : -1; }   /* (redraw key for footer lines; no countdown shown) */
-static void dz_lines(void) {   /* what plays: the episode's title alone (a book: its title, then the chapter); WAKE */
+static long dz_key(void) { return ab_pb_open ? (long)(ab_pb.nch > 0 ? ab_ch_now() : ab_pb.file) * 256 + ab_playing * 2 + ab_dz_ended + player_doze_noting() * 8 : -1; }
+static void dz_lines_landscape(void) {
+	dz_shown = dz_key();
+	double rx = 490.0, rw = DW - MARGIN - rx, top_y = 60.0, h = DH - PLAYER_DOCK_H - 20.0 - top_y;
+	fill_rect(rx - 8, top_y, rw + 16, h, WHITE);
+	if (!ab_pb_open) return;
+	int c = ab_ch_now();
+	const char *over = player_doze_noting() ? ab_note : (ab_host ? ab_pb.author : ab_pb.title);
+	const char *main_t = ab_host ? ab_pb.title : (ab_pb.nf > 1 ? ab_pb.f[ab_pb.file].name : c >= 0 ? ab_pb.ch[c].name : ab_pb.title);
+	double cy = top_y + h * 0.34;
+	if (over && over[0] && strcmp(over, main_t) != 0) {
+		char o[300];
+		snprintf(o, sizeof(o), "%s", over);
+		fit_text(o, sizeof(o), SANS, 10.5, rw);
+		text_box(SANS, 10.5, rx, cy - 48, rw, 36, LEFT, DARK, o);
+	}
+	text_wrap(BOLD, 14.5, rx, cy, rw, 4, 0, LEFT, BLACK, main_t);
+	text_box(SANS, 9.2, rx, DH - PLAYER_DOCK_H - 54, rw, 34, LEFT, GRAY, "Press power button to wake screen");
+}
+static void dz_lines(void) {
+	if (DW > 900) { dz_lines_landscape(); return; }
 	dz_shown = dz_key();
 	if (!ab_pb_open) { fill_rect(0, dz_lines_y(), DW, DH - dz_lines_y(), WHITE); return; }
 	int c = ab_ch_now();
 	const char *sub = ab_host ? ab_pb.title : ab_pb.nf > 1 ? ab_pb.f[ab_pb.file].name : c >= 0 ? ab_pb.ch[c].name : ab_pb.author;
 	player_doze_lines(ab_host ? NULL : ab_pb.title, sub);
 }
-static void dz_buttons(void) { player_doze_buttons(ab_playing == 1, HOT_DZ_BACK, ab_as.back, ab_as.fwd); }
-void ab_dz_strip(void) {   /* (a tap, a headphone button, a pause by the sleep timer) */
+static void dz_buttons(void) {
+	if (DW > 900) {
+		SpatialDockHots dh = {HOT_DZ_BACK, HOT_DZ_PAUSE, HOT_DZ_PLAY, HOT_DZ_FWD, ab_as.back, ab_as.fwd};
+		player_spatial_dock(DH - PLAYER_DOCK_H, ab_playing, &dh);
+		return;
+	}
+	player_doze_buttons(ab_playing == 1, HOT_DZ_BACK, ab_as.back, ab_as.fwd);
+}
+void ab_dz_strip(void) {
 	dz_lines();
 	dz_buttons();
+	if (DW > 900) {
+		update(drect(482, 56, DW - 482, DH - PLAYER_DOCK_H - 56), WF_GL16, 0);
+		update(drect(0, DH - PLAYER_DOCK_H - 2, DW, PLAYER_DOCK_H + 2), WF_GL16, 0);
+		return;
+	}
 	update(drect(0, 0, DW, DZ_TOP), WF_GL16, 0);
 	double s = dz_lines_y();
 	update(drect(0, s, DW, DH - s), WF_GL16, 0);
@@ -809,14 +952,30 @@ static void dz_draw(void) {
 	if (ab_host && ab_host->doze_art) ab_host->doze_art(&ab_pb, p, sizeof(p));
 	if (!p[0] || !exists(p)) snprintf(p, sizeof(p), "%s", ab_pb.cover);
 	long dmt = cover_sig(p);
-	if (strcmp(dz_art_for, ab_pb.id) || dz_art_mt != dmt) {   /* (the host's big picture, else the cover; decoded once) */
+	if (strcmp(dz_art_for, ab_pb.id) || dz_art_mt != dmt) {
 		gray_free(&dz_art);
 		snprintf(dz_art_for, sizeof(dz_art_for), "%s", ab_pb.id);
 		dz_art_mt = dmt;
 		if (dmt && p[0]) dz_art = image_load_mono(p, px(s), px(s));
 	}
+	if (DW > 900) {
+		double ax = 68.0, ay = (DH - PLAYER_DOCK_H - s) / 2.0;
+		if (dz_art.px) {
+			double cw = dz_art.w / U, ch = dz_art.h / U;
+			double ix = ax + (s - cw) / 2, iy = ay + (s - ch) / 2;
+			image_draw(&dz_art, (int)lround(X(ix)), (int)lround(Y(iy)));
+			round_frame(ix - 1, iy - 1, cw + 2, ch + 2, 4, 1.5, BLACK);
+		} else if (!ab_host) {
+			cassette(&ab_pb, 56.0, (DH - PLAYER_DOCK_H - 380.0 * 0.62) / 2.0, 380.0, 380.0 * 0.62);
+		} else {
+			title_card(ax, ay, s, s, ab_pb.title, 18, 6);
+		}
+		dz_lines();
+		dz_buttons();
+		return;
+	}
 	if (dz_art.px) image_draw(&dz_art, (int)lround(X((DW - dz_art.w / U) / 2)), (int)lround(Y(DZ_TOP + (s - dz_art.h / U) / 2)));
-	else if (!ab_host) cassette(&ab_pb, MARGIN, DZ_TOP + (s - (DW - 2 * MARGIN) * 0.62) / 2, DW - 2 * MARGIN, (DW - 2 * MARGIN) * 0.62);   /* (a book without a cover: its tape) */
+	else if (!ab_host) cassette(&ab_pb, MARGIN, DZ_TOP + (s - (DW - 2 * MARGIN) * 0.62) / 2, DW - 2 * MARGIN, (DW - 2 * MARGIN) * 0.62);
 	else title_card(MARGIN, DZ_TOP + MARGIN, DW - 2 * MARGIN, s - 2 * MARGIN, ab_pb.title, 22, 6);
 	dz_lines();
 	dz_buttons();
@@ -824,7 +983,14 @@ static void dz_draw(void) {
 static void dz_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	switch (e->hot) {
-	case HOT_DZ_PLAY: ab_toggle_tap(); break;
+	case HOT_DZ_PAUSE:
+		if (ab_playing == 1) ab_toggle_tap();
+		break;
+	case HOT_DZ_PLAY:
+		if (DW > 900) {
+			if (ab_playing != 1) ab_toggle_tap();
+		} else ab_toggle_tap();
+		break;
 	case HOT_DZ_BACK: case HOT_DZ_FWD: ab_skip_tap(e->hot == HOT_DZ_FWD ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0); break;
 	default: return;
 	}
@@ -832,11 +998,14 @@ static void dz_event(const Ev *e) {
 }
 static void dz_tick(void) {
 	ab_tick_all();
-	if (top() != &ab_doze_screen || ab_sess.kindle_sleeping) return;   /* (already going to sleep: don't repaint the footer lines) */
+	if (top() != &ab_doze_screen || ab_sess.kindle_sleeping) return;
 	if (!redraw_pending() && dz_key() != dz_shown) {
 		dz_lines();
-		double s = dz_lines_y();
-		update(drect(0, s, DW, DH - s), WF_GL16, 0);
+		if (DW > 900) update(drect(482, 56, DW - 482, DH - PLAYER_DOCK_H - 56), WF_GL16, 0);
+		else {
+			double s = dz_lines_y();
+			update(drect(0, s, DW, DH - s), WF_GL16, 0);
+		}
 	}
 }
 static void dz_enter(void) {
