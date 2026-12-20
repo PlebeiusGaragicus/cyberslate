@@ -117,8 +117,9 @@ void ui_tick_hook(void) {
 	rapps_tick();        /* (the app table's ticks: Podcasts' downloads once it's closed, …) */
 	if (!x_direct && (++ticks == 1 || ticks == 3)) {   /* (only winmgr's refreshes have the draw mode) */
 		x_rename();
+		redraw(RD_FULL);   /* and repaint what the stale mode may have dropped */
+	}
 	watchers_tick();
-}
 }
 
 /* from a Library item: the jailbreak's launcher is in front while we load; show the window once appmgrd has the
@@ -360,7 +361,7 @@ static int shot_main(int argc, char **argv) {
 	return ok ? 0 : 1;
 }
 
-/* `rossini splash [SUBTITLE] [--shell_fifo PATH] [--timeout S] [--line TEXT]... [--png FILE]`: full-screen e-ink boot
+/* `rossini splash [SUBTITLE] [--fifo PATH] [--timeout S] [--line TEXT]... [--png FILE]`: full-screen e-ink boot
  * console drawn directly on /dev/fb0 with no X11 window (boot, stock reader switch, and swipe-up reclaim). */
 static int splash_main(int argc, char **argv) {
 	const char *sub = NULL, *png = NULL, *fifo_path = NULL;
@@ -368,7 +369,7 @@ static int splash_main(int argc, char **argv) {
 	int nlines = 0, timeout_s = 45;
 	for (int i = 2; i < argc; i++) {
 		if (!strcmp(argv[i], "--png") && i + 1 < argc) png = argv[++i];
-		else if (!strcmp(argv[i], "--shell_fifo") && i + 1 < argc) fifo_path = argv[++i];
+		else if (!strcmp(argv[i], "--fifo") && i + 1 < argc) fifo_path = argv[++i];
 		else if (!strcmp(argv[i], "--timeout") && i + 1 < argc) timeout_s = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--line") && i + 1 < argc) {
 			if (nlines < 32) lines[nlines++] = argv[++i];

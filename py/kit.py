@@ -23,6 +23,11 @@ gets them right by not writing them. The stock apps use these bases and serve as
         opening = "(The interview starts now. Greet them and ask your first question.)"
         buttons = [("Hint", "(Hint)", "You asked for a hint")]
 """
+import slate
+from slate import (
+    BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT,
+    MARGIN, RD_FAST, RIGHT, SANS, SEMI, WHITE, Draw, Ev, Screen,
+)
 from kit_screens import (
     CallButton, App, KitScreen, SHEET_X, SHEET_Y, SHEET_W, SHEET_H, trash_icon, TRASH_W, TRASH_H,
     trash_button, CLEAR_R, HOT_CLEAR, clear_x, CONFIRM_W, CONFIRM_H, HOT_CONFIRM_YES,

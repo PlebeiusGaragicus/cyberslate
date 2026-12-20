@@ -48,6 +48,7 @@ s.tap(117, 324, 1.2)                             # (Settings row 2 col 1: Wi-Fi,
 check("Settings is the last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
 s.tap(40, 44, 1.0)
 s.tap(641, 148, 0.8)                             # Kindle (Settings row 1 col 4: About | Demo | Start up | Kindle)
+s.tap(519, 812, 0.8)                             # confirm "Open Kindle" in the blurred popup card
 check("Kindle lives in Settings top row and returns to Kindle", s.logged("apps: return to Kindle"), s.logtext()[-400:])
 print(s.logtext()[-1500:]) if not all(ok) else None
 s.close()

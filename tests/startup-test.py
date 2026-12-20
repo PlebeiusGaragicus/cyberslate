@@ -356,7 +356,8 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         # Open Settings in cyberslate-host, tap Kindle on page 1 (row 1 col 4: x=641, y=148)
         sk = drive.Slate("apps:utilities", host=host, env=k_env, wait=1.5)
         open(f"{sk.home}/config/startup.conf", "w").write("start=only\n")
-        sk.tap(641, 148, wait=1.5)
+        sk.tap(641, 148, wait=0.8)
+        sk.tap(519, 812, wait=1.5)   # confirm "Open Kindle" in the blurred popup card
         got_kindle = wait_for(lambda: "initctl start lab126_gui" in events_text(sb5), timeout=4.0)
         check("4a. Settings › Kindle in CyberSlate-only mode stops cyberslate-kaf, touches kindle-chosen, starts lab126_gui",
               got_kindle and os.path.exists(sb5["env"]["CYBERSLATE_KINDLE_CHOSEN"])

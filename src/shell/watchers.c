@@ -315,7 +315,7 @@ static void power_main(void) {
 			int n = snprintf(s, sizeof(s), "%ld power %d 0 0 0\n", boot_cs(), going);
 			if (write(out, s, (size_t)n) < 0) logm("power watcher: `power %d` not written (%s)", going, strerror(errno));
 			close(out);
-		} else logm("power watcher: `power %d` not passed on: the shell_fifo didn't open (%s)", going, strerror(errno));
+		} else logm("power watcher: `power %d` not passed on: the fifo didn't open (%s)", going, strerror(errno));
 		if (stay) {
 			if (going == 1 && shell_live && fork() == 0) hang_watch();   /* (staying: unless its loop is stuck) */
 			continue;
