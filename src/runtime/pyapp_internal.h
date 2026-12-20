@@ -144,13 +144,21 @@ typedef struct {
 
 
 typedef struct { PyApp *a; long id; unsigned gen; pid_t pid; char auth[64]; } PaJob;
+typedef struct { char rel[360]; long long size; int root_i; } DevBook;
 #define PA_JOBS 8
 #define JP_MAX 16
+#define PA_ROOT(vibe) ((vibe) ? "vibe" : "pyapps")   /* the two folders of apps: vibe-coded (changeable) and core */
 
-/* Core helpers (pyapp.c) */
+/* Core helpers & lifecycle (pyapp.c) */
 extern int pa_checking, pa_check_closed;
 void pa_cur_dir(const PyApp *a, char *p, size_t n);
+void pa_bad_file(const PyApp *a, char *p, size_t n);
+unsigned long long pa_bad_ver(const PyApp *a);
+void pa_fp_walk(const char *dir, const char *rel, unsigned long long *h, int depth);
 unsigned long long pa_fingerprint(const char *dir);
+void pa_poll(PyApp *a);
+int pa_reserved(const char *id);
+int pa_uid_taken(const char *id);
 int pa_builder(const char *id);
 int pa_sandboxed(void);
 void pa_data(const char *id, char *p, size_t n);
@@ -158,23 +166,79 @@ void pa_own(const char *id, const char *p);
 int pa_data_ok(const char *id);
 const char *pa_py_find(void);
 int pa_jail_paths(const char *id, const char *dir, JailPath *jp);
-void pa_log(const PyApp *a, const char *fmt, ...);
+void pa_log(const PyApp *a, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+void pa_lines_free(char **v, int n);
+void pa_frame_clear(PyApp *a);
 int pa_alive(PyApp *a);
 void pa_send_json(PyApp *a, const char *s);
 char *pa_slurp_beneath(const char *root, const char *path, long max);
+void pa_crash_record(PyApp *a, const char *err, const char *where, const char *tb, const char *ev);
 void pa_wait(PyApp *a, unsigned frames0, double ms);
+void pa_wait_end(PyApp *a, double ms);
+void pa_send_show(PyApp *a, const char *goto_names);
 int pa_start(PyApp *a, const char *goto_names);
 void pa_stop(PyApp *a, const char *why);
+
+/* App catalog, manifests, sleep faces, sync, settings, inbox & LocalSend (pyapp_catalog.c) */
+const char *pa_root(void);
+int pa_npa(void);
+PyApp *pa_at(int i);
+PyApp *pa_by_id(const char *id);
+PyApp *pa_by_screen(const Screen *s);
+int pa_id_ok(const char *s);
+int pa_mf_flag(const char *b, const jtok *t, const char *key, int def);
+int pa_grant(PyApp *a);
+int pa_in_data(const PyApp *a, const char *p);
+void pa_caps_save(PyApp *a, int face, int sync, int bg);
+void pa_settings_keep(PyApp *a, const char *l, const jtok *t);
+void pa_localsend(PyApp *a, const char *l, const jtok *t);
+
+/* Rendering, Markdown/image cache, layers, native scroller & Screen callbacks (pyapp_render.c) */
+extern PyApp *pa_sc_app;
+extern int pa_kb_quiet;
+Rich *pa_rich(const char *md, double w, double pt, int style);
+int pa_open_app_file(const PyApp *a, const char *path, struct stat *st);
+Gray *pa_pic_get(const PyApp *a, const char *path, int w, int h);
+Gray *pa_pic_get_turned(const PyApp *a, const char *path, int w, int h, int turn);
+void pa_preload_add(const char *app_id, const char *path, int w, int h);
+void pa_preload_tick(void);
 int pa_is_layer(const char *l);
 int pa_is_row(const char *l);
 void pa_draw_op(PyApp *a, const char *l);
+void pa_frame_editor(PyApp *a);
+void pa_layer_update(PyApp *a, long cs, int nowait);
+void pa_sc_take(PyApp *a, const char *l);
 void pa_draw(PyApp *a);
 void pa_event(PyApp *a, const Ev *e);
-PyApp *pa_by_id(const char *id);
-void pa_wait_end(PyApp *a, double ms);
-int pa_grant(PyApp *a);
-int pa_id_ok(const char *s);
-int pa_in_data(const PyApp *a, const char *p);
+void pa_screen_init(PyApp *a);
+
+/* JSON RPC command & query dispatch (pyapp_rpc.c) */
+void pa_on_line(PyApp *a, char *l);
+
+/* Warm Python zygote & process stopping (pyapp_zygote.c) */
+extern double pa_zjail_ms;
+void pa_zygote_tick(void);
+int pa_zygote_fork(PyApp *a);
+void pa_halt(PyApp *a);
+void pa_late_kills(void);
+
+/* Cashu vault, cashu_rx AP, and seeds_watch bridges (pyapp_vault_bridge.c) */
+void pa_vault_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_secure_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_cashu_rx_start(PyApp *a, const char *l, const jtok *t);
+void pa_cashu_rx_stop(PyApp *a);
+void pa_seeds_watch_start(PyApp *a, const char *l, const jtok *t);
+void pa_seeds_watch_stop(PyApp *a);
+void pa_vault_bridge_tick(void);
+
+/* Device books, audiobook export, and Read Along opening (pyapp_books.c) */
+int pa_add_audiobook(PyApp *a, const char *file, const char *name, char *dst, size_t dn);
+int pa_book_scan_roots(char roots[][700], int max);
+void pa_book_write_dir(char *out, size_t n);
+int pa_dev_book_cmp(const void *a, const void *b);
+void pa_scan_books_dir(const char *root, int root_i, const char *sub, DevBook *out, int *n, int cap, int depth);
+int pa_import_device_book(PyApp *a, const char *rel, char *out_rel, size_t on);
+void pa_open_book(PyApp *a, const char *l, const jtok *t);
 
 /* Media, audio, tone instrument, and call bridges (pyapp_media.c) */
 extern Helper pa_snd_mic;
