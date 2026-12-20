@@ -75,14 +75,6 @@ static void on_wifi_changed(void) {
 	}
 }
 char self_exe[512];   /* (this program: its children run it again, `cyberslate book-tool` and the rest) */
-extern uint32_t xwin;
-extern int x_direct;   /* xfbink.c: we draw on the framebuffer ourselves (CYBERSLATE_DRAW=direct) */
-extern double cyberslate_t0;
-void x_rename(void);
-void rb_x_damage_all(void);
-void rb_x_events(void);   /* xfbink.c: winmgr's wake triggers met (its flash now, not after 5 s) */
-int x_show(void);
-int rb_panel_inverted(void);   /* (xfbink.c: Amazon's dark mode inverts the panel now) */
 static int from_library;   /* CYBERSLATE_LIBRARY: started from a Library item, before the Library is back in front */
 
 /* Toolkit hooks */
@@ -195,8 +187,6 @@ static void waking_done(void) {
 	if (wk_step == 0) wake_check();
 	waking = 0;
 }
-extern int rb_hold_refresh, rb_held, rb_cover_hold, rb_cover_held;   /* (xfbink.c: held while asleep or covered) */
-extern double rb_last_refresh_at;
 static double cover_refresh_due, cover_xrefresh_at, cover_batt_at;
 static void hold_release(const char *why) {
 	if (!rb_hold_refresh) return;
@@ -1029,7 +1019,7 @@ static void pk_orphaned(void) {   /* (the helper, its app gone) the mark was our
 	if (read_file(PK_MARK, b, sizeof(b)) <= 0 || atoi(b) != (int)main_pid) return;
 	unlink(PK_MARK);
 	if (powerd_active()) { powerd_cmd("unhold powerkey", NULL, 0); return; }
-	if (!exists("/var/run/kssh.pid") && system("lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null")) {}
+	if (!ssh_is_running() && system("lipc-set-prop com.lab126.powerd preventScreenSaver 0 2>/dev/null")) {}
 }
 #ifndef __linux__
 static void powerkey_main(void) { _exit(0); }   /* (the Mac build: no key device) */
@@ -1166,7 +1156,7 @@ void powerkey_take(int on) {   /* (shell.h) */
 #endif
 	} else {
 		unlink(PK_MARK);
-		if (!exists("/var/run/kssh.pid")) run("lipc-set-prop com.lab126.powerd preventScreenSaver 0", NULL, 0);
+		if (!ssh_is_running()) run("lipc-set-prop com.lab126.powerd preventScreenSaver 0", NULL, 0);
 	}
 	logm("power button: %s", on ? "ours (powerd ignores it: prog_powerkey has its taps)" : "powerd's again");
 }
@@ -1430,24 +1420,28 @@ static void setup_hooks(const Start *st, int shot) {
 	if (startup_is_kobo()) {
 		ssh_script = "/opt/cyberslate/kobo-ssh.sh";
 		ssh_keys_file = "/.ssh/authorized_keys";
+		ssh_dropbear = NULL;
 		static char kwake[600];
 		snprintf(kwake, sizeof(kwake), "%s/config/ssh-on-wake", cs_home ? cs_home : "/mnt/onboard/cyberslate");
 		ssh_wake_file = kwake;
 	} else {
 		ssh_script = "/mnt/us/sshd/sshd.sh";
 		ssh_keys_file = "/mnt/us/sshd/authorized_keys";
+		ssh_dropbear = "/mnt/us/sshd/dropbearmulti";
 		ssh_wake_file = "/mnt/us/sshd/on-wake";   /* (sleepscreen.c starts SSH at a wake while it exists) */
 	}
-	ssh_dropbear = "/mnt/us/sshd/dropbearmulti";
-	{   /* the name sshd/kmdns answers for while SSH is on: /mnt/us/sshd/name, else cyberslate-<last4-of-/proc/usid>, else cyberslate */
+	{   /* the mDNS/display hostname for SSH: custom name file, else /etc/hostname (Kobo) or cyberslate-<usid4> (Kindle) */
 		static char nm[48];
-		char raw[64] = "";
+		char raw[64] = "", nf[600];
 		int k = 0;
-		FILE *f = fopen("/mnt/us/sshd/name", "r");
+		if (startup_is_kobo()) snprintf(nf, sizeof(nf), "%s/config/ssh-name", cs_home ? cs_home : "/mnt/onboard/cyberslate");
+		else snprintf(nf, sizeof(nf), "/mnt/us/sshd/name");
+		FILE *f = fopen(nf, "r");
+		if (!f && startup_is_kobo()) f = fopen("/etc/hostname", "r");
 		if (f) { if (!fgets(raw, 41, f)) raw[0] = 0; fclose(f); }
 		for (char *p = raw; *p; p++)
 			if ((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-') nm[k++] = *p;
-		if (!k && (f = fopen("/proc/usid", "r"))) {
+		if (!k && !startup_is_kobo() && (f = fopen("/proc/usid", "r"))) {
 			char id[64] = "", clean[64];
 			int n = 0;
 			if (fgets(id, sizeof(id), f)) {
@@ -1462,7 +1456,7 @@ static void setup_hooks(const Start *st, int shot) {
 				k = snprintf(nm, sizeof(nm) - 7, "cyberslate-%s", clean + n - 4);
 			}
 		}
-		snprintf(nm + k, sizeof(nm) - (size_t)k, "%s.local", k ? "" : "cyberslate");
+		snprintf(nm + k, sizeof(nm) - (size_t)k, "%s.local", k ? "" : (startup_is_kobo() ? "kobo" : "cyberslate"));
 		ssh_name = nm;
 	}
 	wifi_icon_setup();

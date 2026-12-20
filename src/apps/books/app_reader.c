@@ -3297,7 +3297,7 @@ static int pk_layout(int draw, int *sel_page) {
 	}
 	return page + 1;
 }
-extern Screen app_info_screen;   /* (app_apps.c: an app's page in Apps) */
+/* app_info_screen declared in cyberslate.h */
 static void pv_got(int status, const char *out, void *ctx) {   /* the Studio's list is here (or isn't) */
 	(void)out, (void)ctx;
 	unsigned was = pv_sig;

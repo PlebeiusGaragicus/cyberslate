@@ -67,4 +67,16 @@ void powerkey_rehold(void);       /* held: the hold again (at a wake: the sleep 
 void powerkey_keep(void);         /* held: looked at every few seconds, taken again if something else let it go */
 void powerkey_quiet(void);        /* a sleep is being asked for: no powerkey_keep for 15 s */
 
+/* xfbink.c / host_stubs.c window & framebuffer hooks used by shell.c */
+extern uint32_t xwin;
+extern int x_direct;
+extern double cyberslate_t0;
+extern int rb_hold_refresh, rb_held, rb_cover_hold, rb_cover_held;
+extern double rb_last_refresh_at;
+void x_rename(void);
+void rb_x_damage_all(void);
+void rb_x_events(void);
+int x_show(void);
+int rb_panel_inverted(void);
+
 #endif

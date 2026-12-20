@@ -32,7 +32,7 @@ the Experiments folder, then Settings); the next page starts with the Vibe code 
 kind: a vibe-coded app that names a core one is the last of the vibe-coded.
 
 **The docstrings are the reference.** `slate.Draw`, `Screen`, `Ev`, the app's core calls
-and kit's `KitScreen`, `ListScreen`, `TwoTap`, `Settings` say what each call does, its units and what it returns; the
+and kit's `KitScreen`, `ListScreen`, `Confirm`, `Settings` say what each call does, its units and what it returns; the
 Vibe code app's agent reads them as `/docs/slate.md` and `/docs/kit.md`, made from the source when asked
 (`cyberslate/pyapps/vibecoder/tools.py`, `api_doc`), so they are never out of date. A new SDK call isn't done until its
 docstring would let someone who can't see the code use it.
@@ -323,8 +323,7 @@ def goto_more(a): a.push(More)   # `rossini shot tally+more` opens this screen
 
 The slate's rules apply unchanged:
 - a press highlights the button's own shape (`button`, or `hot` with the drawn rectangle and radius);
-- no single-tap delete: a small bin (`kit.trash_button`) whose tap opens a confirmation card (`kit.Confirm.ask`); do
-  not use a second tap on the same button (`kit.TwoTap`) in new screens;
+- no single-tap delete: a small bin (`kit.trash_button`) whose tap opens a confirmation card (`kit.Confirm.ask`);
 - `log()` what the app does (Quizme logs every deck made, answered and deleted).
 
 ## Typed bases (`kit.py`)
@@ -358,7 +357,6 @@ Each base's docstring says what to set and what to override:
 | `kit.CallScreen` | a voice call with Claude | Debate |
 | `kit.Player` | a recording's player as a part of a screen | Journal's voice entry |
 | `kit.Confirm`, `kit.trash_button` | a delete: a small bin and a confirmation card before anything goes | Journal's entries and its card after a recording |
-| `kit.TwoTap` | two-tap arming on the same button (legacy; use `kit.Confirm` in new screens) | Calendar's Deletes |
 | `kit.KitScreen` | what they share: `back()`, `tap(hot, e)`, `other(e)` | |
 | `study.App`, `study.Registry`, `study.SkillsScreen`, `study.ProblemScreen`, `study.SolutionScreen`, `study.LessonsScreen`, `study.LessonScreen`, `study.AskScreen` (`py/study.py`) | a practice app: skills by level whose makers build a problem and its worked solution from the same draws, a streak a skill, lessons and asked explainers as scenes on the board | Math, Logic |
 

@@ -6,14 +6,16 @@
 #include "ui.h"
 
 /* Screens shared between the shell and app modules */
-extern Screen wifi_screen, ssh_screen, books_screen, reader_screen, reader_toc_screen;
+extern Screen ssh_screen, books_screen, book_sheet_screen, reader_screen, reader_toc_screen, app_info_screen;
 extern char self_exe[];   /* path to this binary for spawning subcommands */
 
-/* SSH paths and hooks (app_ssh.c) */
+/* SSH paths and hooks (app_ssh.c, awake.c) */
 extern const char *ssh_script, *ssh_keys_file, *ssh_dropbear;
 extern const char *ssh_stay_file;   /* "Stay on" flag file (NULL disables switch) */
 extern int ssh_switching;           /* sshd.sh start/stop in flight */
 int ssh_stay_on(void);
+int ssh_is_running(void);           /* 1 if sshd PID file holds a live pid > 0 */
+const char *ssh_ctl_script(void);   /* ssh_script, or default /mnt/us/sshd/sshd.sh */
 extern const char *ssh_wake_file;   /* "Back on after sleep" flag file */
 extern const char *ssh_name;        /* mDNS hostname shown in SSH command */
 
@@ -69,7 +71,7 @@ void awake_sleep(const char *who, const char *why);
 
 /* Audiobooks & Podcasts (app_audiobooks.c, app_podcasts.c) */
 extern Screen audiobooks_screen, audiobook_screen, audiobook_contents_screen;
-extern Screen ab_sleep_screen, ab_light_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
+extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
 extern Screen ab_doze_screen, ab_src_screen;
 extern const char *audiobooks_play_cmd;
 extern void (*audiobooks_powerkey)(int on);

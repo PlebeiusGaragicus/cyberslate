@@ -91,7 +91,7 @@ check("/examples is the store's apps and the installed ones as one folder (a nam
       and sp2.read({"path": "/examples/one/main.py"}) == "# the store's one" and sp2.read({"path": "/examples/two/main.py"}) == "y = 2"
       and "No such path" in err(sp2.read, {"path": "/examples/hidden/main.py"}), sp2.ls({"path": "/examples"}))
 kd = tools.api_doc(f"{ROOT}/py/kit.py")
-check("… kit's too: the bases and declared settings", "## class ListScreen(KitScreen)" in kd and "def Choice(label: str" in kd and "## class TwoTap" in kd, kd[:200])
+check("… kit's too: the bases and declared settings", "## class ListScreen(KitScreen)" in kd and "def Choice(label: str" in kd and "## class Confirm" in kd, kd[:200])
 
 # ---- `rossini app-check` ----
 def app_check(app_id, home, *more):

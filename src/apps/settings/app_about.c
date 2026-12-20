@@ -115,31 +115,46 @@ static void gather(void) {
 		if (st && hz > 0 && read_file("/proc/uptime", u, sizeof(u)) > 0) span(atof(u) - (double)st / hz, v, sizeof(v));
 	}
 	add("THIS BUILD", "This run", v);
-	/* the Kindle */
+	/* the device (runtime detection: Kobo or Kindle) */
+	int kobo = startup_is_kobo();
+	const char *dev_sec = kobo ? "THIS KOBO" : "THIS KINDLE";
 	v[0] = 0;
-	if (read_file("/etc/version.txt", b, sizeof(b)) > 0)
+	if (kobo) {
+		snprintf(v, sizeof(v), "%s", ui_device_name[0] ? ui_device_name : "Kobo");
+	} else if (read_file("/etc/version.txt", b, sizeof(b)) > 0) {
 		snprintf(v, sizeof(v), "%s", strstr(b, "stinger") ? "Kindle Oasis 3" : strstr(b, "rossini") ? "Kindle Basic 2024" : "Kindle");
-	add("THIS KINDLE", "Model", v);
+	}
+	add(dev_sec, "Model", v);
 	v[0] = 0;
-	if (read_file("/etc/prettyversion.txt", b, sizeof(b)) > 0) {
+	if (kobo) {
+		if (read_file("/mnt/onboard/.kobo/version", b, sizeof(b)) > 0) {
+			/* CSV: serial,kernel,firmware_version,... */
+			char *c1 = strchr(b, ','), *c2 = c1 ? strchr(c1 + 1, ',') : NULL;
+			if (c2) {
+				c2++;
+				size_t len = strcspn(c2, ",\r\n");
+				if (len > 0) snprintf(v, sizeof(v), "Kobo %.*s", (int)len, c2);
+			}
+		}
+	} else if (read_file("/etc/prettyversion.txt", b, sizeof(b)) > 0) {
 		char *c = strpbrk(b, "(\n");
 		if (c) *c = 0;
 		for (size_t n = strlen(b); n && b[n - 1] == ' '; n--) b[n - 1] = 0;
 		snprintf(v, sizeof(v), "%s", b);
 	}
-	add("THIS KINDLE", "Software", v);
+	add(dev_sec, "Software", v);
 	struct utsname un;
-	add("THIS KINDLE", "Linux", uname(&un) == 0 ? un.release : "");
+	add(dev_sec, "Linux", uname(&un) == 0 ? un.release : "");
 	v[0] = 0;
 	if (read_file("/proc/uptime", b, sizeof(b)) > 0) span(atof(b), v, sizeof(v));
-	add("THIS KINDLE", "Up for", v);
+	add(dev_sec, "Up for", v);
 	v[0] = 0;
 	struct statvfs sv;
 	if (statvfs(cs_home, &sv) == 0 && sv.f_blocks) {
 		double gb = 1e9, fr = (double)sv.f_bavail * sv.f_frsize / gb, all = (double)sv.f_blocks * sv.f_frsize / gb;
 		snprintf(v, sizeof(v), "%.1f GB free of %.1f GB", fr, all);
 	}
-	add("THIS KINDLE", "Storage", v);
+	add(dev_sec, "Storage", v);
 }
 
 #define ROW_H 62.0

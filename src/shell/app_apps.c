@@ -50,26 +50,6 @@ static void sparkle(double x, double y, double r, int g) {   /* the "AI" twinkle
 	gP(p, 16, g);
 }
 
-/* Alternate Kindle icon: a kid reading under a tree in line art (swap into C_APPS' "kindle" row to use) */
-__attribute__((unused)) static void icon_kindle_kid_v1(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
-	g0(cx, cy, s);
-	gL(4, 91, 96, 91, 4, g);                            /* the ground */
-	double trunk[] = {20, 91, 32, 91, 30, 46, 25, 46};
-	gP(trunk, 4, g);
-	gL(28, 56, 40, 46, 4, g);                           /* a branch */
-	gD(26, 28, 19, g), gD(45, 20, 15, g), gD(10, 38, 10, g), gD(42, 38, 11, g), gD(60, 30, 11, g);   /* the leaves */
-	gD(57, 61, 8.5, ink), gD(57, 61, 7, g);             /* the head */
-	double body[] = {48, 70, 60, 70, 57, 88, 44, 88};
-	gP(body, 4, g);
-	gL(51, 87, 68, 76, 8, g), gL(68, 76, 76, 89, 7, g);   /* the legs: knees up */
-	double bl[] = {58, 62, 69, 66, 69, 77, 58, 73}, br[] = {69, 66, 82, 60, 82, 71, 69, 77};   /* the book, on the knees */
-	double bo[] = {56, 59, 69, 63, 84, 57, 85, 73, 69, 80, 55, 75};
-	gP(bo, 6, ink), gP(bl, 4, g), gP(br, 4, g);
-	gL(61, 67, 67, 69, 1.4, ink), gL(61, 70, 67, 72, 1.4, ink), gL(71, 69, 79, 66, 1.4, ink), gL(71, 72, 79, 69, 1.4, ink);
-	gL(54, 74, 61, 72, 4.5, g);                         /* an arm, holding it */
-}
-
 /* Kindle: silhouette of a reader sitting against a tree trunk on a low hill, knees up, holding an e-reader under a
  * broad canopy of overlapping discs with gaps of sky */
 static void icon_kindle_kid(double cx, double cy, double s, int g) {
@@ -308,55 +288,6 @@ void icon_robot(double cx, double cy, double s, int g) {   /* a robot's head: a 
 	gD(37, 39, 7, g), gD(63, 39, 7, g), gD(37, 39, 3, ink), gD(63, 39, 3, ink);   /* the eyes */
 	gRR(32, 61, 36, 7, 3, g);                                       /* the mouth */
 	gRR(30, 91, 40, 7, 3, g);                                       /* the neck */
-}
-
-/* Alternate Journal icon: a page of cursive handwriting and a pencil (unused; icon_journal_paper is the active tile) */
-/* A pencil from its point (TX, TY) to its eraser end (EX, EY), W wide in icon units: graphite, sharpened wood, faceted
- * body, metal band, and eraser, outlined in INK so it reads over the page and over the tile */
-static void pencil(double tx, double ty, double ex, double ey, double w, int g, int ink) {
-	double L = hypot(ex - tx, ey - ty), dx = (ex - tx) / L, dy = (ey - ty) / L, nx = -dy, ny = dx, h = w / 2, o = 1.8;
-#define PU(u, v) tx + dx * (u) + nx * (v), ty + dy * (u) + ny * (v)
-	double cone = L * 0.22, band0 = L * 0.78, band1 = L * 0.87;
-	double out[] = {PU(-o * 1.4, 0), PU(cone, h + o), PU(L - 2, h + o), PU(L + o, h - 2), PU(L + o, -h + 2), PU(L - 2, -h - o),
-			PU(cone, -h - o)};
-	gP(out, 7, ink);                                                        /* the outline */
-	double wood[] = {PU(0, 0), PU(cone, h), PU(cone, -h)};
-	gP(wood, 3, 0xD8);                                                      /* the sharpened wood */
-	double lead[] = {PU(0, 0), PU(cone * 0.38, h * 0.38), PU(cone * 0.38, -h * 0.38)};
-	gP(lead, 3, ink);                                                       /* the graphite */
-	double body[] = {PU(cone, h), PU(band0, h), PU(band0, -h), PU(cone, -h)};
-	gP(body, 4, g);                                                         /* the body */
-	for (int k = -1; k <= 1; k += 2)                                        /* its facets */
-		gL(PU(cone + 2.5, k * h / 3), PU(band0, k * h / 3), 0.9, 0x88);
-	for (int k = 0; k < 3; k++) {                                           /* the scalloped edge of the wood */
-		double v0 = -h + k * w / 3, v1 = v0 + w / 3;
-		double sc[] = {PU(cone, v0), PU(cone + 2.2, (v0 + v1) / 2), PU(cone, v1)};
-		gP(sc, 3, g);
-	}
-	double band[] = {PU(band0, h), PU(band1, h), PU(band1, -h), PU(band0, -h)};
-	gP(band, 4, 0xA8);                                                      /* the metal band, ridged */
-	for (int k = 1; k <= 2; k++) gL(PU(band0 + k * (band1 - band0) / 3, h), PU(band0 + k * (band1 - band0) / 3, -h), 0.9, ink);
-	double rub[] = {PU(band1, h), PU(L - 2, h), PU(L, h - 2), PU(L, -h + 2), PU(L - 2, -h), PU(band1, -h)};
-	gP(rub, 6, 0xD0);                                                       /* the eraser */
-#undef PU
-}
-__attribute__((unused)) static void icon_journal_v1(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
-	g0(cx, cy, s);
-	double pg[] = {8, 10, 78, 6, 84, 90, 14, 94};                   /* the page, a little askew */
-	gP(pg, 4, g);
-	for (int k = 0; k < 4; k++) gL(17, 34 + k * 20, 78, 31 + k * 20, 0.8, 0x88);   /* (its ruled lines, grey) */
-	/* small cursive writing on the rules in text.c's SCRIPT (Allura), sized as texture rather than legible text */
-	static const char *L[3] = {"Here's to", "the crazy", "ones..."};
-	double wmax = 0;
-	for (int k = 0; k < 3; k++) wmax = fmax(wmax, text_w(SCRIPT, 10, L[k]));
-	double pt = wmax > 0 ? 10 * GS(54) / wmax : 10, a0 = ascent(SCRIPT, 10);
-	if (a0 > 0 && 10 * GS(17) / a0 < pt) pt = 10 * GS(17) / a0;   /* (its tall letters under the line above) */
-	int was = text_bold;
-	text_bold = 3;   /* (bolder and darker) */
-	for (int k = 0; k < 3; k++) text(SCRIPT, pt, GX(19), GY(32.5 + k * 20) - ascent(SCRIPT, pt), ink, L[k]);
-	text_bold = was;
-	pencil(60, 84, 96, 30, 10, g, ink);   /* (writing: its point on the page) */
 }
 
 /* Journal tile: a brain slightly right of center with sparkles and dust flowing onto a left-slanted ruled page of small
@@ -954,7 +885,6 @@ static const RApp C_APPS[] = {
 	{"apps", "Apps", "", NULL, -1, &apps_screen, 0},
 	{"whitenoise", "White Noise", "", NULL, -1, &whitenoise_screen, 1},
 	{"bitchat", "Bitchat", "", NULL, -1, &bitchat_screen, 0},
-	{"news", "News", "", NULL, -1, &news_screen, 0},
 	{"day", "", "", NULL, -1, NULL, 1},
 	{"tomorrow", "", "", NULL, -1, NULL, 1},
 	{"example", "Tally", "The example app", icon_example, -1, &example_screen, 0, .settings = example_settings, .settings_tap = example_settings_tap},
@@ -1833,18 +1763,3 @@ static void info_event(const Ev *e) {
 	if (a->settings_tap) a->settings_tap(e);
 }
 Screen app_info_screen = {.name = "app_info", .draw = info_draw, .event = info_event, .enter = info_enter, .resume = info_resume};
-
-/* ---- News: placeholder screen ---------------------------------------------------------------------------------- */
-static void news_draw(void) {
-	clear_screen(WHITE);
-	header("News", NULL, 0);
-	tile_dark_begin(), icon_tile(DW / 2, 360, 160);
-	icon_news_pile(DW / 2, 360, 160 * 0.78, WHITE), tile_dark_end(DW / 2, 360, 160, 0);
-	text_box(SEMI, 14, MARGIN, 480, DW - 2 * MARGIN, 60, CENTRE, BLACK, "Not built yet");
-	text_wrap(SANS, 10, MARGIN + 60, 560, DW - 2 * MARGIN - 120, 3, 0, CENTRE, DARK,
-		  "A place for the news and newsletters, someday. Papers has arXiv's new papers in the meantime.");
-}
-static void news_event(const Ev *e) {
-	if (e->type == EV_TAP && e->hot == HOT_BACK) pop();
-}
-Screen news_screen = {.name = "news", .draw = news_draw, .event = news_event};

@@ -24,8 +24,7 @@ MARGIN, y, BLACK, "Hi")`. What a C draw returns (text_wrap's y below, text_lines
 is measured by rossini's own fonts, so a Python screen lays out exactly as a C one.
 
 The rules of the slate hold here as in C (docs/writing-an-app.md): a tap's highlight is the button's own shape
-(button(), hot() with the drawn shape), no single-tap delete (a card asks first: kit.Confirm; kit.TwoTap, a second tap
-on the same button, is legacy), never block: slow work
+(button(), hot() with the drawn shape), no single-tap delete (a card asks first: kit.Confirm), never block: slow work
 (the AI) goes through app.llm(), which answers later.
 
 Crashes: an exception in a handler is logged whole (logs/pyapp-ID.txt), then the app stops and rossini says so on the
@@ -757,7 +756,13 @@ class Response:
     @property
     def text(self): return self.data.decode("utf-8", "replace")
 
-    def json(self): return json.loads(self.data or (open(self.path, "rb").read() if self.path else b"null"))
+    def json(self):
+        if self.data:
+            return json.loads(self.data)
+        if self.path:
+            with open(self.path, "rb") as f:
+                return json.loads(f.read())
+        return None
 
     def __repr__(self): return "<Response %s %s>" % (self.status or self.error, self.url)
 
@@ -1270,7 +1275,10 @@ class App:
         try: names = sorted(n for n in os.listdir(d) if n.endswith(".json"))
         except OSError: return out
         for n in names:
-            try: out.append((os.path.join(d, n), json.load(open(os.path.join(d, n), encoding="utf-8"))))
+            p = os.path.join(d, n)
+            try:
+                with open(p, encoding="utf-8") as f:
+                    out.append((p, json.load(f)))
             except (OSError, ValueError): log("inbox: %s unreadable, left" % n)
         return out
 

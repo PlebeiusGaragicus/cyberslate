@@ -13,7 +13,7 @@ gets them right by not writing them. The stock apps use these bases and serve as
     app = Moon()
 
     kit.ListScreen    rows under headings, scrolled (Journal's list)        kit.SheetScreen  a card over what was in front
-    kit.Player        a recording's player, a part of a screen               kit.TwoTap       a delete asks twice
+    kit.Player        a recording's player, a part of a screen               kit.Confirm      blurred delete confirmation card
     kit.FormScreen    a title, the app's rows, notes: one editor that moves (the To-do's item, Calendar's event)
     kit.KitScreen     what they share: back(), tap(hot, e), other(e)
 
@@ -333,34 +333,6 @@ class Settings:
 
     def announce(self) -> None: self.app._send({"c": "settings", "fields": self.schema()})
 
-
-
-class TwoTap:
-    """Legacy two-tap confirmation (kit.Confirm, below, is the slate's rule: use that in anything new). Nothing is
-    deleted by one tap: the first tap arms it (the button says so), the second does it, any other tap disarms it.
-        self.delete = kit.TwoTap()
-        d.button(HOT_DEL, x, y, w, h, self.delete.label("Delete this entry"), self.delete.armed)
-        if hot == HOT_DEL:
-            if self.delete.tap(): …delete it…
-        elif self.delete.other(): redraw"""
-    armed: bool   # the first tap came: the next one on the same button does it (draw the button as primary meanwhile)
-
-    def __init__(self) -> None: self.armed = False
-
-    def tap(self) -> bool:
-        """The button was tapped. False: this was the first tap (it is armed now: draw again, the label says so).
-        True: the second: do the deleting now."""
-        self.armed = not self.armed
-        return not self.armed
-
-    def other(self) -> bool:
-        """Any other tap on the screen: disarmed. True if it was armed (draw again)."""
-        was, self.armed = self.armed, False
-        return was
-
-    def label(self, idle: str, armed: str = "Tap again to delete it") -> str:
-        """The button's label: IDLE, or ARMED after the first tap."""
-        return armed if self.armed else idle
 
 
 # ---- a sheet: a card over what was in front ---------------------------------------------------------------------------

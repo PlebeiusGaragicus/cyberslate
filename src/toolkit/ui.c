@@ -35,6 +35,7 @@
 #include "ui.h"
 
 int screen_dpi = 212, fb_rotate = -1;
+char ui_device_name[64];
 int ui_mode_pause = 1;
 int ui_power_exit;
 int exit_code;
@@ -54,6 +55,7 @@ static int geometry(void) {
 	screen_dpi = st.screen_dpi ? st.screen_dpi : 212;
 	fb_rotate = st.current_rota;
 	fb_color = st.has_color_panel ? 1 : (getenv("CYBERSLATE_COLOR") && !strcmp(getenv("CYBERSLATE_COLOR"), "1") ? 1 : 0);
+	snprintf(ui_device_name, sizeof(ui_device_name), "%s", st.device_name);
 	if (!fb || st.bpp != 8 || (size_t)stride * H > size) {
 		logm("unsupported framebuffer: %u bpp, %dx%d stride %d", st.bpp, W, H, stride);
 		return -1;
@@ -440,10 +442,10 @@ static void draw_stack(void) {
 	for (int i = base; i < sp; i++) {
 		drawing = stack[i];
 		clear_clip();
-		draw_tint_end();
+		draw_tint_reset();
 		blur_under(i);
 		call_sc(stack[i], stack[i]->draw);
-		draw_tint_end();
+		draw_tint_reset();
 	}
 	drawing = NULL;
 	clear_clip();
@@ -1127,7 +1129,6 @@ static int hold_armed, hold_fired;
 static double hold_at;
 static Ev hold_ev;
 static void wake_global(void);
-extern void on_power(const char *what, int value);   /* main.c: stop mode sleeps */
 
 static void do_redraw(void);
 static void handle_line(char *line) {
@@ -1311,13 +1312,10 @@ static void check_hold(void) {
  * returns after handling what's queued (taps reach the screen as usual). */
 void dispatch_pending(void) {
 	if (in_fd >= 0) read_input();
-	extern void jobs_reap(void);
 	jobs_reap();
 }
 
 /* ---- global housekeeping ----------------------------------------------------------------------- */
-extern void ui_wake_hook(void);       /* main.c: light, clock lock */
-extern void ui_tick_hook(void);       /* main.c: USB, rotation, settle, idle */
 static void wake_global(void) {
 	tap_reset();
 	last_input_ms = now_ms();
@@ -1378,10 +1376,6 @@ void ui_draw_now(void) {
 	draw_stack();
 	pending = RD_NONE;
 }
-
-extern int jobs_fds(int *fds, int max);
-extern void jobs_read(int fd);
-extern void jobs_reap(void);
 
 void ui_run_jobs(double ms) { ui_run_since(0, ms); }
 /* (ui.h) wait (without reading input) only for jobs started after MARK, so unrelated background downloads or syncs

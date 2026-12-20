@@ -46,13 +46,13 @@ BIN=$BUILD/cyberslate-host
 [ -x "$BIN" ] || { echo "no $BIN: run tools/build.sh --host $BUILD" >&2; exit 1; }
 LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screensaver sync startup wifi wifi-net ssh bluetooth
 	battery keyboard hotspot wordmark blockclock messages whitenoise bitchat papers reader audiobooks podcasts storytime
-	storytime:new photos eyeball news quizme mempool
+	storytime:new photos eyeball quizme mempool
 	apps:info:calendar apps:info:messages calendar-week calendar-week-next calendar-day-sat todo:item:3 todo:settings calendar:settings blockclock:settings quizme:settings
 	blankslate blankslate:kept blankslate:settings apps:info:chat providers+models
-	reader-page2 reader+book reader+book_sheet reader-read reader-picture reader-menu reader-aa reader-jump reader-toc
+	reader-page2 reader+book_sheet reader-read reader-picture reader-menu reader-aa reader-jump reader-toc
 	reader-light reader-listen reader-player reader-sleep reader-voice
 	audiobooks-page2 audiobooks-playing audiobooks+audiobook audiobooks+audiobook+audiobook_contents
-	audiobooks+audiobook+audiobook_sleep audiobooks+audiobook+audiobook_light audiobooks+audiobook+audiobook_headphones
+	audiobooks+audiobook+audiobook_sleep audiobooks+audiobook+audiobook_headphones
 	audiobooks+audiobook_actions audiobook-back audiobook-wayback audiobook-add audiobooks+audiobook_source audiobook-add-own youtube audiobook-doze podcasts-bookmarks
 	podcasts-shows podcasts-playing podcasts+podcast_show podcasts+podcast_notes podcasts+podcast_actions podcast-search
 	podcasts+audiobook podcasts+audiobook+audiobook_contents podcasts+audiobook+audiobook_effects podcast-doze

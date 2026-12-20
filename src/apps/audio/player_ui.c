@@ -185,7 +185,7 @@ void player_light_set(int v) {
 	lipc_set_bg("com.lab126.powerd", "flIntensity", b);
 }
 /* (dims slowly to 1 and restores slowly via statusrow.c's light_mode) */
-extern Screen status_screen;   /* (the control center: status.c) */
+/* status_screen declared in cyberslate.h */
 static int *held;              /* the player's flag for the dim it asked for, and the screen it was on */
 static Screen *held_base;
 void player_light_hold(int dim, int *saved, const char *who) {
@@ -205,22 +205,15 @@ void player_light_front(void) {   /* (player_ui.h) */
 #define LP_ROW 80.0
 #define LP_X (DW - MARGIN - LP_W + 10)
 enum { HOT_LP_DOWN = 1, HOT_LP_UP, HOT_LP_DARK, HOT_LP_NIGHT };
-static int lp_night = -1;   /* Amazon's dark mode as the card opened: 1 on, 0 off, -1 none on this Kindle */
+static int lp_night = -1;   /* dark mode as the card opened: 1 on, 0 off, -1 none on this device */
+static int lp_lv = -1;      /* optimistic light level for 300 ms after a tap so we never block on powerd */
+static double lp_lv_until;
 static double lp_h(const LightCard *c) { return 170.0 + ((c->off_while != NULL) + (lp_night >= 0)) * LP_ROW; }
-static int player_light_max(void) {
-	if (powerd_active()) {
-		char b[64];
-		int lv = 0, mx = 24;
-		if (powerd_cmd("light get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) == 2 && mx > 0) return mx;
-		return 24;
-	}
-	int mx = lipc_get_int("com.lab126.powerd", "flMaxIntensity", 24);
-	return mx > 0 ? mx : 24;
-}
-void light_card_open(void) { lp_night = ui_dark_get(); usleep(120000); }   /* (the light just came back on: powerd takes a moment) */
+void light_card_open(void) { lp_night = ui_dark_get(); lp_lv = -1; lp_lv_until = 0; }
 Rect light_card_area(const LightCard *c) { return drect(LP_X - 8, c->y - 8, LP_W + 16, lp_h(c) + 16); }
 void light_card_draw(const LightCard *c) {
-	int lv = player_light_get(), mx = player_light_max();
+	int lv = (lp_lv >= 0 && now_ms() < lp_lv_until) ? lp_lv : player_light_get();
+	int mx = light_max();
 	double y0 = c->y;
 	card_frame(LP_X, y0, LP_W, lp_h(c));
 	text_box(SEMI, 12, LP_X + 26, y0 + 12, 200, 50, LEFT, BLACK, "Light");
@@ -254,11 +247,15 @@ void light_card_draw(const LightCard *c) {
 int light_card_event(const LightCard *c, const Ev *e) {
 	if (e->type != EV_TAP) return 1;
 	if (e->hot == HOT_LP_DOWN || e->hot == HOT_LP_UP) {
-		int mx = light_max(), n = player_light_get() + (e->hot == HOT_LP_UP ? 2 : -2);
-		player_light_set(n < 0 ? 0 : n > mx ? mx : n);
+		int mx = light_max();
+		int cur = (lp_lv >= 0 && now_ms() < lp_lv_until) ? lp_lv : player_light_get();
+		int n = cur + (e->hot == HOT_LP_UP ? 2 : -2);
+		n = n < 0 ? 0 : n > mx ? mx : n;
+		player_light_set(n);
+		lp_lv = n;
+		lp_lv_until = now_ms() + 300.0;
 		if (c->saved) *c->saved = -1;   /* (set by hand: that is the level now) */
 		light_forget();
-		usleep(120000);                 /* (powerd takes a moment: the card shows the new level) */
 		redraw(RD_FAST);
 		return 1;
 	}

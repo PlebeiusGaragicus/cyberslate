@@ -25,7 +25,7 @@
 #include "cyberslate.h"
 #include "sshshare.h"
 
-extern const char *ssh_keys_file, *ssh_dropbear, *ssh_name;   /* (app_ssh.c, set by shell.c for the Basic's sshd/) */
+#include "apps.h"
 #define COMMENT "cyberslate-computer"
 #define SECRET "ssh-computer-key"            /* the private key, OpenSSH's format */
 #define LIVE_KEYS "/var/run/kssh/authorized_keys /dev/kssh/authorized_keys"   /* (sshd.sh's AUTHDIRS: the copy dropbear reads) */

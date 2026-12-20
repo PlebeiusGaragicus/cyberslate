@@ -158,8 +158,12 @@ int awake_limit_s(void) {   /* the one setting in seconds (CYBERSLATE_IDLE_SLEEP
 const char *awake_ssh_pidfile(void) { return env_or("CYBERSLATE_SSH_PID", "/var/run/kssh.pid"); }   /* (cyberslate.h) */
 static int pid_file_alive(const char *path) {
 	char b[32];
-	return read_file(path, b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0;
+	if (read_file(path, b, sizeof(b)) <= 0) return 0;
+	int pid = atoi(b);
+	return pid > 0 && kill(pid, 0) == 0;
 }
+int ssh_is_running(void) { return pid_file_alive(awake_ssh_pidfile()); }   /* (apps.h) */
+const char *ssh_ctl_script(void) { return ssh_script ? ssh_script : "/mnt/us/sshd/sshd.sh"; }   /* (apps.h) */
 static void dur(char *o, size_t n, long s) {
 	if (s < 0) s = 0;
 	if (s < 90) snprintf(o, n, "%ld s", s);
@@ -230,7 +234,7 @@ static void look_files(void) {
 		logm("ssh: Stay on switched off by itself: no SSH login for %ld h; SSH stopped", (long)((now - seen) / 3600));
 		stay_on = 0, stay_since = 0, stay_expired = 1;
 		char scmd[600];
-		const char *sc = ssh_script ? ssh_script : "/mnt/us/sshd/sshd.sh";
+		const char *sc = ssh_ctl_script();
 		snprintf(scmd, sizeof(scmd), "[ -f '%s' ] && sh '%s' stop >/dev/null 2>&1", sc, sc);
 		run_bg(env_or("CYBERSLATE_SSH_STOP_CMD", scmd));
 	}

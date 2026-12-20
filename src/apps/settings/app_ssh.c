@@ -80,11 +80,7 @@ static void stay_row(void) {
 }
 
 static int ssh_running(void) {
-	if (getenv("CYBERSLATE_FAKE_SSH")) return 1;
-	char b[32];
-	if (read_file("/var/run/kssh.pid", b, sizeof(b)) <= 0) return 0;
-	int pid = atoi(b);
-	return pid > 0 && kill(pid, 0) == 0;
+	return getenv("CYBERSLATE_FAKE_SSH") != NULL || ssh_is_running();
 }
 static long started_at(void) {
 	char b[32];
@@ -146,9 +142,14 @@ static void enter(void) {
 	keys = count_keys();
 	if (!fp[0]) {
 		char cmd[800], db[512];
-		cs_path(db, sizeof(db), ssh_dropbear, cs_dir, "bin/dropbearmulti");
-		snprintf(cmd, sizeof(cmd),
-			 "'%s' dropbearkey -y -f /var/local/kssh/ed25519 2>/dev/null | sed -n 's/^Fingerprint: //p'", db);
+		if (!ssh_dropbear) {
+			snprintf(cmd, sizeof(cmd),
+				 "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub 2>/dev/null | awk '{print $2}'");
+		} else {
+			cs_path(db, sizeof(db), ssh_dropbear, cs_dir, "bin/dropbearmulti");
+			snprintf(cmd, sizeof(cmd),
+				 "'%s' dropbearkey -y -f /var/local/kssh/ed25519 2>/dev/null | sed -n 's/^Fingerprint: //p'", db);
+		}
 		unsigned m = spawn_mark();
 		spawn(cmd, got_fp, NULL);
 		ui_run_since(m, 600);

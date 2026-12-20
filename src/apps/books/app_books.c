@@ -356,10 +356,9 @@ static void draw(void) {
 }
 
 
-extern Screen book_screen;
 static void cant_read(const char *why) {   /* our Reader refused (DRM, a format it doesn't know): the details */
 	snprintf(note, sizeof(note), "%s", why);
-	if (top() == &book_screen || top() == &book_sheet_screen) redraw(RD_FULL);
+	if (top() == &book_sheet_screen) redraw(RD_FULL);
 	else push(&book_sheet_screen);
 }
 static void event(const Ev *e) {
@@ -393,7 +392,6 @@ Screen books_screen = {.name = "books", .enter = enter, .draw = draw, .event = e
 
 /* ---- details ------------------------------------------------------------------------------ */
 static struct { char title[512], authors[256], fmt[16], size[24], added[32], opened[32], pub[128], year[8]; } d;
-static Gray big;
 
 static void fmt_date(char *out, size_t n, long t) {
 	static const char *mon[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
@@ -460,7 +458,7 @@ static void got_details(int st, const char *out, void *ctx) {
 			snprintf(d.year, sizeof(d.year), "%.4s", f[7]);
 	}
 	free(row);
-	if (top() == &book_screen || top() == &book_sheet_screen) redraw(RD_FULL);
+	if (top() == &book_sheet_screen) redraw(RD_FULL);
 }
 
 static void fill_file_details(const Book *b) {
@@ -477,78 +475,6 @@ static void fill_file_details(const Book *b) {
 	}
 }
 
-#define COV_W 290.0
-#define COV_H 430.0
-static void book_enter(void) {
-	if (!sel && nbooks) sel = &books[0];   /* (previews) */
-	if (!sel) { pop(); return; }
-	memset(&d, 0, sizeof(d));
-	snprintf(d.title, sizeof(d.title), "%s", sel->title);
-	ensure_cover(sel);
-	if (sel->thumb) big = image_load(sel->thumb, px(COV_W), px(COV_H));
-	if (!sel->uuid[0]) {   /* a file only we read: what the file says */
-		fill_file_details(sel);
-		return;
-	}
-	char cmd[1024];
-	snprintf(cmd, sizeof(cmd),
-		 "sqlite3 -separator \"$(printf '\\037')\" /var/local/cc.db \"SELECT replace(p_titles_0_nominal, char(10), ' '), "
-		 "ifnull(j_credits, ''), ifnull(p_mimeType, ''), ifnull(p_diskUsage, 0), ifnull(p_modificationTime, 0), "
-		 "ifnull(p_lastAccess, 0), ifnull(p_publisher, ''), ifnull(p_publicationDate, '') FROM Entries "
-		 "WHERE p_uuid = '%s';\"",
-		 sel->uuid);
-	unsigned m = spawn_mark();
-	spawn(cmd, got_details, NULL);
-	ui_run_since(m, getenv("CYBERSLATE_PREVIEW") ? 3000 : 800);
-}
-static void book_leave(void) { gray_free(&big); }
-
-static void book_draw(void) {
-	clear_screen(WHITE);
-	header("Books", NULL, 0);
-	double cx = MARGIN, cy = HEADER_H + 30;
-	if (big.px) {
-		image_draw(&big, (int)lround(X(cx)), (int)lround(Y(cy)));
-		round_frame(cx - 1, cy - 1, big.w / U + 2, big.h / U + 2, 2, 1.5, BLACK);
-	} else {
-		title_card(cx, cy, COV_W, COV_H, d.title, 12, 9);
-	}
-	double rx = MARGIN + COV_W + 30, rw = DW - MARGIN - rx, y = cy - 6;
-	y = text_wrap(SEMI, 13, rx, y, rw, 5, 0, LEFT, BLACK, d.title) + 10;
-	if (d.authors[0]) y = text_wrap(SANS, 11, rx, y, rw, 3, 0, LEFT, BLACK, d.authors) + 22;
-	char s[200];
-	snprintf(s, sizeof(s), "%s · %s", d.fmt[0] ? d.fmt : "…", d.size);
-	if (d.fmt[0]) y = text_wrap(SANS, 10, rx, y, rw, 1, 0, LEFT, DARK, s);
-	if (d.added[0]) snprintf(s, sizeof(s), "Added %s", d.added), y = text_wrap(SANS, 10, rx, y, rw, 1, 0, LEFT, DARK, s);
-	if (d.opened[0]) snprintf(s, sizeof(s), "Last read %s", d.opened), y = text_wrap(SANS, 10, rx, y, rw, 1, 0, LEFT, DARK, s);
-	if (d.pub[0]) y = text_wrap(SANS, 10, rx, y, rw, 2, 0, LEFT, DARK, d.pub);
-	if (d.year[0]) snprintf(s, sizeof(s), "Published %s", d.year), y = text_wrap(SANS, 10, rx, y, rw, 1, 0, LEFT, DARK, s);
-
-	double gy = cy + (big.px ? big.h / U : COV_H) + 40;
-	if (y + 24 > gy) gy = y + 24;
-	if (sel->pct > 0) snprintf(s, sizeof(s), "%d%% read", sel->pct);
-	else snprintf(s, sizeof(s), "Not started");
-	text(SEMI, 11, MARGIN, gy, BLACK, s);
-	progress_bar(MARGIN, gy + 48, DW - 2 * MARGIN, 30, sel->pct / 100.0);
-	if (sel->sample) text(SANS, 10, MARGIN, gy + 96, DARK, "Sample");
-	/* Read (ours) and Read in Kindle (Amazon's reader), whichever apply */
-	int ours = sel->ours && !note[0], kindle = sel->uuid[0] != 0;
-	const char *msg = reader_preparing() ? reader_preparing() : note[0] ? note : NULL;
-	if (msg) text_wrap(SANS, 10, MARGIN, DH - 330, DW - 2 * MARGIN, 3, 0, CENTRE, DARK, msg);
-	if (ours && kindle) {
-		button(HOT_READ, MARGIN, DH - 270, DW - 2 * MARGIN, 110, "Read", 1);
-		button(HOT_KINDLE, MARGIN, DH - 140, DW - 2 * MARGIN, 100, "Read in Kindle", 0);
-	} else if (ours) button(HOT_READ, MARGIN, DH - 160, DW - 2 * MARGIN, 120, "Read", 1);
-	else if (kindle) button(HOT_KINDLE, MARGIN, DH - 160, DW - 2 * MARGIN, 120, "Read in Kindle", 1);
-}
-
-static void read_in_kindle(void);
-static void book_event(const Ev *e) {
-	if (e->type == EV_TAP && e->hot == HOT_BACK) { pop(); return; }
-	if (e->type != EV_TAP || reader_preparing()) return;
-	if (e->hot == HOT_READ) { reader_open(sel->loc, sel->title, cant_read); return; }
-	if (e->hot == HOT_KINDLE && sel->uuid[0]) read_in_kindle();
-}
 static void read_in_kindle(void) {
 	/* the reader wants the path percent-encoded ("URI Syntax" errors on spaces) */
 	char uri[2048] = "app://com.lab126.booklet.reader", *o = uri + strlen(uri);
@@ -579,8 +505,6 @@ static void read_in_kindle(void) {
 	update_all(WF_GL16, 0);
 	after_exit(line);
 }
-
-static void book_resume(void) { note[0] = 0; }
 
 /* ---- the sheet: the book, lifted ---------------------------------------------------------------------------------
  * Over the blurred, faded grid: a large closed hardcover seen from the front, slightly turned (page block along its
@@ -856,6 +780,3 @@ static void bd_event(const Ev *e) {
 	toast(ok ? "Book deleted" : "Could not delete that file");
 }
 Screen book_del_screen = {.name = "book_delete", .draw = bd_draw, .event = bd_event, .overlay = 1, .area = bd_area, .blur = 1};
-
-Screen book_screen = {.name = "book", .enter = book_enter, .draw = book_draw, .event = book_event, .resume = book_resume,
-		      .leave = book_leave};

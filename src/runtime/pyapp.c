@@ -50,7 +50,8 @@ int pyapp_depth(const Screen *s) {   /* (cyberslate.c's closes_app: ✕ or ‹) 
 
 /* ---- the folders, the fingerprint -------------------------------------------------------------------------------- */
 #define PA_ROOT(vibe) ((vibe) ? "vibe" : "pyapps")   /* the two folders of apps: vibe-coded (changeable) and core */
-void pa_cur_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/%s/%s", cs_dir, PA_ROOT(a->vibe), a->id); }static void pa_good_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.good", cs_home, a->id); }
+void pa_cur_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/%s/%s", cs_dir, PA_ROOT(a->vibe), a->id); }
+static void pa_good_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.good", cs_home, a->id); }
 static void pa_bad_file(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.bad", cs_home, a->id); }
 static void fp_walk(const char *dir, const char *rel, unsigned long long *h, int depth) {
 	DIR *d = opendir(dir);
@@ -526,7 +527,8 @@ static void frame_clear(PyApp *a) {
 	lines_free(a->build, a->nbuild), a->build = NULL, a->nbuild = a->capbuild = 0, a->building = 0;
 }
 
-int pa_alive(PyApp *a) { return a->warm ? a->h.rfd >= 0 : helper_running(&a->h); }static void pa_halt(PyApp *a);
+int pa_alive(PyApp *a) { return a->warm ? a->h.rfd >= 0 : helper_running(&a->h); }
+static void pa_halt(PyApp *a);
 void pa_send_json(PyApp *a, const char *s) {   /* (whole: helper_sendf cuts at 8 KB, and an AI's answer can be longer) */	if (!pa_alive(a)) return;
 	size_t n = strlen(s);
 	char *b = malloc(n + 1);
@@ -2451,9 +2453,11 @@ static void frame_editor(PyApp *a) {
  * replying with "drawn":0. */
 #define LAYER_PACE 170.0
 static double layer_next;   /* no unwaited frame before this */
-static unsigned char *scene;
-static size_t scene_size;
-int pa_is_layer(const char *l) { return !strncmp(l, "[\"L\",", 5); }static Rect op_box(const char *l) {   /* the device rect an op of the layer draws in (empty: unknown) */
+static unsigned char *scene, *scene_tag, *scene_luma, *scene_rgb;
+static size_t scene_size, scene_npix;
+static int scene_has_rgb;
+int pa_is_layer(const char *l) { return !strncmp(l, "[\"L\",", 5); }
+static Rect op_box(const char *l) {   /* the device rect an op of the layer draws in (empty: unknown) */
 	jtok t[64];
 	if (json_parse(l, strlen(l), t, 64) < 3 || t[0].type != J_ARR) return (Rect){0, 0, 0, 0};
 	int o = json_at(t, 0, 1);
@@ -2526,6 +2530,17 @@ static void layer_update(PyApp *a, long cs, int nowait) {
 	if (!ok || rect_empty(r)) return;
 	double t0 = now_ms();
 	for (int y = r.y; y < r.y + r.h; y++) memcpy(fb + (size_t)y * stride + r.x, scene + (size_t)y * stride + r.x, (size_t)r.w);
+	if (scene_has_rgb && scene_tag && scene_luma && scene_rgb && fb_rgb_tag && fb_rgb_luma && fb_rgb && scene_npix == (size_t)W * H) {
+		for (int y = r.y; y < r.y + r.h; y++) {
+			size_t off = (size_t)y * (size_t)W + (size_t)r.x;
+			memcpy(fb_rgb_tag + off, scene_tag + off, (size_t)r.w);
+			memcpy(fb_rgb_luma + off, scene_luma + off, (size_t)r.w);
+			memcpy(fb_rgb + off * 3u, scene_rgb + off * 3u, (size_t)r.w * 3u);
+		}
+		fb_rgb_on = 1;
+	} else if (fb_rgb_on && fb_rgb_tag) {
+		draw_rgb_clear_rect(r);
+	}
 	set_clip(r);
 	draw_layer_ops(a, a->frame, a->nframe);
 	clear_clip();
@@ -2559,7 +2574,8 @@ static void failed_draw(PyApp *a) {   /* it isn't running: what failed, where, a
  * Scroller, as the C lists do), and the app hears the offset where it came to rest ({"ev":"scroll"}) and draws again
  * (the hotspots where the rows are now). Rows outside the band aren't drawn; a hot_plain in a row is cut to the band */
 static Scroller pa_sc;
-int pa_is_row(const char *l) { return !strncmp(l, "[\"R\",", 5); }static double sc_stop(double o, int dir) {   /* (a row's top at the band's top: the nearest, or the next either way) */
+int pa_is_row(const char *l) { return !strncmp(l, "[\"R\",", 5); }
+static double sc_stop(double o, int dir) {   /* (a row's top at the band's top: the nearest, or the next either way) */
 	PyApp *a = sc_app;
 	double m = a->sc_max, best = 0;
 	for (int i = 0; i < a->sc_nstops && a->sc_stops[i] <= m + 0.5; i++) {
@@ -2671,9 +2687,28 @@ void pa_draw(PyApp *a) {	if (a->state != PA_RUNNING) { failed_draw(a); return; }
 		else pa_draw_op(a, a->frame[i]);
 	while (nclips > 0) set_clip(clips[--nclips]);   /* (a clip left open: none past the frame) */
 	if (!layered) return;
-	if (scene_size != (size_t)stride * H) free(scene), scene = NULL, scene_size = 0;   /* (the screen turned) */
+	if (scene_size != (size_t)stride * H) {
+		free(scene), free(scene_tag), free(scene_luma), free(scene_rgb);
+		scene = scene_tag = scene_luma = scene_rgb = NULL;
+		scene_size = scene_npix = 0;
+	}
 	if (!scene && (scene = malloc((size_t)stride * H))) scene_size = (size_t)stride * H;
 	if (scene) memcpy(scene, fb, scene_size);
+	scene_has_rgb = 0;
+	if (fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma) {
+		size_t np = (size_t)W * (size_t)H;
+		if (scene_npix != np) {
+			free(scene_tag), free(scene_luma), free(scene_rgb);
+			scene_tag = malloc(np), scene_luma = malloc(np), scene_rgb = malloc(np * 3u);
+			scene_npix = (scene_tag && scene_luma && scene_rgb) ? np : 0;
+		}
+		if (scene_npix == np) {
+			memcpy(scene_tag, fb_rgb_tag, np);
+			memcpy(scene_luma, fb_rgb_luma, np);
+			memcpy(scene_rgb, fb_rgb, np * 3u);
+			scene_has_rgb = 1;
+		}
+	}
 	draw_layer_ops(a, a->frame, a->nframe);
 }
 static void send_ev(PyApp *a, const Ev *e, const char *type) {
@@ -3308,7 +3343,8 @@ void pyapp_sync_now(const char *id) {   /* (cyberslate.h) now: the running app i
 	pa_log(a, "its sync, asked for (no screen)");
 	if (!pa_start(a, NULL)) a->mode = PA_APP, a->sync_busy = 0, a->sync_res = 0 + 2;
 }
-void sw_path(const char *id, char *p, size_t n) { pa_data(id, p, n), strncat(p, "/settings.conf", n - strlen(p) - 1); }int pyapp_switch(const char *id, int i, const char **name, const char **sub, int *on) {   /* (cyberslate.h) its switch I: 0 none */
+void sw_path(const char *id, char *p, size_t n) { pa_data(id, p, n), strncat(p, "/settings.conf", n - strlen(p) - 1); }
+int pyapp_switch(const char *id, int i, const char **name, const char **sub, int *on) {   /* (cyberslate.h) its switch I: 0 none */
 	PyApp *a = pa_by_id(id);
 	if (!a || i < 0 || i >= a->nsw) return 0;
 	char p[740];

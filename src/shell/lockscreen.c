@@ -453,11 +453,17 @@ void player_sleep_kindle(void) {
 		powerd_cmd("sleep", NULL, 0);
 		return;
 	}
-	run_bg(env_or("CYBERSLATE_PAUSE_SLEEP_CMD",
-		      "if [ \"$(lipc-get-prop com.lab126.powerd preventScreenSaver)\" = 1 ]; then"
-		      " [ -f /var/run/kssh.pid ] && [ -f /mnt/us/sshd/sshd.sh ] && KSSH_SLEEP=1 sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1;"
-		      " lipc-set-prop com.lab126.powerd preventScreenSaver 0; fi;"
-		      " [ \"$(lipc-get-prop -s com.lab126.powerd state)\" = active ] && lipc-set-prop com.lab126.powerd powerButton 1"));
+	const char *ov = getenv("CYBERSLATE_PAUSE_SLEEP_CMD");
+	if (ov && *ov) { run_bg(ov); return; }
+	char cmd[1024];
+	const char *sc = ssh_ctl_script();
+	snprintf(cmd, sizeof(cmd),
+		 "if [ \"$(lipc-get-prop com.lab126.powerd preventScreenSaver)\" = 1 ]; then"
+		 " [ -f '%s' ] && [ -f '%s' ] && KSSH_SLEEP=1 sh '%s' stop >/dev/null 2>&1;"
+		 " lipc-set-prop com.lab126.powerd preventScreenSaver 0; fi;"
+		 " [ \"$(lipc-get-prop -s com.lab126.powerd state)\" = active ] && lipc-set-prop com.lab126.powerd powerButton 1",
+		 awake_ssh_pidfile(), sc, sc);
+	run_bg(cmd);
 }
 static int lock_up;   /* the lock is on the stack (on top, or something pushed over it while asleep) */
 static void lk_leave(void) { lock_up = 0, unlink(LOCK_SHOWN); }

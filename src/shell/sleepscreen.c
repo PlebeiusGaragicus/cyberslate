@@ -296,21 +296,14 @@ static int under_pick(void) {
  * stops SSH after 10 minutes without a login. */
 #define SSH_ON_WAKE "/mnt/us/sshd/on-wake"
 #define SSH_RESUME "/var/run/kssh.resume"
-#define SSHD "/mnt/us/sshd/sshd.sh"
-static int sshd_running(void) {
-	FILE *f = fopen("/var/run/kssh.pid", "r");
-	int pid = 0;
-	if (f) { if (fscanf(f, "%d", &pid) != 1) pid = 0; fclose(f); }
-	return pid > 0 && kill(pid, 0) == 0;
-}
 static void ssh_on_wake(void) {
 	int resume = access(SSH_RESUME, F_OK) == 0;
 	unlink(SSH_RESUME);
 	int stay = ssh_stay_on();   /* (SSH's "Stay on": always back, and no idle stop) */
 	const char *wf = ssh_wake_file ? ssh_wake_file : SSH_ON_WAKE;
-	const char *sc = ssh_script ? ssh_script : SSHD;
+	const char *sc = ssh_ctl_script();
 	int on_wake = sleep_ssh_on_wake_file && access(wf, F_OK) == 0;
-	if ((!resume && !stay && !on_wake) || sshd_running()) return;
+	if ((!resume && !stay && !on_wake) || ssh_is_running()) return;
 	if (wifi_mode_held()) {   /* (Boondocking, No emissions: SSH needs Wi-Fi) */
 		logm("sleep: awake: SSH not back (%s): %s holds Wi-Fi off", stay ? "Stay on" : resume ? "it was on at the sleep" : "sshd/on-wake", wifi_mode_held());
 		return;

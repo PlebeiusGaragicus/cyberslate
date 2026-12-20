@@ -22,18 +22,41 @@ unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
 int fb_rgb_on;
 
 static Rect clip;
+#define TINT_MAX 4
+typedef struct { int on, r0, g0, b0, r1, g1, b1; } TintState;
+static TintState tint_stk[TINT_MAX];
+static int tint_sp;
 static int tint_on, tint_r0, tint_g0, tint_b0, tint_r1, tint_g1, tint_b1;
 
 static inline int clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
-void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1) {
-	if (!fb_color || !fb_rgb || !fb_rgb_tag || !fb_rgb_luma) { tint_on = 0; return; }
-	tint_r0 = clamp8(r0), tint_g0 = clamp8(g0), tint_b0 = clamp8(b0);
-	tint_r1 = clamp8(r1), tint_g1 = clamp8(g1), tint_b1 = clamp8(b1);
-	tint_on = 1;
+static void tint_sync(void) {
+	if (tint_sp <= 0) { tint_on = 0; return; }
+	TintState *s = &tint_stk[tint_sp - 1];
+	tint_on = s->on;
+	tint_r0 = s->r0, tint_g0 = s->g0, tint_b0 = s->b0;
+	tint_r1 = s->r1, tint_g1 = s->g1, tint_b1 = s->b1;
 }
-void draw_tint_begin(int r, int g, int b) { draw_ramp_begin(r, g, b, 255, 255, 255); }
+void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1) {
+	TintState s = {0, 0, 0, 0, 255, 255, 255};
+	if (fb_color && fb_rgb && fb_rgb_tag && fb_rgb_luma) {
+		s.on = 1;
+		s.r0 = clamp8(r0), s.g0 = clamp8(g0), s.b0 = clamp8(b0);
+		s.r1 = clamp8(r1), s.g1 = clamp8(g1), s.b1 = clamp8(b1);
+	}
+	if (tint_sp < TINT_MAX) tint_stk[tint_sp++] = s;
+	else tint_stk[TINT_MAX - 1] = s;
+	tint_sync();
+}
+void draw_tint_begin(int r, int g, int b) {
+	int bg = (panel_inverted && panel_inverted()) ? 0 : 255;
+	draw_ramp_begin(r, g, b, bg, bg, bg);
+}
 void draw_ink_begin(int r, int g, int b) { draw_ramp_begin(0, 0, 0, r, g, b); }
-void draw_tint_end(void) { tint_on = 0; }
+void draw_tint_end(void) {
+	if (tint_sp > 0) tint_sp--;
+	tint_sync();
+}
+void draw_tint_reset(void) { tint_sp = 0; tint_on = 0; }
 int draw_tint_active(void) { return tint_on; }
 int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1) {
 	if (!tint_on) return 0;
@@ -135,7 +158,8 @@ static inline void blend(int x, int y, int g, int a) {
 		if (fb_rgb_on && fb_rgb_tag[idx] && *p == fb_rgb_luma[idx]) {
 			or_ = fb_rgb[idx * 3u], og_ = fb_rgb[idx * 3u + 1u], ob_ = fb_rgb[idx * 3u + 2u];
 		} else {
-			or_ = og_ = ob_ = d;
+			int bg = (panel_inverted && panel_inverted()) ? (255 - d) : d;
+			or_ = og_ = ob_ = bg;
 		}
 		nr = or_ + ((tr - or_) * a + 127) / 255;
 		ng = og_ + ((tg - og_) * a + 127) / 255;
@@ -476,13 +500,16 @@ void polygon(const double *xy, int n, int g) {
 }
 
 /* ---- press feedback: invert inside a rounded rect ------------------------------------- */
-void invert_round(Rect r, double radius) {
+static void invert_round_impl(Rect r, double radius, int skip_rgb) {
 	r = rect_clamp(r);
 	double k[5] = {r.x + r.w / 2.0, r.y + r.h / 2.0, r.w / 2.0, r.h / 2.0, radius * U};
 	if (k[4] > k[2]) k[4] = k[2];
 	if (k[4] > k[3]) k[4] = k[3];
+	int chk_rgb = skip_rgb && fb_rgb_on && fb_rgb_tag && fb_rgb_luma;
 	for (int y = r.y; y < r.y + r.h; y++) {
 		unsigned char *row = fb + (size_t)y * stride;
+		const unsigned char *tag = chk_rgb ? fb_rgb_tag + (size_t)y * (size_t)W : NULL;
+		const unsigned char *lum = chk_rgb ? fb_rgb_luma + (size_t)y * (size_t)W : NULL;
 		/* the run of the row wholly inside (square corners: all of it; round corners: inside the corner circle) is
 		 * inverted directly without evaluating the SDF, keeping tap highlights fast */
 		int xa = r.x + r.w, xb = r.x - 1;   /* (none) */
@@ -496,6 +523,7 @@ void invert_round(Rect r, double radius) {
 			}
 		}
 		for (int x = r.x; x < r.x + r.w; x++) {
+			if (tag && tag[x] && row[x] == lum[x]) continue;
 			if (x >= xa && x <= xb) { row[x] = enc(255 - dec(row[x])); continue; }
 			double d = sdf_rbox(x + 0.5, y + 0.5, k);
 			if (d >= 0.5) continue;
@@ -508,6 +536,8 @@ void invert_round(Rect r, double radius) {
 		}
 	}
 }
+void invert_round(Rect r, double radius) { invert_round_impl(r, radius, 0); }
+void invert_round_gray(Rect r, double radius) { invert_round_impl(r, radius, 1); }
 
 Saved save_rect(Rect r) {
 	Saved s = {rect_clamp(r), NULL};

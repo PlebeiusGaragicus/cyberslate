@@ -75,7 +75,7 @@ void icon_wordmark(double cx, double cy, double s, int g);
 void apps_wordmark_next(int draw);   /* cycle CYBERSLATE wordmark font; DRAW refreshes bar now */
 int cyberslate_awake(void);             /* 0 from sleep power 1 until wake repaint */
 void apps_page_head(const char *id, int hot_open);   /* (app_apps.c) the top row of app ID's page: tile, name, a small Open (for a page a Python app draws) */
-extern Screen apps_screen, settings_screen, experiments_screen, news_screen, app_info_screen;   /* (app_info_screen: an app's Settings, from holding it) */
+extern Screen apps_screen, settings_screen, experiments_screen, app_info_screen;   /* (app_info_screen: an app's Settings, from holding it) */
 /* The table of apps (app_apps.c APPS_). id: what `rossini ID`, cyberslate_open(ID) and launch.sh take; name, what, icon:
  * its tile; util: 0 on Apps' grid, 1 in the Settings folder, 2 in the Experiments folder, -1 no tile; screen: its first
  * screen (NULL: opened by code of its own: cyberslate_open, Apps); net: opening it turns Wi-Fi on if it's off; tick:

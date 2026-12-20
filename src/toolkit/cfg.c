@@ -9,7 +9,7 @@
 #include "cfg.h"
 #include "ui.h"
 
-extern const char *cs_home;
+/* cs_home declared in ui.h */
 
 static char *slurp(const char *path) {   /* the whole file, NUL-terminated (malloc'd); NULL: none */
 	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);   /* (O_NONBLOCK + S_ISREG: a FIFO can't freeze root) */

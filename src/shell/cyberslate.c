@@ -791,14 +791,13 @@ void prog_setup_late(void) {
 	awake_charger_hook = on_charger;
 	ssh_wake_file = NULL;   /* (unused on CyberSlate; shell.c sets it for Bitchit) */
 }
-extern Screen book_screen, book_sheet_screen;
 Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen further in, pushed over APP's */
 	static const struct { const char *name; Screen *s; } LIST[] = {
-		{"book", &book_screen}, {"book_sheet", &book_sheet_screen},
+		{"book_sheet", &book_sheet_screen},
 		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen}, {"models", &agent_models_screen},
 		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
 		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
-		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_light", &ab_light_screen}, {"audiobook_headphones", &ab_out_screen},
+		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_headphones", &ab_out_screen},
 		{"localsend_receive", &localsend_screen}, {"localsend_ask", &localsend_ask},
 		{"audiobook_actions", &ab_actions_screen}, {"audiobook_add", &ab_add_screen}, {"audiobook_source", &ab_src_screen}, {"audiobook_effects", &ab_fx_screen},
 		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},

@@ -40,6 +40,7 @@ extern int W, H, stride;      /* device screen */
 extern double U, OX, OY;      /* design → device: OX + x * U */
 extern unsigned char *fb;
 extern int screen_dpi, fb_rotate, inv_gray, fb_color;
+extern char ui_device_name[64];
 extern unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
 extern int fb_rgb_on;
 extern const char *cs_dir, *cs_home;
@@ -71,6 +72,7 @@ void arc(double cx, double cy, double r, double t, double a0, double a1, int g);
 void polygon(const double *xy, int n, int g);                         /* n points, even-odd */
 void hline(double x0, double x1, double y, double t, int g);           /* sharp rule */
 void invert_round(Rect r, double radius);                              /* device rect, design radius */
+void invert_round_gray(Rect r, double radius);                         /* invert only untagged grayscale pixels (dark-mode tiles) */
 
 /* pixel save/restore (device rects) */
 typedef struct { Rect r; unsigned char *px; } Saved;
@@ -85,6 +87,7 @@ void draw_tint_begin(int r, int g, int b);                        /* 0 (BLACK) -
 void draw_ink_begin(int r, int g, int b);                         /* 0 (BLACK) -> black, 255 (WHITE) -> (r,g,b) */
 void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1);
 void draw_tint_end(void);
+void draw_tint_reset(void);                                            /* clear tint stack between screen draws */
 int draw_tint_active(void);
 int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1);
 void draw_blend_px(int x, int y, int g, int a);   /* clip-free antialiased pixel write honoring tint & RGB tag */
@@ -438,5 +441,11 @@ void ui_run_jobs(double ms);  /* wait for background jobs (screenshots) */
 unsigned spawn_mark(void);
 int jobs_running_since(unsigned mark);
 void ui_run_since(unsigned mark, double ms);
+int jobs_fds(int *fds, int max);
+void jobs_read(int fd);
+void jobs_reap(void);
+void on_power(const char *what, int value);
+void ui_wake_hook(void);
+void ui_tick_hook(void);
 
 #endif

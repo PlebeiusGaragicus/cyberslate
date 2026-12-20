@@ -71,11 +71,6 @@ void wifi_need_for(const char *who, double ms, int user) {
 	nudge_or_on(who, user);
 }
 
-static int ssh_up(void) {
-	char b[32];
-	return read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0;
-}
-
 /* hooks installed by cyberslate.c's prog_init */
 static void auto_on(void) {
 	if (wifi_radio() == 1 && !wifi_online() && !wifi_mode_held()) wifi_ensure("an app");
@@ -86,9 +81,12 @@ static void user_switch(int on) {
 		hold(0);
 	} else {
 		hold(1);
-		if (ssh_up()) {
+		if (ssh_is_running()) {
 			logm("wifi: off by the user: SSH stopped too");
-			run_bg("sh /mnt/us/sshd/sshd.sh stop > /dev/null 2>&1");
+			char scmd[600];
+			const char *sc = ssh_ctl_script();
+			snprintf(scmd, sizeof(scmd), "sh '%s' stop > /dev/null 2>&1", sc);
+			run_bg(scmd);
 		}
 	}
 }

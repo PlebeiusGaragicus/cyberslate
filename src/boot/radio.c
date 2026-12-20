@@ -82,7 +82,13 @@ void radio_mode_set(int m, const char *who) {
 	}
 	logm("radio: %s on (%s): %s", WORD[m], who, m == RADIO_BOONDOCKING ? "Wi-Fi off and held off; Bluetooth as it was"
 									   : "Wi-Fi and Bluetooth off and held off");
-	run_bg("[ -f /var/run/kssh.pid ] && sh /mnt/us/sshd/sshd.sh stop >/dev/null 2>&1");
+	{
+		char scmd[600];
+		const char *sc = ssh_ctl_script();
+		snprintf(scmd, sizeof(scmd), "[ -f '%s' ] && [ -f '%s' ] && sh '%s' stop >/dev/null 2>&1",
+			 awake_ssh_pidfile(), sc, sc);
+		run_bg(scmd);
+	}
 	wifi_off(WORD[m]);   /* (Boondocking: Bluetooth back if it was on; No emissions: down with it) */
 	if (m == RADIO_NO_EMISSIONS) {
 		if (btd_active()) btd_cmd("off", NULL, 0);
@@ -116,7 +122,7 @@ static void who_was_up(char *o, size_t n) {   /* what of ours could have asked (
 	char b[64] = "", p[256];
 	int k = 0;
 	o[0] = 0;
-	if (read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && atoi(b) > 0 && kill(atoi(b), 0) == 0) k += snprintf(o + k, n - k, "sshd runs; ");
+	if (ssh_is_running()) k += snprintf(o + k, n - k, "sshd runs; ");
 	snprintf(p, sizeof(p), "%s/sleep-syncing", cs_run_dir());
 	if (exists(p)) k += snprintf(o + k, n - k, "a sleep sync runs; ");
 	snprintf(p, sizeof(p), "%s/app.pid", cs_run_dir());

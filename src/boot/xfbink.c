@@ -261,8 +261,7 @@ static int fb_dark(int fd) {
  * (tapHandledByWinMgr reason=screenPaused) until the root repaints or a 7 s timeout (T0) expires. In direct mode
  * our window is never painted through X, so without this every toggle pauses input for 7 s. Paint the current frame
  * once through X and send a FULL flash request to satisfy winmgr immediately. */
-extern unsigned char *fb;
-extern int W, H, stride;
+/* framebuffer state from ui.h */
 static void dark_repaint(void) {
 	dark_switched = 0;
 	if (xc.fd < 0 || !fb || !shown) return;

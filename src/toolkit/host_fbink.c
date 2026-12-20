@@ -11,9 +11,7 @@
 #include <unistd.h>
 
 #include "fbink.h"
-
-extern unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
-extern int fb_rgb_on;
+#include "ui.h"
 
 static unsigned char *mem;
 static int w = 758, h = 1024, dpi = 212, str;
@@ -67,7 +65,7 @@ int host_save_pgm(const char *path);
  * overlapping update still inking (starting 140 ms after that one ends); wait_for_complete sleeps until completion.
  * Every refresh sent onto an inking region is listed in FILE. */
 #define PANEL 16384
-static struct { uint32_t x, y, w, h; double end; } panel[PANEL];
+static struct { uint32_t x, y, w, h; double end; } ink_panel[PANEL];
 static uint32_t marker;
 static double mono_ms(void) {
 	struct timespec ts;
@@ -80,19 +78,19 @@ static void panel_refresh(uint32_t t, uint32_t l, uint32_t ww, uint32_t hh, cons
 	double ms = m == WFM_A2 ? 120 : m == WFM_DU ? 213 : m == WFM_GL16 ? 298 : m == WFM_GC16 ? 366 : 400;
 	int hit = 0, first = -1;
 	for (int i = 0; i < PANEL; i++) {
-		if (panel[i].end <= now || !(l < panel[i].x + panel[i].w && panel[i].x < l + ww && t < panel[i].y + panel[i].h && panel[i].y < t + hh)) continue;
+		if (ink_panel[i].end <= now || !(l < ink_panel[i].x + ink_panel[i].w && ink_panel[i].x < l + ww && t < ink_panel[i].y + ink_panel[i].h && ink_panel[i].y < t + hh)) continue;
 		if (!hit++) first = i;
-		if (panel[i].end + 140 > start) start = panel[i].end + 140;
+		if (ink_panel[i].end + 140 > start) start = ink_panel[i].end + 140;
 	}
 	marker++;
-	panel[marker % PANEL].x = l, panel[marker % PANEL].y = t, panel[marker % PANEL].w = ww, panel[marker % PANEL].h = hh;
-	panel[marker % PANEL].end = start + ms;
+	ink_panel[marker % PANEL].x = l, ink_panel[marker % PANEL].y = t, ink_panel[marker % PANEL].w = ww, ink_panel[marker % PANEL].h = hh;
+	ink_panel[marker % PANEL].end = start + ms;
 	if (hit || getenv("CYBERSLATE_HOST_PANEL_ALL")) {
 		FILE *f = fopen(log, "a");
 		if (f)
 			fprintf(f, "%.1f #%u wfm %u %ux%u+%u+%u onto %d inking (first: %ux%u+%u+%u, %.0f ms left) ends in %.0f\n", now, marker, m, ww, hh, l, t,
-				hit, first >= 0 ? panel[first].w : 0, first >= 0 ? panel[first].h : 0, first >= 0 ? panel[first].x : 0,
-				first >= 0 ? panel[first].y : 0, first >= 0 ? panel[first].end - now : 0, start + ms - now), fclose(f);
+				hit, first >= 0 ? ink_panel[first].w : 0, first >= 0 ? ink_panel[first].h : 0, first >= 0 ? ink_panel[first].x : 0,
+				first >= 0 ? ink_panel[first].y : 0, first >= 0 ? ink_panel[first].end - now : 0, start + ms - now), fclose(f);
 	}
 }
 int fbink_refresh(int fd, uint32_t t, uint32_t l, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
@@ -117,7 +115,7 @@ int fbink_refresh(int fd, uint32_t t, uint32_t l, uint32_t ww, uint32_t hh, cons
 int fbink_wait_for_complete(int fd, uint32_t m) {
 	(void)fd;
 	if (!m || marker - m >= PANEL) return 0;
-	double left = panel[m % PANEL].end - mono_ms();
+	double left = ink_panel[m % PANEL].end - mono_ms();
 	if (left > 0) usleep((useconds_t)(left * 1000));
 	return 0;
 }

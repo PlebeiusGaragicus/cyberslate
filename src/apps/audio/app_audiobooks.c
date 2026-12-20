@@ -36,7 +36,7 @@ void (*audiobooks_youtube)(void);            /* Audiobooks › + › Search YouT
 void (*audiobooks_ownnet)(int on);           /* … › Over the Kindle's own network (rossini's ownnet.c) */
 const AbNet *(*audiobooks_ownnet_state)(void);
 Screen audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
-Screen ab_light_screen, ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_doze_screen, ab_src_screen;
+Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_doze_screen, ab_src_screen;
 static const AbHost *host;   /* another app's player (Podcasts), NULL: Audiobooks' own */
 
 /* ---- settings (CYBERSLATE_HOME/config/audiobooks.conf, or the host's) -------------------------------------------------- */
@@ -313,7 +313,7 @@ static void save_place(int now) {
  * pause, stop, leaving the player for the list/Apps/Home, opening the Light card, or closing the app. Checked each tick
  * (ab_tick_all) so every exit path restores brightness. */
 static void light_sync(void) {
-	player_session_light_sync(&ab_sess, as.dark && playing == 1 && top() != &ab_light_screen && top_base() == &audiobook_screen);
+	player_session_light_sync(&ab_sess, as.dark && playing == 1 && top_base() == &audiobook_screen);
 }
 static void out_card(int lost);
 static void ab_go(int file, double ms);
@@ -2317,17 +2317,6 @@ const char *audiobooks_open_at_s(const char *id, double s) {   /* (abook.h) */
 }
 Screen ab_fx_screen = {.name = "audiobook_effects", .draw = fx_draw, .event = fx_event, .overlay = 1, .area = fx_area,
 		       .tick = ab_tick, .blur = 1};
-
-static const LightCard LP = {.y = HEADER_H - 6, .off_while = &as.dark, .changed = save_conf, .saved = &ab_sess.light_saved};
-static Rect lp_area(void) { return light_card_area(&LP); }
-static void lp_draw(void) { light_card_draw(&LP); }
-static void lp_event(const Ev *e) {
-	if (!light_card_event(&LP, e)) pop();
-}
-static void lp_enter(void) { light_sync(); light_card_open(); }
-static void lp_leave(void) { light_sync(); }
-Screen ab_light_screen = {.name = "audiobook_light", .enter = lp_enter, .leave = lp_leave, .draw = lp_draw,
-				 .event = lp_event, .overlay = 1, .area = lp_area, .tick = ab_tick};
 
 /* No headphones (Read Along's card): the Kindle Basic plays only through Bluetooth headphones */
 static const OutCard OC = {.who = "audiobooks", .paused = "Paused. This Kindle plays only through Bluetooth headphones.",

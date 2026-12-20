@@ -18,8 +18,8 @@
 #include "icons.h"
 #include "cyberslate.h"
 
-/* screen opened by the Wi-Fi tile's › (cyberslate.c's prog_init overrides this with app_wifinets.c's saved-networks screen) */
-Screen *wifi_app_screen = &wifi_screen;
+/* screen opened by the Wi-Fi tile's › */
+Screen *wifi_app_screen = &wifinets_screen;
 
 static int cap = -1, chg;          /* the level shown; 1 charging, 2 full */
 static long read_min;   /* the wall-clock minute (epoch / 60) of the last read */
@@ -236,10 +236,7 @@ static int ssid_asking, ssid_ws = -1;
 static double ssid_at = -1e9;
 static int p_look, p_dark = -1, ssh_busy;   /* ssh_busy: 1 starting, 2 stopping */
 static double wifi_ask_at;                  /* the "Tap again" for Wi-Fi off with Bluetooth on */
-static int ssh_on(void) {
-	char b[32];
-	return read_file("/var/run/kssh.pid", b, sizeof(b)) > 0 && kill(atoi(b), 0) == 0;
-}
+static int ssh_on(void) { return ssh_is_running(); }
 /* Front-light circles (one per level, filled up to the current level); dragging across them tracks the finger. */
 static double dot_x0, dot_pitch, dot_cy;
 static int dot_n, dot_drag, dot_was, dot_moved;   /* a drag on them; the level as it began; it moved */
@@ -906,7 +903,7 @@ static void c_event(const Ev *e) {
 	} else if (h == HOT_P_SSH) {
 		if (ssh_busy || ssh_switching) return;
 		int on = ssh_on();
-		const char *sc = ssh_script ? ssh_script : "/mnt/us/sshd/sshd.sh";
+		const char *sc = ssh_ctl_script();
 		char cmd[256];
 		snprintf(cmd, sizeof(cmd), "sh %s %s 2>&1", sc, on ? "stop" : "start");
 		ssh_busy = on ? 2 : 1, ssh_switching = 1;
