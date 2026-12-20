@@ -71,7 +71,12 @@ void draw_battery_icon(double cx, double cy, double w, double h, int level, int 
 	int lv = level < 0 ? 0 : level > 100 ? 100 : level;
 	double fw = iw * lv / 100.0;
 	if (lv > 0 && fw < 2) fw = 2;
-	if (fw > 0) fill_rect(ix, iy, fw, ih, lv <= 10 && !charging ? GRAY : BLACK);
+	if (fw > 0) {
+		if (charging) draw_tint_begin(28, 138, 66);
+		else if (lv <= 15) draw_tint_begin(204, 36, 36);
+		fill_rect(ix, iy, fw, ih, lv <= 10 && !charging ? GRAY : BLACK);
+		if (charging || lv <= 15) draw_tint_end();
+	}
 	if (!charging) return;
 	double s = ih * 0.95, bx = cx - 2, by = cy;
 	double bolt[] = {bx + s * 0.12, by - s * 0.62, bx - s * 0.42, by + s * 0.08, bx - s * 0.02, by + s * 0.08,
@@ -191,7 +196,7 @@ void status_setup(void) {
 #define BLUR_FADE 70    /* what's behind: slightly blurred (backdrop_make) and washed toward white */
 #define LIGHT_Y (PY + 10)   /* front-light row at the top of the panel */
 #define LIGHT_H 96.0
-#define WARM_H (warm_lv >= 0 ? 84.0 : 0)   /* the warmth row, where there is warmth */
+#define WARM_H (warmth_level() >= 0 ? 84.0 : 0)   /* the warmth row, where there is warmth */
 #define TILE_Y (LIGHT_Y + LIGHT_H + WARM_H + 4)
 #define TILE_H 176.0
 #define TILE_GAP 14.0
@@ -206,35 +211,6 @@ enum { HOT_P_WIFI = 1, HOT_P_BT, HOT_P_SSH, HOT_P_WIFI_APP, HOT_P_BT_APP, HOT_P_
        HOT_P_BATT, HOT_P_SYNC, HOT_P_THIRD, HOT_P_WIDE, HOT_P_PLAY, HOT_P_PLAYROW, HOT_P_COOL, HOT_P_WARM, HOT_P_DOT0 = 100,
        HOT_P_WDOT0 = 200, HOT_P_R2_0 = 300, HOT_P_BESIDE = 310, HOT_P_MODE, HOT_P_MODE_APP, HOT_P_HEAD0 = 320 };
 StatusMode status_mode;   /* (cyberslate.h) */
-/* the warmth (Oasis 3 via lipc, or dual-color frontlight via cyberslate-powerd): -1 where there is none */
-static int warm_lv = -2, warm_mx = 24;
-static void warm_read(void) {
-	if (warm_lv == -1) return;
-	if (powerd_active()) {
-		char b[64] = "";
-		int lv = -1, mx = 0;
-		if (powerd_cmd("warmth get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) == 2 && lv >= 0 && mx > 0) {
-			warm_lv = lv;
-			warm_mx = mx;
-			return;
-		}
-		warm_lv = -1;
-		return;
-	}
-	warm_lv = lipc_get_int("com.lab126.powerd", "currentAmberLevel", -1);
-}
-static void warm_set(int n) {
-	warm_lv = n < 0 ? 0 : n > warm_mx ? warm_mx : n;
-	if (powerd_active()) {
-		char cmd[32];
-		snprintf(cmd, sizeof(cmd), "warmth set %d", warm_lv);
-		powerd_cmd(cmd, NULL, 0);
-		return;
-	}
-	char v[16];
-	snprintf(v, sizeof(v), "%d", warm_lv);
-	lipc_set_bg("com.lab126.powerd", "currentAmberLevel", v);
-}
 /* Cached Wi-Fi SSID (shown immediately on open, refreshed on every open, on reconnect, and every 3 s while connected
  * with no SSID yet). When connected, the Wi-Fi tile displays only the SSID (or "Connecting…" until known). */
 static char ssid[96];
@@ -267,8 +243,10 @@ static void dots_paint(int lv) {
 	fill_rect(dot_x0, dot_cy - r - 2, dot_pitch * dot_n, 2 * r + 4, WHITE);
 	for (int k = 1; k <= dot_n; k++) {
 		double dx = dot_x0 + dot_pitch * (k - 0.5);
+		if (dot_warm && k <= lv) draw_tint_begin(196, 102, 16);
 		disc(dx, dot_cy, r, BLACK);
 		if (k > lv) disc(dx, dot_cy, r - 2, WHITE);
+		if (dot_warm && k <= lv) draw_tint_end();
 	}
 }
 static int dot_level(double x) {   /* the level under X: left of the first circle 0, right of the last the top */
@@ -471,6 +449,7 @@ unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_i
 static void backdrop_put(int from_base) {   /* (from_base: restore from bd_y0 when the panel shrank) */
 	int y0 = from_base || bd_foot() < bd_y0 ? bd_y0 : bd_foot();
 	for (int y = y0; y < H; y++) memcpy(fb + (size_t)y * stride, backdrop + (size_t)y * W, W);
+	draw_rgb_clear_rect((Rect){0, y0, W, H - y0});
 }
 static void backdrop_around(void) {   /* the backdrop under the panel, and that refreshed (above and beside it: as it was) */
 	backdrop_put(0);
@@ -660,16 +639,24 @@ static void c_draw(void) {
 	dots_paint(lv);
 	for (int k = 1; k <= mx; k++)
 		hot_plain(HOT_P_DOT0 + k, dot_x0 + dot_pitch * (k - 1), cy - LB / 2 - 10, dot_pitch, LB + 20);
-	if (warm_lv >= 0) {   /* the warmth, under it: Cool · its circles · Warm, lined up with the light's */
+	int wlv = warmth_level(), wmx = warmth_max();
+	if (wlv >= 0) {   /* the warmth, under it: Cool · its circles · Warm, lined up with the light's */
 		double wy = cy + LIGHT_H / 2 + WARM_H / 2 - 6;
-		int wm = warm_mx > DOTS_MAX ? DOTS_MAX : warm_mx;
-		text_box(SEMI, 9, mx0 - 12, wy - LB / 2, LB + 24, LB, CENTRE, warm_lv > 0 ? BLACK : LIGHT, "Cool");
+		int wm = wmx > DOTS_MAX ? DOTS_MAX : wmx;
+		int ref = warmth_is_ref();
+		if (wlv > 0 || ref) draw_tint_begin(32, 92, 168);
+		text_box(SEMI, 9, mx0 - 12, wy - LB / 2, LB + 24, LB, CENTRE, (wlv > 0 || ref) ? BLACK : LIGHT, ref ? "Ref" : "Cool");
+		if (wlv > 0 || ref) draw_tint_end();
 		hot(HOT_P_COOL, mx0 - 8, wy - LB / 2 - 6, LB + 16, LB + 12, LB / 2);
-		text_box(SEMI, 9, ux - 12, wy - LB / 2, LB + 24, LB, CENTRE, warm_lv < warm_mx ? BLACK : LIGHT, "Warm");
+		if (wlv < wmx) draw_tint_begin(196, 102, 16);
+		text_box(SEMI, 9, ux - 12, wy - LB / 2, LB + 24, LB, CENTRE, wlv < wmx ? BLACK : LIGHT, "Warm");
+		if (wlv < wmx) draw_tint_end();
 		hot(HOT_P_WARM, ux - 8, wy - LB / 2 - 6, LB + 16, LB + 12, LB / 2);
 		dots_use(1);
+		dot_warm = 1;
 		dot_x0 = mx0 + LB + 18, dot_n = wm, dot_cy = wy, dot_pitch = (ux - 18 - dot_x0) / wm;
-		dots_paint(warm_lv);
+		dots_paint(wlv);
+		dot_warm = 0;
 		for (int k = 1; k <= wm; k++)
 			hot_plain(HOT_P_WDOT0 + k, dot_x0 + dot_pitch * (k - 1), wy - LB / 2 - 6, dot_pitch, LB + 12);
 		dots_use(0);
@@ -822,7 +809,7 @@ static void c_enter(void) {
 	if (p_dark < 0 || !panel_inverted) p_dark = ui_dark_get();
 	else p_dark = panel_inverted() ? 1 : 0;
 	light_read_bg(light_changed);
-	warm_read();
+	warmth_read();
 	bt_tick(0);
 	ssid_ws = wifi_state();
 	if (ssid_ws != 2) ssid[0] = 0;
@@ -836,10 +823,10 @@ static void c_event(const Ev *e) {
 		dot_warm = h > HOT_P_WDOT0 && h <= HOT_P_WDOT0 + DOTS_MAX;
 		dot_drag = dot_warm || (h > HOT_P_DOT0 && h <= HOT_P_DOT0 + DOTS_MAX), dot_moved = 0;
 		dots_use(dot_warm);
-		dot_was = dot_warm ? warm_lv : light_level();
+		dot_was = dot_warm ? warmth_level() : light_level();
 		if (dot_drag) {
 			int k = dot_level(e->x0);
-			if (dot_warm) warm_set(k);
+			if (dot_warm) warmth_set(k);
 			else light_set(k);
 			dots_show(k, WF_DU);
 		}
@@ -848,10 +835,10 @@ static void c_event(const Ev *e) {
 	}
 	if (e->type == EV_MOVE && dot_drag) {
 		dots_use(dot_warm);
-		int k = dot_level(e->x), was = dot_warm ? warm_lv : light_level();
+		int k = dot_level(e->x), was = dot_warm ? warmth_level() : light_level();
 		if (fabs(e->x - e->x0) > 12) dot_moved = 1;
 		if (k != was) {
-			if (dot_warm) warm_set(k);
+			if (dot_warm) warmth_set(k);
 			else light_set(k);
 			dots_show(k, WF_DU);
 		}
@@ -863,7 +850,7 @@ static void c_event(const Ev *e) {
 		dots_use(dot_warm);
 		int k = dot_moved ? dot_level(e->x) : dot_level(e->x0);
 		if (!dot_moved && k == 1 && dot_was == 1) k = 0;
-		if (dot_warm) warm_set(k);
+		if (dot_warm) warmth_set(k);
 		else light_set(k);
 		dots_show(k, WF_GL16);   /* (the DU steps' leftovers go) */
 		dots_use(0);
@@ -873,7 +860,7 @@ static void c_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	int h = e->hot;
 	if (h > HOT_P_DOT0 && h <= HOT_P_WDOT0 + DOTS_MAX) return;   /* (the circles: the drag above did it) */
-	if (h == HOT_P_COOL || h == HOT_P_WARM) { warm_set(h == HOT_P_WARM ? warm_mx : 0), redraw_overlay(); return; }
+	if (h == HOT_P_COOL || h == HOT_P_WARM) { warmth_set(h == HOT_P_WARM ? warmth_max() : 0), redraw_overlay(); return; }
 	if (((h == HOT_P_WIFI || h == HOT_P_SSH) && wifi_mode_held()) || (h == HOT_P_BT && bt_mode_held()) ||
 	    h == HOT_P_MODE_APP || (h == HOT_P_MODE && bt_mode_held())) {   /* (held by a mode, or the mode's own page) */
 		if (!status_mode.open) return;

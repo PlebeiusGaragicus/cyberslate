@@ -3,5 +3,6 @@
  "what": "Create, refine and browse AI images",
  "icon": "picture",
  "after": "math",
- "net": 1
+ "net": 1,
+ "color_ref": true
 }

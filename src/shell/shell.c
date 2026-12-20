@@ -1515,7 +1515,7 @@ static int shot_main(int argc, char **argv) {
 	}
 	ui_draw_now();
 	if (st.light) status_open(), ui_draw_now();   /* (apps:status: the panel hangs from the slot the first draw placed) */
-	int ok = stbi_write_png(argv[3], W, H, 1, fb, stride);
+	int ok = draw_write_png(argv[3]);
 	if (was) memcpy(fb, was, sz);
 	free(was);
 	quit = 1;

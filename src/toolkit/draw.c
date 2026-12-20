@@ -22,6 +22,35 @@ unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
 int fb_rgb_on;
 
 static Rect clip;
+static int tint_on, tint_r, tint_g, tint_b;
+
+static inline int clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+void draw_tint_begin(int r, int g, int b) {
+	if (!fb_color || !fb_rgb || !fb_rgb_tag || !fb_rgb_luma) { tint_on = 0; return; }
+	tint_r = clamp8(r), tint_g = clamp8(g), tint_b = clamp8(b), tint_on = 1;
+}
+void draw_tint_end(void) { tint_on = 0; }
+int draw_tint_active(void) { return tint_on; }
+int draw_tint_get(int *r, int *g, int *b) {
+	if (!tint_on) return 0;
+	if (r) *r = tint_r;
+	if (g) *g = tint_g;
+	if (b) *b = tint_b;
+	return 1;
+}
+
+void draw_rgb_clear_rect(Rect r) {
+	if (!fb_rgb_on || !fb_rgb_tag) return;
+	r = rect_clamp(r);
+	if (rect_empty(r)) return;
+	if (r.x == 0 && r.y == 0 && r.w == W && r.h == H) {
+		memset(fb_rgb_tag, 0, (size_t)W * (size_t)H);
+		fb_rgb_on = 0;
+		return;
+	}
+	for (int y = r.y; y < r.y + r.h; y++)
+		memset(fb_rgb_tag + (size_t)y * (size_t)W + r.x, 0, (size_t)r.w);
+}
 
 double X(double x) { return OX + x * U; }
 double Y(double y) { return OY + y * U; }
@@ -64,19 +93,63 @@ static inline int dec(unsigned char v) { return inv_gray ? 255 - v : v; }
 
 /* blend pixel (x,y) towards g by coverage a (0..255); no clip check */
 static inline void blend(int x, int y, int g, int a) {
-	if (fb_rgb_on && fb_rgb_tag) fb_rgb_tag[(size_t)y * (size_t)W + (size_t)x] = 0;
 	unsigned char *p = fb + (size_t)y * stride + x;
-	if (a >= 255) { *p = enc(g); return; }
-	int d = dec(*p);
-	*p = enc(d + ((g - d) * a + 127) / 255);
+	if (!tint_on) {
+		if (fb_rgb_on && fb_rgb_tag) fb_rgb_tag[(size_t)y * (size_t)W + (size_t)x] = 0;
+		if (a >= 255) { *p = enc(g); return; }
+		int d = dec(*p);
+		*p = enc(d + ((g - d) * a + 127) / 255);
+		return;
+	}
+	size_t idx = (size_t)y * (size_t)W + (size_t)x;
+	int tr = tint_r + ((255 - tint_r) * g + 127) / 255;
+	int tg = tint_g + ((255 - tint_g) * g + 127) / 255;
+	int tb = tint_b + ((255 - tint_b) * g + 127) / 255;
+	int nr, ng, nb;
+	if (a >= 255) {
+		*p = enc(g);
+		nr = tr, ng = tg, nb = tb;
+	} else {
+		int d = dec(*p), or_, og_, ob_;
+		if (fb_rgb_on && fb_rgb_tag[idx] && *p == fb_rgb_luma[idx]) {
+			or_ = fb_rgb[idx * 3u], og_ = fb_rgb[idx * 3u + 1u], ob_ = fb_rgb[idx * 3u + 2u];
+		} else {
+			or_ = og_ = ob_ = d;
+		}
+		nr = or_ + ((tr - or_) * a + 127) / 255;
+		ng = og_ + ((tg - og_) * a + 127) / 255;
+		nb = ob_ + ((tb - ob_) * a + 127) / 255;
+		*p = enc(d + ((g - d) * a + 127) / 255);
+	}
+	fb_rgb[idx * 3u] = (unsigned char)nr;
+	fb_rgb[idx * 3u + 1u] = (unsigned char)ng;
+	fb_rgb[idx * 3u + 2u] = (unsigned char)nb;
+	fb_rgb_tag[idx] = 1;
+	fb_rgb_luma[idx] = *p;
+	fb_rgb_on = 1;
 }
+void draw_blend_px(int x, int y, int g, int a) { blend(x, y, g, a); }
 static void span(int y, int x0, int x1, int g) {   /* solid, [x0, x1) */
 	if (y < clip.y || y >= clip.y + clip.h) return;
 	if (x0 < clip.x) x0 = clip.x;
 	if (x1 > clip.x + clip.w) x1 = clip.x + clip.w;
 	if (x1 > x0) {
-		memset(fb + (size_t)y * stride + x0, enc(g), x1 - x0);
-		if (fb_rgb_on && fb_rgb_tag) memset(fb_rgb_tag + (size_t)y * (size_t)W + x0, 0, (size_t)(x1 - x0));
+		unsigned char pv = enc(g);
+		memset(fb + (size_t)y * stride + x0, pv, x1 - x0);
+		if (tint_on) {
+			unsigned char tr = (unsigned char)(tint_r + ((255 - tint_r) * g + 127) / 255);
+			unsigned char tg = (unsigned char)(tint_g + ((255 - tint_g) * g + 127) / 255);
+			unsigned char tb = (unsigned char)(tint_b + ((255 - tint_b) * g + 127) / 255);
+			size_t row = (size_t)y * (size_t)W + (size_t)x0;
+			int n = x1 - x0;
+			memset(fb_rgb_tag + row, 1, (size_t)n);
+			memset(fb_rgb_luma + row, pv, (size_t)n);
+			unsigned char *dst = fb_rgb + row * 3u;
+			for (int i = 0; i < n; i++) dst[3 * i] = tr, dst[3 * i + 1] = tg, dst[3 * i + 2] = tb;
+			fb_rgb_on = 1;
+		} else if (fb_rgb_on && fb_rgb_tag) {
+			memset(fb_rgb_tag + (size_t)y * (size_t)W + x0, 0, (size_t)(x1 - x0));
+		}
 	}
 }
 
@@ -472,6 +545,7 @@ void blur_rect(Rect r, int rad, int fade) {
 		}
 	}
 	free(a), free(b);
+	draw_rgb_clear_rect(r);
 }
 /* non-NULL when the panel inverts its output (Amazon dark mode on the Basic 2024): pictures (book covers, photos)
  * are pre-inverted so they appear with normal polarity */
@@ -480,7 +554,8 @@ void image_draw(const Gray *g, int devx, int devy) {
 	if (!g || !g->px) return;
 	int flip = panel_inverted && panel_inverted();
 	int use_rgb = g->rgb && fb_rgb && fb_rgb_tag && fb_rgb_luma;
-	if (use_rgb) fb_rgb_on = 1;
+	int use_tint = !use_rgb && tint_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
+	if (use_rgb || use_tint) fb_rgb_on = 1;
 	for (int y = 0; y < g->h; y++) {
 		int yy = devy + y;
 		if (yy < clip.y || yy >= clip.y + clip.h) continue;
@@ -502,9 +577,46 @@ void image_draw(const Gray *g, int devx, int devy) {
 				fb_rgb[idx * 3u + 2u] = srgb[(size_t)x * 3u + 2u];
 				fb_rgb_tag[idx] = 1;
 				fb_rgb_luma[idx] = pxv;
+			} else if (use_tint) {
+				size_t idx = (size_t)yy * (size_t)W + (size_t)xx;
+				int sv = src[x];
+				fb_rgb[idx * 3u] = (unsigned char)(tint_r + ((255 - tint_r) * sv + 127) / 255);
+				fb_rgb[idx * 3u + 1u] = (unsigned char)(tint_g + ((255 - tint_g) * sv + 127) / 255);
+				fb_rgb[idx * 3u + 2u] = (unsigned char)(tint_b + ((255 - tint_b) * sv + 127) / 255);
+				fb_rgb_tag[idx] = 1;
+				fb_rgb_luma[idx] = pxv;
 			} else if (fb_rgb_on && fb_rgb_tag) {
 				fb_rgb_tag[(size_t)yy * (size_t)W + (size_t)xx] = 0;
 			}
 		}
 	}
+}
+
+int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
+int draw_write_png(const char *path) {
+	if (!(fb_color && fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma))
+		return stbi_write_png(path, W, H, 1, fb, stride);
+	unsigned char *out = malloc((size_t)W * (size_t)H * 3u);
+	if (!out) return stbi_write_png(path, W, H, 1, fb, stride);
+	for (int y = 0; y < H; y++) {
+		const unsigned char *src = fb + (size_t)y * (size_t)stride;
+		size_t row = (size_t)y * (size_t)W;
+		const unsigned char *tag = fb_rgb_tag + row;
+		const unsigned char *lum = fb_rgb_luma + row;
+		const unsigned char *rgb = fb_rgb + row * 3u;
+		unsigned char *dst = out + row * 3u;
+		for (int x = 0; x < W; x++) {
+			if (tag[x] && src[x] == lum[x]) {
+				dst[3 * x] = rgb[3 * x];
+				dst[3 * x + 1] = rgb[3 * x + 1];
+				dst[3 * x + 2] = rgb[3 * x + 2];
+			} else {
+				unsigned char g = (unsigned char)dec(src[x]);
+				dst[3 * x] = dst[3 * x + 1] = dst[3 * x + 2] = g;
+			}
+		}
+	}
+	int ok = stbi_write_png(path, W, H, 3, out, W * 3);
+	free(out);
+	return ok;
 }

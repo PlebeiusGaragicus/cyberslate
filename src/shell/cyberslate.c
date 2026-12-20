@@ -665,6 +665,7 @@ int prog_start_parse(const char *app, Start *st) {
 }
 void prog_start_push(const Start *st) {
 	light_restore_stale();   /* (a dim an earlier run of the app left: the light back first) */
+	warmth_restore_stale();  /* (a color-reference warmth override left by an earlier run) */
 	push(st->first);
 	if (st->open) cyberslate_open(st->open);
 	/* restore state after a deploy (tools/deploy.sh passes CYBERSLATE_RESUME for the screen on top): reopen the

@@ -120,7 +120,7 @@ void tile_dark_end(double cx, double cy, double s, int dots) {
 	if (!tile_dark) return;
 	panel_inverted = held_inverted, tile_dark = 0;
 	double o = dots ? 3.5 : 0;   /* (the dots sit on the edge, 2.4 across: all of each inverted) */
-	invert_round(drect(cx - s / 2 - o, cy - s / 2 - o, s + 2 * o, s + 2 * o), s * 0.24 + o);
+	if (!fb_color || dots) invert_round(drect(cx - s / 2 - o, cy - s / 2 - o, s + 2 * o, s + 2 * o), s * 0.24 + o);
 	if (!dots) round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 1.5, BLACK);
 }
 

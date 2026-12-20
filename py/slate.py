@@ -669,6 +669,10 @@ class Draw:
         """`with d.clip(x, y, w, h):` what's drawn inside is cut to that box (ui.h's set_clip)."""
         return _Clip(self, (x, y, w, h))
 
+    def tint(self, r: int, g: int, b: int) -> "_Tint":
+        """`with d.tint(r, g, b):` tint subsequent drawing toward (r, g, b) on color panels (no-op on monochrome)."""
+        return _Tint(self, (int(r), int(g), int(b)))
+
     def image(self, path: str, x: float, y: float, w: float, h: float, mode: int = 0, missing: "str | None" = None, turn: int = 0) -> None:
         """A picture file (JPEG, PNG…) fitted into the box, keeping its shape: rossini decodes, scales and dithers it,
         and keeps it decoded (by path, size and mtime) for the next draw. mode 0: centred in the box; 1: centred on the
@@ -728,6 +732,12 @@ class _Clip:
     def __init__(self, d, r): self.d, self.r = d, r
     def __enter__(self): self.d._op("clip", *self.r)
     def __exit__(self, *a): self.d._op("unclip")
+
+
+class _Tint:
+    def __init__(self, d, rgb): self.d, self.rgb = d, rgb
+    def __enter__(self): self.d._op("tint", *self.rgb)
+    def __exit__(self, *a): self.d._op("untint")
 
 
 class _When:
@@ -793,6 +803,7 @@ class App:
         self.stack = []
         self.hello = {}
         self.preview = False
+        self.color = False
         self.touchlog = False
         self.over = False
         self.data = ""          # its data folder (CYBERSLATE_HOME/ID/): the one place it can write, and all it keeps
@@ -2100,6 +2111,7 @@ class App:
             global KB_TOP, KB_KEYS
             KB_TOP, KB_KEYS = d.get("kb_top", KB_TOP), d.get("kb_keys", KB_KEYS)
             self.preview = bool(d.get("preview"))
+            self.color = bool(d.get("color"))
             self.touchlog = bool(d.get("touchlog"))
             self.over = bool(d.get("over"))   # (opened over another app: its close goes back there; d.backdrop() shows it)
             self.data = d["data"]

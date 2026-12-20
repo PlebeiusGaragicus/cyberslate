@@ -87,6 +87,7 @@ typedef struct {
 	int online;               /* its sync runs when Wi-Fi comes up ("online": 1; Journal's: memos' words) */
 	int sleep_face;           /* manifest declares a sleep face ("sleep": 1) so Screensaver sees it before first launch */
 	int sleep_sync;           /* manifest declares sleep_sync ("sleep_sync": 1) so wake sync works before first launch */
+	int color_ref;            /* disable frontlight warmth while in foreground for accurate color (e.g. Images) */
 	/* Declared switches drawn directly on the app's long-press page in Apps (matching C apps, with no nested
 	 * submenu). app.json "switches": [{"key", "name", "sub", "on": default}]; stored in ID/settings.conf as KEY=0|1
 	 * (written by rossini, read by slate's app.setting(KEY)). */

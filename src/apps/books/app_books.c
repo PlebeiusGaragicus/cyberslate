@@ -810,8 +810,10 @@ static void bi_draw(void) {
 		button(HOT_BI_CLOSE, x, by, w - dw - 16, bh, "Close", 1);
 		double dx = x + w - dw;
 		round_rect(dx, by, dw, bh, 18, WHITE);
+		draw_tint_begin(196, 36, 36);
 		round_frame(dx, by, dw, bh, 18, 2.5, BLACK);
 		icon_trash(dx + dw / 2, by + bh / 2 + 2, 38, BLACK);
+		draw_tint_end();
 		hot(HOT_BI_DEL, dx - 4, by - 4, dw + 8, bh + 8, 18);
 	} else {
 		button(HOT_BI_CLOSE, x, by, w, bh, "Close", 1);
@@ -833,14 +835,18 @@ Screen book_info_screen = {.name = "book_info", .draw = bi_draw, .event = bi_eve
 static Rect bd_area(void) { return drect(BD_X - 6, BD_Y - 6, BD_W + 18, BD_H + 18); }
 static void bd_draw(void) {
 	card_frame(BD_X, BD_Y, BD_W, BD_H);
+	draw_tint_begin(196, 36, 36);
 	icon_trash(BD_X + 58, BD_Y + 60, 48, BLACK);
+	draw_tint_end();
 	text_box(SEMI, 14, BD_X + 98, BD_Y + 28, BD_W - 128, 64, LEFT, BLACK, "Delete this book?");
 	text_wrap(SANS, 10, BD_X + 30, BD_Y + 102, BD_W - 60, 2, 0, LEFT, DARK,
 		  sel && sel->title ? sel->title : "This book");
 	text_box(SANS, 9, BD_X + 30, BD_Y + 170, BD_W - 60, 32, LEFT, GRAY, "The file will be removed from this Kindle.");
 	double bw = (BD_W - 90) / 2;
 	button(HOT_BD_CANCEL, BD_X + 30, BD_Y + BD_H - 110, bw, 82, "Cancel", 1);
+	draw_tint_begin(196, 36, 36);
 	button(HOT_BD_DELETE, BD_X + 60 + bw, BD_Y + BD_H - 110, bw, 82, "Delete", 0);
+	draw_tint_end();
 }
 static void bd_event(const Ev *e) {
 	if (e->type != EV_TAP) return;

@@ -881,6 +881,12 @@ static void draw_card(int i, double x, double y) {
  * cover (or headphones icon) on the left to open the player and ⏯ on the right */
 static Gray pill_cover;
 static char pill_for[17];
+static long pill_mt;
+static long cover_sig(const char *path) {   /* non-zero stamp of a cover file's mtime & size (0 if absent) */
+	struct stat st;
+	if (!path || !path[0] || stat(path, &st) != 0) return 0;
+	return ((long)st.st_mtime ^ (long)(st.st_size * 131L)) | 1L;
+}
 #define NOW_H 74.0
 #define NOW_W 156.0
 #define NOW_ART 58.0
@@ -892,10 +898,12 @@ void ab_draw_now(const char *title) {
 	double y = (HEADER_H - h) / 2, cy = y + h / 2, cx = x + w - 42;
 	fill_rect(x - 4, y - 2, w + 8, h + 4, WHITE);
 	round_frame(x, y, w, h, 14, 2.5, BLACK);
-	if (strcmp(pill_for, pb.id)) {
+	long mt = cover_sig(pb.cover);
+	if (strcmp(pill_for, pb.id) || pill_mt != mt) {
 		gray_free(&pill_cover);
 		snprintf(pill_for, sizeof(pill_for), "%s", pb.id);
-		if (pb.cover[0]) pill_cover = image_load(pb.cover, px(NOW_ART), px(NOW_ART));
+		pill_mt = mt;
+		if (mt && pb.cover[0]) pill_cover = image_load(pb.cover, px(NOW_ART), px(NOW_ART));
 	}
 	if (pill_cover.px) {
 		double cw = pill_cover.w / U, ch = pill_cover.h / U, ix = x + 8 + (NOW_ART - cw) / 2, iy = cy - ch / 2;
@@ -1158,6 +1166,7 @@ Screen ab_ai_screen, ab_transcript_screen;
 #define P_TRACK_X1 (DW - MARGIN)
 static Gray p_cover;
 static char p_cover_for[17];
+static long p_cover_mt;
 static int scrubbing;
 static double scrub_ms, scrub_kx;
 static void back_arrow(double cx, double cy, double s, int g) {   /* ↶ (Read Along's Back to N%'s, app_reader.c) */
@@ -1181,7 +1190,9 @@ static void draw_progress(void) {
 	double kx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * f;
 	scrub_kx = kx;
 	line(P_TRACK_X0, y, P_TRACK_X1, y, 6, LIGHT);   /* the chapter's bar: the knob can be slid */
+	draw_tint_begin(28, 92, 168);
 	line(P_TRACK_X0, y, kx, y, 8, BLACK);
+	draw_tint_end();
 	for (int c = 1; c < pb.nch && len > 0; c++) {   /* (chapter starts: ticks across the bar) */
 		double cx = P_TRACK_X0 + (P_TRACK_X1 - P_TRACK_X0) * (pb.ch[c].ms / len > 1 ? 1 : pb.ch[c].ms / len);
 		line(cx, y - 12, cx, y + 12, 3, pb.ch[c].ms <= at ? BLACK : GRAY);
@@ -1191,8 +1202,10 @@ static void draw_progress(void) {
 		disc(rx, y, 16, WHITE);
 		ring(rx, y, 13, 4, BLACK);
 	}
+	draw_tint_begin(28, 92, 168);
 	disc(kx, y, scrubbing ? 18 : 13, BLACK);
 	if (scrubbing) disc(kx, y, 11, WHITE);
+	draw_tint_end();
 	char a[24], b[32], c[96];
 	fmt_clock(at, a, sizeof(a));
 	fmt_clock(len - at, b + 1, sizeof(b) - 1), b[0] = '-';
@@ -1260,11 +1273,13 @@ static void p_draw(void) {
 	double dim_x = player_dim_button(as.dark, HOT_LIGHT);   /* (Playback Dimming, in the header: the player's light control) */
 	double auto_x = player_auto_button(HOT_AUTO, dim_x);    /* (Auto Sleep beside it: player_ui.h) */
 	player_header_title(host ? host->name : "Audiobooks", auto_x);
-	/* the cover */
-	if (strcmp(p_cover_for, pb.id)) {
+	/* the cover (reload if the episode changed or its cover file arrived / was replaced in color) */
+	long cmt = cover_sig(pb.cover);
+	if (strcmp(p_cover_for, pb.id) || p_cover_mt != cmt) {
 		gray_free(&p_cover);
 		snprintf(p_cover_for, sizeof(p_cover_for), "%s", pb.id);
-		if (pb.cover[0]) p_cover = image_load(pb.cover, px(P_COVER), px(P_COVER));
+		p_cover_mt = cmt;
+		if (cmt && pb.cover[0]) p_cover = image_load(pb.cover, px(P_COVER), px(P_COVER));
 	}
 	if (!host && !p_cover.px) cassette(&pb, (DW - P_COVER) / 2, P_COVER_Y + P_COVER * 0.19, P_COVER, P_COVER * 0.62);   /* (no cover: its tape) */
 	else cover_or_card(&p_cover, (DW - P_COVER) / 2, P_COVER_Y, P_COVER, pb.title, 15, 6);
@@ -1295,7 +1310,11 @@ static void p_draw(void) {
 			line(sx, ry - 26, sx, ry + 26, 3, BLACK);
 			disc(sx, ry + KNOB[k], 7.5, BLACK);
 		}
-		if (as.smart || as.boost) disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: an effect is on) */
+		if (as.smart || as.boost) {
+			draw_tint_begin(28, 138, 66);
+			disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: an effect is on) */
+			draw_tint_end();
+		}
 		hot(HOT_FX, rx - 44, ry - 44, 88, 88, 44);
 	}
 	if (audiobooks_ai) {   /* the AI button: under the effects (Audiobooks: level with Contents), the Agent's sign */
@@ -1303,8 +1322,15 @@ static void p_draw(void) {
 		char d[800];
 		int pct = 0, st = ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = wifi_held();
 		icon_agent(rx, ry, 58, off && st != TR_DONE ? GRAY : BLACK);
-		if (st == TR_DONE) disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: its transcript is here) */
-		else if (st == TR_RUNNING) ring(rx + 26, ry - 26, 7, 2.5, BLACK);   /* (being made) */
+		if (st == TR_DONE) {
+			draw_tint_begin(28, 138, 66);
+			disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: its transcript is here) */
+			draw_tint_end();
+		} else if (st == TR_RUNNING) {
+			draw_tint_begin(28, 92, 168);
+			ring(rx + 26, ry - 26, 7, 2.5, BLACK);   /* (being made) */
+			draw_tint_end();
+		}
 		hot(HOT_AI, rx - 44, ry - 44, 88, 88, 44);
 	}
 	/* while playing, draw the bottom-edge LOCK tab over the power button (pressing opens the sleep screen); hide it
@@ -1574,6 +1600,13 @@ Screen audiobook_screen = {.name = "audiobook", .enter = p_enter, .draw = p_draw
 enum { HOT_DZ_BACK = 1, HOT_DZ_PLAY, HOT_DZ_FWD };
 static Gray dz_art;
 static char dz_art_for[17];
+static long dz_art_mt;
+void ab_cover_refresh(void) {
+	gray_free(&p_cover), p_cover_for[0] = 0, p_cover_mt = 0;
+	gray_free(&pill_cover), pill_for[0] = 0, pill_mt = 0;
+	gray_free(&dz_art), dz_art_for[0] = 0, dz_art_mt = 0;
+	if (top() == &audiobook_screen || top() == &ab_doze_screen) redraw(RD_FAST);
+}
 static long dz_shown = -1;
 static double dz_side(void) { return player_doze_side(); }
 static double dz_lines_y(void) { return player_doze_lines_y(); }
@@ -1597,13 +1630,15 @@ static void dz_draw(void) {
 	clear_screen(WHITE);
 	if (!pb_open) return;
 	double s = dz_side();
-	if (strcmp(dz_art_for, pb.id)) {   /* (the host's big picture, else the cover; decoded once) */
-		char p[1200] = "";
+	char p[1200] = "";
+	if (host && host->doze_art) host->doze_art(&pb, p, sizeof(p));
+	if (!p[0] || !exists(p)) snprintf(p, sizeof(p), "%s", pb.cover);
+	long dmt = cover_sig(p);
+	if (strcmp(dz_art_for, pb.id) || dz_art_mt != dmt) {   /* (the host's big picture, else the cover; decoded once) */
 		gray_free(&dz_art);
 		snprintf(dz_art_for, sizeof(dz_art_for), "%s", pb.id);
-		if (host && host->doze_art) host->doze_art(&pb, p, sizeof(p));
-		if (!p[0] || !exists(p)) snprintf(p, sizeof(p), "%s", pb.cover);
-		if (p[0]) dz_art = image_load(p, px(s), px(s));
+		dz_art_mt = dmt;
+		if (dmt && p[0]) dz_art = image_load(p, px(s), px(s));
 	}
 	if (dz_art.px) image_draw(&dz_art, (int)lround(X((DW - dz_art.w / U) / 2)), (int)lround(Y(DZ_TOP + (s - dz_art.h / U) / 2)));
 	else if (!host) cassette(&pb, MARGIN, DZ_TOP + (s - (DW - 2 * MARGIN) * 0.62) / 2, DW - 2 * MARGIN, (DW - 2 * MARGIN) * 0.62);   /* (a book without a cover: its tape) */

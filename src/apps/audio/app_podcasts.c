@@ -354,8 +354,8 @@ static void art_done(int st, const char *out, void *ctx) {
 	if ((intptr_t)ctx != pod_gen) return;
 	art_busy = 0;
 	PodShow *s = show_by(art_sid);
-	if (s) {   /* (the child made both JPEGs: art_start. Only this show's decoded thumbnails are stale) */
-		if (st == 0) thumb_drop(s->id);
+	if (s) {   /* (the child made both JPEGs: art_start. Drop this show's thumbnails and any cached player cover) */
+		if (st == 0) thumb_drop(s->id), ab_cover_refresh();
 		else logm("podcasts: %s: no artwork (%d)", show_name(s), st);
 	}
 	pod_redraw();
@@ -444,7 +444,6 @@ static void refresh_all(void) {
 static void ep_book(AbBook *b, AbFile *f, PodShow *s, PodEp *e, char *path, size_t pn, char *art, size_t an, char *day, size_t dn) {
 	pod_file(s, e, path, pn);
 	pod_art(s, art, an);
-	if (!exists(art)) art[0] = 0;
 	fmt_day(e->pub, day, dn);
 	memset(b, 0, sizeof(*b));
 	snprintf(b->id, sizeof(b->id), "%s", e->id);

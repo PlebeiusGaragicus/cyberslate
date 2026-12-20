@@ -144,6 +144,9 @@ void light_read_bg(void (*changed)(void));     /* powerd asked in the background
 /* light_mode, light_forget: player_ui.h */
 int light_level(void), light_max(void);
 void light_icon(double cx, double cy, double s);   /* the level as a sun whose rays light up; off: a grey moon */
+/* frontlight warmth (light.c: cyberslate-powerd or Oasis lipc): -1 when the hardware has no warm channel */
+int warmth_read(void), warmth_level(void), warmth_max(void), warmth_is_ref(void);
+void warmth_set(int n), warmth_ref(int on, const char *who), warmth_forget(void), warmth_restore_stale(void);
 int wn_unread_count(void);         /* White Noise's unread messages, -1 if it isn't set up */
 void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (BG: the colour around it) */
 

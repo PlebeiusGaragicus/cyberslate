@@ -12,6 +12,9 @@
 
 #include "fbink.h"
 
+extern unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
+extern int fb_rgb_on;
+
 static unsigned char *mem;
 static int w = 758, h = 1024, dpi = 212, str;
 
@@ -26,6 +29,20 @@ int fbink_init(int fd, const FBInkConfig *c) {
 	free(mem);
 	mem = malloc((size_t)str * h);
 	memset(mem, 0xFF, (size_t)str * h);
+	free(fb_rgb), free(fb_rgb_tag), free(fb_rgb_luma);
+	fb_rgb = fb_rgb_tag = fb_rgb_luma = NULL;
+	fb_rgb_on = 0;
+	const char *col = getenv("CYBERSLATE_COLOR");
+	if (col && !strcmp(col, "1")) {
+		size_t npix = (size_t)w * (size_t)h;
+		fb_rgb = malloc(npix * 3u);
+		fb_rgb_tag = calloc(npix, 1);
+		fb_rgb_luma = malloc(npix);
+		if (!fb_rgb || !fb_rgb_tag || !fb_rgb_luma) {
+			free(fb_rgb), free(fb_rgb_tag), free(fb_rgb_luma);
+			fb_rgb = fb_rgb_tag = fb_rgb_luma = NULL;
+		}
+	}
 	return 0;
 }
 int fbink_reinit(int fd, const FBInkConfig *c) { (void)fd, (void)c; return 0; }
@@ -33,6 +50,7 @@ void fbink_get_state(const FBInkConfig *c, FBInkState *s) {
 	(void)c;
 	memset(s, 0, sizeof(*s));
 	s->screen_width = w, s->screen_height = h, s->scanline_stride = str, s->bpp = 8, s->screen_dpi = dpi;
+	s->has_color_panel = fb_rgb != NULL;
 	snprintf(s->device_name, sizeof(s->device_name), "host");
 	snprintf(s->device_codename, sizeof(s->device_codename), "preview");
 }

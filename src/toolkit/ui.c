@@ -397,14 +397,19 @@ static int blur_new;   /* a blur just made: the next refresh is the whole screen
 static void blur_under(int i) {   /* (stack[i] is about to draw) */
 	if (!stack[i]->overlay || !stack[i]->blur || !ui_blur) return;
 	if (!blur_bg[i] && (blur_bg[i] = ui_blur(fb, (size_t)stride, inv_gray, BLUR_WASH))) blur_new = 1;
-	if (blur_bg[i]) for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, blur_bg[i] + (size_t)y * W, (size_t)W);
+	if (blur_bg[i]) {
+		for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, blur_bg[i] + (size_t)y * W, (size_t)W);
+		draw_rgb_clear_rect(full_screen());
+	}
 }
 static void blur_drop(int i) { free(blur_bg[i]), blur_bg[i] = NULL; }
 /* (ui.h) the screen as the fb shows it now, blurred and washed as a popup's backdrop (W × H bytes, malloc'd; NULL: no
  * blur here), and one put back as the whole screen: a sheet over what was in front (pyapp.c's backdrop) */
 unsigned char *blur_take(void) { return ui_blur ? ui_blur(fb, (size_t)stride, inv_gray, BLUR_WASH) : NULL; }
 void blur_put(const unsigned char *b) {
-	for (int y = 0; b && y < H; y++) memcpy(fb + (size_t)y * stride, b + (size_t)y * W, (size_t)W);
+	if (!b) return;
+	for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, b + (size_t)y * W, (size_t)W);
+	draw_rgb_clear_rect(full_screen());
 }
 static Screen *hex_owner;
 static double hex_x, hex_y, hex_w, hex_h;
@@ -434,8 +439,10 @@ static void draw_stack(void) {
 	for (int i = base; i < sp; i++) {
 		drawing = stack[i];
 		clear_clip();
+		draw_tint_end();
 		blur_under(i);
 		call_sc(stack[i], stack[i]->draw);
+		draw_tint_end();
 	}
 	drawing = NULL;
 	clear_clip();
@@ -604,11 +611,13 @@ static void header_btn(const HeaderBtn *b, double x, double w) {
 	if (!plus && !dots && !bin && !ls) { small_button(b->hot, x, y, w, h, b->label, 0); return; }
 	int g = b->hot ? BLACK : GRAY;   /* (hot 0: grey, not tappable) */
 	round_rect(x, y, w, h, h / 2, WHITE);
+	if (bin && b->hot) draw_tint_begin(196, 36, 36);
 	round_frame(x, y, w, h, h / 2, 3, g);
 	if (plus) line(cx - 13, cy, cx + 13, cy, 4.5, g), line(cx, cy - 13, cx, cy + 13, 4.5, g);
 	else if (bin) icon_trash(cx, cy + 2, 36, g);
 	else if (ls) icon_localsend(cx, cy + 1, 42, g);
 	else for (int i = -1; i <= 1; i++) disc(cx + i * 13, cy, 4, g);
+	if (bin && b->hot) draw_tint_end();
 	if (b->hot) hot(b->hot, x, y, w, h, h / 2);
 }
 /* "‹ LABEL" in bold in an outlined pill, its left edge at X (ui.h); its touch is the pill's own shape, 10 round it */
@@ -733,7 +742,11 @@ void progress_bar(double x, double y, double w, double h, double frac) {
 	if (frac > 1) frac = 1;
 	round_frame(x, y, w, h, h / 2, 2.5, BLACK);
 	double iw = (w - 10) * frac;
-	if (iw > 0) round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
+	if (iw > 0) {
+		draw_tint_begin(28, 92, 168);
+		round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
+		draw_tint_end();
+	}
 }
 /* page dots (or "2 / 15") between two wide ‹ › buttons (greyed at the ends); swipes and page keys also turn pages */
 void pager(double y, int page, int npages) {
@@ -908,7 +921,10 @@ static void confirm_draw(void) {
 	if (note[0]) text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, note);
 	double bw = (w - 60 - 20) / 2;
 	button(HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Cancel", 0);
+	int danger = !strncasecmp(yes, "Delete", 6) || !strncasecmp(yes, "Remove", 6) || !strncasecmp(yes, "Wipe", 4) || !strncasecmp(yes, "Reset", 5);
+	if (danger) draw_tint_begin(196, 36, 36);
 	button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, yes, 1);
+	if (danger) draw_tint_end();
 }
 static void confirm_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
@@ -1114,7 +1130,6 @@ static Ev hold_ev;
 static void wake_global(void);
 extern void on_power(const char *what, int value);   /* main.c: stop mode sleeps */
 
-int stbi_write_png(char const *filename, int w, int h, int comp, const void *data, int stride_in_bytes);
 static void do_redraw(void);
 static void handle_line(char *line) {
 	/* `CS shot PATH` (when CYBERSLATE_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
@@ -1123,7 +1138,7 @@ static void handle_line(char *line) {
 		char *sp = strstr(line, " shot ");
 		if (sp && sp - line < 24) {
 			do_redraw();
-			int ok = stbi_write_png(sp + 6, W, H, 1, fb, stride);
+			int ok = draw_write_png(sp + 6);
 			logm("shot: %s%s", sp + 6, ok ? "" : " (not written)");
 			return;
 		}

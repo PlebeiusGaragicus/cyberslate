@@ -100,6 +100,8 @@ static int lm_base = -1, lm_target = -1;   /* the level to come back to (-1: non
  * it off for the sleep screen, and any write then (such as a player fading back up when the lock covers it) would keep
  * the front light on for the whole sleep. Levels requested while asleep are saved in wake_to and applied at wake. */
 static int asleep, wake_to = -1;
+static int wm_lv = -2, wm_mx = 24;   /* frontlight warmth (-2 unread, -1 unsupported, 0..wm_mx) */
+static int wm_base = -1, wm_ref, wm_wake_to = -1;   /* reference mode (Images): saved warmth, active flag, deferred wake */
 static double coming_at = -1e9;   /* light_sleep_coming: a sleep asked for; power 1 due */
 #define COMING_MS 3000.0          /* (power 1 comes well within this; if it doesn't, the light is ours again) */
 static int deferred(int to, const char *what) {   /* 1: asleep (or a sleep just asked for), TO kept for the wake */
@@ -239,8 +241,9 @@ void light_sleep_coming(void) {
 	logm("light: a sleep asked for: the fade stopped; %d at the wake", fd_to);
 }
 /* (shell.c, app closing while awake) Stop any fade in flight and jump to its target so the background loop cannot
- * outlive our process into a sleep started on Amazon's side. */
+ * outlive our process into a sleep started on Amazon's side; also restore any warmth held at 0 by reference mode. */
 void light_closing(void) {
+	if (wm_ref && wm_base >= 0) warmth_ref(0, "closing");
 	if (asleep || fd_from < 0 || now_ms() - fd_at >= LIGHT_FADE_MS + 1000) return;
 	if (powerd_active()) {
 		char c[32];
@@ -259,6 +262,21 @@ void light_closing(void) {
 void light_woke(void) {   /* (shell.c, power 0) the level asked for while asleep, or where a fade the sleep stopped was going */
 	asleep = 0, coming_at = -1e9;
 	write_file(FADE_TOK, "0\n");
+	if (wm_wake_to >= 0) {
+		int to = wm_wake_to;
+		wm_wake_to = -1;
+		if (powerd_active()) {
+			char c[32];
+			snprintf(c, sizeof(c), "warmth set %d", to);
+			powerd_cmd(c, NULL, 0);
+		} else {
+			char b[16];
+			snprintf(b, sizeof(b), "%d", to);
+			lipc_set_bg("com.lab126.powerd", "currentAmberLevel", b);
+		}
+		wm_lv = to;
+		logm("warmth: the wake: %d", to);
+	}
 	if (wake_to < 0) return;
 	if (powerd_active()) {
 		char c[32];
@@ -291,6 +309,104 @@ void light_set(int n) {
 	if (light_asking) light_set_at = -1;   /* (an answer on its way is older than this) */
 	light_note();
 	logm("light %d", n);
+}
+
+/* ---- frontlight warmth & Color Reference Mode (zero warm light while viewing Images) ------------------------------ */
+static void wm_base_path(char *p, size_t n) { snprintf(p, n, "%s/config/warmth-base", cs_home); }
+static void wm_base_save(int v) {
+	char p[600], b[16];
+	wm_base_path(p, sizeof(p));
+	if (v < 0) { unlink(p); return; }
+	snprintf(b, sizeof(b), "%d\n", v);
+	write_file(p, b);
+}
+static int wm_base_load(void) {
+	char p[600], b[16];
+	wm_base_path(p, sizeof(p));
+	if (read_file(p, b, sizeof(b)) <= 0) return -1;
+	int v = atoi(b);
+	return v >= 0 && v <= 64 ? v : -1;
+}
+static void wm_apply(int n, const char *why) {
+	n = n < 0 ? 0 : n > wm_mx ? wm_mx : n;
+	wm_lv = n;
+	if (asleep || now_ms() - coming_at < COMING_MS) {
+		wm_wake_to = n;
+		logm("warmth: asleep: %s %d waits for the wake", why, n);
+		return;
+	}
+	wm_wake_to = -1;
+	if (powerd_active()) {
+		char cmd[32];
+		snprintf(cmd, sizeof(cmd), "warmth set %d", n);
+		powerd_cmd(cmd, NULL, 0);
+		return;
+	}
+	char v[16];
+	snprintf(v, sizeof(v), "%d", n);
+	lipc_set_bg("com.lab126.powerd", "currentAmberLevel", v);
+}
+int warmth_read(void) {
+	if (wm_lv == -1) return -1;
+	if (powerd_active()) {
+		char b[64] = "";
+		int lv = -1, mx = 0;
+		if (powerd_cmd("warmth get", b, sizeof(b)) == 0 && sscanf(b, "ok %d %d", &lv, &mx) == 2 && lv >= 0 && mx > 0) {
+			wm_lv = lv, wm_mx = mx;
+			return wm_lv;
+		}
+		wm_lv = -1;
+		return -1;
+	}
+	wm_lv = lipc_get_int("com.lab126.powerd", "currentAmberLevel", -1);
+	return wm_lv;
+}
+int warmth_level(void) { return wm_lv; }
+int warmth_max(void) { return wm_mx; }
+int warmth_is_ref(void) { return wm_ref; }
+void warmth_forget(void) { wm_base = -1, wm_ref = 0, wm_base_save(-1); }
+void warmth_set(int n) {
+	if (wm_lv == -2) warmth_read();
+	if (wm_lv < 0) return;
+	warmth_forget();   /* (manual adjustment wins over reference mode) */
+	wm_apply(n, "set");
+	logm("warmth %d", wm_lv);
+}
+void warmth_ref(int on, const char *who) {
+	if (on) {
+		if (wm_ref) return;
+		if (warmth_read() < 0) return;   /* (no warm channel on this device) */
+		wm_ref = 1;
+		if (wm_base < 0) {
+			int saved = wm_base_load();
+			wm_base = saved >= 0 ? saved : wm_lv;
+			if (wm_base > 0) wm_base_save(wm_base);
+		}
+		if (wm_lv > 0) {
+			logm("warmth: %s: reference mode (0; was %d)", who ? who : "ref", wm_base);
+			wm_apply(0, "reference mode");
+		}
+		return;
+	}
+	int was_ref = wm_ref;
+	wm_ref = 0;
+	if (wm_base < 0) wm_base = wm_base_load();
+	if (wm_base < 0) return;
+	int to = wm_base;
+	wm_base = -1;
+	wm_base_save(-1);
+	if (warmth_read() < 0) return;
+	if (to != wm_lv || was_ref) {
+		logm("warmth: %s: back to %d", who ? who : "ref", to);
+		wm_apply(to, "restore");
+	}
+}
+void warmth_restore_stale(void) {   /* (cyberslate.c start: restore warmth if an earlier run exited in reference mode) */
+	if (wm_ref) return;
+	int saved = wm_base_load();
+	if (saved < 0) return;
+	wm_base = saved;
+	warmth_ref(0, "a reference mode left from before");
 }
 void icon_moon(double cx, double cy, double r, int g, int bg) {   /* a crescent */
 	disc(cx, cy, r, g);

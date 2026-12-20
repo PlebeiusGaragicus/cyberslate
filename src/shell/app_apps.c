@@ -371,9 +371,15 @@ static void pg_text(int f, double pt, double u, double v, int col, const char *s
 	for (int j = 0; j < h; j++) memcpy(keep + (size_t)j * w, fb + (size_t)j * stride, w);
 	for (int j = 0; j < h; j++) memset(fb + (size_t)j * stride, inv_gray ? 255 : 0, w);
 	Rect was = current_clip();
+	int tr = 0, tg = 0, tb = 0, had_tint = draw_tint_get(&tr, &tg, &tb);
+	int was_rgb = fb_rgb_on;
+	if (had_tint) draw_tint_end();
+	fb_rgb_on = 0;   /* (scratch render into (0..w,0..h): never touch fb_rgb_tag under the header) */
 	set_clip((Rect){0, 0, W, H});
 	text(f, pt, (pad - OX) / U, (pad - OY) / U, WHITE, s);
 	set_clip(was);
+	fb_rgb_on = was_rgb;
+	if (had_tint) draw_tint_begin(tr, tg, tb);
 	for (int j = 0; j < h; j++)
 		for (int i = 0; i < w; i++) {
 			int b = fb[(size_t)j * stride + i];
@@ -400,9 +406,13 @@ static void pg_text(int f, double pt, double u, double v, int col, const char *s
 			const unsigned char *r0 = m + (size_t)j * w + i, *r1 = r0 + w;
 			int al = (int)lround((r0[0] * (1 - a) + r0[1] * a) * (1 - b) + (r1[0] * (1 - a) + r1[1] * a) * b);
 			if (al <= 0) continue;
-			unsigned char *p = fb + (size_t)yy * stride + xx;
-			int d = inv_gray ? 255 - *p : *p, nv = al >= 255 ? col : d + ((col - d) * al + 127) / 255;
-			*p = (unsigned char)(inv_gray ? 255 - nv : nv);
+			if (fb_rgb_on || draw_tint_active()) {
+				draw_blend_px(xx, yy, col, al);
+			} else {
+				unsigned char *p = fb + (size_t)yy * stride + xx;
+				int d = inv_gray ? 255 - *p : *p, nv = al >= 255 ? col : d + ((col - d) * al + 127) / 255;
+				*p = (unsigned char)(inv_gray ? 255 - nv : nv);
+			}
 		}
 	}
 	free(m);
@@ -1092,9 +1102,82 @@ enum { HOT_APP0 = 100, HOT_WORDMARK = 90 };
 int apps_depth;   /* where Apps is on the stack (its apps' ✕ come back to it: cyberslate.c), 0 when it isn't */
 static int wn_unread = -1;
 
+/* Kaleido 3 app-icon palette (deep, saturated hues that read richly over a color filter array without washing out).
+ * Returns 1 and fills (r, g, b) when fb_color is active; 0 on monochrome panels (strict no-op). */
+static int app_color(const RApp *a, int *r, int *g, int *b) {
+	if (!fb_color || !a || !a->id) return 0;
+	static const struct { const char *id; int r, g, b; } PAL[] = {
+		/* First-party page 1 */
+		{"chat",        34,  72, 168},   /* Assistant — royal indigo */
+		{"calendar",   196,  44,  44},   /* Calendar — classic crimson */
+		{"journal",    176,  98,  22},   /* Journal — warm ochre leather */
+		{"reader",      24, 118,  72},   /* Read Along — bookcloth emerald */
+		{"storytime",   46,  56, 144},   /* Storytime — starry-night indigo */
+		{"podcasts",   128,  38, 168},   /* Podcasts — vivid purple */
+		{"audiobooks", 204,  88,  20},   /* Audiobooks — cassette tangerine */
+		{"papers",     148,  32,  54},   /* Papers — arXiv burgundy */
+		{"debate",      54,  72,  98},   /* Debate — slate bronze */
+		{"academy",    138,  56,  38},   /* Academy — Raphael terracotta */
+		{"logic",       24,  96, 108},   /* Logic — Aegean teal */
+		{"math",        26,  92, 168},   /* Math — blueprint cobalt */
+		{"photos",      18,  72, 136},   /* Images — Hokusai Prussian blue */
+		{"messages",    28, 138,  66},   /* Messages — emerald green */
+		{"experiments", 20, 114, 124},   /* Experiments — lab teal */
+		{"utilities",   64,  76,  92},   /* Settings — metallic slate */
+		/* Experiments folder */
+		{"cashu",      194, 120,  14},   /* Cashu — mint gold */
+		{"talk",        28, 112, 174},   /* Talk — cerulean voice */
+		{"pray",        74,  58, 138},   /* Pray — contemplative indigo */
+		{"music",      196,  38,  86},   /* Music — vinyl rose-red */
+		{"ocr",         34, 102, 116},   /* OCR — scanner teal */
+		/* Page 2 & tools */
+		{"vibecoder",  112,  42, 158},   /* Vibe code — creative violet */
+		{"pinknoise",   28, 110, 132},   /* Pink Noise — ocean teal */
+		{"hotspot",    184,  82,  26},   /* Hotspot Hunt — radar amber */
+		{"blockclock", 208, 106,  18},   /* Bitcoin — classic orange */
+		/* Settings folder glyphs (subtle thematic accents inside black dotted ring) */
+		{"wifi",        26,  96, 172},
+		{"bluetooth",   32,  76, 176},
+		{"battery",     28, 132,  66},
+		{"ssh",         26, 114,  84},
+		{"localsend",   20, 118, 124},
+		{"nightshift",  68,  54, 148},
+		{"display",    184, 104,  22},
+		{"screensaver", 78,  68, 132},
+		{"sync",        26, 104, 152},
+		{"kindle",     168,  68,  34},
+		{"startup",     44,  96, 144},
+		{"button",      72,  82,  98},
+		{"keyboard",    58,  76, 112},
+		{"unlock",     162,  48,  56},
+		{"providers",  112,  52, 148},
+		{"studio",     112,  52, 148},
+		{"webconfig",   34, 106, 118},
+		{"vibecode",   148,  54,  84},
+		{"piggyback",   34, 124,  82},
+		{"wordmark",    92,  58, 134},
+		{"hidden",      84,  84,  94},
+		{"about",       52,  82, 118},
+	};
+	for (size_t i = 0; i < sizeof(PAL) / sizeof(PAL[0]); i++)
+		if (!strcmp(PAL[i].id, a->id)) { *r = PAL[i].r, *g = PAL[i].g, *b = PAL[i].b; return 1; }
+	/* deterministic jewel tone for user vibe-coded apps or any unlisted app */
+	static const int VIBE[][3] = {
+		{32, 92, 158}, {158, 48, 72}, {26, 122, 86}, {168, 92, 24},
+		{104, 52, 148}, {24, 112, 126}, {142, 62, 42}, {58, 76, 124},
+	};
+	unsigned h = 2166136261u;
+	for (const char *p = a->id; *p; p++) h = (h ^ (unsigned char)*p) * 16777619u;
+	const int *c = VIBE[h % (sizeof(VIBE) / sizeof(VIBE[0]))];
+	*r = c[0], *g = c[1], *b = c[2];
+	return 1;
+}
 static void tile(int i, double cx, double cy, double s) {
+	int r, g, b, col = app_color(&APPS_[i], &r, &g, &b);
+	if (col) draw_tint_begin(r, g, b);
 	icon_tile(cx, cy, s);
 	rapp_icon(&APPS_[i], cx, cy, s * 0.78, WHITE);
+	if (col) draw_tint_end();
 }
 /* Draw an app tile of size S at (CX, CY) — used on Apps' grid, folders, and each app's settings page so styling stays
  * consistent: Settings items are white in a dotted ring, vibe-coded apps are outlined white with a black glyph (or
@@ -1111,13 +1194,20 @@ static void app_tile(int i, double cx, double cy, double s) {
 		if (a->icon || a->icon_svg || a->icon_ops) rapp_icon(a, cx, cy, s * 0.78, LIGHT);   /* (its glyph, once it has one) */
 		round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 4 * k, GRAY);
 		making_ring(cx, cy, 24 * k, a->making);
-	} else if (util) dotted_frame(cx, cy, s, 0), rapp_icon(a, cx, cy, s * 0.78, BLACK);   /* (Settings item: black
-		glyph on white inside a dotted ring) */
-	else if (a->vibe) {   /* a vibe-coded app: an outline, the glyph in black (a picture: framed). The Vibe code app,
-				* the first of their page, is core: a black tile as the first page's */
+	} else if (util) {   /* Settings item: black dotted ring with a subtly tinted glyph on color panels */
+		int r, g, b, col = app_color(a, &r, &g, &b);
+		dotted_frame(cx, cy, s, 0);
+		if (col) draw_tint_begin(r, g, b);
+		rapp_icon(a, cx, cy, s * 0.78, BLACK);
+		if (col) draw_tint_end();
+	} else if (a->vibe) {   /* a vibe-coded app: an outline, the glyph in black (or jewel-tinted on color panels).
+				 * The Vibe code app, the first of their page, is core: a solid tile like page 1 */
+		int r, g, b, col = app_color(a, &r, &g, &b);
+		if (col) draw_tint_begin(r, g, b);
 		if (a->icon == icon_socrates || a->icon == icon_academy || a->icon == icon_aristotle) rapp_icon(a, cx, cy, s * 0.78, WHITE);
 		else round_rect(cx - s / 2, cy - s / 2, s, s, s * 0.24, WHITE), rapp_icon(a, cx, cy, s * 0.78, BLACK);
 		round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 4 * k, BLACK);
+		if (col) draw_tint_end();
 	} else tile(i, cx, cy, s);
 	tile_dark_end(cx, cy, s, util && !waits);
 }
@@ -1126,8 +1216,10 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
 	snprintf(u, sizeof(u), wn_unread > 99 ? "99+" : "%d", wn_unread);
 	double w = fmax(40, text_w(SEMI, 9, u) + 22), bx = cx + TILE / 2 - w / 2 + 6, by = cy - TILE / 2 - 14;
 	round_rect(bx - 4, by - 4, w + 8, 40, 20, WHITE);
+	draw_tint_begin(204, 36, 36);
 	round_rect(bx, by, w, 32, 16, BLACK);
 	text_box(SEMI, 9, bx, by, w, 32, CENTRE, WHITE, u);
+	draw_tint_end();
 }
 /* Paged Apps grid: PAGE_ROWS rows of four per page, turned by left/right swipe on release (no slide animation on
  * e-ink), with page indicator dots at the foot (no < > buttons).

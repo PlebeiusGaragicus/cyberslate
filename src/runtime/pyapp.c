@@ -2261,7 +2261,10 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		if (!strcmp(op, "clear")) clear_screen((int)N(1));
 		else if (!strcmp(op, "clip") && nclips < 8) clips[nclips++] = current_clip(), set_clip(drect(N(1), N(2), N(3), N(4)));
 		break;
-	case 'u': if (!strcmp(op, "unclip") && nclips > 0) set_clip(clips[--nclips]); break;
+	case 'u':
+		if (!strcmp(op, "unclip") && nclips > 0) set_clip(clips[--nclips]);
+		else if (!strcmp(op, "untint")) draw_tint_end();
+		break;
 	case 'd':
 		if (!strcmp(op, "disc")) disc(N(1), N(2), N(3), (int)N(4));
 		else if (!strcmp(op, "dashed_line")) dashed_line(N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7));
@@ -2397,6 +2400,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		else if (!strcmp(op, "text_box")) text_box((int)N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7), (int)N(8), S(9, s1) ? s1 : "");
 		else if (!strcmp(op, "text_wrap"))
 			text_wrap((int)N(1), N(2), N(3), N(4), N(5), (int)N(6), N(7), (int)N(8), (int)N(9), S(10, s1) ? s1 : "");
+		else if (!strcmp(op, "tint")) draw_tint_begin((int)N(1), (int)N(2), (int)N(3));
 		break;
 	}
 }
@@ -2752,6 +2756,7 @@ void pa_event(PyApp *a, const Ev *e) {	if (a->state != PA_RUNNING) {
 /* the trampolines: one set a Python app (PYAPP_SCREEN) */
 static void pa_enter(PyApp *a) {
 	a->visible = 1, a->hidden_at = 0;
+	if (a->color_ref) warmth_ref(1, a->name);
 	/* If pushed over another screen rather than Apps (e.g. Screensaver opening Photos), mark `over` so closing pops
 	 * back to the caller instead of returning to Apps. */
 	Screen *under = screen_under(a->screen);
@@ -2787,6 +2792,7 @@ static void pa_leave(PyApp *a) {
 	a->screen->fingers = a->fingers = 0;
 	a->capturing = 0;
 	pa_media_leave(a);
+	if (a->color_ref) warmth_ref(0, a->name);
 	free(a->backdrop), a->backdrop = NULL;
 	a->visible = 0, a->hidden_at = now_ms(), a->back_at = 0;
 	if (a->state != PA_RUNNING) a->state = PA_OFF;
@@ -2856,7 +2862,7 @@ static void manifest_load(PyApp *a) {
 	snprintf(p, sizeof(p), "%s/%s/%s/app.json", pa_root(), PA_ROOT(a->vibe), a->id);
 	a->name[0] = a->what[0] = a->settings[0] = a->after[0] = a->icon[0] = a->icon_svg[0] = 0;
 	free(a->icon_ops), a->icon_ops = NULL;
-	a->net = a->notile = a->online = a->sleep_face = a->sleep_sync = a->nsw = a->last = a->util = 0;
+	a->net = a->notile = a->online = a->sleep_face = a->sleep_sync = a->color_ref = a->nsw = a->last = a->util = 0;
 	int n = read_file(p, b, sizeof(b)), nt = n > 0 ? json_parse(b, (size_t)n, t, 4096) : -1;
 	if (n > 0 && (nt < 1 || t[0].type != J_OBJ)) logm("pyapp %s: its app.json isn't a JSON object: its folder's name stands for it", a->id);
 	else if (n > 0) {
@@ -2875,6 +2881,7 @@ static void manifest_load(PyApp *a) {
 		else if (k >= 0 && t[k].type == J_ARR) a->icon_ops = strndup(b + t[k].start, (size_t)(t[k].end - t[k].start));
 		a->net = mf_flag(b, t, "net", 0), a->notile = !mf_flag(b, t, "tile", 1), a->online = mf_flag(b, t, "online", 0);
 		a->sleep_face = mf_flag(b, t, "sleep", 0), a->sleep_sync = mf_flag(b, t, "sleep_sync", 0);
+		a->color_ref = mf_flag(b, t, "color_ref", !strcmp(a->id, "photos") ? 1 : 0);
 		a->last = !a->vibe && mf_flag(b, t, "last", 0), a->util = !a->vibe && mf_flag(b, t, "util", 0);
 		if (a->util) {   /* "util": 2 places the tile in the Experiments folder */
 			int k = json_get(b, t, 0, "util");

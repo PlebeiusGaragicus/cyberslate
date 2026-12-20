@@ -291,9 +291,13 @@ double text(int f, double pt, double x, double y, int gcol, const char *s) {
 					}
 					if (text_bold && al) al = al * boost >> 8 > 255 ? 255 : al * boost >> 8;
 					if (!al || xx < c.x || xx >= c.x + c.w) continue;
-					int d = inv_gray ? 255 - row[xx] : row[xx];
-					int v = al >= 255 ? gcol : d + ((gcol - d) * al + 127) / 255;
-					row[xx] = (unsigned char)(inv_gray ? 255 - v : v);
+					if (fb_rgb_on || draw_tint_active()) {
+						draw_blend_px(xx, yy, gcol, al);
+					} else {
+						int d = inv_gray ? 255 - row[xx] : row[xx];
+						int v = al >= 255 ? gcol : d + ((gcol - d) * al + 127) / 255;
+						row[xx] = (unsigned char)(inv_gray ? 255 - v : v);
+					}
 				}
 			}
 		}
