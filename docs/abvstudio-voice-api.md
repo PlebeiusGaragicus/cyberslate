@@ -289,3 +289,11 @@ so one TLS handshake serves a whole session.
    of the pieces out, so Save this book is one long download rather than ~9,000 requests. Only worth it if the Studio's
    side wants fewer requests: the Kindle's side works as it is.
 
+
+## The Academy's compiler on the Studio
+
+The Studio compiles lessons with a copy of `pyapps/academy/{bookmaker.py,lessonmaker.py,maker.md}` in
+`~/Downloads/ABVStudio/server/src/abvstudio/academy/`. After changing one here: copy it there, run
+`cd server && uv run pytest tests/test_academy.py tests/test_academy_lessons.py`, copy the academy files alone into
+`~/.abvstudio/app/server/src/abvstudio/academy/` on the Studio (`ssh bot@bot.local`) and
+`launchctl kickstart -k gui/$(id -u)/net.abvstudio.app` when no Academy job runs. Ask before committing there.

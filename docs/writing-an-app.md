@@ -95,3 +95,19 @@ Shared: screens, hots, the pager and `Scroller`, the keyboard and editor, `apps_
 picker, the players' transport and sleep screen (`player_ui.h`), Settings rows (`settings.h`).
 Not yet factored into shared helpers (currently duplicated across apps): the confirm card, back handling, empty
 states, the chat view, the row list and title + notes form, and JSONL stores.
+
+## On e-ink
+
+- A framebuffer grab shows what was drawn, not what the panel shows: ghosting and refreshes that didn't land are
+  invisible in it. A change to waveforms or flashes is checked by eye on the device.
+- A dense area (a graph, pictures) that ghosts on opening is drawn a beat later, alone, without a flash
+  (`graph_later` in `src/apps/settings/app_battery.c`). Never wait on `fbink_wait_for_complete` in the tap path.
+- A press highlight stays off pictures: an inverted image ghosts onto the next screen (`art_row_hot` in
+  `src/apps/audio/app_podcasts.c`).
+- Gestures act on release; nothing animates while the finger moves. No live meters or running clocks unless asked;
+  the microphone's dot shows wherever it is on.
+- A card that asks a choice blurs what's behind (`.blur = 1`); a live panel redrawn at every tap (sliders, pickers)
+  doesn't. A delete's card sits in the half of the screen the tap wasn't in.
+- Open at once on what was kept; fetch in the background and apply it in one redraw once the screen has been
+  untouched for about 2 s (`app.idle_for()`). Never move the layout within 1.5 s of a touch.
+- A speed-up must not keep a radio, a link or the CPU awake longer.
