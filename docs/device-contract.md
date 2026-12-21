@@ -56,9 +56,9 @@ a job holds it, the face says so ("Agent working, then sleeps").
 
 A sleeping slate is off. The headset, the front buttons, a finger, the pen and the cover do nothing to it. On its
 schedule (every 6 hours) it fetches public data that needs no key for its sleep face (the bitcoin price, the
-mempool) and sleeps again; anything that needs a key, the Studio above all, waits for the unlock. Going to sleep
-forgets every key and secret in memory, so that the lock at the wake is what gives them back. Until storage is
-encrypted at rest, today's lock stands in.
+mempool) and sleeps again. Plugged in while asleep, it runs the core sync (Apps, below) and sleeps again. Everything
+else waits for the unlock. Going to sleep forgets every key and secret in memory, so that the lock at the wake is
+what gives them back. Until storage is encrypted at rest, today's lock stands in.
 
 ### The faces
 
@@ -77,7 +77,7 @@ Asked at the wake from sleep. Never between awake and standby.
 - It always fades; it never snaps.
 - Awake: the owner's level. Standby: it fades to 0 after 2 minutes. Back to awake: it fades to what it was.
 - **Night Shift** (21:00 to 06:00, changed in Settings): awake, the level is never under 1; it sets its own warmth;
-  in standby, moving the slate brings the light to 1.
+  in standby, moving the slate brings the light to 1. It switches dark mode only if its own switch for that is on.
 - Warmth is the owner's, or Night Shift's in its hours. An app showing pictures in colour may ask for none while it
   is in front (Images).
 - No app sets the level. A player has no dimming of its own: standby is how long audio is listened to.
@@ -114,6 +114,9 @@ and a player it is a large label.
 | Recording in Journal | continuous recording on or off | |
 | No microphone connected | a short message saying so | |
 
+Two holds are the system's, the same over every app, and need no mark: the left button held opens the control
+center, the right button held starts a voice memo.
+
 ### The headset's button
 
 While a headset is connected, whatever is on screen: a press plays or pauses; a hold opens a recording at once.
@@ -131,12 +134,15 @@ While a headset is connected, whatever is on screen: a press plays or pauses; a 
 ## The pen
 
 The pen draws, and selects the controls of a drawing surface. It is not a finger anywhere else. Touched to the
-standby face or to a screen that isn't for drawing, it opens a quick note: a fresh page.
+standby face or to a screen that isn't for drawing, it opens a quick note: a fresh page. Its eraser end and its side
+button are each app's to use.
 
 ## Quick entry
 
 A recording begun from the headset and the pen's quick note are laid over the app in front, which is paused; ending
-one returns to where it was begun. A recording pauses audio that was playing and the audio goes on after it. The
+one returns to where it was begun, the standby face included. A recording pauses audio that was playing and the audio
+goes on after it. Sent to the agent by the right button, a recording becomes a chat and the answer is spoken in the
+headset as soon as it is ready. The
 quick note ends by "‹ Save" or delete (pen or finger) or by a finger's swipe Home or to the control center; a finger
 does nothing else on it.
 
@@ -153,7 +159,7 @@ does nothing else on it.
 - Awake and standby: Wi-Fi and Bluetooth on. Sleep: off.
 - **Boondocking**: Wi-Fi stays off and nothing turns it on.
 - Plugged in, and not Boondocking: Wi-Fi comes on to join and sync.
-- 15 minutes without finding a network: Wi-Fi off.
+- 15 minutes without finding a network: Wi-Fi off, until the slate is plugged in, comes back to awake, or is asked.
 - A saved network can be marked as a phone's hotspot: the slate then keeps the link busy, so that the phone doesn't
   stop serving it while the slate sits in standby.
 
@@ -171,10 +177,10 @@ Only Messages lights the LED, for now.
 
 - Every app is Python on the SDK; C is the system. The SDK is the line between them.
 - An app that isn't in front does nothing. What goes on without it is the system's: a job, a sync.
-- **Sync.** An app syncs when it is opened. The system keeps four things current without being asked: Messages,
-  recordings waiting to be transcribed and summarized (sent at the next Wi-Fi), the to-do list and calendar, the
-  bitcoin price. The control center's Sync pulls everything for every app, and only when the owner taps it (before a
-  trip). Nothing of the Studio's is synced while locked.
+- **Sync.** An app syncs when it is opened. The **core sync** is the system's, and the owner never thinks of it:
+  the sleep face's data, Messages, the to-do list and calendar, recordings waiting to be transcribed and summarized
+  (sent at the next Wi-Fi). The control center's Sync pulls everything for every app, and only when the owner taps it
+  (before a trip). A job or a sync holds standby for as long as it runs: there is no limit.
 - **No place is restored.** An app opens at its start: its list has the latest thing first (Books, Storytime), or a
   Continue button plays the last thing in one tap (the Academy, Podcasts).
 - **An app may ask for**: a job; the front buttons, while it shows them; no warmth; the network; the microphone,
@@ -187,14 +193,9 @@ Only Messages lights the LED, for now.
 
 | What | Assumed here until said |
 |---|---|
-| After the right button sends a recording, is the answer spoken at once in the headset? | yes |
-| When Wi-Fi tries again after giving up | plugged in, back to awake, or asked |
-| A pen quick note begun in standby, saved: back to the standby face? | yes |
-| Plugging in while asleep | nothing but the sleep face's own fetch |
-| Night Shift today switches dark mode: does that stay beside its light and warmth? | |
-| The power menu: today's Shortcuts (Light, Radios, Screenshot, Ticket, Sleep, Power) with more in it, or a small menu of its own? | |
-| The front buttons' holds today (left: Shortcuts; right: a voice memo): kept? | |
-| The pen's eraser end and side button: the system's, or each app's? | each app's |
-| A limit on how long a job or a sync may hold standby | none |
+| What the power button's hold opens: the control center, which already has Sleep and Power in it and is what the left button's hold opens, or a small menu of its own | |
+| The core sync while asleep needs keys that a sleep is meant to forget. Today's lock forgets nothing, so it works; once storage is encrypted, either a credential that can fetch and send but not read what is stored, or the core sync waits for the unlock | decided with the encryption |
+| Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
+| The system's two holds in standby, where a finger does nothing | the right one records; the left one does nothing |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
 | Lifting the slate to wake it | off; more ideas later |
