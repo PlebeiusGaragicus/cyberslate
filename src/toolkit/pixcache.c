@@ -114,10 +114,6 @@ int pixcache_get_stat(const char *path, const struct stat *src_st, int w, int h,
 	g->w = (int)wh[0], g->h = (int)wh[1], g->px = px, g->rgb = rgb;
 	return 1;
 }
-int pixcache_get(const char *path, int w, int h, int turn, Gray *g) {
-	struct stat st;
-	return !stat(path, &st) && pixcache_get_stat(path, &st, w, h, turn, g);
-}
 
 typedef struct { time_t t; off_t size; char name[40]; } Ent;
 static int ent_cmp(const void *a, const void *b) {
@@ -179,8 +175,4 @@ void pixcache_put_stat(const char *path, const struct stat *src_st, int w, int h
 		 (!has_rgb || write(fd, g->rgb, px * 3u) == (ssize_t)(px * 3u));
 	if (close(fd) || !ok || rename(tmp, fn)) { unlink(tmp); return; }
 	written += (long long)(sizeof(hd) + hd[1] + sizeof(wh) + px * (has_rgb ? 4u : 1u));
-}
-void pixcache_put(const char *path, int w, int h, int turn, const Gray *g) {
-	struct stat st;
-	if (!stat(path, &st)) pixcache_put_stat(path, &st, w, h, turn, g);
 }

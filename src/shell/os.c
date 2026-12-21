@@ -1,9 +1,8 @@
 /*
  * os.c — Typed OS service boundary implementation (src/shell/os.h).
  *
- * Wraps display orientation, power/light policy, wake leases, MediaSession, netd_cli/wifi/radio,
- * btd_cli, and navigation so application code under src/apps/ never formats raw daemon commands
- * or reads hardware sysfs files directly.
+ * Wraps display orientation, the mic light, MediaSession, netd_cli/wifi/radio, btd_cli and navigation so
+ * application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,23 +26,13 @@ int os_display_set_orient(int orient) {
 	return ui_set_rotate(orient);
 }
 
-/* ---- Frontlight & Warmth ---------------------------------------------------------------------------------------- */
-int os_light_level(void) { return light_level(); }
-int os_light_max(void) { return light_max(); }
-void os_light_read(void) { light_read(); }
-void os_light_set(int level) { light_set(level); }
-void os_light_mode(int mode, const char *who) { light_mode(mode, who); }
-int os_warmth_level(void) { return warmth_level(); }
-int os_warmth_max(void) { return warmth_max(); }
-void os_warmth_set(int level) { warmth_set(level); }
-void os_warmth_ref(int on, const char *who) { warmth_ref(on, who); }
-
-int os_mic_hot(void) {
+/* ---- Mic light: on while anything records ----------------------------------------------------------------------- */
+static int mic_hot(void) {
 	return pyapp_capture_active() || pyapp_mic_recording() || pyapp_record_early_on() ||
 	       dictate_state() == 1 || call_mic_hot();
 }
 
-void os_mic_sync(void) { light_mic_pulse(os_mic_hot()); }
+void os_mic_sync(void) { light_mic_pulse(mic_hot()); }
 
 /* ---- Accelerometer (KX122 / Linux input sysfs) ------------------------------------------------------------------ */
 int os_accel_read(double *gx, double *gy, double *gz) {
@@ -96,20 +85,8 @@ int os_accel_read(double *gx, double *gy, double *gz) {
 #endif
 }
 
-/* ---- Wake Leases & Power ---------------------------------------------------------------------------------------- */
-void os_wake_acquire(const char *name, const char *why, double ttl_ms) { awake_lease_acquire(name, why, ttl_ms); }
-void os_wake_release(const char *name) { awake_lease_release(name); }
-int os_wake_held(const char *name) { return awake_lease_held(name); }
-void os_sleep_now(const char *who, const char *why) { awake_sleep(who, why); }
-
 /* ---- Media Session ---------------------------------------------------------------------------------------------- */
-void os_media_claim(const char *who, unsigned keep_mask) { media_claim(who, keep_mask); }
-void os_media_quiet(const char *who) { media_quiet(who); }
-void os_media_back(const char *who) { media_back(who); }
-void os_media_stop_all(const char *why) { media_stop_all(why); }
 int os_media_is_playing(void) { return media_is_playing(); }
-int os_media_play(void) { return media_route_button(OS_MEDIA_PLAY); }
-int os_media_pause(void) { return media_route_button(OS_MEDIA_PAUSE); }
 int os_media_route_button(int avrcp_code) { return media_route_button(avrcp_code); }
 
 /* ---- Wi-Fi Network & Radio Policy ------------------------------------------------------------------------------- */
@@ -122,11 +99,9 @@ int os_net_online(void) { return wifi_online(); }
 int os_net_ip(char *out, size_t n) { return wifi_ip(out, n); }
 void os_net_auto_on(void) { wifi_auto_on(); }
 void os_net_need(const char *who, double ms, int user) { wifi_need_for(who, ms, user); }
-int os_net_held(void) { return wifi_held(); }
 const char *os_net_mode_held(void) { return wifi_mode_held(); }
 
 int os_net_on(void) { return netd_active() ? netd_cmd("on", NULL, 0) : -1; }
-int os_net_off(void) { return netd_active() ? netd_cmd("off", NULL, 0) : -1; }
 int os_net_ensure(void) { return netd_active() ? netd_cmd("ensure", NULL, 0) : -1; }
 int os_net_scan(void) { return netd_active() ? netd_cmd("scan", NULL, 0) : -1; }
 
@@ -225,11 +200,7 @@ int os_bt_pin(int slot, const char *addr_or_none) {
 
 int os_bt_dump(char *out, size_t n) { return btd_active() ? btd_dump(out, n) : -1; }
 
-/* ---- Navigation & App Settings ---------------------------------------------------------------------------------- */
+/* ---- Navigation ------------------------------------------------------------------------------------------------- */
 void os_open(const char *target) {
 	if (target && *target) cyberslate_open(target);
-}
-
-int os_app_settings_open(const char *app_id) {
-	return app_id && *app_id ? apps_info(app_id) : 0;
 }

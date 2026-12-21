@@ -1,9 +1,8 @@
 /*
  * os.h — Narrow OS service boundary exposed to C applications (src/apps/).
  *
- * Applications talk to hardware, orientation, power/light policy, wake leases, media ownership,
- * Wi-Fi, Bluetooth, and cross-app navigation strictly through these typed OS services — never raw
- * daemon command strings or /sys/.
+ * Applications talk to hardware, orientation, the mic light, media buttons, Wi-Fi, Bluetooth and cross-app
+ * navigation strictly through these typed OS services — never raw daemon command strings or /sys/.
  */
 #ifndef CYBERSLATE_OS_H
 #define CYBERSLATE_OS_H
@@ -18,17 +17,7 @@ enum {
 int os_display_orient(void);
 int os_display_set_orient(int orient);
 
-/* ---- Frontlight & Warmth (src/boot/light.c) ---- */
-int os_light_level(void);
-int os_light_max(void);
-void os_light_read(void);
-void os_light_set(int level);
-void os_light_mode(int mode, const char *who);
-int os_warmth_level(void);
-int os_warmth_max(void);
-void os_warmth_set(int level);
-void os_warmth_ref(int on, const char *who);
-int os_mic_hot(void);
+/* ---- Mic light (src/boot/light.c) ---- */
 void os_mic_sync(void);
 
 /* ---- Accelerometer (KX122 / Linux input sysfs, screen frame) ---- */
@@ -38,12 +27,6 @@ void os_mic_sync(void);
  *   gz: perpendicular  (-1.0 g when lying flat face-up)
  * Returns 0 on success, -1 when no accelerometer is available. */
 int os_accel_read(double *gx, double *gy, double *gz);
-
-/* ---- Wake Leases & Power (src/boot/awake.c) ---- */
-void os_wake_acquire(const char *name, const char *why, double ttl_ms);
-void os_wake_release(const char *name);
-int os_wake_held(const char *name);
-void os_sleep_now(const char *who, const char *why);
 
 /* ---- Media Session (src/shell/media_session.c) ---- */
 enum {
@@ -56,13 +39,7 @@ enum {
 	OS_MEDIA_SEEK_FWD  = 6,   /* >> time skip forward (never changes tracks) */
 	OS_MEDIA_SEEK_BACK = 7,   /* << time skip back (never changes tracks) */
 };
-void os_media_claim(const char *who, unsigned keep_mask);
-void os_media_quiet(const char *who);
-void os_media_back(const char *who);
-void os_media_stop_all(const char *why);
 int os_media_is_playing(void);
-int os_media_play(void);
-int os_media_pause(void);
 int os_media_route_button(int avrcp_code);
 
 /* ---- Wi-Fi Network & Radio Policy (src/boot/{netd_cli,wifi,wifi_need,radio}.c) ---- */
@@ -72,10 +49,8 @@ int os_net_online(void);
 int os_net_ip(char *out, size_t n);
 void os_net_auto_on(void);
 void os_net_need(const char *who, double ms, int user);
-int os_net_held(void);
 const char *os_net_mode_held(void);
 int os_net_on(void);
-int os_net_off(void);
 int os_net_ensure(void);
 int os_net_scan(void);
 int os_net_join(int netid);
@@ -103,8 +78,7 @@ int os_bt_swap(void);
 int os_bt_pin(int slot, const char *addr_or_none);
 int os_bt_dump(char *out, size_t n);
 
-/* ---- Navigation & App Settings (src/shell/cyberslate.c, app_info.c) ---- */
+/* ---- Navigation (src/shell/cyberslate.c) ---- */
 void os_open(const char *target);
-int os_app_settings_open(const char *app_id);
 
 #endif

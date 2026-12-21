@@ -73,7 +73,6 @@ void kb_offset(double dx, double dy);
  * pad (7 8 9 on top; − / , . space, ABC for letters, whose 123 returns to the pad). STRIP 0 hides the suggestion
  * strip so the keyboard occupies only KB_Y..DH and the band above belongs to the screen. */
 void kb_layout(int numpad, int strip);
-int kb_strip_on(void);               /* the strip is there (the keyboard's top: KB_TOP, else KB_Y) */
 void kb_reset(int cap);              /* the first page (letters, or the pad); shift on for the first letter if cap (no drawing) */
 void kb_draw(void);                  /* the whole keyboard (no refresh) */
 /* a touch event: 1 if it was the keyboard's; OUT = the first keystroke it made (KB_NONE if none),

@@ -20,7 +20,6 @@ void sync_icon(double cx, double cy, int step, int result);   /* step >= 0: spin
 void calsync_setup(void), calsync_tick(void), calsync_repaint(void);
 
 /* Journal (pyapps/journal) bridges */
-void journal_quick_note(void);
 void journal_voice_press(void);
 int journal_image_path(char *p, size_t n);
 void journal_quick_note_image(const char *path);
@@ -197,8 +196,6 @@ void awake_sleeping(void);   /* (prog_sleeping, `power 1`) */
 void awake_woke(void);       /* (prog_woke, `power 0`) */
 void awake_lease_acquire(const char *name, const char *why, double ttl_ms); /* explicit scoped wake lease */
 void awake_lease_release(const char *name);
-int awake_lease_held(const char *name);
-int awake_lease_count(void);
 const char *awake_ssh_pidfile(void);   /* sshd's pid file (/var/run/kssh.pid; CYBERSLATE_SSH_PID in tests) */
 /* the sleep screens' cards in the power menu (powermenu.c): in that box, NCOLS across; a card's hot chooses it (1) */
 void screensaver_cards_open(double x, double y, double w, double h, int ncols);
@@ -219,16 +216,12 @@ int screensaver_updates_event(const Ev *e);  /* a tap on it: 1 (handled, redrawn
 extern Screen sync_screen;
 extern Screen display_screen;   /* (app_display.c) Settings › Display */
 void icon_display(double cx, double cy, double s, int g);
-void icon_tent(double cx, double cy, double s, int g);   /* Boondocking's (app_bluetooth.c) */
 void icon_sync(double cx, double cy, double s, int g);
 void icon_screensaver(double cx, double cy, double s, int g);
 /* startup.c: Start up (Apps › Settings): Kindle, Apps (over Amazon's UI), or CyberSlate only (boot straight into
  * CyberSlate with Amazon's UI and Java held back, boot-once failsafe, and on-demand Settings › Kindle) */
 extern Screen startup_screen;
 extern int startup_stay;        /* always 1: CyberSlate stays alive through sleep */
-int startup_on(void);
-int startup_only_on(void);      /* config/startup.conf says start=only (boot straight into CyberSlate) */
-int startup_only_active(void);  /* this boot is running in CyberSlate-only mode */
 void startup_leave(void);
 void startup_entered(void);
 void startup_open_kobo(void);   /* Settings › Kobo: exit to stock Kobo Nickel UI */
@@ -298,7 +291,6 @@ int rb_dark_set(int on);
 int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
-int powerd_subscribe_fd(void);
 int powerd_subscribe_shell_fd(void);
 
 /* netd_cli.c: standalone cyberslate-netd UNIX socket client (opt-in when socket exists) */
@@ -334,7 +326,6 @@ int lock_wanted(void);          /* a mode other than none */
 extern int lock_pin;            /* PIN among Unlock's modes (the CyberSlate's prog_init; Bitchit: 0) */
 void lock_arm(void);            /* power 1: on top, for the wake */
 void lock_woke(void);           /* power 0 (or started locked): the 10 s start */
-int lock_open(const char *why); /* the lock, if it's up, opened without a slide (cover.c: the cover opened); 1 if it was */
 int lock_showing(void);         /* the lock is on the stack: nothing may open over it (the headphones' Play) */
 void icon_unlock(double cx, double cy, double s, int g);
 /* app_nightshift.c: Settings › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
@@ -448,8 +439,6 @@ extern int (*screensaver_faces)(const char **ids, const char **names, int max); 
 extern int (*sleep_ssh_may_start)(void);   /* the program's: SSH may come back at a wake (NULL: always; CyberSlate:
 					    * not while the user holds Wi-Fi off, wifi_need.c) */
 extern void (*screensaver_chosen)(const char *id);   /* app_screensaver.c: the program's, as a sleep screen is chosen */
-int sleep_wifi_up(int *was, char *seen, size_t n);   /* a sleep wake's Wi-Fi: on, connected (1), or not within 45 s */
-void sleep_wifi_done(int was);                       /* off again if it was off */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);   /* save frame → run_path("last-sleep.png") */
 void sleepscreen_unsave(void);
 int sleep_mode_wakes(const char *mode);   /* 1: MODE has scheduled RTC wakes enabled (and Wi-Fi not held off by mode) */
@@ -538,13 +527,11 @@ int wifi_held(void);                      /* the user turned it off: nothing aut
 int srow_sync_if_stale(void);             /* (statusrow.c) a sync of everything if the last is 6+ h old (not while held) */
 const char *cyberslate_front_now(void);      /* (shell.c) the app in front: "apps" while Apps is on top */
 void wifi_off_later(void);           /* off, 2 s after we close, if we turned it on (not if SSH or another of ours is up) */
-void wifi_draw(double x, double y, double w, double h);   /* the header's Wi-Fi icon, anywhere */
 int wifi_state(void);                /* 0 off, 1 on (no address, or not checked yet), 2 connected, 3 no internet */
 int wifi_look(void);                 /* everything its drawing depends on (state, the connecting frame, bars): changed = draw */
 void wifi_note_online(void);         /* an app just reached the internet itself (counts as the icon's check) */
 void wifi_tap(void);                 /* the icon's tap: on if off, "no internet": check again (status.c's card) */
 void wifi_arcs(double x, double y, double w, double h);   /* the arcs, for status.c's slot (what's shown: wifi_look) */
-int wifi_bars(void);                 /* 1–3, connected */
 extern void (*wifi_repaint)(void);   /* set (status.c): the icon changed, repaint the slot it's in */
 
 /* status.c: the header's top right on every screen: the Wi-Fi arcs above the battery; a tap
@@ -625,7 +612,6 @@ void audio_back(const char *who);            /* (cyberslate.c) resume player sto
 /* radio.c: Boondocking (Wi-Fi off no matter what) and No emissions (no radio at all), the CyberSlate's */
 enum { RADIO_NORMAL, RADIO_BOONDOCKING, RADIO_NO_EMISSIONS };
 int radio_mode(void);                         /* config/radio.conf's, read again when it changes */
-const char *radio_mode_word(int m);           /* "Boondocking", "No emissions"; NULL: neither */
 long radio_mode_since(void);                  /* when the mode came on (an epoch; 0 none) */
 void radio_mode_set(int m, const char *who);  /* the user's tap: M on (its radios off), or RADIO_NORMAL */
 void radio_init(void);                        /* (prog_init) the hook every radio-on asks */

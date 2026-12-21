@@ -136,12 +136,7 @@ const char *const prog_usage =
 	"journal, todo:item:N, wordmark";
 
 int sleep_form;   /* (cyberslate.h: a C screen drawn as the sleep screen, not opened: shell.c's sleepscreen_render) */
-/* ---- Journal entry points: quick note (with or without a screenshot) and headset voice memo ------------------- */
-void journal_quick_note(void) {   /* (cyberslate.h) the control center's Dream catcher: a new entry over whatever is in front */
-	if (top() == &status_screen) pop();
-	logm("journal: a quick note");
-	pyapp_push_at(pyapp_screen("journal"), "quick");
-}
+/* ---- Journal entry points: the headset's voice memo, a quick note with a screenshot ------------------------------ */
 void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: open Journal voice notebook, or toggle capture if already there */
 	if (lock_showing()) { logm("journal: the headset's button, but the Kindle is locked"); return; }
 	const char *mic = pyapp_mic_owner();

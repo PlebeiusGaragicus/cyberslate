@@ -17,11 +17,6 @@
 #include "os.h"
 #include "cyberslate.h"
 
-void icon_tent(double cx, double cy, double s, int g) {
-	double w = s * 0.62, h = s * 0.48, t = s * 0.07, x0 = cx - w / 2, yb = cy + h / 2, yt = cy - h / 2;
-	line(x0, yb, cx, yt, t, g), line(cx, yt, x0 + w, yb, t, g), line(x0 - t, yb, x0 + w + t, yb, t, g);
-	line(cx, yt + h * 0.35, cx - w * 0.14, yb, t * 0.8, g), line(cx, yt + h * 0.35, cx + w * 0.14, yb, t * 0.8, g);
-}
 static int bt_idle_on(void) {
 	char p[600];
 	cfg_path(p, sizeof(p), "radio.conf");

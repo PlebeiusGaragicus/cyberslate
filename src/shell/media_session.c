@@ -104,14 +104,6 @@ void media_claim(const char *who, unsigned keep_mask) {
 		if (!(keep_mask & g_engines[i].mask) && g_engines[i].release) g_engines[i].release();
 }
 
-void media_stop_all(const char *why) {
-	g_quiet_was = 0;
-	g_owner = 0;
-	logm("media: stopping all players (%s)", why ? why : "stop");
-	for (int i = 0; i < g_nengines; i++)
-		if (g_engines[i].release) g_engines[i].release();
-}
-
 void media_sleep_prep(void) {
 	ab_sleep_prep();
 	reader_sleep_prep();
@@ -177,8 +169,6 @@ int media_any_paused(void) {
 		if (g_engines[i].paused && g_engines[i].paused()) return 1;
 	return 0;
 }
-
-unsigned media_owner(void) { return g_owner; }
 
 /* ---- Now Playing & Resume Last Played --------------------------------------------------------------------------- */
 int media_last_state(char *t, size_t tn, char *s, size_t sn) {

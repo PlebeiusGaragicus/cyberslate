@@ -1421,13 +1421,6 @@ static void check_hold(void) {
 	if (t && t->moves) deliver(&hold_ev);
 }
 
-/* During long work in a screen (e-ink lab runs), keep up with the input:
- * returns after handling what's queued (taps reach the screen as usual). */
-void dispatch_pending(void) {
-	if (in_fd >= 0) read_input();
-	jobs_reap();
-}
-
 /* ---- global housekeeping ----------------------------------------------------------------------- */
 static void wake_global(void) {
 	tap_reset();

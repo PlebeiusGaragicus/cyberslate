@@ -112,7 +112,6 @@ static int subscribe_cmd(const char *cmd) {
 	return fd;
 }
 
-int powerd_subscribe_fd(void) { return subscribe_cmd("subscribe"); }
 int powerd_subscribe_shell_fd(void) {
 	int fd = subscribe_cmd("subscribe shell");
 	return fd >= 0 ? fd : subscribe_cmd("subscribe");

@@ -45,7 +45,6 @@ static double ending_at;   /* (now_ms() when `end` was sent; 0: not ending) */
 
 int call_busy(void) { return on; }
 int call_mic_hot(void) { return on && !ending_at && ((duplex && !muted) || dict_cb != NULL); }
-const char *call_owner(void) { return on ? owner : ""; }
 
 int call_model_ok(const char *m) { return llm_model_id_ok(m); }
 void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed) {

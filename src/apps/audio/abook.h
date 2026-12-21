@@ -83,7 +83,6 @@ int ab_media_button(int b);           /* route centralized AVRCP button 0..4 whe
 int ab_tick_ms(void);                 /* a player screen's tick_ms now: 0 (1 s), 250 while something steps faster */
 void ab_draw_now(const char *title);   /* after the header TITLE: the book in the player, centred in the header (clear of TITLE) */
 void ab_cover_refresh(void);          /* drop cached player/pill/doze covers (e.g. after show artwork arrives) */
-double ab_saved_now(void);            /* Smart Speed's ms left out of the book in the player since it opened */
 
 /* Audiobooks › +: where books come from besides Wi-Fi, by hooks the system sets (NULL: not offered). The Kindle's own
  * network (ownnet.c): state -1 failed (why), 0 off, 1 starting, 2 up */

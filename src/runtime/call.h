@@ -61,7 +61,6 @@ int call_model_ok(const char *m);                      /* a model id the call ta
 void call_tool_result(const char *id, const char *text);
 int call_busy(void);                                   /* a call is on, whoever's */
 int call_mic_hot(void);                                /* a call is actively listening on the mic (unmuted) */
-const char *call_owner(void);                          /* … whose ("" when none) */
 /* Borrow the active call's already-open SCO mic for keyboard dictation (dictate.c) without closing SCO or ending the
  * call. LINE carries the same payloads as cyberslate-mic ("rec", "wave …", "done S", "err TEXT"). */
 typedef void (*CallDictLine)(const char *line);

@@ -283,10 +283,6 @@ int bookctx_load_many(const char *const *dirs, int n, const char *home, int voic
 	out->system = s.s;
 	return s.s ? 0 : -1;
 }
-int bookctx_load(const char *dir, const char *home, int voice, long context, BookCtx *out) {
-	const char *d[1] = {dir};
-	return bookctx_load_many(d, 1, home, voice, 0, context, out);
-}
 char *bookctx_tools(void) {
 	const char *j = book_tools_json();
 	static jtok t[512];

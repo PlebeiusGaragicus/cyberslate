@@ -16,7 +16,6 @@ void fmt_clock(double ms, char *o, size_t n);   /* 1:02:03, 2:03 */
 void player_tri(double x, double cy, double h, int right, int g);   /* ▶ ◀ from X */
 void player_skip_icon(double cx, double cy, double r, int fwd, const char *secs);   /* a circular arrow with SECS in it */
 void player_icon_headphones(double cx, double cy, double s, int g);
-void player_light_icon(double cx, double cy, int lv);   /* a sun, grey and struck through when the light is off */
 
 /* the big row: ⏮ 30 ⏯ 30 ⏭ centred on CY. PLAYING 1: ⏯ shows pause. NEXT_G: ⏭'s grey (LIGHT: nothing after) */
 typedef struct { int prev, back, play, fwd, next, back_s, fwd_s; } PlayerHots;   /* back_s/fwd_s: the skips' seconds (0: 30) */

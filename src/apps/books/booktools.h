@@ -28,8 +28,6 @@ char *book_inventory(const Book *b);
 const char *book_tools_json(void);
 /* run tool NAME (ls, read, grep, search) with ARGS (a JSON object); returns the result text (malloc'd) */
 char *book_tool(Book *b, const char *name, const char *args);
-/* a call, short, for beside its tool's icon (icon_tool): "ch/09", "“Gage” in ch/09", "chapters" */
-void book_tool_chip(const char *name, const char *args, char *out, int n);
 /* the book's text in tokens, about (bytes / 3.6) */
 long llm_book_tokens(const Book *b);
 #endif

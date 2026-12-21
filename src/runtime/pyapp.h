@@ -38,7 +38,6 @@ int pyapp_rescan(void);
 Screen *pyapp_screen(const char *id);
 int pyapp_scans(void);
 const char *pyapp_name(const char *id);
-const char *pyapp_id(int i);
 int pyapp_has(const Screen *s);
 int pyapp_depth(const Screen *s);
 int pyapp_goto(const char *name);

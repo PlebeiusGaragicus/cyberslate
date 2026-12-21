@@ -615,7 +615,6 @@ void podcasts_bg_tick(void) {
 	else if (net_since) net_kick();
 	if (pod_bg && (dl_busy || rf_busy)) keep_awake();
 }
-int podcasts_bg_busy(void) { return pod_bg && (dl_busy || dl_retry_at || net_since); }
 int podcasts_net_busy(void) { return (pod_open || pod_bg) && (dl_busy || rf_busy || art_busy); }   /* (fetching now) */
 /* called by the shared sync: check due feeds and download their new episodes, whether open or closed (when closed,
  * enters background mode for feeds and downloads until done). Returns 0 when offline. */
@@ -1905,10 +1904,6 @@ double podcasts_ep_heard(const PodEp *e) { return ep_heard(e); }
 int podcasts_ep_is_dl(const PodShow *s, const PodEp *e) { return is_dl(s, e); }
 int podcasts_ep_wants_dl(const PodShow *s, const PodEp *e) { return wants_dl(s, e); }
 const char *podcasts_ep_failed(const char *eid) { return failed(eid); }
-void podcasts_ep_play(PodShow *s, PodEp *e) {
-	if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
-	play_ep(s, e);
-}
 void podcasts_ep_cue(PodShow *s, PodEp *e) {
 	if (ab_host != &HOST) { ab_save_place(1); ab_use(&HOST); }
 	cue_ep(s, e);

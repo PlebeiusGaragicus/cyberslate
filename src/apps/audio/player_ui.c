@@ -39,10 +39,6 @@ void player_icon_headphones(double cx, double cy, double s, int g) {
 	round_rect(cx - s * 0.5, cy - s * 0.04, s * 0.24, s * 0.44, s * 0.08, g);
 	round_rect(cx + s * 0.26, cy - s * 0.04, s * 0.24, s * 0.44, s * 0.08, g);
 }
-void player_light_icon(double cx, double cy, int lv) {
-	icon_sun(cx, cy, 44, lv > 0 ? BLACK : GRAY);
-	if (lv <= 0) line(cx - 22, cy + 22, cx + 22, cy - 22, 4, GRAY);   /* (off: struck through) */
-}
 void player_transport(double cy, int playing, int next_g, const PlayerHots *h) {
 	double step = (DW - 2 * MARGIN) / 5;
 	for (int k = 0; k < 5; k++) {

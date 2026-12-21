@@ -21,12 +21,6 @@ int pyapp_count(void) {
 	return n;
 }
 int pyapp_scans(void) { return pa_npa(), pa_scans; }   /* (cyberslate.h) how often the folders were read: Apps' table is as old */
-const char *pyapp_id(int i) {   /* (cyberslate.h) the installed apps' ids, I from 0; NULL past the last */
-	int k = 0;
-	for (int j = 0; j < pa_npa(); j++)
-		if (!PA[j]->gone && k++ == i) return PA[j]->id;
-	return NULL;
-}
 
 PyApp *pa_by_screen(const Screen *s) {
 	for (int i = 0; s && i < pa_npa(); i++)

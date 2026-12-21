@@ -30,7 +30,6 @@ static void apps_info_open_ex(int i, int in_app) {
 	}
 	info_app = i, info_in_app = in_app, push(&app_info_screen);
 }
-void apps_info_open(int i) { apps_info_open_ex(i, 0); }
 int apps_info(const char *id) {   /* app ID's page (the deep link apps:info:ID, for screenshots); 0 = no such app */
 	for (int i = 0; i < apps_count(); i++)
 		if (!strcmp(apps_row(i)->id, id)) { apps_info_open_ex(i, 0); return 1; }

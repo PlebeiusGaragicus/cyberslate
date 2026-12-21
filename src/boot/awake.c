@@ -138,28 +138,6 @@ void awake_lease_release(const char *name) {
 	}
 }
 
-int awake_lease_held(const char *name) {
-	if (!name || !*name) return 0;
-	double now = now_ms();
-	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
-		if (!wake_leases[i].active || strcmp(wake_leases[i].name, name) != 0) continue;
-		if (wake_leases[i].expires_ms > 0 && now >= wake_leases[i].expires_ms) continue;
-		return 1;
-	}
-	return 0;
-}
-
-int awake_lease_count(void) {
-	double now = now_ms();
-	int n = 0;
-	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
-		if (!wake_leases[i].active) continue;
-		if (wake_leases[i].expires_ms > 0 && now >= wake_leases[i].expires_ms) continue;
-		n++;
-	}
-	return n;
-}
-
 static int lease_tick_why(double now, char *out, size_t n) {
 	int found = 0;
 	for (int i = 0; i < WAKE_LEASES_MAX; i++) {

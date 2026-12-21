@@ -234,29 +234,3 @@ int sleep_grab(const char *path) {
 	return r;
 #endif
 }
-
-#define WAKE_WIFI_S 45
-int sleep_wifi_up(int *was, char *seen, size_t sn) {
-	if (!netd_active()) return 0;
-	*was = -1;
-	netd_status(was, NULL, 0, NULL, NULL, 0, NULL, 0);
-	if (*was == 0 && wifi_mode_held()) { logm("sleep: no Wi-Fi for the sync: %s holds it off", wifi_mode_held()); return 0; }
-	if (*was == 0) netd_cmd("on", NULL, 0);
-	char cm[32] = "";
-	if (sn) seen[0] = 0;
-	for (int i = 0; i < WAKE_WIFI_S * 2; i++) {
-		char was_cm[32];
-		snprintf(was_cm, sizeof(was_cm), "%s", cm);
-		netd_status(NULL, cm, sizeof(cm), NULL, NULL, 0, NULL, 0);
-		if (strcmp(cm, was_cm) && strlen(seen) + strlen(cm) + 12 < sn)
-			snprintf(seen + strlen(seen), sn - strlen(seen), "%s%s@%d", *seen ? " " : "", cm, i / 2);
-		if (!strcmp(cm, "CONNECTED")) return 1;
-		if (i == 0 || i == 20) netd_cmd("ensure", NULL, 0);
-		usleep(500000);
-	}
-	return 0;
-}
-
-void sleep_wifi_done(int was) {
-	if (was == 0 && netd_active()) netd_cmd("off", NULL, 0);
-}

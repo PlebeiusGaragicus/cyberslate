@@ -39,12 +39,8 @@ int ed_osk(void);                  /* and the on-screen keyboard is up (not whil
 const char *ed_text(int *n);
 void ed_clear(void);
 void ed_set_text(const char *s, int n);   /* replace buffer (e.g. LocalSend paste), cursor at end */
-int ed_dirty(void);                /* edited since ed_open / ed_saved */
-void ed_saved(void);
-double ed_last_edit(void);
 int ed_lines(void);                /* wrapped lines */
 double ed_line_h(void);
-int ed_readonly(void);
 void ed_type(const char *s);       /* previews: type S as keystrokes */
 /* Dictation (the CyberSlate's dictate.c): the keyboard's microphone key calls ed_mic_tap (NULL: nothing); the words,
  * when they come, go in with ed_dictated (at the cursor or over the selection, a space before them where the text

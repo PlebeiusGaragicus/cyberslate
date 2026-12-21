@@ -24,14 +24,12 @@ void media_register(const MediaEngine *eng);
 void media_claim(const char *who, unsigned keep_mask);
 void media_quiet(const char *who);
 void media_back(const char *who);
-void media_stop_all(const char *why);
 void media_sleep_prep(void);
 
 /* Queries (used by awake.c, app_button.c, status.c, cyberslate.c) */
 const char *media_sounding(void);       /* NULL if nothing playing/recording/in-call; else human label */
 int media_is_playing(void);             /* 1 if any media player (not mic/call) is playing */
 int media_any_paused(void);             /* 1 if any registered player is loaded & paused */
-unsigned media_owner(void);             /* last claimed AUDIO_* mask (0 if none) */
 
 /* Centralized AVRCP & page-button media dispatch (0=Play, 1=Pause, 2=Stop, 3=Next, 4=Prev) */
 void media_avrcp(int btn);

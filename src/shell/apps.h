@@ -89,7 +89,6 @@ extern void (*podcasts_wifi_user)(void);
 int podcasts_net_busy(void);
 int podcasts_sync(void);
 void podcasts_bg_tick(void);
-int podcasts_bg_busy(void);
 void podcasts_quit(void);
 const char *podcasts_open_at(const char *id, double ms);
 const char *podcasts_resume(const char *id, int play);

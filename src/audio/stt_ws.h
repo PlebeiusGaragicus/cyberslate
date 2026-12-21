@@ -48,7 +48,6 @@ void stt_ws_close(SttWs *w);
  * holds the status of a server that answered and refused (not a streaming one, a bad key), 0 when none answered. */
 int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent,
 		   const volatile sig_atomic_t *abort_flag);
-int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent);
 
 /* Send a complete WebSocket frame (STT_WS_TEXT or STT_WS_BINARY). Returns 0 on success, -1 on error/abort, and when
  * the socket takes no more and the link has stalled (stt_ws_stalled). */

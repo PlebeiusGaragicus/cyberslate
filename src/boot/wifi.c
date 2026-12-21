@@ -96,10 +96,8 @@ static void draw_icon(double x, double y, double w, double h) {
 	shown_look = wifi_look();
 	draw_icon_at(x, y, w, h);
 }
-void wifi_draw(double x, double y, double w, double h) { draw_icon_at(x, y, w, h); }
 void (*wifi_repaint)(void);
 void wifi_arcs(double x, double y, double w, double h) { shown_look = wifi_look(); draw_icon_at(x, y, w, h); }
-int wifi_bars(void) { return bars; }
 int wifi_state(void) { return state == W_ON ? 2 : state == W_OFF ? 0 : state == W_NOINET ? 3 : 1; }
 int wifi_connecting(void) { return connecting(); }
 static int now_state(void) {

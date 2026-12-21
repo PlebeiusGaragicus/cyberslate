@@ -184,9 +184,6 @@ int transcript_start(const char *dir) {
 	if (transcript_changed) transcript_changed(dir);
 	return 0;
 }
-void transcript_stop(void) {   /* (the program is closing: an upload picks up where it was next time) */
-	if (run_pid > 0) kill_tree(run_pid, 15);
-}
 /* "1:02:03" or "2:03" at the start of S (after a "["), in seconds; -1: not a time */
 double transcript_time_of(const char *s) {
 	int a = 0, b = 0, c = 0, n = 0;

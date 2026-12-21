@@ -315,10 +315,6 @@ static void unlock(void) {
 	pop();
 	redraw(RD_FAST);   /* show the app underneath at once with GL16 (a flash here makes ghosting worse) */
 }
-int lock_open(const char *why) {   /* (cyberslate.h: pattern/PIN locks are never bypassed without the secret) */
-	(void)why;
-	return 0;
-}
 static void plate_refresh(void) {   /* the grid cleared and the line over it: GL16 (the dots' DU leftovers go) */
 	nseq = 0;
 	if (mode == L_PIN) {

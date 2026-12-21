@@ -47,7 +47,7 @@
 static EdOpts eo;
 static char *buf;
 static int hide_asked;   /* (KB_HIDE came: the keyboard goes once the batch is applied) */
-static int len, cur, dirty, readonly;
+static int len, cur, readonly;
 static double last_edit;
 
 /* ---- layout: wrapped lines as byte ranges ------------------------------------------------------- */
@@ -592,7 +592,6 @@ static int undo_correction(int keep_sep) {
 }
 
 static void edited(void) {
-	dirty = 1;
 	kb_set_back_hides(len == 0);
 	last_edit = now_ms();
 	int old_top = vtop;
@@ -938,7 +937,7 @@ static int ed_is_open;
 /* Only one editor is active at a time, but another screen with an editor can open on top of it (e.g. a modal input
  * over a chat screen). Save the covered editor's text and state on ed_open and restore them on ed_close. */
 #define ED_DEPTH 4
-typedef struct { EdOpts eo; char *text; int len, cur, dirty, readonly, vtop, kb_on; double last_edit; } Kept;
+typedef struct { EdOpts eo; char *text; int len, cur, readonly, vtop, kb_on; double last_edit; } Kept;
 static Kept kept[ED_DEPTH];
 static int nkept;
 static void keep_covered(const EdOpts *o) {   /* (ed_open) another screen's editor is open: kept */
@@ -946,7 +945,7 @@ static void keep_covered(const EdOpts *o) {   /* (ed_open) another screen's edit
 	Kept *k = &kept[nkept];
 	if (!(k->text = malloc((size_t)len + 1))) return;
 	memcpy(k->text, buf, (size_t)len + 1);
-	k->eo = eo, k->len = len, k->cur = cur, k->dirty = dirty, k->readonly = readonly, k->vtop = vtop, k->kb_on = kb_on;
+	k->eo = eo, k->len = len, k->cur = cur, k->readonly = readonly, k->vtop = vtop, k->kb_on = kb_on;
 	k->last_edit = last_edit;
 	nkept++;
 }
@@ -955,7 +954,7 @@ static void back_to_covered(void) {   /* (ed_close) the one kept last, as it was
 	eo = k->eo, LH = line_h(SANS, eo.pt);
 	memcpy(buf, k->text, (size_t)k->len + 1);
 	free(k->text), k->text = NULL;
-	len = k->len, cur = k->cur, dirty = k->dirty, readonly = k->readonly, vtop = k->vtop, kb_on = k->kb_on;
+	len = k->len, cur = k->cur, readonly = k->readonly, vtop = k->vtop, kb_on = k->kb_on;
 	last_edit = k->last_edit;
 	ntaps = 0, ac.on = 0, sw.on = 0, sel_s = sel_e = -1, tapword = 0, drag_handle = dragged = 0, auto_space = -1;
 	layout();
@@ -1068,7 +1067,7 @@ void ed_open(const EdOpts *o, const char *text, int n, int ro) {
 		len = cur = k;
 	}
 	if (buf) buf[len] = 0;
-	dirty = 0, readonly = ro, vtop = 0, kb_on = 0;
+	readonly = ro, vtop = 0, kb_on = 0;
 	ntaps = 0, ac.on = 0, sw.on = 0, sel_s = sel_e = -1, tapword = 0, drag_handle = dragged = 0, auto_space = -1;
 	layout();
 	ed_is_open = 1, type_screen = eo.screen, hw_keyboard_changed = hw_changed;
@@ -1094,20 +1093,16 @@ void ed_set_text(const char *s, int n) {
 	if (n > ED_CAP - 1) n = ED_CAP - 1;
 	if (n > 0) memcpy(buf, s, (size_t)n);
 	buf[n] = 0;
-	len = cur = n, dirty = 1;
+	len = cur = n;
 	ntaps = 0, ac.on = 0, sw.on = 0, sel_s = sel_e = -1, tapword = 0, auto_space = -1, vtop = 0;
 	layout();
 	keep_cursor_visible();
 	if (osk()) kb_autocap(!eo.plain && !n), suggest();
 }
-int ed_dirty(void) { return dirty; }
-void ed_saved(void) { dirty = 0; }
-double ed_last_edit(void) { return last_edit; }
 int ed_lines(void) { return nlines; }
 double ed_line_h(void) { return LH; }
 int ed_kb_on(void) { return kb_on; }
 int ed_osk(void) { return osk(); }
-int ed_readonly(void) { return readonly; }
 void ed_set_kb(int on) { set_kb(on); }
 void ed_draw_text(void) {
 	layout_sync();
@@ -1150,7 +1145,7 @@ void ed_type(const char *s) {   /* previews: type this, as keystrokes */
 		char c[2] = {*s, 0};
 		insert(*s == '\n' ? "\n" : c);
 	}
-	dirty = 0, ntaps = -1;
+	ntaps = -1;
 	layout();
 	suggest();
 }

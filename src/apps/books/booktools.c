@@ -469,31 +469,6 @@ char *book_tool(Book *b, const char *name, const char *args) {
 	return r;
 }
 
-void book_tool_chip(const char *name, const char *args, char *out, int n) {
-	Args a;
-	char v[120] = "", path[120] = "", in[24] = "";
-	args_parse(&a, args);
-	arg_str(&a, "path", path, sizeof(path));
-	const char *p = strstr(path, "ch/");
-	if (p) snprintf(in, sizeof(in), "%.5s", p);
-	if (!strcmp(name, "read")) {
-		if (!p) snprintf(out, n, "contents");
-		else snprintf(out, n, "%s%s", in, arg_int(&a, "offset", 1) > 1 ? " (more)" : "");
-	} else if (!strcmp(name, "grep") || !strcmp(name, "search")) {
-		arg_str(&a, !strcmp(name, "grep") ? "pattern" : "query", v, sizeof(v));
-		int cut = strlen(v) > 32;
-		if (cut) {   /* at a word, whole UTF-8 characters */
-			int k = 32;
-			while (k > 12 && v[k] != ' ') k--;
-			if (v[k] != ' ') for (k = 32; k > 0 && ((unsigned char)v[k] & 0xC0) == 0x80; k--) {}
-			v[k] = 0;
-		}
-		snprintf(out, n, "“%s%s”%s%s", v, cut ? "…" : "", p ? " in " : "", in);
-	} else if (!strcmp(name, "ls")) snprintf(out, n, "chapters");
-	else snprintf(out, n, "%s", name);
-	free(a.own);
-}
-
 const char *book_tools_json(void) {
 	return "["
 	       "{\"type\":\"function\",\"function\":{\"name\":\"ls\",\"description\":\"List the book's chapters. Returns paths, "

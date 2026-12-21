@@ -31,7 +31,6 @@ enum { SU_KOBO = 0, SU_ONLY = 1 };
 int startup_stay = 1;   /* CyberSlate stays alive across sleep/wake */
 
 static const char *arming_path(void) { return env_or("CYBERSLATE_BOOT_ARMING", "/opt/cyberslate/boot-arming"); }
-static const char *armed_path(void) { return env_or("CYBERSLATE_STARTUP_ARMED", run_path("startup-armed")); }
 static const char *chosen_path(void) { return env_or("CYBERSLATE_KOBO_CHOSEN", env_or("CYBERSLATE_KINDLE_CHOSEN", run_path("kindle-chosen"))); }
 static const char *heartbeat_path(void) { return env_or("CYBERSLATE_HEARTBEAT", run_path("heartbeat")); }
 
@@ -60,11 +59,6 @@ static int startup_mode(void) {
 	if (!cfg_get(p, "start", v, sizeof(v))) return SU_ONLY;
 	if (!strcmp(v, "kobo") || !strcmp(v, "kindle")) return SU_KOBO;
 	return SU_ONLY;
-}
-int startup_on(void) { return 1; }
-int startup_only_on(void) { return startup_mode() == SU_ONLY; }
-int startup_only_active(void) {
-	return access(armed_path(), F_OK) == 0 && access(chosen_path(), F_OK) != 0;
 }
 
 /* ---- boot-once failsafe & runtime heartbeat ---------------------------------------------------------------------- */

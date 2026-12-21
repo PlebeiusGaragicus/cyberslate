@@ -36,7 +36,6 @@ int radio_mode(void) {
 	mode = !v[0] ? RADIO_NORMAL : !strcmp(v, ID[1]) ? RADIO_BOONDOCKING : RADIO_NO_EMISSIONS;
 	return mode;
 }
-const char *radio_mode_word(int m) { return m > 0 && m < 3 ? WORD[m] : NULL; }
 static const char *hold(int which) {
 	int m = radio_mode();
 	if (!m || (which == RADIO_BT && m != RADIO_NO_EMISSIONS)) return NULL;

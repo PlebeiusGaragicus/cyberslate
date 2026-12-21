@@ -56,7 +56,6 @@
 #define DEFAULT_DEV        "/dev/stpbt"
 #define DEFAULT_RADIO_CONF "/mnt/onboard/cyberslate/config/radio.conf"
 #define DEFAULT_LOG        "/mnt/onboard/cyberslate/logs/btd.txt"
-#define COMPAT_HFP_STATE   "/tmp/cyberslate/hfp.state"
 
 /* ---- Shared daemon state (exported via btd_int.h) --------------------------------------------------------------- */
 const char *cfg_pcm_sock   = DEFAULT_PCM_SOCK;
@@ -288,26 +287,6 @@ static int any_ctl_subscribed(void) {
 	return 0;
 }
 
-/* ---- Compatibility /tmp/cyberslate/hfp.state writer (for legacy callers) ---------------------------------------- */
-static void write_compat_hfp_state(void) {
-	if (cfg_unix_hci) return;   /* skip /tmp writes in Mac host tests */
-	const Slot *s = g_slots[0].active && (g_slots[0].a2dp_sig_open || g_slots[0].hfp_connected)
-			? &g_slots[0]
-			: (g_slots[1].active && (g_slots[1].a2dp_sig_open || g_slots[1].hfp_connected) ? &g_slots[1] : NULL);
-	char tmp[128];
-	snprintf(tmp, sizeof(tmp), "%s.tmp", COMPAT_HFP_STATE);
-	FILE *f = fopen(tmp, "w");
-	if (!f) return;
-	if (s) {
-		fprintf(f, "volume=%d\nbattery=%d\nbattery_charging=%d\ncalls=%d\nkind=%d\nanc=-1\n",
-			btd_slot_reported_vol(s), s->batt, s->batt_chg, s->hfp_connected ? 1 : 0, 6);
-	} else {
-		fprintf(f, "volume=-1\nbattery=-1\nbattery_charging=0\ncalls=0\nkind=0\nanc=-1\n");
-	}
-	fclose(f);
-	rename(tmp, COMPAT_HFP_STATE);
-}
-
 /* ---- Persistent paired devices & pinned slots (/var/local/cyberslate/bt-devices.conf) --------------------------- */
 PairedDev *btd_find_paired(const bd_addr_t addr) {
 	for (int i = 0; i < g_npaired; i++) {
@@ -498,7 +477,6 @@ static int overall_btstate(void) {
 
 void btd_emit_state_event(void) {
 	btd_broadcast("event state %s nconn=%d", overall_state_str(), connected_count());
-	write_compat_hfp_state();
 }
 
 void btd_emit_slot_event(const Slot *s) {
@@ -507,7 +485,6 @@ void btd_emit_slot_event(const Slot *s) {
 	btd_broadcast("event slot %d %s conn=%d a2dp=%d hfp=%d vol=%d batt=%d chg=%d %s",
 		      s->slot_id, a, btd_slot_connected(s), s->a2dp_stream_open, s->hfp_connected,
 		      btd_slot_reported_vol(s), s->batt, s->batt_chg, s->name[0] ? s->name : "-");
-	write_compat_hfp_state();
 }
 
 static void slot_disconnect_links(Slot *s) {

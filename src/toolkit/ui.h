@@ -132,21 +132,17 @@ int glyph_exists(int f, unsigned cp);                                  /* the fo
 /* ---- images ------------------------------------------------------------------ */
 typedef struct { int w, h; unsigned char *px; unsigned char *rgb; } Gray; /* 8-bit grey w*h; optional RGB w*h*3 on color panels */
 Gray image_load(const char *path, int maxw, int maxh);                 /* device px box, fitted; px NULL = failed */
-Gray image_load_mono(const char *path, int maxw, int maxh);            /* fitted 8-bit greyscale only (never RGB) */
 Gray image_load_fd(int fd, int maxw, int maxh);                        /* from an already-opened regular file fd */
 Gray image_load_shrunk(const char *path, int maxw, int maxh);          /* the same, but never enlarged */
 int image_save_jpg(const Gray *g, const char *path, int quality);     /* JPEG (color if g->rgb, else grey) */
 int image_is_color(const char *path);                                  /* 1 if >= 3 channels with non-grey RGB pixels */
 int image_size(const char *path, int *w, int *h);                      /* header only */
 int image_size_fd(int fd, int *w, int *h);                             /* header only, from an open regular fd */
-Gray image_from_memory(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh);
 Gray image_from_memory_color(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh, int want_color);
 int image_write_jpg(const Gray *g, FILE *f, int quality);             /* JPEG into an open file; 0 = written */
 void image_draw(const Gray *g, int devx, int devy);                    /* ordered-dithered to 16 levels */
 void gray_free(Gray *g);
 int svg_icon(const char *path, double cx, double cy, double s, int g);  /* (svg.c) an SVG file as a glyph S across at (CX, CY), its ink G; 0: not drawn */
-int image_orientation(const char *path);                               /* EXIF 1–8 (1 = as stored) */
-Gray image_load_photo(const char *path, int maxw, int maxh, long max_px); /* upright, fitted; NULL px = failed */
 Gray gray_fit(const Gray *g, int maxw, int maxh);                      /* shrink to fit */
 Gray gray_turn(Gray g, int degrees);                                   /* turned 90, 180 or 270 clockwise; g is consumed */
 
@@ -447,7 +443,6 @@ int ui_set_rotate(int rot); /* rotate /dev/fb0 (0..3), reinit geometry, and redr
 void tap_reset(void);       /* ignore input made before now */
 void set_moves(int on);
 void set_fingers(int on);   /* (the top screen's fingers: the panel read beside X while on; push and pop set it too) */
-void dispatch_pending(void);  /* handle queued input during long work */
 void ui_draw_now(void);       /* draw the stack into the fb, no refresh (screenshots) */
 double ui_last_input(void);
 void ui_run_jobs(double ms);  /* wait for background jobs (screenshots) */

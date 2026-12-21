@@ -187,11 +187,6 @@ int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char
 	return 0;
 }
 
-int stt_ws_open(SttWs *w, const char *ws_url, const char *api_key, const char *user_agent)
-{
-	return stt_ws_open_ex(w, ws_url, api_key, user_agent, NULL);
-}
-
 static int ws_outq(const SttWs *w)   /* bytes sent and not acknowledged, or not sent yet (-1: the kernel can't say) */
 {
 #ifdef TIOCOUTQ

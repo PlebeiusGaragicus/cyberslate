@@ -48,7 +48,6 @@ static int nkeys, page, shift;   /* page: 0 letters, 1 123, 2 #+=, 3 the ten-key
 static int numpad, strip = 1;    /* (kb_layout: the pad first, its 123 back to it; the suggestion strip shown) */
 #define PAD_PAGE 3
 void kb_layout(int pad, int st) { numpad = !!pad, strip = !!st; }
-int kb_strip_on(void) { return strip; }
 #define GLIDE 25.0   /* design units between two touch reports: a second finger */
 static int down = -1, repeating, built_for = -1, built_dh = -1, from_back;
 static double last_x, last_y;

@@ -703,7 +703,6 @@ const AbBook *ab_now(void) { return ab_pb_open ? &ab_pb : NULL; }
 int ab_state(void) { return ab_pb_open ? ab_playing : 0; }
 void ab_toggle_play(void) { ab_toggle(); }
 void ab_toggle_play_tap(void) { ab_toggle_tap(); }
-double ab_saved_now(void) { return ab_saved_book; }
 int ab_dozing(void) { return ab_sess.dozing; }
 /* rossini's `powerkey` line: a tap powerd ignored because we hold it (not ours now: a press a moment after we gave it
  * back, which powerd had) */

@@ -175,7 +175,6 @@ static Gray load(const char *path, int maxw, int maxh, int shrink_only, int want
 	return g;
 }
 Gray image_load(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 0, 1); }
-Gray image_load_mono(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 0, 0); }
 Gray image_load_fd(int fd, int maxw, int maxh) {
 	Gray g = {0, 0, NULL, NULL};
 	int dupfd = dup(fd);
@@ -188,46 +187,7 @@ Gray image_load_fd(int fd, int maxw, int maxh) {
 }
 Gray image_load_shrunk(const char *path, int maxw, int maxh) { return load(path, maxw, maxh, 1, 1); }
 
-/* ---- photos: EXIF orientation, a pixel budget, refitting ---------------------------------- */
-static unsigned rd16(const unsigned char *p, int le) { return le ? p[0] | p[1] << 8 : p[0] << 8 | p[1]; }
-static unsigned rd32(const unsigned char *p, int le) {
-	return le ? rd16(p, 1) | rd16(p + 2, 1) << 16 : rd16(p, 0) << 16 | rd16(p + 2, 0);
-}
-/* a JPEG's EXIF Orientation (1–8; 1 = upright or unknown) */
-int image_orientation(const char *path) {
-	static unsigned char b[128 * 1024];
-	FILE *f = fopen(path, "rb");
-	if (!f) return 1;
-	size_t n = fread(b, 1, sizeof(b), f);
-	fclose(f);
-	if (n < 4 || b[0] != 0xFF || b[1] != 0xD8) return 1;
-	size_t pos = 2;
-	while (pos + 4 <= n && b[pos] == 0xFF) {
-		int m = b[pos + 1];
-		if (m == 0xFF) { pos++; continue; }   /* fill byte */
-		if (m == 0xDA || m == 0xD9) break;     /* image data: no EXIF before it */
-		size_t len = rd16(b + pos + 2, 0), end = pos + 2 + len;
-		if (len < 2) break;
-		if (m == 0xE1 && len >= 16 && pos + 10 <= n && !memcmp(b + pos + 4, "Exif\0\0", 6)) {
-			size_t t = pos + 10;   /* the TIFF header */
-			if (end > n) end = n;
-			if (t + 8 > end) return 1;
-			int le = b[t] == 'I';
-			size_t ifd = t + rd32(b + t + 4, le);
-			if (ifd + 2 > end) return 1;
-			unsigned cnt = rd16(b + ifd, le);
-			for (unsigned i = 0; i < cnt && ifd + 2 + 12 * (i + 1) <= end; i++) {
-				const unsigned char *e = b + ifd + 2 + 12 * i;
-				if (rd16(e, le) != 0x0112) continue;
-				unsigned v = rd16(e + 8, le);
-				return v >= 1 && v <= 8 ? (int)v : 1;
-			}
-			return 1;
-		}
-		pos = end;
-	}
-	return 1;
-}
+/* ---- refitting, turning ------------------------------------------------------------------- */
 
 /* the same picture, refitted (a box filter: only for shrinking) */
 Gray gray_fit(const Gray *g, int maxw, int maxh) {
@@ -273,17 +233,6 @@ Gray gray_turn(Gray g, int degrees) {   /* G turned 90, 180 or 270 degrees clock
 	return orient(g, degrees == 90 ? 6 : degrees == 180 ? 3 : degrees == 270 ? 8 : 1);
 }
 
-/* a photo upright and fitted to maxw x maxh (enlarged if smaller); refuses
- * pictures over max_px pixels (stb_image needs ~2.5 bytes a pixel for a JPEG) */
-Gray image_load_photo(const char *path, int maxw, int maxh, long max_px) {
-	Gray g = {0, 0, NULL, NULL};
-	int w, h, n;
-	if (!stbi_info(path, &w, &h, &n) || (long long)w * h > max_px) return g;
-	int o = image_orientation(path);
-	g = o >= 5 ? load(path, maxh, maxw, 0, 1) : load(path, maxw, maxh, 0, 1);
-	return orient(g, o);
-}
-
 Gray image_from_memory_color(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh, int want_color) {
 	Gray g = {0, 0, NULL, NULL};
 	int w, h, c;
@@ -318,9 +267,6 @@ Gray image_from_memory_color(const unsigned char *b, size_t n, int maxw, int max
 	g = fit_decoded(src, w, h, maxw, maxh, 1);
 	stbi_image_free(src);
 	return g;
-}
-Gray image_from_memory(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh) {
-	return image_from_memory_color(b, n, maxw, maxh, max_px, sw, sh, 0);
 }
 static void file_put(void *ctx, void *data, int size) { fwrite(data, 1, (size_t)size, ctx); }
 int image_write_jpg(const Gray *g, FILE *f, int quality) {   /* JPEG into an open file: 0 = written */
