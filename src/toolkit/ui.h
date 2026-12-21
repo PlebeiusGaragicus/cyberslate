@@ -136,7 +136,7 @@ Gray image_load_mono(const char *path, int maxw, int maxh);            /* fitted
 Gray image_load_fd(int fd, int maxw, int maxh);                        /* from an already-opened regular file fd */
 Gray image_load_shrunk(const char *path, int maxw, int maxh);          /* the same, but never enlarged */
 int image_save_jpg(const Gray *g, const char *path, int quality);     /* JPEG (color if g->rgb, else grey) */
-int image_is_color(const char *path);                                  /* header only: 1 if >= 3 channels, else 0 */
+int image_is_color(const char *path);                                  /* 1 if >= 3 channels with non-grey RGB pixels */
 int image_size(const char *path, int *w, int *h);                      /* header only */
 int image_size_fd(int fd, int *w, int *h);                             /* header only, from an open regular fd */
 Gray image_from_memory(const unsigned char *b, size_t n, int maxw, int maxh, long max_px, int *sw, int *sh);

@@ -204,6 +204,25 @@ static void fail_clear(const char *eid) {
 }
 static int is_dl(const PodShow *s, const PodEp *e) { return dl_busy && !strcmp(dl_sid, s->id) && !strcmp(dl_eid, e->id); }
 static int wants_dl(const PodShow *s, const PodEp *e) { return e->added && !e->played && !failed(e->id) && !pod_have(s, e); }
+static int art_color_cached(const char *id, const char *path) {
+	static struct { char id[17]; long sig; int color; } cache[64];
+	static int ncache;
+	struct stat st;
+	if (stat(path, &st) != 0) return 0;
+	long sig = ((long)st.st_mtime ^ (long)(st.st_size * 131L)) | 1L;
+	for (int i = 0; i < ncache; i++)
+		if (!strcmp(cache[i].id, id)) {
+			if (cache[i].sig == sig) return cache[i].color;
+			cache[i].sig = sig;
+			return cache[i].color = image_is_color(path);
+		}
+	int c = image_is_color(path);
+	if (ncache < 64) {
+		snprintf(cache[ncache].id, sizeof(cache[ncache].id), "%s", id);
+		cache[ncache].sig = sig, cache[ncache].color = c, ncache++;
+	}
+	return c;
+}
 static int art_due(const PodShow *s) {   /* 1: no artwork yet; 2: big one missing; 3: greyscale cached on color panel */
 	char p[1200], bp[1200];
 	if (!s->art[0]) return 0;
@@ -213,7 +232,7 @@ static int art_due(const PodShow *s) {   /* 1: no artwork yet; 2: big one missin
 	if (!exists(p)) return 1;
 	pod_art_big(s, bp, sizeof(bp));
 	if (!exists(bp)) return 2;
-	if (fb_color && !offline() && (!image_is_color(p) || !image_is_color(bp))) return 3;
+	if (fb_color && !offline() && !art_color_cached(s->id, p)) return 3;
 	return 0;
 }
 static int have_ip(void) {
@@ -294,7 +313,7 @@ static void net_kick(void) {   /* the next thing to fetch, if Wi-Fi has an addre
 		int a = art_due(s);
 		if (!fs && now - s->checked >= CHECK_S) fs = s;
 		if (!as && a == 1) as = s;
-		if (!bs && a == 2) bs = s;
+		if (!bs && (a == 2 || a == 3)) bs = s;
 		for (int k = 0; k < s->nep; k++)   /* (the newest first) */
 			if (wants_dl(s, &s->ep[k]) && (!de || s->ep[k].pub > de->pub)) ds = s, de = &s->ep[k];
 	}

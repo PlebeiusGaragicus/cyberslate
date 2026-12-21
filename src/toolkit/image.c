@@ -23,8 +23,19 @@ static int clamp_box(int *maxw, int *maxh) {
 }
 
 int image_is_color(const char *path) {
-	int w, h, n = 0;
-	return path && stbi_info(path, &w, &h, &n) && n >= 3;
+	int w = 0, h = 0, n = 0;
+	if (!path || !stbi_info(path, &w, &h, &n) || n < 3 || w < 1 || h < 1 || (long long)w * h > 30000000LL) return 0;
+	/* stbi_write_jpg writes 3-component YCbCr JPEGs even for 1-channel greyscale inputs; verify actual chromatic pixels. */
+	unsigned char *px = stbi_load(path, &w, &h, &n, 3);
+	if (!px) return 0;
+	size_t np = (size_t)w * (size_t)h;
+	int color = 0;
+	for (size_t i = 0; i < np; i++) {
+		int r = px[i * 3u], g = px[i * 3u + 1u], b = px[i * 3u + 2u];
+		if (abs(r - g) > 4 || abs(g - b) > 4 || abs(r - b) > 4) { color = 1; break; }
+	}
+	stbi_image_free(px);
+	return color;
 }
 
 int image_size(const char *path, int *w, int *h) {

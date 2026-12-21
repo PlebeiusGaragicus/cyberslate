@@ -591,10 +591,11 @@ static void draw_podcasts_tab(void) {
 		if (!s) au_show_id[0] = 0;
 		else {
 			small_button(HOT_AU_SHBACK, AU_X, AU_SUB_Y, 112, AU_SUB_H, "\xe2\x80\xb9 Shows", 0);
+			podcasts_art_draw(s, AU_X + 124, AU_SUB_Y + (AU_SUB_H - 38.0) / 2.0, 38.0);
 			char stitle[200];
 			snprintf(stitle, sizeof(stitle), "%s", s->title[0] ? s->title : s->feed);
-			fit_text(stitle, sizeof(stitle), BOLD, 11.0, AU_W - 188);
-			text_box(BOLD, 11.0, AU_X + 126, AU_SUB_Y, AU_W - 188, AU_SUB_H, LEFT, BLACK, stitle);
+			fit_text(stitle, sizeof(stitle), BOLD, 11.0, AU_W - 236);
+			text_box(BOLD, 11.0, AU_X + 172, AU_SUB_Y, AU_W - 236, AU_SUB_H, LEFT, BLACK, stitle);
 			small_button(HOT_AU_SHMORE, DW - MARGIN - 54, AU_SUB_Y, 54, AU_SUB_H, "\xe2\x80\xa6", 0);
 
 			int pages = cur_total_pages();
