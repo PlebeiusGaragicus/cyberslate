@@ -10,9 +10,12 @@
  * supplies it if it has one (standby_face: a player, with what it plays); otherwise it is the system's: the screen it
  * came from, blurred, with the time and what keeps the slate from sleeping. Under either, the system's foot: a label
  * over each front button that does something. With something in a player, the left button pauses and the right one
- * plays (media_session.c's, as the headset's buttons are).
+ * plays (media_session.c's, as the headset's buttons are). With nothing playing the left button starts a recording
+ * (Journal's voice memo, as the headset's hold does), and while one runs it stops and saves it. A recording begun in
+ * standby stays in standby: Journal's screen is opened under the face (standby_lower, standby_raise), and the face
+ * says it is recording.
  *
- * Not here yet: the recording's face and its buttons, the pen's quick note.
+ * Not here yet: the live words on the face, sending a recording to the agent by the right button, the pen's quick note.
  */
 #include <math.h>
 #include <stdio.h>
@@ -41,7 +44,11 @@ static const StandbyFace *face_now(void) {
 		if (faces[i]->on && faces[i]->on()) return faces[i];
 	return NULL;
 }
-static int has_audio(void) { return media_sounding() != NULL || media_any_paused(); }
+static int recording(void) { return (pyapp_sound_busy() & 1) != 0; }   /* (a voice memo's microphone is open) */
+static int has_audio(void) { return !recording() && (media_sounding() != NULL || media_any_paused()); }
+static char note[80];       /* a line in the foot for a few seconds (no microphone) */
+static double note_until;
+static int relaying;        /* the face is down for a moment so that a screen can be opened under it: its backdrop kept */
 
 int slate_standby(void) { return on; }
 
@@ -77,36 +84,43 @@ static void line_now(char *o, size_t n) {
 /* what is on the face, as text: a change of it is a redraw */
 static void look_now(char *o, size_t n) {
 	const StandbyFace *f = face_now();
-	if (f) { snprintf(o, n, "face %p %ld %d", (const void *)f, f->look ? f->look() : 0, has_audio()); return; }
+	int foot = has_audio() + recording() * 2 + (now_ms() < note_until) * 4;
+	if (f && !recording()) { snprintf(o, n, "face %p %ld %d", (const void *)f, f->look ? f->look() : 0, foot); return; }
 	time_t t = time(NULL);
 	struct tm tm;
 	localtime_r(&t, &tm);
 	char clock[16], line[160];
 	strftime(clock, sizeof(clock), "%H:%M", &tm);
 	line_now(line, sizeof(line));
-	snprintf(o, n, "%s|%s|%d", clock, line, has_audio());
+	snprintf(o, n, "%s|%s|%d", clock, line, foot);
 }
 /* the foot: a label over each front button that does something (they sit side by side at the middle of the bottom edge),
  * or how to come back */
+static void foot_label(int right, const char *t) {
+	double w = 190, h = 42, gap = 14, by = DH - FOOT_H + 8, x = right ? DW / 2 + gap : DW / 2 - gap - w;
+	round_frame(x, by, w, h, h / 2, 2.5, BLACK);
+	text_box(SEMI, 10, x, by, w, h, CENTRE, BLACK, t);
+}
 static void foot_draw(void) {
 	double y = DH - FOOT_H;
 	fill_rect(0, y, DW, FOOT_H, WHITE);
-	if (!has_audio()) {
-		text_box(SANS, 9.5, 0, y + 12, DW, 36, CENTRE, DARK, "Press the power button to come back");
-		return;
-	}
-	double w = 170, h = 42, gap = 14, by = y + 8;
-	round_frame(DW / 2 - gap - w, by, w, h, h / 2, 2.5, BLACK);
-	text_box(SEMI, 10, DW / 2 - gap - w, by, w, h, CENTRE, BLACK, "Pause");
-	round_frame(DW / 2 + gap, by, w, h, h / 2, 2.5, BLACK);
-	text_box(SEMI, 10, DW / 2 + gap, by, w, h, CENTRE, BLACK, "Play");
+	if (now_ms() < note_until) { text_box(SEMI, 10.5, 0, y + 10, DW, 40, CENTRE, BLACK, note); return; }
+	if (recording()) { foot_label(0, "Stop and save"); return; }
+	if (has_audio()) { foot_label(0, "Pause"), foot_label(1, "Play"); return; }
+	foot_label(0, "Record");
+	text_box(SANS, 9.5, DW / 2 + 28, y + 10, DW / 2 - 28 - MARGIN, 40, LEFT, DARK, "Power button: come back");
 }
-static void sb_enter(void) { bg = face_now() ? NULL : blur_take(), shown[0] = 0; }
-static void sb_leave(void) { free(bg), bg = NULL; }
+static void sb_enter(void) {
+	if (!relaying) bg = face_now() ? NULL : blur_take();
+	shown[0] = 0;
+}
+static void sb_leave(void) {
+	if (!relaying) free(bg), bg = NULL;
+}
 static void sb_draw(void) {
 	look_now(shown, sizeof(shown));
 	const StandbyFace *f = face_now();
-	if (f) {
+	if (f && !recording()) {
 		clear_screen(WHITE);
 		f->draw();
 		foot_draw();
@@ -123,7 +137,7 @@ static void sb_draw(void) {
 	double cw = 640, ch = 330, cx = (DW - cw) / 2, cy = (DH - FOOT_H - ch) / 2;
 	round_rect(cx, cy, cw, ch, 28, WHITE);
 	round_frame(cx, cy, cw, ch, 28, 3, BLACK);
-	text_box(SEMI, 11, cx, cy + 30, cw, 30, CENTRE, DARK, "STANDBY");
+	text_box(SEMI, 11, cx, cy + 30, cw, 30, CENTRE, DARK, recording() ? "RECORDING" : "STANDBY");
 	text_box(BOLD, 32, cx, cy + 84, cw, 110, CENTRE, BLACK, clock);
 	text_wrap(SANS, 10.5, cx + 36, cy + 226, cw - 72, 2, 0, CENTRE, BLACK, line);
 	foot_draw();
@@ -157,11 +171,38 @@ static void sb_event(const Ev *e) { (void)e; }   /* (nothing reaches it: ui_inpu
 Screen standby_screen = {.name = "standby", .enter = sb_enter, .draw = sb_draw, .event = sb_event, .tick = sb_tick,
 			 .leave = sb_leave, .no_home = 1};
 
-/* a front button pressed in standby (ui.c's ui_on_pagebtn_off): with something in a player, left pauses and right plays */
+/* a front button pressed in standby (ui.c's ui_on_pagebtn_off), as the foot's labels say */
 static void sb_button(int which) {
-	if (!on || !has_audio()) return;
-	logm("standby: the %s button: %s", which ? "right" : "left", which ? "play" : "pause");
-	os_media_route_button(which ? OS_MEDIA_PLAY : OS_MEDIA_PAUSE);
+	if (!on) return;
+	if (recording()) {
+		if (which) return;
+		logm("standby: the left button: the recording stopped and saved");
+		journal_voice_press();
+	} else if (has_audio()) {
+		logm("standby: the %s button: %s", which ? "right" : "left", which ? "play" : "pause");
+		os_media_route_button(which ? OS_MEDIA_PLAY : OS_MEDIA_PAUSE);
+	} else if (!which) {
+		if (bt_state() != 2) {   /* (the slate has no microphone of its own) */
+			logm("standby: the left button: no microphone connected");
+			snprintf(note, sizeof(note), "No microphone connected"), note_until = now_ms() + 4000;
+		} else {
+			logm("standby: the left button: a recording");
+			journal_voice_press();
+		}
+	}
+	if (top() == &standby_screen) redraw(RD_FAST);
+}
+
+/* Something opens a screen while the face is up (a recording's): the face is taken down for the opening and put back
+ * over it. The slate stays in standby throughout: a finger still does nothing. */
+void standby_lower(void) {
+	if (!on || top() != &standby_screen) return;
+	relaying = 1;
+	pop();
+}
+void standby_raise(void) {
+	if (on && !stack_has(&standby_screen)) push(&standby_screen);
+	relaying = 0;
 }
 
 static void face_down(void) {

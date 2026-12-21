@@ -463,7 +463,7 @@ static void stays_tell(void) {
 int awake_stays_text(char (*o)[120], int max) {   /* (cyberslate.h) for standby's face */
 	int n = 0;
 	const char *snd = sounding();
-	if (snd && n < max) snprintf(o[n++], 120, "%s is playing", snd);
+	if (snd && n < max) snprintf(o[n++], 120, !strcmp(snd, "a voice memo") ? "Recording %s" : "%s is playing", snd);
 	if (bt_now() == 2 && n < max) snprintf(o[n++], 120, "%s is connected", bt_name()[0] ? bt_name() : "The headset");
 	if (hd[H_JOB].on && n < max) {
 		int only = !n;   /* (a job alone: the face says what comes after it) */

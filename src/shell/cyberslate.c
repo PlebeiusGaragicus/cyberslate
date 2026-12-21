@@ -137,9 +137,16 @@ const char *const prog_usage =
 
 int sleep_form;   /* (cyberslate.h: a C screen drawn as the sleep screen, not opened: shell.c's sleepscreen_render) */
 /* ---- Journal entry points: the headset's voice memo, a quick note with a screenshot ------------------------------ */
-void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: open Journal voice notebook, or toggle capture if already there */
+static void voice_open(void);
+/* (cyberslate.h) the headset's button, or standby's left one: open Journal voice notebook, or toggle capture if already
+ * there. In standby the slate stays there: Journal opens under the face. */
+void journal_voice_press(void) {
 	if (lock_showing()) { logm("journal: the headset's button, but the slate is locked"); return; }
-	standby_wake("the headset's button");   /* (until a recording has a standby face of its own: awake for it) */
+	standby_lower();
+	voice_open();
+	standby_raise();
+}
+static void voice_open(void) {
 	const char *mic = pyapp_mic_owner();
 	if (mic && strcmp(mic, "journal") != 0) {
 		logm("journal: the headset's button, but %s is recording: stopping it instead", mic);
