@@ -45,7 +45,7 @@ be sandboxed."
 | Awake | 15 minutes untouched, playing or not (Settings changes the time) | Standby |
 | Standby | a tap of the power button | Awake, with no lock |
 | Standby | nothing has held it for 2 minutes | Sleep |
-| Awake, Standby | Sleep in the power menu | Sleep |
+| Awake, Standby | Sleep in the power pop-up | Sleep |
 | Sleep | the power button, then the lock | Awake |
 | Sleep | the sleep face's schedule | its face is drawn again, then Sleep |
 
@@ -54,11 +54,18 @@ sync, a download). The charger holds nothing: plugged in on a desk with the head
 slate sleeps. The headset going (switched off, out of range) is how the slate learns the owner has left. While only
 a job holds it, the face says so ("Agent working, then sleeps").
 
+SSH is the developer's mode: while a developer or a coding agent is logged in, the slate stays awake. It doesn't go to
+standby by itself and it doesn't sleep.
+
 A sleeping slate is off. The headset, the front buttons, a finger, the pen and the cover do nothing to it. On its
 schedule (every 6 hours) it fetches public data that needs no key for its sleep face (the bitcoin price, the
-mempool) and sleeps again. Plugged in while asleep, it runs the core sync (Apps, below) and sleeps again. Everything
-else waits for the unlock. Going to sleep forgets every key and secret in memory, so that the lock at the wake is
-what gives them back. Until storage is encrypted at rest, today's lock stands in.
+mempool) and sleeps again.
+
+Going to sleep forgets every key and secret in memory: the slate is as it was before its first unlock, safe at rest,
+and the lock at the wake is what gives the keys back. So nothing that needs a key happens asleep: the core sync
+(Apps, below) is skipped, and waits for the unlock. An owner who is lax about this has a Settings switch that keeps
+the keys through a sleep; with it on, plugging the sleeping slate in runs the core sync. Until storage is encrypted
+at rest, today's lock stands in for all of it.
 
 ### The faces
 
@@ -90,9 +97,10 @@ Blinking: recording. Steady: something waits for the owner (Messages only, for n
 
 ### The power button
 
-A tap moves between awake and standby. A hold opens the power menu: Sleep, Restart, Power off, Return to Kobo, with a
-line that it is safe to let go. Held on, the menu counts down to the forced restart the hardware makes by itself
-(20 to 40 seconds, below anything the software decides), so that one is never a surprise.
+A tap moves between awake and standby. A hold opens the power pop-up, a card of its own in the middle of the screen
+(not the control center): Sleep, Restart, Power off, Return to Kobo. While the button is still held it warns that it
+is safe to let go, and counts down to the forced restart the hardware makes by itself (20 to 40 seconds, below
+anything the software decides), so that one is never a surprise.
 
 The cover's sensor does nothing. For an owner with a cover (a setting, not built): the cover gives standby and the
 power button sleep.
@@ -189,14 +197,31 @@ Only Messages lights the LED, for now.
 - **A crash** shows a screen saying what happened, with a way to the Genie to diagnose it. A ticket is filed and the
   logs are kept for a coding agent.
 
+## How the system is built to keep this
+
+| Layer | What it is | What it decides | Where |
+|---|---|---|---|
+| Apps | Python on the SDK | what to show, what to ask for | `pyapps/`, `vibe/`; the C apps in `src/apps/` until each is ported |
+| What an app may ask | the SDK | nothing: it carries the asking | `py/`; `src/shell/os.h` for the C apps that remain |
+| Policy | what an event means now: a press, a time untouched, the headset going | the meaning, in one place a kind of event | the shell, `src/shell/` |
+| Services | one owner a thing | that thing's state | the power state, the light and the LED: `cyberslate-powerd`; Wi-Fi: `cyberslate-netd`; Bluetooth and the headset: `cyberslate-btd`; the screen, touch, the pen, what is in front: the shell |
+| Drivers | "set the light to N", "here is a key" | nothing | inside each service: the only code that names the hardware |
+| The device | the Kobo Libra Colour's kernel | | `docs/kobo-libra-colour.md`, `docs/own-stack.md` |
+
+- A service owns its state. Nothing else keeps a copy to decide by: it asks, or it is told.
+- An app's request lasts while the app is in front, or alive. The system drops it; the app restores nothing.
+- The power daemon decides by itself only when no shell is listening: a shell that has crashed never leaves the slate
+  unable to sleep or wake (the way back, `docs/own-stack.md`).
+- It is cyberslate, built for one device. The device is named only below the services' line and in its two documents.
+  Bringing it to another e-ink device is a rework of the drivers by that owner's coding agent, not a second path
+  through this tree.
+- What is rebuilt gets a check that runs on the slate: `tools/check.sh` runs against stand-ins for the daemons.
+
 ## Still the owner's to decide
 
 | What | Assumed here until said |
 |---|---|
-| What the power button's hold opens: the control center, which already has Sleep and Power in it and is what the left button's hold opens, or a small menu of its own | |
-| The core sync while asleep needs keys that a sleep is meant to forget. Today's lock forgets nothing, so it works; once storage is encrypted, either a credential that can fetch and send but not read what is stored, or the core sync waits for the unlock | decided with the encryption |
 | Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
-| A developer logged in over SSH holds the slate today; the contract's list of holds doesn't name it | it holds standby |
 | The system's two holds in standby, where a finger does nothing | the right one records; the left one does nothing |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
 | Lifting the slate to wake it | off; more ideas later |

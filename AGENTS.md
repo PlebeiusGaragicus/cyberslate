@@ -1,10 +1,13 @@
 # AGENTS.md
 
-CyberSlate is a C shell, apps and daemons (`src/`) plus a Python SDK and apps (`py/`, `pyapps/`, `vibe/`), drawn
-straight to `/dev/fb0`. Development is Kobo first: `main` builds for the Kobo Libra Colour (`monza`). The Kindle Basic
-2024 (`rossini`) version is branch `kindle`; it takes the Kobo's work once that is refined. Kindle code and docs still
-in `main` stay until then: don't delete them, don't extend them. Hardware is told apart at run time by what the
-kernel calls things, never a model check.
+CyberSlate is a C system (the shell and the daemons, `src/`) under apps that are Python on its SDK (`py/`, `pyapps/`,
+`vibe/`; the C apps in `src/apps/` until each is ported), drawn straight to `/dev/fb0`. What it is meant to do, and
+how it is layered to do it, is `docs/device-contract.md`.
+
+It is cyberslate, built for one device: the Kobo Libra Colour (`monza`). The device is named only where the hardware
+forces it. The Kindle version is deprecated: it is branch `kindle` and the tags. Nothing is built for it, and what is
+left of it in `main` (code, comments, docs) is not extended and goes as each file is rebuilt. Hardware is told apart
+at run time by what the kernel calls things, never a model check.
 
 ## Never
 
@@ -32,8 +35,8 @@ kernel calls things, never a model check.
 ## Code
 
 - The code is the spec. Comments say what and why, as of today.
-- How the slate behaves (its three states, the light, buttons, touch, the pen, radios, what an app may ask of the
-  system) is `docs/device-contract.md`: a change to any of them is held to it.
+- A change to the slate's states, light, buttons, touch, pen, radios or what an app may ask is held to
+  `docs/device-contract.md`: one owner a thing, and nothing else keeping a copy to decide by.
 - Screens are 1024×758 design units, drawn in `draw()`; slow work goes through `spawn()`, never on the loop. A new
   app: `docs/writing-an-app.md` (C), `docs/writing-a-python-app.md` (Python).
 - The Vibe app's model learns from the SDK's docstrings, then `pyapps/vibecoder/skills/`, then its `prompt.md`; after
