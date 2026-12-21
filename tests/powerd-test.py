@@ -857,8 +857,13 @@ dl = MockPowerd(extra_env={"CYBERSLATE_POWERD_FADE_MS": "400", "CYBERSLATE_POWER
                            "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000",
                            "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wtmp, "color"), "CYBERSLATE_POWERD_WARM_INV": "0"})
 try:
-    def raw():
-        return int(rfile(dl.fl_file) or -1)
+    def raw():   # (read again when caught between the daemon's truncate and its write)
+        for _ in range(20):
+            v = rfile(dl.fl_file)
+            if v:
+                return int(v)
+            time.sleep(0.005)
+        return -1
 
     dl.cmd("light set 24")
     time.sleep(0.15)
