@@ -187,6 +187,7 @@ void standby_ended(const char *why) {   /* (the daemon: `awake WHY`) */
 	if (!on) return;
 	logm("standby: awake again (%s)", why && *why ? why : "asked");
 	face_down();
+	wifi_retry("back to awake");
 	redraw(RD_FULL);
 }
 

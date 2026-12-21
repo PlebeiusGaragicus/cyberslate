@@ -108,7 +108,7 @@ with _CapturingDaemons(
 
     tap(700, ROW(1), 1.2)                                  # Ferry Cafe's ›
     check("a saved network's page", "open wifinet" in open(log).read())
-    y_forget = 88 + 20 + 4 * 68 + 30 + 104 + 42
+    y_forget = 580   # (under the four rows, the hotspot switch and Join)
     tap(379, y_forget, 0.8)
     check("Forget: one tap opens confirm card, does nothing yet", "forget 3" not in md.netd_cmds)
     tap(519, 502, 1.2)

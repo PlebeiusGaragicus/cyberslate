@@ -669,5 +669,19 @@ try:
 finally:
     d3.close()
 
+# ---- The radio on with no network joined for its time (15 minutes on the slate): off, and said ----
+dg = MockNetd(extra_env={"CYBERSLATE_NETD_GIVEUP_MS": "900", "CYBERSLATE_NETD_REENABLE_MS": "60000"})
+try:
+    time.sleep(1.5)
+    joined = "state=CONNECTED" in dg.cmd("status")
+    e0 = len(dg.events)
+    dg.cmd("disconnect")
+    gave = dg.wait_event("gaveup", secs=4.0, start=e0)
+    time.sleep(0.3)
+    check("give-up: joined, the radio stays on past the time; unjoined for the time, `gaveup` and the radio off",
+          joined and gave == "gaveup" and "radio=0" in dg.cmd("status"), f"joined={joined} gave={gave} st={dg.cmd('status')}")
+finally:
+    dg.close()
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

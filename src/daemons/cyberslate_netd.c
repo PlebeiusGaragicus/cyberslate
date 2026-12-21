@@ -79,6 +79,9 @@ static char cfg_flush_cmd[256];
 static char cfg_radio_conf[256];
 static int cfg_init_off = 0;
 static int cfg_sig_poll_ms = 15000;
+static int cfg_giveup_ms = 900000;    /* the radio on this long with no network joined: off (docs/device-contract.md) */
+static char cfg_hotspots[256];        /* the networks marked as a phone's hotspot, or not: "SSID\t1|0" a line (the shell writes it) */
+static char cfg_route[128];           /* the kernel's routes (the gateway the keep-alive is sent to) */
 static int cfg_reenable_ms = 25000;
 
 /* Runtime state */
@@ -106,6 +109,7 @@ static double g_last_wpa_try_ms = 0;
 static double g_last_ip_chk_ms = 0;
 static double g_last_keepalive_ms = 0;
 static int g_keepalive_logged = 0;
+static double g_unjoined_since = 0;   /* the radio has been on with no network joined since (0: joined, or off) */
 static double g_reenable_at = 0;
 static double g_wpa_boot_until = 0;
 static int g_wpa_restarts = 0;
@@ -264,6 +268,43 @@ static int iface_hw_ready(void) {
 	return strlen(b) >= 17 && strcmp(b, "00:00:00:00:00:00") != 0;
 }
 #endif
+
+/* the network joined is marked as a phone's hotspot: 1 or 0 as its line in cfg_hotspots says; with no line, by its address
+ * (iOS Personal Hotspot 172.20.10.x, Android 192.168.43.x) */
+static int hotspot_marked(void) {
+	char b[4096];
+	FILE *f = cfg_hotspots[0] && g_ssid[0] ? fopen(cfg_hotspots, "r") : NULL;
+	size_t n = f ? fread(b, 1, sizeof(b) - 1, f) : 0, sl = strlen(g_ssid);
+	if (f) fclose(f);
+	b[n] = 0;
+	for (char *l = b; *l; ) {
+		char *e = strchr(l, '\n');
+		if (!strncmp(l, g_ssid, sl) && l[sl] == '\t') return l[sl + 1] == '1';
+		if (!e) break;
+		l = e + 1;
+	}
+	return !strncmp(g_ip, "172.20.10.", 10) || !strncmp(g_ip, "192.168.43.", 11);
+}
+/* the interface's default gateway (the kernel's routes: "IFACE 00000000 GATEWAY-hex …"); with none read, the address's .1 */
+static int gateway(char *o, size_t n) {
+	char line[256], ifn[32], dst[16], gwh[16];
+	FILE *f = fopen(cfg_route, "r");
+	o[0] = 0;
+	while (f && fgets(line, sizeof(line), f))
+		if (sscanf(line, "%31s %15s %15s", ifn, dst, gwh) == 3 && !strcmp(ifn, cfg_iface) && !strcmp(dst, "00000000")) {
+			unsigned long g = strtoul(gwh, NULL, 16);
+			if (g) snprintf(o, n, "%lu.%lu.%lu.%lu", g & 255, (g >> 8) & 255, (g >> 16) & 255, (g >> 24) & 255);
+			break;
+		}
+	if (f) fclose(f);
+	if (!o[0]) {
+		snprintf(o, n, "%s", g_ip);
+		char *dot = strrchr(o, '.');
+		if (dot && (size_t)(dot - o) + 3 <= n) snprintf(dot, n - (size_t)(dot - o), ".1");
+		else o[0] = 0;
+	}
+	return o[0] != 0;
+}
 
 static void set_state(const char *st) {
 	if (!strcmp(g_state, st)) return;
@@ -1494,6 +1535,9 @@ static void load_config(void) {
 	snprintf(cfg_flush_cmd, sizeof(cfg_flush_cmd), "%s", env_or("CYBERSLATE_NETD_FLUSH_CMD", ""));
 	snprintf(cfg_radio_conf, sizeof(cfg_radio_conf), "%s", env_or("CYBERSLATE_NETD_RADIO_CONF", "/mnt/onboard/cyberslate/config/radio.conf"));
 	cfg_init_off = env_int("CYBERSLATE_NETD_INIT_OFF", 0);
+	cfg_giveup_ms = env_int("CYBERSLATE_NETD_GIVEUP_MS", 900000);
+	snprintf(cfg_hotspots, sizeof(cfg_hotspots), "%s", env_or("CYBERSLATE_NETD_HOTSPOTS", "/mnt/onboard/cyberslate/config/wifi-hotspots"));
+	snprintf(cfg_route, sizeof(cfg_route), "%s", env_or("CYBERSLATE_NETD_ROUTE", "/proc/net/route"));
 	cfg_sig_poll_ms = env_int("CYBERSLATE_NETD_SIG_POLL_MS", 15000);
 	if (cfg_sig_poll_ms < 200) cfg_sig_poll_ms = 200;
 	cfg_reenable_ms = env_int("CYBERSLATE_NETD_REENABLE_MS", 25000);
@@ -1568,38 +1612,49 @@ int main(int argc, char **argv) {
 			wpa_poll_signal();
 		}
 
-		/* Mobile hotspot keepalive: iOS Personal Hotspot (172.20.10.x) and Android hotspots (192.168.43.x)
-		 * drop quiet clients after ~90 s of idle time. Send one local 1-byte UDP datagram to the gateway
-		 * discard port every 25 s while awake and connected (zero internet traffic, zero cellular bytes). */
-		if (g_radio == RADIO_ON && !strcmp(g_state, "CONNECTED") && g_ip[0] &&
-		    strcmp(cfg_wpa_bin, "none") != 0 &&
-		    (!strncmp(g_ip, "172.20.10.", 10) || !strncmp(g_ip, "192.168.43.", 11))) {
+		/* A phone's hotspot stops serving a quiet client after ~90 s. On a network marked as one (Settings › Wi-Fi ›
+		 * the network; unmarked, by a phone's address range), one 1-byte UDP datagram goes to the gateway's discard
+		 * port every 25 s while connected: awake and in standby alike, no internet traffic, no cellular bytes. */
+		if (g_radio == RADIO_ON && !strcmp(g_state, "CONNECTED") && g_ip[0] && strcmp(cfg_wpa_bin, "none") != 0) {
 			if (t - g_last_keepalive_ms >= 25000.0) {
 				g_last_keepalive_ms = t;
 				char gw[32] = "";
-				if (!strncmp(g_ip, "172.20.10.", 10)) snprintf(gw, sizeof(gw), "172.20.10.1");
-				else snprintf(gw, sizeof(gw), "192.168.43.1");
-				int ufd = socket(AF_INET, SOCK_DGRAM, 0);
-				if (ufd >= 0) {
-					fcntl(ufd, F_SETFL, O_NONBLOCK);
-					fcntl(ufd, F_SETFD, FD_CLOEXEC);
-					struct sockaddr_in sa;
-					memset(&sa, 0, sizeof(sa));
-					sa.sin_family = AF_INET;
-					sa.sin_port = htons(9);
-					if (inet_pton(AF_INET, gw, &sa.sin_addr) == 1) {
-						char z = 0;
-						if (sendto(ufd, &z, 1, MSG_DONTWAIT, (struct sockaddr *)&sa, sizeof(sa)) >= 0 && !g_keepalive_logged) {
-							g_keepalive_logged = 1;
-							logf("hotspot keepalive active (gw %s)", gw);
+				if (!hotspot_marked()) g_keepalive_logged = 0;
+				else if (gateway(gw, sizeof(gw))) {
+					int ufd = socket(AF_INET, SOCK_DGRAM, 0);
+					if (ufd >= 0) {
+						fcntl(ufd, F_SETFL, O_NONBLOCK);
+						fcntl(ufd, F_SETFD, FD_CLOEXEC);
+						struct sockaddr_in sa;
+						memset(&sa, 0, sizeof(sa));
+						sa.sin_family = AF_INET;
+						sa.sin_port = htons(9);
+						if (inet_pton(AF_INET, gw, &sa.sin_addr) == 1) {
+							char z = 0;
+							if (sendto(ufd, &z, 1, MSG_DONTWAIT, (struct sockaddr *)&sa, sizeof(sa)) >= 0 && !g_keepalive_logged) {
+								g_keepalive_logged = 1;
+								logf("hotspot keepalive active (%s, gw %s)", g_ssid, gw);
+							}
 						}
+						close(ufd);
 					}
-					close(ufd);
 				}
 			}
 		} else {
 			g_keepalive_logged = 0;
 		}
+
+		/* The radio on and nothing joined for 15 minutes: off, and said (`gaveup`), so that it isn't left looking
+		 * for a network that isn't there. The shell turns it on again at the charger, at a wake, or when asked. */
+		if (g_radio == RADIO_ON && strcmp(g_state, "CONNECTED") != 0) {
+			if (g_unjoined_since <= 0) g_unjoined_since = t;
+			else if (t - g_unjoined_since >= (double)cfg_giveup_ms) {
+				g_unjoined_since = 0;
+				logf("no network joined in %d min: the radio off", cfg_giveup_ms / 60000);
+				broadcast("gaveup");
+				do_radio_off("no network found");
+			}
+		} else g_unjoined_since = 0;
 
 		/* Periodic kernel IP check on real Linux wlan0 (and PENDING scan completion check) */
 		if (g_radio == RADIO_ON && t - g_last_ip_chk_ms >= 3000.0) {

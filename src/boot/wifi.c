@@ -292,9 +292,21 @@ int wifi_cm_code(const char *s) {
 	}
 	return 9;
 }
+/* The daemon gave up looking for a network (15 minutes with none joined: its `gaveup`) and switched the radio off.
+ * It is switched on again at the charger, when the slate comes back to awake, or when the owner asks: wifi_retry. */
+static int gave_up;
+void wifi_gave_up(void) { gave_up = 1; logm("wifi: no network found in 15 minutes: off until the charger, a wake or a tap"); }
+void wifi_retry(const char *why) {
+	if (!gave_up) return;
+	if (wifi_mode_held() || wifi_held()) return;   /* (Boondocking, or switched off by hand: stays off) */
+	gave_up = 0;
+	logm("wifi: looking again (%s)", why);
+	wifi_on_if_off(why);
+}
 void wifi_event(int kind, int v) {
 	if (kind == 1) {
 		if (radio != v) logm("wifi: radio %s (event)", v ? "on" : "off");
+		if (v == 1) gave_up = 0;
 		radio = v;
 		if (v == 1 && !wifi_online()) working_since = now_ms(), disc_since = now_ms(), ensure_tries = 0;
 		else if (v == 0) working_since = 0, disc_since = 0, ensure_tries = 0;

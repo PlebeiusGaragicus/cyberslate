@@ -13,6 +13,7 @@
 #include "icons.h"
 #include "os.h"
 #include "cyberslate.h"
+#include "settings.h"
 
 #define MAXN 32
 typedef struct { char name[72], km[32]; int netid, inrange, sig, secured; } Net;
@@ -394,7 +395,45 @@ static void resume(void) { redraw(RD_FAST); }
 Screen wifinets_screen = {.name = "wifi", .enter = enter, .resume = resume, .draw = draw, .event = event, .tick = tick};
 
 /* ---- a saved network's detail page ----------------------------------------------------------------------------------- */
-enum { HOT_NJOIN = 1, HOT_NFORGET = 2 };
+enum { HOT_NJOIN = 1, HOT_NFORGET = 2, HOT_NHOTSPOT = 3 };
+/* A network marked as a phone's hotspot (config/wifi-hotspots, "SSID\t1|0" a line): cyberslate-netd keeps the link busy
+ * on it, so the phone doesn't stop serving a slate that sits quiet in standby. -1: not marked either way (the daemon
+ * then goes by the address a phone hands out). */
+static void hs_path(char *p, size_t n) { cfg_path(p, n, "wifi-hotspots"); }
+static int hs_get(const char *ssid) {
+	char p[600], b[4096];
+	hs_path(p, sizeof(p));
+	if (read_file(p, b, sizeof(b)) <= 0) return -1;
+	size_t sl = strlen(ssid);
+	for (char *l = b; *l; ) {
+		char *e = strchr(l, '\n');
+		if (!strncmp(l, ssid, sl) && l[sl] == '\t') return l[sl + 1] == '1';
+		if (!e) break;
+		l = e + 1;
+	}
+	return -1;
+}
+static void hs_set(const char *ssid, int on) {   /* its line replaced, or added */
+	char p[600], b[4096] = "", o[4200] = "";
+	hs_path(p, sizeof(p));
+	read_file(p, b, sizeof(b));
+	size_t sl = strlen(ssid), k = 0;
+	for (char *l = b; *l; ) {
+		char *e = strchr(l, '\n');
+		size_t ll = e ? (size_t)(e - l) : strlen(l);
+		if (ll && !(!strncmp(l, ssid, sl) && l[sl] == '\t') && k + ll + 2 < sizeof(o) - 80) memcpy(o + k, l, ll), k += ll, o[k++] = '\n';
+		if (!e) break;
+		l = e + 1;
+	}
+	snprintf(o + k, sizeof(o) - k, "%s\t%d\n", ssid, on ? 1 : 0);
+	write_file(p, o);
+	logm("wifi: %s is %s a phone's hotspot", ssid, on ? "marked as" : "marked as not");
+}
+static int hs_on(const Net *nt, int connected) {   /* what the switch shows: as marked; unmarked, as the daemon will guess */
+	int m = hs_get(nt->name);
+	if (m >= 0) return m;
+	return connected && (!strncmp(ip, "172.20.10.", 10) || !strncmp(ip, "192.168.43.", 11));
+}
 static Net *page_net_now(void) { return find(saved, nsaved, page_net); }
 static double info_row(double y, const char *k, const char *v) {
 	text_box(SEMI, 10.5, MARGIN, y, 240, 66, LEFT, BLACK, k);
@@ -426,13 +465,15 @@ static void net_draw(void) {
 	y = info_row(y, "Signal", sg);
 	y = info_row(y, "Security", security(nt)[0] ? security(nt) : "\xe2\x80\x94");
 	y = info_row(y, "Joins by itself", "When in range");
-	y += 30;
-	button(HOT_NJOIN, MARGIN, y, DW - 2 * MARGIN, 84, on ? "Reconnect" : jn ? "Joining\xe2\x80\xa6" : "Join", !on && nt->inrange);
-	y += 104;
-	if (on) text_wrap(SANS, 9.5, MARGIN, y + 6, DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
+	y = setting_switch(y, HOT_NHOTSPOT, "A phone's hotspot", "Keeps the link busy, so the phone doesn't stop serving it in standby",
+			   hs_on(nt, on));
+	y += 14;
+	button(HOT_NJOIN, MARGIN, y, DW - 2 * MARGIN, 72, on ? "Reconnect" : jn ? "Joining\xe2\x80\xa6" : "Join", !on && nt->inrange);
+	y += 86;
+	if (on) text_wrap(SANS, 9.5, MARGIN, y + 6, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY,
 			  "The network you're on can't be forgotten: join another one first.");
-	else button(HOT_NFORGET, MARGIN, y, DW - 2 * MARGIN, 84, "Forget this network", 0);
-	text_wrap(SANS, 8.5, MARGIN, DH - 140, DW - 2 * MARGIN, 3, 0, LEFT, GRAY,
+	else button(HOT_NFORGET, MARGIN, y, DW - 2 * MARGIN, 72, "Forget this network", 0);
+	text_wrap(SANS, 8.5, MARGIN, y + 86, DW - 2 * MARGIN, 2, 0, LEFT, GRAY,
 		  "CyberSlate joins saved networks automatically when in range. To stop joining this one, forget it; "
 		  "joining it again will ask for its password.");
 }
@@ -453,7 +494,8 @@ static void net_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (!nt) return;
 	int on = cur_connected && !strcmp(nt->name, cur);
-	if (e->hot == HOT_NJOIN) on ? reconnect(nt) : join(nt);
+	if (e->hot == HOT_NHOTSPOT) hs_set(nt->name, !hs_on(nt, on));
+	else if (e->hot == HOT_NJOIN) on ? reconnect(nt) : join(nt);
 	else if (e->hot == HOT_NFORGET && !on) {
 		ui_confirm(e->y, "Forget this network?", "Joining it again will ask for its password.", "Forget", forget_yes, NULL);
 		return;

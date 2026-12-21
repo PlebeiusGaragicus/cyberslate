@@ -97,6 +97,13 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   `add-file`, automatically downgrades WPA3-SAE → WPA2-PSK (`ieee80211w=0`) on hotspot `ASSOC-REJECT`/`AUTH-REJECT`/
   `TEMP-DISABLED` before retrying, and emits `event auth_fail <reason>` on persistent failure.
 - Radio modes (`config/radio.conf`: `boondocking`, `no-emissions`) are enforced inside the daemon.
+- **A phone's hotspot** stops serving a quiet client: on a network marked as one (`config/wifi-hotspots`, `SSID\t1|0`
+  a line, the switch on the network's page in Settings › Wi-Fi; unmarked, by a phone's address range) one byte goes to
+  the gateway's discard port every 25 s while connected, in standby as awake. The gateway is the kernel's default
+  route.
+- **Giving up:** the radio on with no network joined for 15 minutes is switched off and said (`gaveup`). The shell
+  (`wifi_retry`, `src/boot/wifi.c`) switches it on again when the charger is plugged in, at a wake, when the slate
+  comes back from standby, or when the owner does; never under Boondocking or after the owner switched it off.
 
 ## Bluetooth (`cyberslate-btd`)
 

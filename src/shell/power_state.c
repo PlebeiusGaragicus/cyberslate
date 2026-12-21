@@ -182,6 +182,7 @@ void on_power(const char *what, int value) {
 			if (wifi_back && netd_active()) netd_cmd("on", NULL, 0);
 			if (bt_back && btd_active()) btd_cmd("on", NULL, 0);
 			wifi_woke();
+			wifi_retry("the wake");
 			sleep_ssh_resume_on_wake();
 			logm("power 0: awake; %s",
 			     wifi_back ? (bt_back ? "Wi-Fi and Bluetooth back on" : "Wi-Fi back on")

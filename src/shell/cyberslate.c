@@ -247,6 +247,7 @@ static void on_charger(int on) {
 	if (!on) { wifi_need_off("the charger"); return; }
 	if (wifi_mode_held() || wifi_held()) { logm("charger: plugged in; Wi-Fi is held off (%s): no sync", wifi_mode_held() ? wifi_mode_held() : "the user"); return; }
 	logm("charger: plugged in: Wi-Fi on while it charges, a sync");
+	wifi_retry("the charger");
 	wifi_need_on("the charger", 0, 60000);
 	srow_sync_charger();
 }

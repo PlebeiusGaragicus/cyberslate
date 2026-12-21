@@ -464,6 +464,8 @@ extern int bt_events;           /* shell.c's radio watcher is up: btfd's changes
 void bt_changed(int state);     /* btfd's BTstateChanged */
 extern int wifi_events;         /* … wifid's and cmd's to wifi_event */
 void wifi_event(int kind, int v);   /* 1 wirelessEnable, 2 signal of 5, 3 cmState code */
+void wifi_gave_up(void);            /* the daemon's `gaveup`: 15 minutes with no network joined, the radio off */
+void wifi_retry(const char *why);   /* … on again, if that is why it is off (the charger, a wake, back to awake) */
 void wifi_auth_failed(const char *why);   /* app_wifinets.c: netd reported auth/assoc failure while joining */
 int wifi_cm_code(const char *s);
 void wifi_ask_now(void);   /* ask acsbtfd if it's been EVERY_MS (in the background) */

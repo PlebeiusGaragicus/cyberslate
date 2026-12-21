@@ -82,6 +82,7 @@ static int netd_event_code(const char *l) {
 }
 
 static void netd_line(const char *l) {
+	if (!strncmp(l, "event gaveup", 12)) { wifi_gave_up(); return; }
 	if (!strncmp(l, "event auth_fail", 15)) {
 		const char *why = l[15] == ' ' ? l + 16 : "";
 		wifi_auth_failed(why);
