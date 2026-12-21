@@ -21,7 +21,7 @@ void icon_photo(double cx, double cy, double s, int g);
 void icon_notes(double cx, double cy, double s, int g);
 void icon_chat(double cx, double cy, double s, int g);
 void icon_bubble(double cx, double cy, double s, int g);
-void icon_speaking_head(double cx, double cy, double s, int g);   /* (the Reader: Read Along, 🗣️) */
+void icon_speaking_head(double cx, double cy, double s, int g);   /* (Books: read aloud, 🗣️) */
 void icon_agent(double cx, double cy, double s, int g);           /* the Agent: a speech bubble with a spark */
 void icon_bot_head(double cx, double cy, double s, int g);        /* alias for icon_agent (Reader: BookChat) */
 /* BookChat's tool calls: read (an open book), grep (a magnifier), search (a magnifier with a sparkle: ranked),

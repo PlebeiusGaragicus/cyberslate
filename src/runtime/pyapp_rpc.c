@@ -1,6 +1,7 @@
 /*
  * pyapp_rpc.c — Python app JSON protocol line parser, synchronous query answers, and command dispatch.
  */
+#include "os.h"
 #include "pyapp_internal.h"
 
 static int pa_tickets_allowed(const PyApp *a) {
@@ -212,6 +213,10 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 		} else if (!strcmp(f, "battery")) {   /* [percent, charging (1 charging, 2 full)], or null: no gauge */
 			int cap = 0, chg = 0;
 			if (battery_now(&cap, &chg)) snprintf(num, sizeof(num), "[%d,%d]", cap, chg);
+			else snprintf(num, sizeof(num), "null");
+		} else if (!strcmp(f, "accel")) {   /* [gx, gy, gz] in g, or null when no accelerometer */
+			double gx = 0, gy = 0, gz = 0;
+			if (os_accel_read(&gx, &gy, &gz) == 0) snprintf(num, sizeof(num), "[%.5f,%.5f,%.5f]", gx, gy, gz);
 			else snprintf(num, sizeof(num), "null");
 		} else if (!strcmp(f, "mic")) {   /* the headset's microphone: 0 none to be had (no recorder here, our Bluetooth stack
 						    * off), 1 no headset connected for calls yet, 2 ready */
@@ -575,7 +580,7 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "record_onrecord")) pa_snd_record_onrecord(a);
 	else if (json_eq(l, t, c, "record_play")) pa_snd_record_play(a, l, t);
 	else if (json_eq(l, t, c, "record_play_stop")) pa_snd_record_play_stop(a);
-	else if (json_eq(l, t, c, "capturing")) { int k = json_get(l, t, 0, "on"); a->capturing = k >= 0 && json_int(l, t, k) != 0; }
+	else if (json_eq(l, t, c, "capturing")) { int k = json_get(l, t, 0, "on"); a->capturing = k >= 0 && json_int(l, t, k) != 0; os_mic_sync(); }
 	else if (json_eq(l, t, c, "play")) pa_snd_play(a, l, t);
 	else if (json_eq(l, t, c, "play_stop")) pa_snd_play_stop(a);
 	else if (json_eq(l, t, c, "play_ctl")) pa_snd_play_ctl(a, l, t);
@@ -598,7 +603,7 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "voice_rate")) {   /* {"i": STEP}: the read-aloud speed (the Agent's: readaloud_rate_set) */
 		int k = json_get(l, t, 0, "i");
 		if (k >= 0) readaloud_rate_set((int)json_int(l, t, k)), pa_log(a, "voice: speed %g×", readaloud_rate_x(readaloud_rate()));
-	} else if (json_eq(l, t, c, "voice_pick")) {   /* Read Along's voice picker over the app; {"ev":"sound","kind":"voice"} once chosen */
+	} else if (json_eq(l, t, c, "voice_pick")) {   /* Books' voice picker over the app; {"ev":"sound","kind":"voice"} once chosen */
 		if (a->visible && !pa_sandboxed()) pa_voice_pick(a);
 	}
 	else if (json_eq(l, t, c, "call")) pa_py_call(a, l, t);

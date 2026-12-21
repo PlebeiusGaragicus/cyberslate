@@ -92,8 +92,8 @@ class Home(kit.ListScreen):
     def draw_empty(self, d: Draw) -> None:
         d.text_wrap(SANS, 11, MARGIN, self.list_y + 30, DW - 2 * MARGIN, 0, 0, LEFT, DARK,
                     "Describe an app and the slate writes it: a model you choose writes the code, the slate checks that it starts, and "
-                    "its tile appears on the home screen's second page, after Vibe app.\n\nAn app made here can be changed later the same way: hold its "
-                    "tile, then Change.\n\nThe Vibe store has finished apps to add as they are, or to add and change.")
+                    "its tile appears on the home screen's second page, after Vibe app.\n\nAn app made here can be changed later the same way: open it, "
+                    "tap the top-bar Genie (✦) button, then Change.\n\nThe Vibe store has finished apps to add as they are, or to add and change.")
 
     def on_row(self, s: BuildState) -> None: self.app.push(BuildScreen, s["id"])
 

@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "call.h"
+#include "os.h"
 #include "editor.h"
 #include "helper.h"
 #include "cyberslate.h"
@@ -197,6 +198,7 @@ void dictate_tap(void) {
 		logm("dictate: sharing the call's microphone");
 		vglyph_reset(&gv, GV_OPEN);
 		st = 1;
+		os_mic_sync();
 		ed_mic_show();
 		push(&dictate_screen);
 		return;
@@ -210,6 +212,7 @@ void dictate_tap(void) {
 	logm("dictate: start");
 	vglyph_reset(&gv, GV_OPEN);
 	st = 1;
+	os_mic_sync();
 	ed_mic_show();
 	push(&dictate_screen);
 }

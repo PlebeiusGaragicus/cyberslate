@@ -143,7 +143,7 @@ static void page(int fd, const char *query) {
 	put("</select></label>\n");
 	form_end();
 
-	form_start("abv", "ABVStudio", "Storytime, Photos and Read Along's voices. Blank keys: the AI endpoint's.");
+	form_start("abv", "ABVStudio", "Storytime, Photos and Books' voices. Blank keys: the AI endpoint's.");
 	field("Storytime URL", "st_url", "storytime.env", "STORY_URL", "https://api.abvstudio.net/storytime");
 	key_field("Storytime key", "st_key", "storytime.env", "STORY_KEY");
 	field("Photos URL", "ph_url", "photos.env", "PHOTOS_URL", "(from Storytime's)");

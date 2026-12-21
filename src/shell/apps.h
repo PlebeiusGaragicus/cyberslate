@@ -44,7 +44,7 @@ extern Screen reader_doze_screen;
 extern void (*reader_bt_open)(void);
 extern const char *(*reader_bt_last)(void);
 extern void (*reader_bt_connect)(void);
-extern int reader_listen_next;   /* 1: audiobook-style player; 2: page read-along */
+extern int reader_listen_next;   /* 1: audiobook-style player; 2: page read-aloud */
 extern char reader_cover[600], reader_author[256];
 int reader_listen_state(void);   /* 0 idle, 1 speaking, 2 paused */
 int reader_hears_buttons(void);
@@ -95,7 +95,7 @@ const char *podcasts_resume(const char *id, int play);
 /* Exclusive audio playback claim (cyberslate.c): stops every other C and Python player before starting/resuming */
 enum {
 	AUDIO_ABOOK     = 1u << 0,   /* Audiobooks / Podcasts (app_audiobooks.c) */
-	AUDIO_READER    = 1u << 1,   /* Read Along Listen (app_reader.c) */
+	AUDIO_READER    = 1u << 1,   /* Books Listen (app_reader.c) */
 	AUDIO_SPEAK     = 1u << 2,   /* Agent / shared read-aloud (speak.c) */
 	AUDIO_PINKNOISE = 1u << 3,   /* Pink Noise (app_pinknoise.c) */
 	AUDIO_PYAPP     = 1u << 4,   /* Python apps (pyapp_media.c) */

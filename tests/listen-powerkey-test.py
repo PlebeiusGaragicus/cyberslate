@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/listen-powerkey-test.py — Read Along's Listen gives the power button back when it is paused, also straight after
+tests/listen-powerkey-test.py — Books' Listen gives the power button back when it is paused, also straight after
 a power tap of its own (tests/idle-sleep-test.py's World: the Mac build, stand-in players, a stand-in powerd).
   play, power (the sleep screen), power (back to the player), pause 0.2 s later: the next power tap is the system's
   (the power menu), not the player's. The same with the pause 2.6 s later.

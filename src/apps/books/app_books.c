@@ -102,7 +102,7 @@ static Book *add_book(int *cap) {
 }
 
 /* a PDF: one as sent (.pdf), or Send to Kindle's print-replica conversion ("220418.pdf_<ASIN>.kfx": page images, nothing
- * our Reader or its voice can read). Read Along leaves them out. */
+ * our Reader or its voice can read). Books leaves them out. */
 static int is_pdf(const char *loc) {
 	char low[1024];
 	size_t n = 0;
@@ -311,7 +311,7 @@ static void draw_book(int i, int slot) {
 static void draw(void) {
 	clear_screen(WHITE);
 	HeaderBtn hb[] = {{strcmp(sort_mode, "az") ? "Recent" : "A–Z", HOT_SORT}, {"+", HOT_LOCALSEND}};   /* (+: books from a phone, LocalSend) */
-	header_n("Read Along", hb, 2);
+	header_n("Books", hb, 2);
 	if (!loaded_once) {
 		text_box(SANS, 12, MARGIN, DH * 0.44, DW - 2 * MARGIN, 60, CENTRE, DARK, "Loading…");
 		return;
@@ -414,7 +414,7 @@ static double cl_x1(void) { return DW - MARGIN + 6; }   /* … to here */
 static double cl_hmax(void) { return DH - BAR_H - 16 - CL_Y - CL_T; }
 #define CL_W fmin(cl_x1() - cl_x0() - CL_T, cl_hmax() * 2 / 3)   /* the cover: as large as fits, 2:3 */
 #define CL_H (CL_W * 3 / 2)
-enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_ALONG = 55, HOT_BOOK_MORE = 57, HOT_BOOKFACE = 58, HOT_TRAY = 59 };
+enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_LISTEN = 55, HOT_BOOK_MORE = 57, HOT_BOOKFACE = 58, HOT_TRAY = 59 };
 static Gray small;   /* the cover, fitted to CL_W × CL_H */
 static int pop_sheet;   /* 1 when returning from Reader or deleting the book should also dismiss book_sheet_screen */
 extern Screen book_info_screen;
@@ -445,7 +445,7 @@ static int sheet_buttons(SheetBtn *b) {   /* Read | Read and Listen | Listen | C
 	if (sh_ours()) {
 		b[n++] = (SheetBtn){HOT_READ, "Read", icon_open_book};
 		if (sh_voice()) {
-			b[n++] = (SheetBtn){HOT_READ_ALONG, "Read and Listen", icon_speaking_head};
+			b[n++] = (SheetBtn){HOT_READ_LISTEN, "Read and Listen", icon_speaking_head};
 			b[n++] = (SheetBtn){HOT_LISTEN_BOOK, "Listen", icon_headphones};
 		}
 		b[n++] = (SheetBtn){HOT_ASK_AGENT, "Chat", icon_bot_head};
@@ -468,7 +468,7 @@ static void sheet_draw(void) {
 	double w = small.px ? small.w / U : CL_W, h = small.px ? small.h / U : CL_H, t = CL_T;
 	double x = cl_x0() + (cl_x1() - cl_x0() - w - t) / 2, y = CL_Y + (cl_hmax() - h) / 2;
 	HeaderBtn shb[] = {{"\xe2\x80\xa6", HOT_BOOK_MORE}};   /* ... info & delete popup; no + or Recent while book is lifted */
-	header_n("Read Along", shb, 1);
+	header_n("Books", shb, 1);
 	blur_rect(drect(0, HEADER_H, DW, DH - BAR_H - HEADER_H), px(9), 150);   /* (the grid behind: soft, faded) */
 	round_rect(x + t + 10, y + t + 12, w, h, 8, 0x99);   /* (the shadow: lifted off the blurred shelf) */
 	round_rect(x + t, y + t, w, h, 6, BLACK);              /* the back board */
@@ -530,7 +530,7 @@ static void ask_ready(const char *dir, const char *title) {   /* (the book in th
 	if (top() != &book_sheet_screen) return;
 	chat_about_pick(dir, title && *title ? title : sel->title);
 }
-static void open_ours(int listen) {   /* 0 read, 1 the player, 2 read along (the page, the voice going) */
+static void open_ours(int listen) {   /* 0 read, 1 the player, 2 read and listen (the page, the voice going) */
 	pop_sheet = 1;
 	snprintf(reader_cover, sizeof(reader_cover), "%s", sel->thumb ? sel->thumb : "");
 	snprintf(reader_author, sizeof(reader_author), "%s", d.authors);
@@ -545,7 +545,7 @@ static void sheet_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot == HOT_READ) { open_ours(0); return; }
 	if (e->hot == HOT_LISTEN_BOOK) { open_ours(1); return; }
-	if (e->hot == HOT_READ_ALONG) { open_ours(2); return; }
+	if (e->hot == HOT_READ_LISTEN) { open_ours(2); return; }
 	if (e->hot == HOT_ASK_AGENT) { reader_prepare(sel->loc, sel->title, ask_ready, cant_read); return; }
 	if (e->hot == HOT_BOOKFACE) return;   /* (the book itself: nothing, not a close) */
 	if (e->hot == HOT_TRAY) return;   /* (the tray between its tiles: nothing) */

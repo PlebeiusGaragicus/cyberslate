@@ -131,8 +131,8 @@ void icon_storytime(double cx, double cy, double s, int g) {
 	}
 }
 
-void icon_readalong(double cx, double cy, double s, int g) {   /* a shelf of books with spines worth reading */
-	int ink = g == WHITE ? BLACK : WHITE, col = 0;
+void icon_books(double cx, double cy, double s, int g) {   /* a shelf of books with spines worth reading */
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
 	gL(4, 88, 96, 88, 5, g);                                  /* the shelf */
 	if (col) draw_ink_begin(224, 58, 58);                     /* 1: crimson, bands top and bottom, a title plate */
@@ -160,26 +160,45 @@ void icon_readalong(double cx, double cy, double s, int g) {   /* a shelf of boo
 	if (col) draw_tint_end();
 }
 
-/* Audiobooks: a cassette tape with "Audiobook" written on its label in marker */
+/* Audio / Audiobooks: a cassette tape with "Audio" written on its label in marker */
 void icon_audiobooks(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
+	if (col) draw_ink_begin(242, 238, 228);                            /* warm bone-ivory cassette shell */
 	gRR(1, 18, 98, 66, 8, g);                                          /* the shell */
-	gRR(8, 24, 84, 41, 4, ink), gRR(10.5, 26.5, 79, 36, 3, g);         /* the label, a line around it */
+	if (col) draw_tint_end();
+	gRR(8, 24, 84, 41, 4, ink);                                        /* the label's dark outline */
+	if (col) draw_ink_begin(254, 246, 222);                            /* warm cream sticker label top */
+	gRR(10.5, 26.5, 79, 36, 3, g);                                     /* the label, a line around it */
+	if (col) {
+		draw_ink_begin(246, 174, 38);                              /* retro amber-gold middle stripe */
+		gRR(10.5, 42.5, 79, 10, 0, g);
+		draw_ink_begin(228, 86, 36);                               /* retro tangerine-coral lower stripe */
+		gRR(10.5, 51.5, 79, 6, 0, g);
+		gRR(10.5, 51.5, 79, 11, 3, g);
+		draw_tint_end();
+	}
 	{   /* as large as the label takes, rising a little: each letter upright on a sloped line (MARKER: text.c) */
-		const char *w = "Audiobook";
+		const char *w = "Audio";
 		double pt = 12;
-		while (pt > 2 && (text_w(MARKER, pt, w) > GS(68) || cap_h(MARKER, pt) > GS(11))) pt -= 0.25;
+		while (pt > 2 && (text_w(MARKER, pt, w) > GS(62) || cap_h(MARKER, pt) > GS(11.5))) pt -= 0.25;
 		double tw = text_w(MARKER, pt, w), x0 = GX(50) - tw / 2, top = GY(39.5) - ascent(MARKER, pt);
 		char pre[16], one[2] = {0, 0};
+		if (col) draw_ramp_begin(22, 34, 68, 254, 246, 222);       /* dark marker ink over warm cream label */
 		for (int i = 0; w[i]; i++) {
 			memcpy(pre, w, (size_t)i), pre[i] = 0, one[0] = w[i];
 			double dx = text_w(MARKER, pt, pre);
-			text(MARKER, pt, x0 + dx, top - (dx - tw / 2) * 0.06, ink, one);
+			text(MARKER, pt, x0 + dx, top - (dx - tw / 2) * 0.05, ink, one);
 		}
+		if (col) draw_tint_end();
 	}
 	gRR(26, 44, 48, 15, 4, ink);                                       /* the window */
-	for (int k = 0; k < 2; k++) gD(k ? 63 : 37, 51.5, 5.6, g), gD(k ? 63 : 37, 51.5, 2.4, ink);   /* the reels' hubs */
+	if (col) {
+		draw_ink_begin(136, 82, 48);                               /* magnetic tape spools inside window */
+		gD(37, 51.5, 6.8, g), gD(63, 51.5, 6.8, g);
+		draw_tint_end();
+	}
+	for (int k = 0; k < 2; k++) gD(k ? 63 : 37, 51.5, 5.4, g), gD(k ? 63 : 37, 51.5, 2.3, ink);   /* the reels' hubs */
 	gL(21, 84, 27, 71, 2.6, ink), gL(27, 71, 73, 71, 2.6, ink), gL(73, 71, 79, 84, 2.6, ink);   /* the head opening */
 	gD(38, 78, 2.6, ink), gD(62, 78, 2.6, ink);
 	gD(6, 78, 1.8, ink), gD(94, 78, 1.8, ink);                         /* screws */
@@ -222,7 +241,7 @@ void icon_bitchat(double cx, double cy, double s, int g) {
 /* Messages (White Noise and Bitchat in one tile): two speech bubbles, "What's" and "up?", both words at the same font
  * size (as large as "What's" fits), each bubble sized to its word */
 void icon_messages(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE, col = 0;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
 	const char *A = "What's", *B = "up?";
 	double pt = 10, wa = text_w(BOLD, pt, A) / gs_, cap = cap_h(BOLD, pt) / gs_;
@@ -346,7 +365,7 @@ static void pg_text(int f, double pt, double u, double v, int col, const char *s
 }
 /* the page: a sheet turned DEG, W x H, a corner folded, faint rules and the words in Allura on them */
 static void jpaper(double cx, double cy, double w, double h, double deg, int rules, int g, int ink) {
-	int col = 0;
+	int col = fb_color && g == WHITE;
 	pg0(cx, cy, deg);
 	double hw = w / 2, hh = h / 2, ear = w * 0.16, o = 1.6;
 	double out[] = {-hw - o, -hh - o, hw + o, -hh - o, hw + o, hh - ear, hw - ear, hh + o, -hw - o, hh + o};
@@ -380,7 +399,7 @@ static void jpaper(double cx, double cy, double w, double h, double deg, int rul
 /* a fountain pen from its nib's point (TX, TY) to its end (EX, EY), W wide: the nib (its slit, its hole), the grip,
  * the barrel, a band, the clip; outlined in INK so it reads over the page and over the tile */
 static void jpen(double tx, double ty, double ex, double ey, double w, int g, int ink) {
-	int col = 0;
+	int col = fb_color && g == WHITE;
 	double L = hypot(ex - tx, ey - ty), dx = (ex - tx) / L, dy = (ey - ty) / L, nx = -dy, ny = dx, h = w / 2, o = 1.6;
 #define PU(u, v) tx + dx * (u) + nx * (v), ty + dy * (u) + ny * (v)
 	double nib = L * 0.2, grip = L * 0.3;
@@ -487,7 +506,7 @@ static void jpen_at(double w, double h, int k, double frac, double ex, double ey
  * pen standing up from its first line (WHITE on Apps' black tile; anything else: icon_journal) */
 void icon_journal_paper(double cx, double cy, double s, int g) {
 	if (g != WHITE) { icon_journal(cx, cy, s, g); return; }
-	int ink = BLACK, col = 0;
+	int ink = BLACK, col = fb_color;
 	g0(cx, cy, s);
 	jtile_begin();
 	if (col) draw_ink_begin(240, 140, 158);   /* coral-rose brain */
@@ -564,7 +583,7 @@ void icon_news_pile(double cx, double cy, double s, int g) {
 
 /* Papers: a detailed arXiv paper with a second sheet behind it */
 void icon_papers(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE, col = 0;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
 	if (col) draw_ink_begin(228, 222, 210);                         /* warm ivory sheet behind */
 	double back[] = {24, 4, 90, 8, 86, 90, 20, 86};                 /* the one behind, askew */
@@ -598,7 +617,7 @@ void icon_papers(double cx, double cy, double s, int g) {
 
 /* Calendar: a desk calendar, its days (this month's, laid out from its first weekday), today ringed, its last page curling up */
 void icon_calendar_page(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE, col = 0;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
 	g0(cx, cy, s);
 	time_t now = time(NULL);
 	struct tm tm;
@@ -762,11 +781,17 @@ static int tile_picture(int k, const char *file, double cx, double cy, double s,
 	double tile = s / 0.78, side = tile;
 	char p[600];
 	struct stat st;
-	snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
+	if (fb_color) {   /* optional color variant <stem>-color.png beside <stem>.png on color panels */
+		size_t fl = strlen(file);
+		if (fl > 4 && !strcmp(file + fl - 4, ".png")) {
+			snprintf(p, sizeof(p), "%s/icons/%.*s-color.png", cs_dir, (int)(fl - 4), file);
+			if (stat(p, &st) != 0) snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
+		} else snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
+	} else snprintf(p, sizeof(p), "%s/icons/%s", cs_dir, file);
 	long mt = stat(p, &st) == 0 ? (long)st.st_mtime : 0;
 	if (tried_w != px(side) || tried_mt != mt) {
 		gray_free(&pic);
-		pic = image_load_mono(p, px(side), px(side));
+		pic = image_load(p, px(side), px(side));
 		tried_w = px(side), tried_mt = mt;
 	}
 	if (pic.px) {

@@ -32,22 +32,27 @@ void icon_bitcoin_b(double cx, double cy, double s, int g) {
 
 /* Utilities: four small tiles in a square, the last one a gear's outline (a folder of tools) */
 void icon_utilities(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
+	int ink = g == WHITE ? BLACK : WHITE, col = fb_color && g == WHITE;
+	static const int RGB[3][3] = {{56, 144, 238}, {42, 174, 126}, {240, 176, 44}};
 	double m = s * 0.30, gap = s * 0.10, r = s * 0.08;
 	for (int k = 0; k < 3; k++) {   /* Wi-Fi, Bluetooth, and SSH key mini-tiles */
 		double x = cx + (k % 2 ? gap / 2 : -gap / 2 - m), y = cy + (k / 2 ? gap / 2 : -gap / 2 - m);
+		if (col) draw_ink_begin(RGB[k][0], RGB[k][1], RGB[k][2]);
 		round_rect(x, y, m, m, r, g);
 		if (k == 0) icon_wifi(x + m / 2, y + m / 2 + m * 0.06, m * 0.82, 1, ink);
 		else if (k == 1) icon_bluetooth(x + m / 2, y + m / 2, m * 0.80, ink);
 		else icon_ssh(x + m / 2, y + m / 2, m * 0.95, ink);
+		if (col) draw_tint_end();
 	}
 	double gx = cx + gap / 2 + m / 2, gy = cy + gap / 2 + m / 2;   /* the gear: teeth, a ring, a hole */
+	if (col) draw_ink_begin(206, 216, 228);
 	for (int k = 0; k < 8; k++) {
 		double a = k * M_PI / 4;
 		line(gx + cos(a) * m * 0.30, gy + sin(a) * m * 0.30, gx + cos(a) * m * 0.50, gy + sin(a) * m * 0.50, m * 0.16, g);
 	}
 	disc(gx, gy, m * 0.36, g);
 	disc(gx, gy, m * 0.15, ink);
+	if (col) draw_tint_end();
 }
 /* a flask, a third full, two bubbles over it (fallback when Experiments is empty, and in miniature in its 4th corner) */
 static void icon_flask(double cx, double cy, double s, int g) {

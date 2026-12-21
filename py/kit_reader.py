@@ -29,7 +29,7 @@ HOT_ART_FONT0, HOT_ART_SPACING0, HOT_ART_MARGIN0, HOT_ART_ALIGN0 = 9520, 9530, 9
 ART_SIZES: "tuple[float, ...]" = (9.0, 10.0, 10.5, 11.0, 12.0, 12.5, 13.5, 15.0, 17.0)   # Aa's sizes (the body's)
 ART_MARGINS: "tuple[float, ...]" = (22.0, 44.0, 76.0)   # Aa's margins: Narrow, Normal, Wide (each side)
 ART_X, ART_W = 44.0, DW - 88.0                     # the text's column at Normal margins
-ART_BAR_Y = HEADER_H + 7.0                          # how far in: a thin bar just under the header (as Read Along's), its % at the right
+ART_BAR_Y = HEADER_H + 7.0                          # how far in: a thin bar just under the header (as in Books), its % at the right
 ART_TITLE_Y = HEADER_H + 14.0                       # the faint title's band (34 high), the % at its right
 ART_TOP, ART_FOOT = HEADER_H + 56.0, DH - 78.0      # the text's band on a page
 ART_SHEET_ROW = 74.0                                # Aa's sheet: a row's height (six rows)
@@ -260,7 +260,7 @@ class ArticleScreen(KitScreen):
     def set_pt(self, pt: float) -> None: self.set_type(pt=float(pt))
 
     # ---- reading aloud: one queue of sentences, pre-queuing the next page while this one plays for seamless page
-    # turns; the sentence being said is underlined and the page turns on the voice's word mark, matching Read Along ----
+    # turns; the sentence being said is underlined and the page turns on the voice's word mark, matching Books ----
     def parts(self, n: int, fresh: bool) -> "list[dict]":
         """Page N's sentences to say, each {"text", "page": N, "boxes": {page: [its words' boxes there]}, "mark": the
         UTF-8 byte its first word on page N + 1 starts at (None: all on N)}. A sentence that runs on to the next page
@@ -395,7 +395,7 @@ class ArticleScreen(KitScreen):
             d.hot_plain(HOT_ART_NEXT, DW / 2, HEADER_H, DW / 2, ART_FOOT - HEADER_H)
         frac = (self.page + 1) / n
         d.hline(ART_X, DW - ART_X, ART_BAR_Y + 1.5, 1.5, LIGHT)   # (reading progress bar along the top of the reading area,
-        d.fill_rect(ART_X, ART_BAR_Y, (DW - 2 * ART_X) * frac, 4, DARK)   # with percentage on the right, matching Read Along)
+        d.fill_rect(ART_X, ART_BAR_Y, (DW - 2 * ART_X) * frac, 4, DARK)   # with percentage on the right, matching Books)
         pc = "%d%%" % round(100 * frac)
         pw = self.app.text_w(SANS, 9.5, pc)
         d.text_box(SANS, 9.5, DW - ART_X - pw, ART_TITLE_Y, pw, 34, RIGHT, GRAY, pc)

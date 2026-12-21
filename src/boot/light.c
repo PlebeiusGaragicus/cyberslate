@@ -40,6 +40,7 @@ static double coming_at = -1e9;
 static int wm_user = -1;       /* baseline user warmth (0..wm_mx), preserved across color_ref */
 static int wm_lv = -2, wm_mx = 10;
 static int wm_ref, wm_wake_pending;
+static int mic_pulsing;        /* transient hot-mic frontlight pulse sent to cyberslate-powerd */
 
 static void light_note(void) {
 	if (light_lv < 0 || (light_lv == light_said && light_mx == light_said_mx)) return;
@@ -213,13 +214,24 @@ void light_set(int n) {
 	if (!light_reconcile(0, "the level")) logm("light %d", n);
 }
 
+void light_mic_pulse(int hot) {
+	int want = hot && !asleep && now_ms() - coming_at >= COMING_MS;
+	if (want == mic_pulsing) return;
+	mic_pulsing = want;
+	if (powerd_active())
+		powerd_cmd(want ? "light pulse 1" : "light pulse 0", NULL, 0);
+	logm("light: mic %s", want ? "hot (frontlight pulsing)" : "idle (frontlight steady)");
+}
+
 void light_sleeping(void) {
+	if (mic_pulsing) light_mic_pulse(0);
 	asleep = 1, coming_at = -1e9;
 	if (fd_from >= 0 && now_ms() - fd_at < LIGHT_FADE_MS + 1000) wake_pending = 1;
 	fd_from = -1;
 }
 
 void light_sleep_coming(void) {
+	if (mic_pulsing) light_mic_pulse(0);
 	coming_at = now_ms();
 	if (fd_from < 0 || now_ms() - fd_at >= LIGHT_FADE_MS + 1000) return;
 	fd_from = -1;
@@ -228,6 +240,7 @@ void light_sleep_coming(void) {
 }
 
 void light_closing(void) {
+	if (mic_pulsing) light_mic_pulse(0);
 	if (wm_ref && wm_user >= 0) warmth_ref(0, "closing");
 	if (asleep || fd_from < 0 || now_ms() - fd_at >= LIGHT_FADE_MS + 1000) return;
 	int to = effective_brightness();

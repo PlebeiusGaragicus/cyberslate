@@ -177,7 +177,7 @@ class _AppNetMixin:
         self._send({"c": "open_app", "app": app_id})
 
     def open_book(self, file: str = "", title: str = "", quote: str = "", chapter: str = "") -> None:
-        """(Core apps only.) Open a DRM-free EPUB/ebook from the Kindle library in Read Along, jumping straight to
+        """(Core apps only.) Open a DRM-free EPUB/ebook from the library in Books, jumping straight to
         QUOTE (or CHAPTER title fallback) while preserving the user's prior spot in Back to N%."""
         self._send({"c": "open_book", "file": file, "title": title, "quote": quote, "chapter": chapter})
 

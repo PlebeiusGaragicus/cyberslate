@@ -22,6 +22,11 @@ static int clamp_box(int *maxw, int *maxh) {
 	return 1;
 }
 
+int image_is_color(const char *path) {
+	int w, h, n = 0;
+	return path && stbi_info(path, &w, &h, &n) && n >= 3;
+}
+
 int image_size(const char *path, int *w, int *h) {
 	int n;
 	return stbi_info(path, w, h, &n) ? 0 : -1;

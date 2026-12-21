@@ -117,7 +117,7 @@ static int ext_in(const char *name, const char *const *list) {
 	return 0;
 }
 int localsend_kind(const char *name) {
-	static const char *const BOOK[] = {".epub", NULL};                                   /* (EPUB only: Read Along + Academy + embedded covers; no MOBI/AZW) */
+	static const char *const BOOK[] = {".epub", NULL};                                   /* (EPUB only: Books + Academy + embedded covers; no MOBI/AZW) */
 	static const char *const AUDIO[] = {".mp3", ".m4b", ".m4a", NULL};                    /* (Audiobooks'; not .mp4: a phone's is a video) */
 	static const char *const IMAGE[] = {".jpg", ".jpeg", ".png", ".gif", ".bmp", NULL};   /* (what the slate draws; not HEIC) */
 	return ext_in(name, BOOK) ? LS_BOOK : ext_in(name, AUDIO) ? LS_AUDIO : ext_in(name, IMAGE) ? LS_IMAGE : 0;

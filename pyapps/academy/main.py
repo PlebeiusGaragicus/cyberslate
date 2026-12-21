@@ -4,7 +4,7 @@ underlining & auto page turns, always-present microphone glyph for off-the-cuff 
 Thinking Pauses, and Debate's Oral Exam.
 
 Screens:
-  Home            Read-Along-style bookshelf of book series (and Topics): covers with spines, lesson counts, progress.
+  Home            Books-style bookshelf of book series (and Topics): covers with spines, lesson counts, progress.
   SeriesScreen    Inside one book at one of the sizes it was made at (the book in 30 minutes, 1/8 or 1/4 of it):
                   the size, and Sizes for the others (SizesSheet: open one, or make one); how engaged (Listen · Pause
                   and think · Answer aloud; the 30 minutes is only listened to); then the units in order.
@@ -15,7 +15,7 @@ Screens:
                   - Header: Back + Agent's native TTS voice/speed dropdown (kit.voice_card) + Aa font adjuster.
                   - Body: paginated rich text with live sentence underlining and automatic page turns as voice speaks.
                   - A lesson's bottom lines and cast: lists, said row by row; a recap asks for them first and waits
-                    two seconds. The bottom lines stay a tap away; "In the book" opens Read Along at a step's paragraphs.
+                    two seconds. The bottom lines stay a tap away; "In the book" opens Books at a step's paragraphs.
                   - Thinking Pauses: spoken aloud in a distinct Studio voice (bf_emma / af_heart), typed by pedagogy
                     (Guess first [predict], Check your understanding [check], Apply it [apply]), with Another way /
                     Hear it again and Continue. Played as the engagement dial says: Listen asks, waits two seconds
@@ -186,10 +186,10 @@ HOT_BUILD_ED = 78                    # SeriesScreen: the strip of a size that is
 HOT_NEXT_ART = 79                    # the next lesson's button (a Book Overview's end -> Lesson 01)
 HOT_DEL_ART = 81                     # LessonOverview trash button (opens kit.Confirm popup)
 HOT_DEL_EDITION = 82                 # SeriesScreen trash button (deletes the size shown, or the whole book, via kit.Confirm)
-HOT_READ_ASSIGN = 83                 # LessonOverview Reading Assignment strip (opens Read Along at the passage)
+HOT_READ_ASSIGN = 83                 # LessonOverview Reading Assignment strip (opens Books at the passage)
 HOT_ASK_GO = 84                      # AskIntroScreen CTA ("Ask your question")
 HOT_LINES = 85                       # Lesson: the bottom lines, a tap away
-HOT_IN_BOOK = 86                     # Lesson: Read Along at the paragraphs this step condenses
+HOT_IN_BOOK = 86                     # Lesson: Books at the paragraphs this step condenses
 HOT_SIZES = 87                       # SeriesScreen: the size shown, and the others (SizesSheet)
 HOT_SIZE0 = 90                       # SizesSheet: 90.. one per size
 HOT_OV_TAB2 = 89                     # LessonOverview third tab
@@ -697,10 +697,10 @@ def draw_mode_card(d: Draw, app: "AcademyApp", shelf_key: str) -> None:
         y += rh + 12.0
 
 
-# ---- Screen 1: Bookshelf Home (Read-Along style) ----
+# ---- Screen 1: Bookshelf Home (Books style) ----
 
 class Home(kit.KitScreen):
-    """Bookshelf of courses/books (Read-Along style): 2x2 book covers with spines, lesson counts, progress bars,
+    """Bookshelf of courses/books (Books style): 2x2 book covers with spines, lesson counts, progress bars,
     and active study mode. Tap a book to open its lessons."""
     name = "academy"
     app: "AcademyApp"
@@ -1042,7 +1042,7 @@ class Home(kit.KitScreen):
 
     def other(self, e: Ev) -> None:
         if e.type == "book_err":
-            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Read Along")
+            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Books")
             self.app.toast(msg)
 
     def resume(self) -> None:
@@ -1428,7 +1428,7 @@ class SeriesScreen(kit.KitScreen):
 
     def other(self, e: Ev) -> None:
         if e.type == "book_err":
-            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Read Along")
+            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Books")
             self.app.toast(msg)
 
     def resume(self) -> None:
@@ -1815,7 +1815,7 @@ class LessonOverview(kit.KitScreen):
         if hot == HOT_READ_ASSIGN:
             ra = reading_assignment_of(self.art)
             if ra:
-                self.app.logm("overview: open Read Along -> %s (%s)" % (ra["book_file"] or book_title_of(self.art), ra["covers"]))
+                self.app.logm("overview: open Books -> %s (%s)" % (ra["book_file"] or book_title_of(self.art), ra["covers"]))
                 self.app.open_book(
                     file=ra["book_file"],
                     title=book_title_of(self.art),
@@ -1860,7 +1860,7 @@ class LessonOverview(kit.KitScreen):
 
     def other(self, e: Ev) -> None:
         if e.type == "book_err":
-            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Read Along")
+            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Books")
             self.app.toast(msg)
 
     def resume(self) -> None:
@@ -3098,7 +3098,7 @@ class Lesson(kit.KitScreen):
         if self.npages() > 1 and not self.mic_note and self.mic == "idle" and not emph:
             st_txt = "Swipe ‹ › for pages · " + st_txt
         lw = 0.0
-        if self.book_pids():   # (Read Along, at what this step condenses or passes over)
+        if self.book_pids():   # (Books, at what this step condenses or passes over)
             lbl = "In the book ›"
             lw = self.app.text_w(SEMI, 8.5, lbl) + 24.0
             lx = DW - MARGIN - lw
@@ -3252,7 +3252,7 @@ class Lesson(kit.KitScreen):
 
     def other(self, e: Ev) -> None:
         if e.type == "book_err":
-            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Read Along")
+            msg = str((getattr(e, "data", None) or {}).get("msg") or "Could not open book in Books")
             self.app.toast(msg)
 
     def resume(self) -> None:
@@ -3300,7 +3300,7 @@ class Lesson(kit.KitScreen):
         if hot == HOT_READ_ASSIGN:
             ra = reading_assignment_of(self.art)
             if ra:
-                self.app.logm("overview: open Read Along -> %s (%s)" % (ra["book_file"] or book_title_of(self.art), ra["covers"]))
+                self.app.logm("overview: open Books -> %s (%s)" % (ra["book_file"] or book_title_of(self.art), ra["covers"]))
                 self.app.open_book(
                     file=ra["book_file"],
                     title=book_title_of(self.art),
@@ -3316,7 +3316,7 @@ class Lesson(kit.KitScreen):
                 if self.state in ("playing", "waiting", "plain", "again", "asked"):
                     self.hush(); self.state, self.replay = "held", True
                 made = self.art.get("made") or {}
-                self.app.logm("lesson: Read Along at %s" % pids[0])
+                self.app.logm("lesson: Books at %s" % pids[0])
                 self.app.open_book(file=str(made.get("from") or ""), title=book_title_of(self.art),
                                    quote=" ".join(self.book.text(pids[0]).split())[:160], chapter=self.book.chapter_title(pids[0]))
                 self.app.redraw(RD_FAST)

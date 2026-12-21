@@ -207,10 +207,10 @@ class EvdevSlate:
 # ---- 1–5: MT Protocol B tap, Home swipe, page swipe, multi-finger guard, direct dark mode ----
 s = EvdevSlate("apps")
 
-# Row 0 Col 3 = Read Along (4x4 page 1: Agent, Calendar, Journal, Read Along)
+# Row 0 Col 3 = Books (4x4 page 1: Agent, Calendar, Journal, Books)
 n0 = len(s.logtext())
 s.mt_tap(641, 148, wait_s=0.7)
-check("1. MT Protocol B tap opens Read Along with zero X11",
+check("1. MT Protocol B tap opens Books with zero X11",
       s.wait_log("apps: open reader", secs=2.5, start=n0), s.logtext()[n0:][-300:])
 
 # Top-down Home swipe (left of control center slot) returns to Apps
@@ -230,8 +230,8 @@ check("3. MT Protocol B horizontal swipe turns to Page 2 (Vibe code opens)",
 s.mt_swipe(250, 20, 250, 320, wait_s=0.7)
 s.mt_swipe(140, 500, 620, 500, wait_s=0.7)
 
-# Multi-finger guard: finger 0 down on blank margin (10, 900), finger 1 down on Read Along (641, 148),
-# finger 0 lifts first, then finger 1 lifts -> Read Along MUST NOT open!
+# Multi-finger guard: finger 0 down on blank margin (10, 900), finger 1 down on Books (641, 148),
+# finger 0 lifts first, then finger 1 lifts -> Books MUST NOT open!
 n3 = len(s.logtext())
 rx0, ry0 = s._raw(10, 900)
 rx1, ry1 = s._raw(641, 148)
@@ -283,10 +283,10 @@ check("5c. Closing evdev stream exits app cleanly on EOF", eof_exited)
 
 # ---- 6: Non-1:1 sensor scaling (4095x4095) + 180-deg rotation ----
 s2 = EvdevSlate("apps", env={"CYBERSLATE_TOUCH_MAX": "4095x4095", "CYBERSLATE_TOUCH_ROT": "2"}, touch_max=(4095, 4095))
-# Under 180-deg rotation, raw point corresponding to (DES_W - 641, DES_H - 148) maps to (641, 148) = Read Along!
+# Under 180-deg rotation, raw point corresponding to (DES_W - 641, DES_H - 148) maps to (641, 148) = Books!
 n5 = len(s2.logtext())
 s2.mt_tap(DES_W - 641, DES_H - 148, wait_s=0.8)
-check("6. 4095x4095 sensor scaling + 180-deg rotation maps accurately to Read Along",
+check("6. 4095x4095 sensor scaling + 180-deg rotation maps accurately to Books",
       s2.wait_log("apps: open reader", secs=2.5, start=n5), s2.logtext()[n5:][-300:])
 s2.close()
 
@@ -294,7 +294,7 @@ s2.close()
 s3 = EvdevSlate("apps")
 n6 = len(s3.logtext())
 s3.st_tap(641, 148, wait_s=0.8)
-check("7. Single-touch Protocol A fallback (BTN_TOUCH + ABS_X/Y) opens Read Along",
+check("7. Single-touch Protocol A fallback (BTN_TOUCH + ABS_X/Y) opens Books",
       s3.wait_log("apps: open reader", secs=2.5, start=n6), s3.logtext()[n6:][-300:])
 s3.close()
 

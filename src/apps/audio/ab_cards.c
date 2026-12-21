@@ -238,7 +238,7 @@ static void fx_event(const Ev *e) {
 Screen ab_fx_screen = {.name = "audiobook_effects", .draw = fx_draw, .event = fx_event, .overlay = 1, .area = fx_area,
 		       .tick = ab_tick, .blur = 1};
 
-/* No headphones (Read Along's card): the Kindle Basic plays only through Bluetooth headphones */
+/* No headphones (Books' card): plays only through Bluetooth headphones */
 static const OutCard OC = {.who = "audiobooks", .paused = "Paused. This Kindle plays only through Bluetooth headphones.",
 			  .waiting = "This Kindle plays only through Bluetooth headphones. The book plays when they connect.",
 			  .lost = &ab_out_lost, .want = &ab_out_want, .asked = &ab_out_asked};

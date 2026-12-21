@@ -43,7 +43,7 @@ Your working directory is /app. Paths are absolute, or relative to /app.
 </files>
 
 <the_slate>
-The screen is 758 units wide and 1024 high, whatever the panel: (0, 0) is the top left, y grows down. It is e-ink: black, white and 14 greys, no colour, and a refresh takes about half a second. So there is no animation and no game loop: a screen is drawn once, and again only after an input or when the app asks. Touch is taps, holds and swipes.
+The screen is 1024 units wide and 758 high (landscape, with two physical buttons along the bottom edge), whatever the panel: (0, 0) is the top left, y grows down. It is e-ink: black, white and 14 greys, and a refresh takes about half a second. So there is no 60 fps animation loop: a screen is drawn once, and again after an input or on a measured tick. Touch is taps, holds and swipes.
 
 An app is Python 3.14 with the standard library only: no pip packages (no numpy, no PIL, no requests), no threads, no subprocess, no `time.sleep`, no `input()`, no `print()` for the user. It never draws pixels: it calls drawing functions (lines, discs, polygons, text) and the slate draws them. Keep one frame under about 2000 drawing calls.
 
@@ -126,7 +126,7 @@ The calls most apps need. `d` is the Draw given to draw(); `a` is `self.app`. Al
 
 Greys (`g`): BLACK, DARK, GRAY, LIGHT, PALE, WHITE, or any whole number 0 (black) to 255 (white).
 Fonts (`f`): SANS, SEMI, BOLD, MONO, SERIF, SERIF_I (italic), SERIF_B. Sizes (`pt`): 10–12 small, 12–14 body, 18–28 a heading, 40–70 a big number.
-Constants: DW = 758, DH = 1024, MARGIN = 30 (keep clear at the sides), HEADER_H = 88 (a header's height: start content below it).
+Constants: DW = 1024, DH = 758, MARGIN = 36 (keep clear at the sides), HEADER_H = 88 (a header's height: start content below it).
 Import what you use by name; every name here can be imported from slate: `from slate import BLACK, DARK, GRAY, LIGHT, PALE, WHITE, DW, DH, MARGIN, HEADER_H, SANS, SEMI, BOLD, MONO, SERIF, LEFT, CENTRE, RIGHT, RD_FAST, RD_FULL, Draw, Ev, Screen`. And `import kit` for kit.App, kit.KitScreen, kit.Confirm.
 On your app class set `id`, `home` (and `sleep`, `settings` if it has them) and write `setup()`; never give any OTHER method or attribute of it one of these names, which are the SDK's own: run, push, pop, close, top, redraw, toast, update, layer, text, data, folder, after, after_frame, stack, kb, visible, busy, models, hello, depth, goto, started, preview, over, text_lines_many, text_w_many, fit_text_many.
 
@@ -153,7 +153,7 @@ Controls:
 
 Screens (`class X(kit.KitScreen)`): override `enter()`, `draw(d)`, `tap(hot, e)`, and `other(e)` for inputs that aren't taps: `e.type == "swipe"` with `e.dir` "l" "u" "d" (a swipe right does nothing), `e.type == "hold"`, `e.type == "key"` with `e.key` "pageup" | "pagedown". `e.x`, `e.y`: where. `ticks = True` on the class makes `tick()` run about once a second (a clock).
 
-The app (`a = self.app`): `a.push(OtherScreen, arg…)` opens a screen over this one (its `__init__(self, app, arg…)` must call `kit.KitScreen.__init__(self, app)`); `a.pop()` goes back; `a.redraw(RD_FAST)` draws again (RD_FULL: a clean refresh, for a whole new picture); `a.after_frame(fn)` runs `fn()` right after the first frame is sent (use in `enter()` to defer network refreshes); `a.toast("Saved")`; `a.data` the folder for its files; `a.folder` the app's own folder (read-only: main.py and `assets/`); `a.sleeping` True while its sleep face is drawn.
+The app (`a = self.app`): `a.push(OtherScreen, arg…)` opens a screen over this one (its `__init__(self, app, arg…)` must call `kit.KitScreen.__init__(self, app)`); `a.pop()` goes back; `a.redraw(RD_FAST)` draws again (RD_FULL: a clean refresh, for a whole new picture); `a.after_frame(fn)` runs `fn()` right after the first frame is sent (use in `enter()` to defer network refreshes); `a.accel()` returns `(gx, gy, gz)` in g from the 3-axis accelerometer (or `None`); `a.toast("Saved")`; `a.data` the folder for its files; `a.folder` the app's own folder (read-only: main.py and `assets/`); `a.sleeping` True while its sleep face is drawn.
 </sdk>
 
 <skills>

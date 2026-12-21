@@ -209,7 +209,7 @@ static int audio_active(void) {
 	if (t && t->overlay) return 0;
 	if (voice_dock_active()) return 0;
 	if (os_media_is_playing()) return 1;
-	if (t && (!strcmp(t->name, "audio") || t == &audiobook_screen || t == &ab_doze_screen)) return 1;
+	if (t && (t == &audiobook_screen || t == &ab_doze_screen)) return 1;
 	if (t == &pinknoise_screen || t == &pn_doze_screen) return pinknoise_hears_buttons();
 	if (t && (!strcmp(t->name, "player") || !strcmp(t->name, "listen_sleep"))) return 1;
 	if (t && pyapp_has(t) && pyapp_play_hears_buttons()) return 1;

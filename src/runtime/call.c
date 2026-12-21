@@ -11,6 +11,7 @@
 
 #include "apps.h"
 #include "call.h"
+#include "os.h"
 #include "cfg.h"
 #include "helper.h"
 #include "json.h"
@@ -39,10 +40,11 @@ static CallLine cb;
 static CallDictLine dict_cb;
 static void *cb_ctx;
 static char owner[48];
-static int on, duplex;   /* a call is on; … with one of the Studio's voices (cyberslate-duplex) */
+static int on, duplex, muted;   /* a call is on; … with one of the Studio's voices (cyberslate-duplex); muted */
 static double ending_at;   /* (now_ms() when `end` was sent; 0: not ending) */
 
 int call_busy(void) { return on; }
+int call_mic_hot(void) { return on && !ending_at && ((duplex && !muted) || dict_cb != NULL); }
 const char *call_owner(void) { return on ? owner : ""; }
 
 int call_model_ok(const char *m) { return llm_model_id_ok(m); }
@@ -261,7 +263,9 @@ void call_reset(const char *prompt) {
 	helper_sendf(&h, "reset");
 }
 void call_mute(int m) {
-	if (on && duplex) helper_sendf(&h, "mute %d", m ? 1 : 0);
+	muted = m ? 1 : 0;
+	if (on && duplex) helper_sendf(&h, "mute %d", muted);
+	os_mic_sync();
 }
 void call_say(const char *text) {
 	if (!on || duplex || !text || !text[0]) return;
@@ -309,6 +313,7 @@ int call_dictate_start(const char *wav, int max_s, CallDictLine dcb) {
 	if (!on || ending_at || !helper_running(&h) || !wav || !wav[0] || !dcb) return 0;
 	dict_cb = dcb;
 	helper_sendf(&h, "dictate %s %d", wav, max_s > 0 ? max_s : 120);
+	os_mic_sync();
 	return 1;
 }
 void call_dictate_stop(void) {
@@ -318,4 +323,5 @@ void call_dictate_cancel(void) {
 	int had = dict_cb != NULL;
 	dict_cb = NULL;
 	if (on && helper_running(&h) && had) helper_sendf(&h, "dictate_cancel");
+	os_mic_sync();
 }

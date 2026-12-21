@@ -1,11 +1,8 @@
 /*
  * lockscreen.c — wake lock screen and its Settings › Unlock picker.
  *
- * Modes in config/startup.conf (`lock=none|slide|pattern|pin`; `off` is also accepted as `none`):
- *   - none: wake straight into the open app.
- *   - slide (default, and fallback when pattern/PIN has no stored secret): sideways drag from the knob to ≥90% of the
- *     track prevents accidental bag wakes. Nothing animates during the drag (moving knob frames are slow and leave
- *     trails); unlocking shows the app underneath at once (GL16, no flash).
+ * Modes in config/startup.conf (`lock=none|pattern|pin`; `off` and retired `slide` resolve to `none`):
+ *   - none (default, and fallback when pattern/PIN has no stored secret): wake straight into the open app.
  *   - pattern: 3 × 3 Android-style grid, ≥4 dots (skipping straight across a middle dot includes it). Each dot fills
  *     black with a small DU refresh. Stored as salted SHA-256 (BearSSL) in secret_path("unlock-pattern") ("SALT HASH").
  *   - pin (when lock_pin is set): 4–8 digits on a keypad then OK, stored as salted SHA-256 in "unlock-pin". Setting
@@ -17,7 +14,7 @@
  * and date when none is available. After FAILS_MAX wrong patterns/PINs, input locks out for LOCKOUT_MS. Disabling or
  * changing a pattern/PIN requires entering it first, and disabling deletes the stored hash (any leftover hash while
  * disabled is deleted when Unlock opens) so a forgotten secret can never lock the device later. Recovery if forgotten:
- * delete the hash file over SSH to fall back to Slide.
+ * delete the hash file over SSH to fall back to None.
  */
 #include <dirent.h>
 #include <fcntl.h>
@@ -36,10 +33,9 @@
 #include "shell.h"
 
 #define LOCK_IDLE_MS 10000.0
-#define FLASH_GAP_MS 1500.0  /* a touch off the knob: drawn again, GC16, at most this often */
 #define LOCK_FADE 70   /* (the panel's BLUR_FADE: the same wash toward white) */
-enum { L_NONE, L_SLIDE, L_PATTERN, L_PIN };
-int lock_pin;   /* (cyberslate.h) enable PIN mode (CyberSlate: 1; Bitchit: 0, three modes only) */
+enum { L_NONE, L_PATTERN, L_PIN };
+int lock_pin;   /* (cyberslate.h) enable PIN mode (CyberSlate: 1) */
 
 /* ---- the mode, and what's stored: the pattern's or the PIN's salted hash ----------------------------------------------- */
 #define F_PATTERN "unlock-pattern"
@@ -72,10 +68,9 @@ static int lock_mode(void) {
 	if (e && !strcmp(e, "pin") && lock_pin) return L_PIN;   /* (… the keypad) */
 	if (e) snprintf(v, sizeof(v), "%s", e);
 	else cfg_path(p, sizeof(p), "startup.conf"), cfg_get(p, "lock", v, sizeof(v));
-	if (!strcmp(v, "none") || !strcmp(v, "off")) return L_NONE;
-	if (!strcmp(v, "pattern")) return pattern_stored(NULL, 0, NULL, 0) ? L_PATTERN : L_SLIDE;
-	if (!strcmp(v, "pin") && lock_pin) return code_stored(F_PIN, NULL, 0, NULL, 0) ? L_PIN : L_SLIDE;
-	return L_SLIDE;
+	if (!strcmp(v, "pattern")) return pattern_stored(NULL, 0, NULL, 0) ? L_PATTERN : L_NONE;
+	if (!strcmp(v, "pin") && lock_pin) return code_stored(F_PIN, NULL, 0, NULL, 0) ? L_PIN : L_NONE;
+	return L_NONE;
 }
 int lock_wanted(void) { return lock_mode() != L_NONE; }
 static void set_mode(const char *m) {
@@ -247,14 +242,6 @@ static int pad_event(const Ev *e) {   /* 1: OK with a PIN (pin, npin: it); 0 mea
 }
 
 /* ---- the lock screen ------------------------------------------------------------------------------------------------ */
-#define TRACK_X (DW > 900 ? (DW - 680.0) / 2 : MARGIN)
-#define TRACK_W (DW > 900 ? 680.0 : DW - 2 * MARGIN)
-#define TRACK_H (DH < 900 ? 100.0 : 112.0)
-#define TRACK_Y (DH - (DH < 900 ? 56 : 96) - TRACK_H)
-#define KNOB_PAD 9.0
-#define KNOB_W 150.0
-#define KNOB_H (TRACK_H - 2 * KNOB_PAD)
-#define REACH (TRACK_W - 2 * KNOB_PAD - KNOB_W)   /* how far the knob would go: a drag of 90% of it unlocks */
 #define PLATE_W 540.0
 #define PLATE_Y (DH < 900 ? 186.0 : 300.0)
 #define PLATE_H (DH < 900 ? 450.0 : 540.0)
@@ -264,8 +251,7 @@ static int pad_event(const Ev *e) {   /* 1: OK with a PIN (pin, npin: it); 0 mea
 static unsigned char *bg;   /* the sleep frame, blurred: W × H fb bytes; NULL: the plain lock */
 static double woke_at, woke0;   /* the 10 s's start (0: asleep, not timing; a touch starts it again); the wake */
 static int touched;
-static double flashed_at;
-static int drag, mode, fails;
+static int mode, fails;
 static double locked_until;
 static char msg[80];
 
@@ -297,9 +283,8 @@ static void time_and_date(void) {
 	char *z = strstr(day, " 0");   /* ("November 05" → "November 5") */
 	if (z) memmove(z + 1, z + 2, strlen(z + 2) + 1);
 	if (mode == L_PIN) text_box(BOLD, DH < 900 ? 22 : 24, 0, DH < 900 ? 18 : 40, DW, 80, CENTRE, BLACK, hm);
-	else if (mode == L_PATTERN) text_box(BOLD, DH < 900 ? 24 : 30, 0, DH < 900 ? 24 : 70, DW, 90, CENTRE, BLACK, hm);
-	else text_box(BOLD, 46, 0, DH < 900 ? 110 : 150, DW, 140, CENTRE, BLACK, hm);
-	text_box(SANS, 13, 0, mode == L_PIN ? (DH < 900 ? 90 : 130) : mode == L_PATTERN ? (DH < 900 ? 112 : 180) : (DH < 900 ? 244 : 300), DW, 52, CENTRE, DARK, day);
+	else text_box(BOLD, DH < 900 ? 24 : 30, 0, DH < 900 ? 24 : 70, DW, 90, CENTRE, BLACK, hm);
+	text_box(SANS, 13, 0, mode == L_PIN ? (DH < 900 ? 90 : 130) : (DH < 900 ? 112 : 180), DW, 52, CENTRE, DARK, day);
 }
 #define PIN_PLATE_Y (DH < 900 ? 150.0 : 210.0)
 #define PIN_PLATE_H (DH < 900 ? 520.0 : 680.0)
@@ -317,22 +302,10 @@ static void lk_draw(void) {
 		pad_draw();
 		return;
 	}
-	if (mode == L_PATTERN) {
-		grid_cy = PLATE_Y + 80 + GRID_GAP + 40;
-		round_rect((DW - PLATE_W) / 2, PLATE_Y, PLATE_W, PLATE_H, 40, WHITE);
-		plate_msg();
-		grid_draw();
-		return;
-	}
-	if (bg) round_rect(TRACK_X - 14, TRACK_Y - 14, TRACK_W + 28, TRACK_H + 28, TRACK_H / 2 + 14, WHITE);
-	round_frame(TRACK_X, TRACK_Y, TRACK_W, TRACK_H, TRACK_H / 2, 3, BLACK);
-	text_box(SEMI, 13, TRACK_X + KNOB_PAD + KNOB_W, TRACK_Y, TRACK_W - 2 * KNOB_PAD - KNOB_W, TRACK_H, CENTRE, BLACK,
-		 "slide to unlock");
-	double kx = TRACK_X + KNOB_PAD, ky = TRACK_Y + KNOB_PAD, cx = kx + KNOB_W / 2, cy = ky + KNOB_H / 2;
-	round_rect(kx, ky, KNOB_W, KNOB_H, KNOB_H / 2, BLACK);
-	line(cx - 28, cy, cx + 26, cy, 7, WHITE);   /* → */
-	line(cx + 6, cy - 20, cx + 28, cy, 7, WHITE);
-	line(cx + 6, cy + 20, cx + 28, cy, 7, WHITE);
+	grid_cy = PLATE_Y + 80 + GRID_GAP + 40;
+	round_rect((DW - PLATE_W) / 2, PLATE_Y, PLATE_W, PLATE_H, 40, WHITE);
+	plate_msg();
+	grid_draw();
 }
 static void unlock(void) {
 	logm("lock: unlocked %.1f s after the wake", woke0 > 0 ? (now_ms() - woke0) / 1000 : 0);
@@ -342,11 +315,9 @@ static void unlock(void) {
 	pop();
 	redraw(RD_FAST);   /* show the app underneath at once with GL16 (a flash here makes ghosting worse) */
 }
-int lock_open(const char *why) {   /* (cyberslate.h) */
-	if (top() != &lock_screen) return 0;
-	logm("lock: opened without unlocking: %s", why);
-	unlock();
-	return 1;
+int lock_open(const char *why) {   /* (cyberslate.h: pattern/PIN locks are never bypassed without the secret) */
+	(void)why;
+	return 0;
 }
 static void plate_refresh(void) {   /* the grid cleared and the line over it: GL16 (the dots' DU leftovers go) */
 	nseq = 0;
@@ -363,10 +334,6 @@ static void plate_refresh(void) {   /* the grid cleared and the line over it: GL
 	grid_draw();
 	update(drect((DW - PLATE_W) / 2, PLATE_Y, PLATE_W, PLATE_H), WF_GL16, 0);
 }
-static int on_knob(double x, double y) {
-	double kx = TRACK_X + KNOB_PAD;
-	return x >= kx - 30 && x <= kx + KNOB_W + 30 && y >= TRACK_Y - 40 && y <= TRACK_Y + TRACK_H + 40;
-}
 static void lk_event(const Ev *e) {
 	if (mode == L_PIN) {
 		if (e->type == EV_DOWN) touched = 1;
@@ -381,38 +348,23 @@ static void lk_event(const Ev *e) {
 		plate_refresh();
 		return;
 	}
-	if (mode == L_PATTERN) {
-		if (e->type == EV_DOWN) touched = 1;
-		if (now_ms() < locked_until) return;
-		if (e->type == EV_DOWN && woke_at > 0) woke_at = now_ms();   /* (trying: more time) */
-		if (!grid_event(e)) return;
-		if (nseq >= 4 && pattern_ok(seq, nseq)) { unlock(); return; }
-		fails++;
-		logm("lock: a wrong pattern (%d in a row)", fails);
-		if (fails >= FAILS_MAX) locked_until = now_ms() + LOCKOUT_MS, fails = 0, snprintf(msg, sizeof(msg), "Wait 30 seconds");
-		else snprintf(msg, sizeof(msg), "Wrong pattern: try again");
-		plate_refresh();
-		return;
-	}
-	if (e->type == EV_DOWN) {
-		drag = on_knob(e->x0, e->y0);
-		touched = 1;
-		if (woke_at > 0) woke_at = now_ms();   /* (any touch: the 10 s again) */
-		logm("lock: a touch at %.0f,%.0f %.1f s after the wake%s", e->x0, e->y0, woke0 > 0 ? (now_ms() - woke0) / 1000 : 0,
-		     drag ? " (the knob)" : ": drawn again");
-		if (!drag && now_ms() - flashed_at >= FLASH_GAP_MS) flashed_at = now_ms(), redraw(RD_FLASH);   /* (can't they see it?) */
-	} else if (e->type == EV_UP && drag) {
-		drag = 0;
-		if (e->x - e->x0 < REACH * 0.9 || fabs(e->y - e->y0) > TRACK_H * 1.5) return;   /* (short, or not sideways) */
-		unlock();
-	}   /* (taps, swipes, holds, keys: nothing; the UP's SWIPE after a pop goes nowhere: ui.c) */
+	if (e->type == EV_DOWN) touched = 1;
+	if (now_ms() < locked_until) return;
+	if (e->type == EV_DOWN && woke_at > 0) woke_at = now_ms();   /* (trying: more time) */
+	if (!grid_event(e)) return;
+	if (nseq >= 4 && pattern_ok(seq, nseq)) { unlock(); return; }
+	fails++;
+	logm("lock: a wrong pattern (%d in a row)", fails);
+	if (fails >= FAILS_MAX) locked_until = now_ms() + LOCKOUT_MS, fails = 0, snprintf(msg, sizeof(msg), "Wait 30 seconds");
+	else snprintf(msg, sizeof(msg), "Wrong pattern: try again");
+	plate_refresh();
 }
 static void lk_tick(void) {   /* (each second) the wait over; not unlocked in time after a wake: back to sleep */
 	if (locked_until > 0 && now_ms() >= locked_until) {
 		locked_until = 0, msg[0] = 0;
 		if (top() == &lock_screen && (mode == L_PATTERN || mode == L_PIN)) plate_refresh();
 	}
-	if (woke_at <= 0 || drag || now_ms() - woke_at < LOCK_IDLE_MS) return;
+	if (woke_at <= 0 || now_ms() - woke_at < LOCK_IDLE_MS) return;
 	woke_at = 0;
 	logm("lock: not unlocked in %.0f s: back to sleep", LOCK_IDLE_MS / 1000);
 	player_sleep_kindle();
@@ -428,7 +380,8 @@ static void lk_leave(void) { lock_up = 0, unlink(LOCK_SHOWN); }
 int lock_showing(void) { return lock_up; }   /* (cyberslate.h) */
 static void lk_enter(void) {
 	lock_up = 1;
-	drag = 0, nseq = 0, mode = lock_mode();
+	nseq = 0, mode = lock_mode();
+	if (mode == L_NONE) mode = L_PATTERN;   /* (direct CLI preview of lock_screen when unlocked) */
 	pin_clear();
 	if (locked_until <= now_ms()) msg[0] = 0;
 	if (getenv("CYBERSLATE_PREVIEW")) bg_make();   /* (previews: CYBERSLATE_SLEEP_FRAME's) */
@@ -450,7 +403,7 @@ static void lock_to_top(const char *when) {   /* (a card pushed over the lock: c
 void lock_arm(void) {
 	if (!lock_wanted()) return;
 	lock_to_top("at the sleep");
-	woke_at = 0, drag = 0, nseq = 0;
+	woke_at = 0, nseq = 0;
 	free(bg), bg = NULL;   /* (the frame of this sleep isn't drawn yet: made again at the wake) */
 	if (top() != &lock_screen) push(&lock_screen), logm("lock: armed for the wake");
 	else mode = lock_mode();
@@ -459,7 +412,7 @@ void lock_arm(void) {
 void lock_woke(void) {
 	lock_to_top("at the wake");   /* (pushed while asleep: a card) */
 	if (top() == &lock_screen) {
-		bg_make(), woke_at = woke0 = now_ms(), drag = 0, nseq = 0, touched = 0, redraw(RD_FULL);
+		bg_make(), woke_at = woke0 = now_ms(), nseq = 0, touched = 0, redraw(RD_FULL);
 		char b[16];
 		snprintf(b, sizeof(b), "%d\n", (int)getpid());
 		write_file(LOCK_SHOWN, b);
@@ -470,11 +423,10 @@ void lock_woke(void) {
 /* ---- Apps › Settings › Unlock ------------------------------------------------------------------------------------------ */
 static const struct { const char *name, *what; } MODES[] = {
 	{"None", "A wake shows what was open, at once."},
-	{"Slide", "Slide the knob across to open. A bump in a bag does nothing: back to sleep in 10 s."},
 	{"Pattern", "Join at least 4 of 9 dots, as on Android. Wrong 5 times: a 30 s wait."},
 	{"PIN", "4 to 8 digits, then OK. Wrong 5 times: a 30 s wait."},
 };
-static const char *MODE_ID[] = {"none", "slide", "pattern", "pin"};
+static const char *MODE_ID[] = {"none", "pattern", "pin"};
 enum { HOT_MODE0 = 10, HOT_CHANGE = 20 };
 enum { CK_CHANGE = 10 };
 static int check_for;   /* what the check is for: a mode to go to (the code deleted, or a new one set), CK_CHANGE (a new
@@ -483,7 +435,7 @@ static int set_kind;    /* what unlock_set_screen sets: L_PATTERN or L_PIN */
 #define CARD_Y (HEADER_H + (DH < 900 ? 64 : 90))
 #define SET_PLATE_Y (HEADER_H + (DH < 900 ? 84 : 140))
 #define CARD_H (DH < 900 ? 184.0 : (lock_pin ? 138.0 : 150.0))
-static int nmodes(void) { return lock_pin ? 4 : 3; }
+static int nmodes(void) { return lock_pin ? 3 : 2; }
 static int code_mode(int m) { return m == L_PATTERN || m == L_PIN; }
 static void un_draw(void) {
 	clear_screen(WHITE);
@@ -508,9 +460,9 @@ static void un_draw(void) {
 		       cur == L_PIN ? "Change the PIN" : "Change the pattern", 0);
 	char forgot[200];   /* (the device's secrets folder; not CYBERSLATE_SECRETS: the Mac's tests) */
 	if (lock_pin)
-		snprintf(forgot, sizeof(forgot), "Forgot it? Over SSH, delete %s/unlock-pattern or unlock-pin: it's Slide again.",
+		snprintf(forgot, sizeof(forgot), "Forgot it? Over SSH, delete %s/unlock-pattern or unlock-pin: it unlocks again.",
 			 SECRETS_DEFAULT);
-	else snprintf(forgot, sizeof(forgot), "Forgot the pattern? Over SSH, delete %s/unlock-pattern: it's Slide again.", SECRETS_DEFAULT);
+	else snprintf(forgot, sizeof(forgot), "Forgot the pattern? Over SSH, delete %s/unlock-pattern: it unlocks again.", SECRETS_DEFAULT);
 	text_wrap(SANS, 9.5, MARGIN, DH - (DH < 900 ? 74 : 130), DW - 2 * MARGIN, 2, 0, CENTRE, GRAY, forgot);
 }
 static void un_event(const Ev *e) {
@@ -552,7 +504,6 @@ static void ck_draw(void) {
 	if (!ck_msg[0] && check_for != CK_CHANGE)
 		text_box(SANS, 10, MARGIN, HEADER_H + (DH < 900 ? 64 : 100), DW - 2 * MARGIN, 36, CENTRE, DARK,
 			 check_for == L_NONE ? "Then it's deleted, and a wake asks for nothing"
-			 : check_for == L_SLIDE ? "Then it's deleted, and a wake asks for a slide"
 			 : "Then a new one, and this one is deleted");
 	if (ck_kind == L_PIN) { pin_y = SET_PLATE_Y + (DH < 900 ? 44 : 70); pad_draw(); return; }
 	grid_cy = SET_PLATE_Y + (DH < 900 ? 44 : 60) + GRID_GAP + (DH < 900 ? 16 : 40);

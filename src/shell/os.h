@@ -28,6 +28,16 @@ int os_warmth_level(void);
 int os_warmth_max(void);
 void os_warmth_set(int level);
 void os_warmth_ref(int on, const char *who);
+int os_mic_hot(void);
+void os_mic_sync(void);
+
+/* ---- Accelerometer (KX122 / Linux input sysfs, screen frame) ---- */
+/* Reads 3-axis acceleration in g:
+ *   gx: +right / -left along screen width
+ *   gy: +down  / -up   along screen height
+ *   gz: perpendicular  (-1.0 g when lying flat face-up)
+ * Returns 0 on success, -1 when no accelerometer is available. */
+int os_accel_read(double *gx, double *gy, double *gz);
 
 /* ---- Wake Leases & Power (src/boot/awake.c) ---- */
 void os_wake_acquire(const char *name, const char *why, double ttl_ms);

@@ -55,7 +55,7 @@ void media_init(void) {
 	g_quiet_was = 0;
 	static const MediaEngine BUILTIN[] = {
 		{AUDIO_ABOOK,     "the player",          ab_is_playing,     ab_is_paused, audiobooks_release, ab_media_button,         ab_ticking},
-		{AUDIO_READER,    "Read Along's Listen", rd_is_playing,     rd_is_paused, reader_release,     reader_media_button,     reader_hears_buttons},
+		{AUDIO_READER,    "Books Listen",        rd_is_playing,     rd_is_paused, reader_release,     reader_media_button,     reader_hears_buttons},
 		{AUDIO_PINKNOISE, "Pink Noise",          pinknoise_playing, NULL,         pinknoise_release,  pinknoise_media_button,  pinknoise_hears_buttons},
 		{AUDIO_PYAPP,     "an app's player",     py_is_playing,     NULL,         pyapp_sound_quiet,  pyapp_play_media_button, pyapp_play_hears_buttons},
 		{AUDIO_SPEAK,     "read aloud",          speak_busy,        NULL,         speak_close,        spk_avrcp,               NULL},
@@ -68,7 +68,7 @@ void media_init(void) {
 static const char *app_label(const char *a) {
 	return !strcmp(a, "podcasts") ? "Podcasts"
 	     : !strcmp(a, "audiobooks") ? "Audiobooks"
-	     : !strcmp(a, "reader") ? "Read Along" : a;
+	     : !strcmp(a, "reader") ? "Books" : a;
 }
 
 static int last_audio(void) { return strcmp(g_last.app, "reader") != 0; }
@@ -210,7 +210,7 @@ void media_resume_last(int play, const char *why) {
 	const char *e = NULL;
 	const char *all = getenv("CYBERSLATE_ALL_APPS");
 	cyberslate_open(!last_audio() ? "reader" : (all && *all == '1') ? g_last.app : "audio");
-	if (!last_audio()) e = reader_resume_last(g_last.id, g_last.sub, g_last.cover, play) ? NULL : "the book isn't in Read Along any more";
+	if (!last_audio()) e = reader_resume_last(g_last.id, g_last.sub, g_last.cover, play) ? NULL : "the book isn't in Books any more";
 	else e = !strcmp(g_last.app, "podcasts") ? podcasts_resume(g_last.id, play) : audiobooks_resume(g_last.id, play);
 	if (e) logm("the last played: %s", e), pop();
 }

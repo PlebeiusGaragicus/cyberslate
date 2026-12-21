@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/bot-voice-test.py — the read-aloud voice picker (readaloud.c), on the Mac by real taps: Blank Slate's ▾ card,
-Voice › (Read Along's picker), Salli, then George (a Studio voice). A stand-in cyberslate-tts (CYBERSLATE_DIR/bin, a shell
+Voice › (Books' picker), Salli, then George (a Studio voice). A stand-in cyberslate-tts (CYBERSLATE_DIR/bin, a shell
 script) records the lines it's sent and its TTS_ settings; a stand-in Studio key (config/voice.env). Checked:
 bot-voice.conf keeps the voice; Salli's sample is a `say` to a program started anew; George's a `sayc … bm_george`
 with the Studio's URL and the read-aloud voice's own audio folder (cache/bot-voice).

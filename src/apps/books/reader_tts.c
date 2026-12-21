@@ -1,5 +1,5 @@
 /*
- * reader_tts.c — Read Along TTS engine (cyberslate-tts IPC, Expressive prosody,
+ * reader_tts.c — Books TTS engine (cyberslate-tts IPC, Expressive prosody,
  * sentence highlighting, and background offline Studio chapter saver).
  */
 #include "reader_int.h"
@@ -796,7 +796,7 @@ void rd_out_card_check(void) {   /* (the page's or the player's tick: a card hel
  * (ofl_step feeds on the tick) or text for the voice waits in our buffer (helper_poll sends it on). */
 int rd_listen_tick_ms(void) { return rd_scrubbing || rd_ofl.on || rd_tts_h.nout > 0 ? 100 : 0; }
 
-/* (apps.h) Read Along's Listen hooks for the control center's play row and headphone Play; reader_open_at below opens
+/* (apps.h) Books Listen hooks for the control center's play row and headphone Play; reader_open_at below opens
  * a cached book SHA at chapter CH, paragraph BLK, word WI (returning 0 if not in cache) */
 int reader_listen_state(void) { return rd_rdir[0] ? rd_listening : 0; }
 int reader_hears_buttons(void) { return rd_rdir[0] && rd_tts_h.rfd >= 0; }   /* (its voice program runs: it hears the headphones) */

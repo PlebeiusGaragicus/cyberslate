@@ -1,5 +1,5 @@
 /*
- * app_reader.c — Read Along e-book reader core: page rendering, navigation scrubber,
+ * app_reader.c — Books e-book reader core: page rendering, navigation scrubber,
  * reading menu, Aa sheet, footer controls, and table of contents.
  */
 #include "reader_int.h"
@@ -40,7 +40,7 @@ float rd_vol_gain(void) { return player_vol_gain(rd_rs.vol); }   /* (the player'
 
 
 int rd_foot_tall;      /* the page laid out above it (set_foot) */
-/* the footer's room: reserved while listening, and always when a voice is available (the Read Along button sits
+/* the footer's room: reserved while listening, and always when a voice is available (the Read Aloud button sits
  * there while reading silently), so starting and stopping don't reflow the text */
 int rd_foot_room(void) { return rd_foot_tall || reader_tts_cmd; }
 enum {
@@ -48,7 +48,7 @@ enum {
 	HOT_FONT0 = 70, HOT_SPACING0 = 75, HOT_MARGIN0 = 80, HOT_JUSTIFY0 = 85, HOT_BOOK0 = 100, HOT_TOC0 = 200,
 	HOT_LISTEN = 90, HOT_SLOWER, HOT_FASTER, HOT_PLAYPAUSE, HOT_STOP, HOT_EXPR, HOT_TOPLAYER, HOT_VOICE,
 	HOT_FVOLDOWN = 900, HOT_FVOLUP, HOT_FSLOWER, HOT_FFASTER, HOT_FPLAY,   /* (the footer's, while listening) */
-	HOT_FREADALONG,   /* (the footer's Read Along, reading silently) */
+	HOT_FREADALOUD,   /* (the footer's Read Aloud, reading silently) */
 	HOT_ORIENT0 = 950, HOT_FPAUSE = 955,
 };
 int rd_menu;   /* 0 reading, 1 the menu (top bar + the band under it), 2 the Aa sheet */
@@ -173,7 +173,7 @@ static void reader_enter(void) {
 	if (getenv("CYBERSLATE_READER_PLAYER") && rd_listening) reader_listen_next = 1, reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
 	rd_save_state();   /* (in the current format, with the page's paragraphs) */
 	rd_lp_view = rd_rpage + 1;   /* (opened where it was left: Listen resumes at its place) */
-	if (reader_listen_next == 2 && reader_tts_cmd && rd_rlay) rd_listen_start();   /* (Books' Listen and Read Along: the page) */
+	if (reader_listen_next == 2 && reader_tts_cmd && rd_rlay) rd_listen_start();   /* (Books' Read and Listen: the page) */
 	else if (reader_listen_next && reader_tts_cmd && rd_rlay) {   /* (Books' Listen: the player) */
 		reader_listen_next = 0, rd_pl_from_books_next = 1;
 		push(&rd_player_screen);
@@ -351,7 +351,7 @@ int rd_block_word(int blk) {   /* the first word said in paragraph BLK or after 
 	return -1;
 }
 /* a section (Contents, ‹ ›, the player's ⏮ ⏭): its heading's page; the voice from the heading, or, not listening,
- * Listen's place put there (Read Along starts at the heading) */
+ * Listen's place put there (Read Aloud starts at the heading) */
 void rd_go_section(int i) {
 	if (i < 0 || i >= rd_ntoc || rd_toc[i].chapter < 0) return;
 	rd_open_at(rd_toc[i].chapter, rd_toc[i].off);
@@ -682,7 +682,7 @@ static void draw_sheet(void) {
 }
 
 /* the chrome around the page: title centred at the top, % at top right, hairline progress along the top edge, and
- * at the bottom either the listening controls (volume, speed, wide pause|resume) or the Read Along pill */
+ * at the bottom either the listening controls (volume, speed, wide pause|resume) or the Read Aloud pill */
 static const RowHots F_ROW = {HOT_FVOLDOWN, HOT_FVOLUP, HOT_FSLOWER, HOT_FFASTER, 0, 0, HOT_FPLAY};
 #define F_ROW_Y (DH - FOOT_TALL / 2)   /* (the pills DH-78…DH-14) */
 static void draw_footer(void) {
@@ -699,16 +699,16 @@ static void draw_footer(void) {
 		rd_bottom_row(F_ROW_Y, &F_ROW);
 		return;
 	}
-	double bx = DW - MARGIN;   /* (the Read Along button's right edge; centred unless there is an error beside it) */
+	double bx = DW - MARGIN;   /* (the Read Aloud button's right edge; centred unless there is an error beside it) */
 	if (rd_tts_err[0]) text_box(SANS, 7.5, m, reader_tts_cmd ? F_ROW_Y - 15 : FOOT_Y, DW - 2 * m - (reader_tts_cmd ? 300 : 0), 30,
 				 LEFT, DARK, rd_tts_err);
 	if (!reader_tts_cmd || rd_listening) return;
-	/* Read Along pill while reading silently */
+	/* Read Aloud pill while reading silently */
 	double bw = 268, hh = PLAYER_ROW_H, x = rd_tts_err[0] ? bx - bw : (DW - bw) / 2;
 	round_frame(x, F_ROW_Y - hh / 2, bw, hh, hh / 2, 2.5, BLACK);
 	icon_speaking_head(x + 46, F_ROW_Y, 44, BLACK);
-	text_box(SEMI, 10.5, x + 78, F_ROW_Y - 25, bw - 94, 50, LEFT, BLACK, "Read Along");
-	hot(HOT_FREADALONG, x - 12, F_ROW_Y - hh / 2 - 4, bw + 24, DH - (F_ROW_Y - hh / 2 - 4), hh / 2);
+	text_box(SEMI, 10.5, x + 78, F_ROW_Y - 25, bw - 94, 50, LEFT, BLACK, "Read Aloud");
+	hot(HOT_FREADALOUD, x - 12, F_ROW_Y - hh / 2 - 4, bw + 24, DH - (F_ROW_Y - hh / 2 - 4), hh / 2);
 }
 void rd_footer_refresh(void) {   /* only the footer, GL16 */
 	rd_play_drawn = rd_listening;
@@ -718,7 +718,7 @@ void rd_footer_refresh(void) {   /* only the footer, GL16 */
 	update(drect(0, DH - FOOT_REPAINT, DW, FOOT_REPAINT), WF_GL16, 0);
 }
 static int footer_tap(const Ev *e) {   /* reading, listening: the footer's controls; 1 = handled */
-	if (e->hot == HOT_FREADALONG && !rd_listening) { rd_listen_start(); redraw(RD_FAST); return 1; }
+	if (e->hot == HOT_FREADALOUD && !rd_listening) { rd_listen_start(); redraw(RD_FAST); return 1; }
 	if (!rd_listening) return 0;
 	if (rd_volume_tap(e, F_ROW_Y, &F_ROW)) return 1;
 	switch (e->hot) {
@@ -742,7 +742,7 @@ static void reader_draw(void) {
 	layout_draw(rd_rlay, rd_rpage + 1);
 	text_bold = 0;
 	if (rd_listening) rd_draw_underline();
-	draw_footer();   /* top title/%, progress hairline, and bottom controls or Read Along pill */
+	draw_footer();   /* top title/%, progress hairline, and bottom controls or Read Aloud pill */
 	if (rd_menu == 1) draw_menu();
 	if (rd_menu == 2) draw_sheet();
 }
@@ -801,7 +801,7 @@ static void reader_event(const Ev *e) {
 	if (rd_menu == 2 && drag_slider(e)) return;
 	if (e->type != EV_TAP) return;
 	if (rd_menu == 1) {
-		if (footer_tap(e)) return;   /* (the footer's controls, the same with the menu up; Read Along too) */
+		if (footer_tap(e)) return;   /* (the footer's controls, the same with the menu up; Read Aloud too) */
 		switch (e->hot) {
 		case HOT_BACK: pop(); return;
 		case HOT_LISTEN:
@@ -935,7 +935,7 @@ Screen reader_screen = {.name = "reader", .enter = reader_enter, .draw = reader_
 			.tick = reader_tick, .resume = reader_resume, .leave = reader_leave, .moves = 1};
 Screen reader_toc_screen = {.name = "reader_toc", .enter = toc_enter, .draw = rd_toc_draw, .event = rd_toc_event};
 
-/* ---- Genie (`✦`) Settings for Read Along ------------------------------------------------------------------------ */
+/* ---- Genie (`✦`) Settings for Books ----------------------------------------------------------------------------- */
 enum {
 	HOT_RDS_FONT0    = SETTING_HOT0,
 	HOT_RDS_SPACE0   = SETTING_HOT0 + 5,

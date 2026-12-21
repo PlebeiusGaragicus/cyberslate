@@ -333,6 +333,12 @@ class App(_AppNetMixin, _AppAudioMixin):
         st, on, held = self._ask("wifi", [[]])[0]
         return st, bool(on), held
 
+    def accel(self) -> "tuple[float, float, float] | None":
+        """The 3-axis accelerometer in g: (x, y, z) in the screen's frame, or None when no sensor is present.
+        Lying flat face-up gives z near -1.0 g and x, y near 0.0 g; standing upright on an edge puts ~1.0 g on x or y."""
+        v = self._ask("accel", [[]])[0]
+        return (float(v[0]), float(v[1]), float(v[2])) if v else None
+
     def piggyback(self) -> bool:
         """A phone's page is linked (Settings › Piggyback: the Kindle on its own network, the phone's mobile data
         carrying its requests): transcribe() works through it though wifi() says there is no internet. Nothing else

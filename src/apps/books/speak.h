@@ -24,7 +24,7 @@ void speak_watch(void (*fn)(void));      /* FN after the voice program's lines a
  * and a folder for its audio (cleared each time the program starts); without them a Studio id is said by the Kindle's
  * own. A change stops what's being said: the next sentence starts the program again */
 void speak_voice(const char *id, const char *url, const char *key, const char *dir);
-/* app_reader.c's: Read Along's voice picker for another app (TITLE, CUR chosen; the Kindle's own voices first,
+/* app_reader.c's: Books' voice picker for another app (TITLE, CUR chosen; built-in voices first,
  * the Studio's if its key is here; a tap calls CHOSE(id)), the Studio's URL and key (0: none here), a voice's name */
 void voice_pick(const char *title, const char *cur, void (*chose)(const char *id));
 void voice_pick_studio(const char *title, const char *cur, void (*chose)(const char *id));   /* the Studio's voices only */

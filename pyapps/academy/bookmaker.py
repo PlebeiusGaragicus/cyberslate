@@ -1784,7 +1784,7 @@ def series_id(book: Book, bp: Blueprint) -> str:
 
 
 def _reading_assignment(book: Book, unit: UnitPlan, index: "BookIndex | None") -> dict:
-    """Deterministic reading assignment metadata linking a lesson/chapter back to its exact pages in Read Along."""
+    """Deterministic reading assignment metadata linking a lesson/chapter back to its exact pages in Books."""
     ch_objs = [index.chunk_map[cid] for cid in (unit.get("chunks") or []) if index and cid in index.chunk_map]
     wc = sum(c["words"] for c in ch_objs)
     first_para = ""

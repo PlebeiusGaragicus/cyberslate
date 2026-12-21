@@ -26,6 +26,7 @@
 #include "json.h"
 #include "call.h"
 #include "media_session.h"
+#include "os.h"
 #include "cyberslate.h"
 #include "apps_int.h"
 #include "shell.h"
@@ -292,7 +293,7 @@ void cyberslate_open(const char *app) {
 }
 static int pk_want_ab, pk_want_rd, pk_want_pn;   /* the power button wanted by the player, by Listen, by Pink Noise */
 /* The power button is held while awake (powermenu.c: one tap opens its menu, two taps sleep); when a player
- * (Podcasts/Audiobooks, Read Along Listen, or Pink Noise) claims it, taps go to that player's sleep screen instead. */
+ * (Podcasts/Audiobooks, Books Listen, or Pink Noise) claims it, taps go to that player's sleep screen instead. */
 static void powerkey_any(void) { power_hold_sync(); }
 int power_player_wants(void) { return pk_want_ab || pk_want_rd || pk_want_pn; }
 int player_dozing(void) { return ab_dozing() || reader_dozing() || pinknoise_dozing(); }   /* (apps.h) */
@@ -576,6 +577,7 @@ void prog_tick(void) {
 	piggyback_tick();    /* (Piggyback, if it is up: its network, its phone, its requests: piggyback.c) */
 	player_light_front();   /* (Playback Dimming given up under the control center or another screen: player_ui.h) */
 	call_tick();         /* (a call's helper that won't end after `end`: stopped, call.c) */
+	os_mic_sync();       /* (frontlight tally pulse whenever the mic is hot) */
 	power_tick();        /* (the power button held, the idle sleep: powermenu.c) */
 	awake_tick();        /* (after it: who keeps the Kindle awake, seen and logged; decides nothing: awake.c) */
 }

@@ -6,12 +6,16 @@
  * or reads hardware sysfs files directly.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
+#include "call.h"
 #include "cyberslate.h"
 #include "media_session.h"
 #include "os.h"
 #include "player_ui.h"
+#include "pyapp.h"
 
 /* ---- Display & Orientation -------------------------------------------------------------------------------------- */
 int os_display_orient(void) {
@@ -33,6 +37,64 @@ int os_warmth_level(void) { return warmth_level(); }
 int os_warmth_max(void) { return warmth_max(); }
 void os_warmth_set(int level) { warmth_set(level); }
 void os_warmth_ref(int on, const char *who) { warmth_ref(on, who); }
+
+int os_mic_hot(void) {
+	return pyapp_capture_active() || pyapp_mic_recording() || pyapp_record_early_on() ||
+	       dictate_state() == 1 || call_mic_hot();
+}
+
+void os_mic_sync(void) { light_mic_pulse(os_mic_hot()); }
+
+/* ---- Accelerometer (KX122 / Linux input sysfs) ------------------------------------------------------------------ */
+int os_accel_read(double *gx, double *gy, double *gz) {
+	if (gx) *gx = 0;
+	if (gy) *gy = 0;
+	if (gz) *gz = 0;
+	const char *ov = getenv("CYBERSLATE_ACCEL");
+	if (ov && *ov) {
+		double x = 0, y = 0, z = 0;
+		if (sscanf(ov, "%lf,%lf,%lf", &x, &y, &z) == 3) {
+			if (gx) *gx = x;
+			if (gy) *gy = y;
+			if (gz) *gz = z;
+			return 0;
+		}
+		return -1;
+	}
+#ifdef __linux__
+	static char xyz_path[128];
+	static int probed;
+	if (!probed) {
+		probed = 1;
+		for (int i = 0; i < 16; i++) {
+			char p[128];
+			snprintf(p, sizeof(p), "/sys/class/input/input%d/xyz", i);
+			if (access(p, R_OK) == 0) {
+				snprintf(xyz_path, sizeof(xyz_path), "%s", p);
+				break;
+			}
+		}
+	}
+	if (!xyz_path[0]) return -1;
+	char b[96] = "";
+	if (read_file(xyz_path, b, sizeof(b)) <= 0) return -1;
+	const char *px = strstr(b, "x:"), *py = strstr(b, "y:"), *pz = strstr(b, "z:");
+	if (!px || !py || !pz) return -1;
+	double rx = atoi(px + 2) / 16384.0;
+	double ry = atoi(py + 2) / 16384.0;
+	double rz = atoi(pz + 2) / 16384.0;
+	int orient = os_display_orient();
+	double sx = rx, sy = ry;
+	if (orient == OS_ORIENT_PORTRAIT_RH) sx = ry, sy = -rx;
+	else if (orient == OS_ORIENT_PORTRAIT_LH) sx = -ry, sy = rx;
+	if (gx) *gx = sx;
+	if (gy) *gy = sy;
+	if (gz) *gz = rz;
+	return 0;
+#else
+	return -1;
+#endif
+}
 
 /* ---- Wake Leases & Power ---------------------------------------------------------------------------------------- */
 void os_wake_acquire(const char *name, const char *why, double ttl_ms) { awake_lease_acquire(name, why, ttl_ms); }

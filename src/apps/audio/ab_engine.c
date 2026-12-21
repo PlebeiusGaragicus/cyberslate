@@ -61,7 +61,7 @@ void player_set_skip(const char *conf, int fwd, int secs) {
 	if (!strcmp(conf, ab_host ? ab_host->conf : "audiobooks")) *(fwd ? &ab_as.fwd : &ab_as.back) = secs;   /* (its player open: now) */
 	logm("%s: skip %s %d s", conf, fwd ? "forward" : "back", secs);
 }
-float ab_vol_gain(void) { return player_vol_gain(ab_as.vol); }   /* (the level squared, as Read Along's; full when the pill sets the headset's own) */
+float ab_vol_gain(void) { return player_vol_gain(ab_as.vol); }   /* (the level squared, as in Books; full when the pill sets the headset's own) */
 
 /* ---- the books ---------------------------------------------------------------------------------------------------- */
 AbBook *ab_bk;
@@ -675,7 +675,7 @@ void ab_play_at(const AbBook *b, int file, double ms) {
 	ab_pb.file = file, ab_pb.at = ms, ab_pb.finished = 0;
 	ab_play_book(&ab_pb);
 	ab_ret_landed = abook_elapsed(&ab_pb);
-	if (top() != &audiobook_screen && top() != &audio_screen && top() != &ab_transcript_screen) push(&audiobook_screen);   /* (the transcript: read along there) */
+	if (top() != &audiobook_screen && top() != &audio_screen && top() != &ab_transcript_screen) push(&audiobook_screen);   /* (the transcript stays open there) */
 }
 const AbBook *ab_now(void) { return ab_pb_open ? &ab_pb : NULL; }
 int ab_state(void) { return ab_pb_open ? ab_playing : 0; }

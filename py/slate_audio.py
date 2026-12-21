@@ -140,7 +140,7 @@ class _AppAudioMixin:
         else took the sound), "wait" (non-fatal headphone status, e.g. "Reconnecting headphones…"), "err" (value: why
         not, a sentence to show: "No headphones connected", "A call is on").
         A new speak() takes the place of what is being said; speak_stop() stops it; speaking() says if it is still
-        talking. Only the app in front speaks, it stops when the app closes, and other sound (a podcast, Read Along)
+        talking. Only the app in front speaks, it stops when the app closes, and other sound (a podcast, Books)
         stops for it. There are no loudspeakers on a Kindle: always show the words too.
         PARTS: sentences (plain text) instead of TEXT, each said as it is, and ON("at", k) as part k begins (to mark
         the sentence being said on the screen). CHOSEN: in the read-aloud voice and speed the user chose (voice():
@@ -178,7 +178,7 @@ class _AppAudioMixin:
         self._send({"c": "voice_rate", "i": int(step)})
 
     def voice_pick(self, on: "Callable[[str], None] | None" = None) -> None:
-        """The slate's voice picker (Read Along's) over the app: the voice chosen there is kept (for every app and the
+        """The slate's voice picker (Books') over the app: the voice chosen there is kept (for every app and the
         Agent) and a sample said; ON(its name) then."""
         self._voice = on
         self._send({"c": "voice_pick"})

@@ -13,11 +13,11 @@ tap=kindle), a screen reached by taps, then nothing. "Asked to sleep": the progr
 before LIMIT - 1; the log's line that says why ("…: the Kindle sleeps") is shown with -v.
   every app             the ids the program's own usage line names (app_apps.c's rapp_list: a new app is here by itself)
                         and the deep links there that need no id, opened and left; the power button's shortcuts
-  every player state    Podcasts, Audiobooks, Storytime, Read Along's Listen (the player, and on the page), Pink Noise:
+  every player state    Podcasts, Audiobooks, Storytime, Books' Listen (the player, and on the page), Pink Noise:
                         playing (never a real sleep), paused, its sleep screen up playing and paused, the sleep timer
                         run out, the episode / book ended. The sound is a stand-in cyberslate-play / cyberslate-noise /
                         cyberslate-tts (STANDIN below): the apps' real code, no audio. (White Noise plays nothing: an app.)
-  every hold            a job (Read Along saving a book: awake while it runs, asleep after), the lock (its own 10 s),
+  every hold            a job (Books saving a book: awake while it runs, asleep after), the lock (its own 10 s),
                         SSH running and Stay on (HOOKS below: only a program that has those variables can be told);
                         a login, a job's cap, the timers by the minute: NEEDS_HOOK below
 One line a cell:
@@ -274,7 +274,7 @@ PLAYER_PLAY = (379, 793)     # the player's ⏯ (Podcasts, Audiobooks)
 PLAYER_MOON = (692, 923)     # … its sleep timer
 TIMER_EOC = (542, 760)       # … the card's "End of chapter"
 DOZE_PLAY = (379, 46)        # every sleep screen's ⏯
-BOOK_SMALL = (100, 210)      # Read Along: the first book (Zero Fathoms: a page)
+BOOK_SMALL = (100, 210)      # Books: the first book (Zero Fathoms: a page)
 BOOK_LONG = (100, 884)       # … The Lantern Keeper (chapters)
 SHEET_READ, SHEET_BOTH, SHEET_LISTEN = (117, 962), (291, 962), (466, 962)   # a book's sheet: Read, Read and Listen, Listen
 LISTEN_PLAY = (379, 836)     # Listen's player: ⏯
@@ -346,7 +346,7 @@ def c_auto_off(start, screen, still):
         return ok, what
     return run
 
-# -- Read Along's Listen (and Storytime's, which is the same player)
+# -- Books' Listen (and Storytime's, which is the same player)
 def c_listen_paused(start):
     def run(w): start(w); w.need("open player"); w.tap(*LISTEN_PLAY); w.sound("pause"); w.mark("the pause", w.touched); return w.sleeps()
     return run
@@ -376,7 +376,7 @@ def c_pn_timer(doze):   # its sleep timer, 1 min (the shots' CYBERSLATE_PN_TIMER
     return run
 
 # -- the holds
-def c_job(w):   # Read Along, a book open, Save for offline running (CYBERSLATE_READER_AUTO=save; the stand-in voice's IDLE_TEST_SAVE_S a piece)
+def c_job(w):   # Books, a book open, Save for offline running (CYBERSLATE_READER_AUTO=save; the stand-in voice's IDLE_TEST_SAVE_S a piece)
     w.tap(*BOOK_SMALL); w.need("open book_sheet"); w.tap(*SHEET_READ); w.need("listen: offline: saving the book")
     w.mark("the job started")
     t = w.asked_by(LIMIT + 3)   # (it runs ~12 s)
@@ -452,16 +452,16 @@ def cells(host):
         add("Audiobooks: its sleep screen up, the book ended", "audiobooks", c_doze_ended(ab_playing, "audiobooks: the end of"), END)
         add("Audiobooks: the sleep timer (End of chapter) run out", "audiobooks", c_ab_timer, NEXT)
         add("Audiobooks: its sleep screen up, the chapter ended", "audiobooks", c_ab_doze_chapter, NEXT)
-        for name, app, start in (("Read Along's Listen", "reader", listen_playing), ("Storytime", STORY, story_playing)):
+        for name, app, start in (("Books' Listen", "reader", listen_playing), ("Storytime", STORY, story_playing)):
             add(f"{name}: playing", app, c_playing(lambda w, s=start: (s(w), w.need("open player")), still=listen_still))
             add(f"{name}: paused", app, c_listen_paused(start))
             add(f"{name}: its sleep screen up, playing", app, c_listen_doze_playing(start))
             add(f"{name}: its sleep screen up, paused", app, c_listen_doze_paused(start))
-        add("Read Along's Listen: the book ended", "reader", c_listen_ended(lambda w: listen_playing(w, BOOK_SMALL)), FAST)
+        add("Books' Listen: the book ended", "reader", c_listen_ended(lambda w: listen_playing(w, BOOK_SMALL)), FAST)
         add("Storytime: the story ended", STORY, c_listen_ended(story_playing), FAST)
-        add("Read Along on the page: playing", "reader", c_playing(lambda w: listen_playing(w, sheet=SHEET_BOTH), still=listen_still))
-        add("Read Along on the page: paused", "reader", c_page_paused)
-        add("Read Along on the page: the book ended", "reader", c_listen_ended(lambda w: listen_playing(w, BOOK_SMALL, SHEET_BOTH)), FAST)
+        add("Books on the page: playing", "reader", c_playing(lambda w: listen_playing(w, sheet=SHEET_BOTH), still=listen_still))
+        add("Books on the page: paused", "reader", c_page_paused)
+        add("Books on the page: the book ended", "reader", c_listen_ended(lambda w: listen_playing(w, BOOK_SMALL, SHEET_BOTH)), FAST)
         add("Pink Noise: playing", "pinknoise", c_playing(pn_playing, still=pn_still))
         add("Pink Noise: paused", "pinknoise", c_pn_paused)
         add("Pink Noise: its sleep screen up, playing", "pinknoise", c_doze_playing(pn_playing, "open pn_doze", pn_still))
@@ -474,11 +474,11 @@ def cells(host):
         add("Podcasts: playing untouched: its sleep screen by itself (Auto Sleep)", "podcasts", c_auto_doze(pod_playing, "podcast_sleep", ab_still))
         add("Podcasts: … then paused under it: asleep", "podcasts", c_auto_then_pause(pod_playing, "podcast_sleep"))
         add("Podcasts: Auto Sleep off: playing untouched, no sleep screen", "podcasts", c_auto_off(pod_playing, "podcast_sleep", ab_still), conf=OFF)
-        add("Read Along's Listen: playing untouched: its sleep screen by itself", "reader",
+        add("Books' Listen: playing untouched: its sleep screen by itself", "reader",
             c_auto_doze(lambda w: (listen_playing(w), w.need("open player")), "listen_sleep", listen_still))
         add("Pink Noise: playing untouched: its sleep screen by itself", "pinknoise", c_auto_doze(pn_playing, "pn_doze", pn_still))
         # the holds
-        add("a job (Read Along saving a book): awake while it runs, asleep after", "reader", c_job,
+        add("a job (Books saving a book): awake while it runs, asleep after", "reader", c_job,
             {"CYBERSLATE_READER_AUTO": "save", "IDLE_TEST_SAVE_S": "1.5"})
         add(f"the lock, not unlocked: asleep again in its own {LOCK_S} s", "apps", c_lock, conf={"startup.conf": "start=apps\n"})
         add("SSH running, To-do open: awake", "todo", c_app_awake, hold=("ssh",))

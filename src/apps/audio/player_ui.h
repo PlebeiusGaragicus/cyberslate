@@ -110,7 +110,7 @@ void out_card_auto(const OutCard *c);                 /* auto-connect if HFP is 
 /* the Kindle put to sleep as by its power button (lockscreen.c; SSH's hold on the screen saver let go first, back at the
  * wake). The CyberSlate's code asks awake.c (awake_sleep), which calls this: when it sleeps by itself is awake.c's */
 void player_sleep_kindle(void);
-/* ---- the players' sleep screen (shared by Podcasts, Audiobooks and Read Along's Listen) -----------------------------
+/* ---- the players' sleep screen (shared by Podcasts, Audiobooks and Books' Listen) ----------------------------------
  * Small buttons along the top (back · ⏯ · forward, the skips as far in from the edges as from ⏯), the picture full
  * width under them, the title centred under it (or a line over it), and the power button's tab: WAKE. In each player,
  * while it plays, the tab says LOCK. The tab: black, rounded at the top, square into the bottom edge, at
@@ -148,7 +148,7 @@ int player_mark_fields(char *line, char **f, int max);   /* LINE cut at its tabs
 extern Screen player_mark_screen;
 void player_mark_card(const char *when, int (*state)(void), void (*toggle)(void), void (*undo)(void), void (*note)(const char *text));
 /* the last thing played: CYBERSLATE_HOME/config/lastplay, one line APP\tID\tTITLE\tSUB\tCOVER, written as each player starts
- * (Podcasts, Audiobooks: play_book; Read Along: listen_start). The control center's play row and the headphones' Play
+ * (Podcasts, Audiobooks: play_book; Books: listen_start). The control center's play row and the headphones' Play
  * read it (cyberslate.c) */
 typedef struct { char app[16], id[72], title[300], sub[300], cover[600]; } PlayerLast;
 void player_now_playing(const char *app, const char *id, const char *title, const char *sub, const char *cover);
@@ -165,7 +165,7 @@ double player_auto_button(int hot_id, double right);
 void player_auto_tap(void);
 void player_header_title(const char *t, double right);
 
-/* ---- Shared player session lifecycle (Audiobooks/Podcasts, Pink Noise, Read Along Listen) ---------------------------
+/* ---- Shared player session lifecycle (Audiobooks/Podcasts, Pink Noise, Books Listen) --------------------------------
  * Owns power-button interception (with 2 s post-tap grace window), playback frontlight dimming, sleep-screen
  * entry/exit, and pre-sleep cleanup (popping the sleep screen so wake returns to the player). */
 typedef struct {

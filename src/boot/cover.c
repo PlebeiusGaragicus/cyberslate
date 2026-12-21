@@ -50,7 +50,7 @@ void cover_apply(const char *why) {
 
 void cover_woke(int src) {
 	if (src != WAKE_COVER) return;
-	if (cover_on()) { lock_open("the cover opened (Settings \xe2\x80\xba Display)"); return; }
+	if (cover_on()) { logm("cover: woken by the cover (Settings \xe2\x80\xba Display)"); return; }
 	logm("cover: a wake by the magnet sensor, and Settings \xe2\x80\xba Display says No cover: back to sleep");
 	player_sleep_kindle();
 }

@@ -18,7 +18,7 @@
  *
  * HOLDS: what keeps the Kindle awake, or a radio on, besides touch input. Each has a name and the first five have a
  * single-letter code:
- *   P playing      sound is playing: the player (Podcasts, Audiobooks), Read Along's Listen, Pink Noise, read aloud,
+ *   P playing      sound is playing: the player (Podcasts, Audiobooks), Books' Listen, Pink Noise, read aloud,
  *                  calls, or Python app audio/recording
  *   J job          keep_awake asked by something other than a touch in the last JOB_MS, while nothing plays (a
  *                  download, an upload, an answer streaming, an app that stays up while open), or Podcasts fetching

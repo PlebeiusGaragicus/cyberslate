@@ -304,7 +304,7 @@ void ab_ai_tap(void) {
 	if (!audiobooks_ai || !ab_ai_dir(d, sizeof(d), 0)) return;
 	push(&ab_ai_screen);
 }
-/* read-along transcript screen: groups sentences from sentences.tsv (falling back to paper.md) into timestamped
+/* synced transcript screen: groups sentences from sentences.tsv (falling back to paper.md) into timestamped
  * paragraphs (roughly every TR_PARA_S seconds), paged to fit. Underlines the active sentence with a partial refresh
  * and auto-advances pages while playing unless turned away manually. Tapping any sentence jumps playback there
  * (keeping the prior position as a return target). The header shows the now-playing pill with ⏯ and cover-to-player. */
@@ -469,7 +469,7 @@ static void tr_tick(void) {
 		return;
 	}
 	if (redraw_pending()) return;
-	double a0, a1, b0, b1;   /* (only the old and the new sentence's lines refreshed, as Read Along's) */
+	double a0, a1, b0, b1;   /* (only the old and the new sentence's lines refreshed, as in Books) */
 	tr_sent_box(was, &a0, &a1), tr_sent_box(now, &b0, &b1);
 	if (b0 < a0) a0 = b0;
 	if (b1 > a1) a1 = b1;
@@ -491,7 +491,7 @@ static void tr_event(const Ev *e) {
 	if (k < 0) return;
 	logm("audiobooks: the transcript: from %.0f s", trs[k].s);
 	tr_cur = k, tr_follow = 1;
-	ab_play_at_s(&ab_pb, trs[k].s);   /* (stays here: read along) */
+	ab_play_at_s(&ab_pb, trs[k].s);   /* (stays here: synced transcript) */
 	redraw(RD_FAST);
 }
 static void tr_leave(void) { tr_free(); }

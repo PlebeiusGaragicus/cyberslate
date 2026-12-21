@@ -419,7 +419,7 @@ class VoicesScreen(kit.ListScreen):
         d.text_box(BOLD, 13.5, MARGIN, 240, w, 40, CENTRE, BLACK, "No cloned voices yet")
         d.text_wrap(
             SANS, 10.5, MARGIN + 30, 300, w - 60, 5, 34, CENTRE, DARK,
-            "Record 10–20 seconds through your headset or LocalSend a voice memo from your phone. Cloned voices work in Talk, Read Along, and Storytime.",
+            "Record 10–20 seconds through your headset or LocalSend a voice memo from your phone. Cloned voices work in Talk, Books, and Storytime.",
         )
         d.button(HOT_V_NEW, DW / 2 - 170, 500, 340, 84, "+ Clone a voice", 1)
 
@@ -623,7 +623,7 @@ class VoiceDetailScreen(Screen):
             self.app.voice_client.fetch_orig(self.vid, got_orig)
         elif e.hot == HOT_V_EDIT_NAME:
             from main import Field
-            self.app.push(Field, "Voice name", "How this voice appears in Talk, Read Along and Storytime.", str(v.get("name") or ""), True,
+            self.app.push(Field, "Voice name", "How this voice appears in Talk, Books and Storytime.", str(v.get("name") or ""), True,
                           lambda text: self._save_patch({"name": text}) if text.strip() else None)
         elif e.hot == HOT_V_EDIT_TEXT:
             from main import Field
@@ -806,7 +806,7 @@ class CloneVoiceScreen(Screen):
         d.hline(MARGIN, DW - MARGIN, y + row_h, 1.0, LIGHT)
 
         if not self.recording:
-            d.footer_note("Cloned voices work in Talk, Read Along, and Storytime.")
+            d.footer_note("Cloned voices work in Talk, Books, and Storytime.")
 
     def _start_record(self) -> None:
         if self.app.preview:
@@ -974,7 +974,7 @@ class CloneVoiceScreen(Screen):
             self.app.localsend(kinds="any", max_files=1)
         elif e.hot == HOT_V_FIELD_NAME:
             from main import Field
-            self.app.push(Field, "Voice name", "How this voice appears in Talk, Read Along and Storytime.", self.voice_name, True,
+            self.app.push(Field, "Voice name", "How this voice appears in Talk, Books and Storytime.", self.voice_name, True,
                           lambda text: setattr(self, "voice_name", text.strip()))
         elif e.hot == HOT_V_FIELD_LANG:
             from main import Pick

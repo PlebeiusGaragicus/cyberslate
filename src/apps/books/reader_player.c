@@ -1,5 +1,5 @@
 /*
- * reader_player.c — Read Along audiobook-style Listen player, playback sleep screen,
+ * reader_player.c — Books audiobook-style Listen player, playback sleep screen,
  * Contents/Bookmarks screen, Light & Voice panels, and No-headphones card.
  */
 #include "reader_int.h"
@@ -8,7 +8,7 @@
  * Books' Listen opens the Reader with this over it (playing); the Reader's listening menu has Audiobook. Shows the
  * cover (or title card), title, author, section, progress and time played/left (estimated at WPS words/s at 1×,
  * rounded to 30 s), transport (⏮, 30 s back, play/pause, 30 s forward landing on sentence starts, ⏭), Contents |
- * Bookmarks, add bookmark, Read Along (returns to the page while audio continues), volume, speed, and Voice panel.
+ * Bookmarks, add bookmark, Read page (returns to the page while audio continues), volume, speed, and Voice panel.
  * ‹ goes back where it came from (from Books: back to the shelf, stopping playback). */
 #define WPS 2.6   /* Joanna's words a second at 1× (8.1 s for 22 words, tts-bench) */
 static Gray pl_cover;
@@ -80,13 +80,13 @@ static void pl_dark_restore(void) { player_light_hold(0, &rd_rz_sess.light_saved
 #define PL_SIDE_X (MARGIN + 34)
 #define PL_SIDE_Y (PL_COVER_Y + 28)
 #define PL_SIDE_GAP 100.0
-/* right of the cover: open-book "Read Along" button returning to the page while audio keeps playing */
+/* right of the cover: open-book "Read Page" button returning to the page while audio keeps playing */
 #define PL_BOOK_W 168.0
 #define PL_BOOK_H 112.0
 #define PL_BOOK_X ((DW + PL_COVER_W) / 4 + (DW - MARGIN) / 2)   /* (its centre: between the cover and the margin) */
 #define PL_BOOK_Y (PLAYER_SIDE_TOP + PL_BOOK_H / 2)   /* (the right column's top) */
 static void book_edge(double *pt, int k, double x, double y) { pt[2 * k] = x, pt[2 * k + 1] = y; }
-static void pl_draw_readalong(void) {
+static void pl_draw_read_page(void) {
 	enum { N = 8 };   /* points along each page's top and bottom */
 	double w = PL_BOOK_W, h = PL_BOOK_H, cx = PL_BOOK_X, x0 = cx - w / 2, y0 = PL_BOOK_Y - h / 2 + 4;
 	double pg[2 * 4 * (N + 1)], bd[2 * 4 * (N + 1)];
@@ -116,7 +116,7 @@ static void pl_draw_readalong(void) {
 	line(cx, gt, cx, gt + 12, 2, BLACK);
 	line(cx, gb - 12, cx, gb, 2, BLACK);
 	text_box(SEMI, 10.5, x0 + 8, y0 + 18, w - 16, 38, CENTRE, BLACK, "Read");
-	text_box(SEMI, 10.5, x0 + 8, y0 + 52, w - 16, 38, CENTRE, BLACK, "Along");
+	text_box(SEMI, 10.5, x0 + 8, y0 + 52, w - 16, 38, CENTRE, BLACK, "Page");
 	hot(HOT_PL_READ, x0 - 14, y0 - 14, w + 28, h + 30, 16);
 }
 static int pl_open;   /* the player is open (perhaps under its panels) */
@@ -199,7 +199,7 @@ static void player_draw(void) {
 		round_frame(x, PL_COVER_Y, PL_COVER_W, PL_COVER_H, 10, 3, BLACK);
 		text_wrap(SEMI, 14, x + 20, PL_COVER_Y + 40, PL_COVER_W - 40, 7, 0, CENTRE, BLACK, rd_rtitle);
 	}
-	pl_draw_readalong();
+	pl_draw_read_page();
 	/* the title, the author, the chapter */
 	text_box(BOLD, 14, MARGIN, PL_INFO_Y, DW - 2 * MARGIN, 52, CENTRE, BLACK, rd_rtitle);
 	if (reader_author[0]) text_box(SANS, 10.5, MARGIN, PL_INFO_Y + 50, DW - 2 * MARGIN, 40, CENTRE, DARK, reader_author);
@@ -428,24 +428,26 @@ static void rz_draw(void) {
 	char sec[300];
 	rz_section(sec, sizeof(sec));
 	if (DW > 900) {
-		double side = 420.0;
-		if (!rz_art.px && reader_cover[0]) rz_art = image_load(reader_cover, px(340), px(side));
+		double head_h = 92.0, ah = DH - head_h - 10.0, tw = DW - 2 * MARGIN;
+		char t1[320], t2[320];
+		snprintf(t1, sizeof(t1), "%s%s", rd_rtitle, rd_listening == 1 ? "" : "  \xc2\xb7  Paused");
+		snprintf(t2, sizeof(t2), "%s", player_doze_noting() ? "Bookmarked" : sec);
+		fit_text(t1, sizeof(t1), SANS, 9.6, tw);
+		fit_text(t2, sizeof(t2), BOLD, 12.6, tw);
+		text_box(SANS, 9.6, MARGIN, 8, tw, 30, CENTRE, DARK, t1);
+		text_box(BOLD, 12.6, MARGIN, 38, tw, 44, CENTRE, BLACK, t2);
+
+		if (!rz_art.px && reader_cover[0]) rz_art = image_load(reader_cover, px(tw), px(ah));
 		if (rz_art.px) {
 			double cw = rz_art.w / U, ch = rz_art.h / U;
-			double ix = 84 + (340 - cw) / 2, iy = (DH - PLAYER_DOCK_H - ch) / 2;
+			double ix = (DW - cw) / 2.0, iy = head_h + (ah - ch) / 2.0;
 			image_draw(&rz_art, (int)lround(X(ix)), (int)lround(Y(iy)));
 			round_frame(ix - 1, iy - 1, cw + 2, ch + 2, 3, 1.5, BLACK);
 		} else {
-			round_frame(96, (DH - PLAYER_DOCK_H - 360) / 2, 260, 360, 10, 3, BLACK);
-			text_wrap(SEMI, 15, 114, (DH - PLAYER_DOCK_H - 360) / 2 + 40, 224, 5, 0, CENTRE, BLACK, rd_rtitle);
+			double bw = 440.0, bh = 580.0, bx = (DW - bw) / 2.0, by = head_h + (ah - bh) / 2.0;
+			round_frame(bx, by, bw, bh, 12, 3, BLACK);
+			text_wrap(SEMI, 18, bx + 28, by + 120, bw - 56, 5, 0, CENTRE, BLACK, rd_rtitle);
 		}
-		double rx = 476.0, rw = DW - MARGIN - rx;
-		text_wrap(BOLD, 15, rx, 200, rw, 3, 0, LEFT, BLACK, rd_rtitle);
-		text_wrap(SANS, 11, rx, 330, rw, 2, 0, LEFT, DARK, sec);
-		text_box(SANS, 9.2, rx, DH - PLAYER_DOCK_H - 54, rw, 34, LEFT, GRAY, "Press power button to wake screen");
-		SpatialDockHots dh = {HOT_RZ_BACK, HOT_RZ_PAUSE, HOT_RZ_PLAY, HOT_RZ_FWD,
-				      PLAYER_DZ_SKIP_MS / 1000, PLAYER_DZ_SKIP_MS / 1000};
-		player_spatial_dock(DH - PLAYER_DOCK_H, rd_listening ? rd_listening : 2, &dh);
 		rz_shown = rd_listening * 32 + player_doze_noting();
 		return;
 	}

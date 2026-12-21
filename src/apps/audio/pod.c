@@ -481,6 +481,13 @@ int pod_art_main(int argc, char **argv) {
 	if (argc > 7 && !strcmp(argv[7], "color")) fb_color = 1;
 	Gray g = image_load_shrunk(argv[2], bp, bp);
 	if (!g.px) return 1;
+	if (fb_color && !g.rgb) {
+		size_t np = (size_t)g.w * (size_t)g.h;
+		g.rgb = malloc(np * 3u);
+		if (g.rgb)
+			for (size_t i = 0; i < np; i++)
+				g.rgb[i * 3u] = g.rgb[i * 3u + 1u] = g.rgb[i * 3u + 2u] = g.px[i];
+	}
 	Gray t = g.w > sp || g.h > sp ? gray_fit(&g, sp, sp) : (Gray){0};
 	int ok = image_save_jpg(t.px ? &t : &g, argv[3], 88) == 0;
 	ok = image_save_jpg(&g, argv[4], 85) == 0 && ok;

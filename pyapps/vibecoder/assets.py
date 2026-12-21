@@ -65,8 +65,8 @@ class Assets:
                     "items": {"type": "object", "properties": {
                         "url": {"type": "string", "description": "The file's own https:// address (a picture's \"picture:\" address from web_search)"},
                         "save": {"type": "string", "description": "Where in /app to save it: \"assets/fool.jpg\", \"assets/words.json\""},
-                        "width": {"type": "number", "description": "A picture: the widest it will be drawn, in screen units (the screen is 758 wide). Default: the whole screen"},
-                        "height": {"type": "number", "description": "A picture: the tallest it will be drawn, in screen units (the screen is 1024 high)"},
+                        "width": {"type": "number", "description": "A picture: the widest it will be drawn, in screen units (the screen is 1024 wide). Default: the whole screen"},
+                        "height": {"type": "number", "description": "A picture: the tallest it will be drawn, in screen units (the screen is 758 high)"},
                         "credit": {"type": "string", "description": "Its licence and maker as the search said them (\"Public domain, Pamela Colman Smith\"): kept in /app/SOURCES.txt"}},
                         "required": ["url", "save"]}}}, "required": ["files"]}}
 
@@ -89,7 +89,7 @@ class Assets:
             if len(shown.split("/")) < 3 or not os.path.basename(stem): raise tools.ToolError("files[%d]: save needs a file's name, like assets/name.jpg" % i)
             if ext in (".py", ".svg", ".pyc") or shown in ("/app/app.json", "/app/SOURCES.txt"):
                 raise tools.ToolError("files[%d]: %s can't come from the web. A fetched file is a picture (.jpg) or data (%s); code and the icon you write yourself." % (i, shown, " ".join(DATA_EXT)))
-            w, h = f.get("width") or 758, f.get("height") or 1024
+            w, h = f.get("width") or 1024, f.get("height") or 758
             if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and 8 <= v <= 2048 for v in (w, h)):
                 raise tools.ToolError("files[%d]: width and height are screen units, 8 to 2048" % i)
             pic = stem + ".jpg"   # (where it goes if it turns out to be a picture)

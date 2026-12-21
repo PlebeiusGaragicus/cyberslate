@@ -139,7 +139,7 @@ enum { HOT_PK_DONE = 1, HOT_KV0 = 2, HOT_PK0 = 10 };
 static int pk_page, pk_pages = 1;
 /* external picker entry point (voice_pick): shows the Kindle's own voices ("kindle:joanna", "kindle:salli", whichever
  * are installed) then Studio voices if a key is configured; tapping calls pk_ext with the id (the caller speaks its
- * own sample) without touching Read Along's Listen state */
+ * own sample) without touching Books' Listen state */
 static void (*pk_ext)(const char *id);
 static char pk_ext_cur[64], pk_ext_title[64];
 static int pk_ext_studio;   /* voice_pick_studio: list Studio voices only (e.g. for the Agent's Voice mode) */
@@ -176,7 +176,7 @@ static int pk_layout(int draw, int *sel_page) {
 		if (!rd_studio_here()) {
 			if (draw)
 				text_wrap(SANS, 9, lx, y + 10, w, 3, 0, LEFT, GRAY,
-					  "The Studio's voices, as in Read Along, need the Studio's key on this Kindle.");
+					  "The Studio's voices, as in Books, need the Studio's key on this slate.");
 			return 1;
 		}
 	}

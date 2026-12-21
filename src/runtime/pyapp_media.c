@@ -1,6 +1,7 @@
 /*
  * pyapp_media.c — Python app audio recording/playback/transcription, tone instrument, voice calls, and handoffs.
  */
+#include "os.h"
 #include "pyapp_internal.h"
 
 /* ---- sound: headset microphone recording, file playback, and transcription for Python apps ---------------------------
@@ -28,13 +29,14 @@
 Helper pa_snd_mic = HELPER_INIT;
 static Helper snd_ply = HELPER_INIT;
 static PyApp *mic_app, *ply_app;
+static int mic_paused;
 static int ply_keep, ply_paused, ply_heard;   /* (play's KEEP; paused by play_ctl; audio started) */
 static double ply_paused_at, ply_rate = 1.0;
 static char ply_path[700], ply_to[16];
 #define PLY_KEEP_PAUSED_MS (10 * 60 * 1000.0)   /* a kept player paused with its app closed: the app stopped after this */
 static char mic_dest[700], mic_dest2[700];   /* (P; its cleaned copy: "" none) */
 static double ply_ms;
-/* No-headphones card for Python audio (play, speak, tone): shares player_ui.h's OutCard with Audiobooks, Read Along
+/* No-headphones card for Python audio (play, speak, tone): shares player_ui.h's OutCard with Audiobooks, Books
  * and Pink Noise; connecting headphones automatically pops the card and resumes playback. */
 enum { PA_OUT_NONE = 0, PA_OUT_PLAY, PA_OUT_SPEAK, PA_OUT_TONE };
 static int pa_out_kind;
@@ -168,11 +170,13 @@ static void mic_line(char *l) {
 		snd_say(a, "record", "wave", v, 0);
 		return;
 	}
-	if (!strcmp(l, "rec")) pa_log(a, "record: listening"), snd_say(a, "record", "rec", "0", 0);
+	if (!strcmp(l, "rec")) mic_paused = 0, os_mic_sync(), pa_log(a, "record: listening"), snd_say(a, "record", "rec", "0", 0);
 	else if (!strcmp(l, "paused")) {
+		mic_paused = 1, os_mic_sync();
 		if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 		snd_say(a, "record", "paused", "1", 0);
 	} else if (!strcmp(l, "resumed")) {
+		mic_paused = 0, os_mic_sync();
 		if (pa_vg_app == a) vglyph_reset(&pa_vg, 400);
 		snd_say(a, "record", "resumed", "1", 0);
 	} else if (!strncmp(l, "partial ", 8)) snd_say(a, "record", "partial", l + 8, 1);
@@ -191,14 +195,14 @@ static void mic_line(char *l) {
 		snprintf(v, sizeof(v), "%d", atoi(l + 5));
 		snd_say(a, "record", "time", v, 0);
 	} else if (!strncmp(l, "done ", 5)) {
-		mic_app = NULL;
+		mic_app = NULL, mic_paused = 0, os_mic_sync();
 		if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 		char v[32];
 		snprintf(v, sizeof(v), "%.1f", atof(l + 5));
 		pa_log(a, "record: %s s written", v);
 		snd_say(a, "record", "done", v, 0);
 	} else if (!strncmp(l, "err ", 4)) {
-		mic_app = NULL;
+		mic_app = NULL, mic_paused = 0, os_mic_sync();
 		if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 		mic_drop(a), mic_err(a, l + 4);
 	}
@@ -208,9 +212,10 @@ static void mic_poll(void) {
 	if (early.on) pa_early_clear("it ended", 0);
 	if (mic_app) {   /* (it ended with nothing said) */
 		PyApp *a = mic_app;
-		mic_app = NULL;
+		mic_app = NULL, mic_paused = 0;
 		mic_err(a, "the recorder stopped");   /* (what it wrote is kept: P's header says how much) */
 	}
+	os_mic_sync();
 	audio_back("record");   /* (the headset's microphone closed: what was playing before plays on) */
 }
 static void pa_out_clear(int kind) {
@@ -419,10 +424,12 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 	early.t0 = now_ms(), early.partial[0] = 0, early.nfinals = 0, early.nmarks = 0;
 	if (!ok) { pa_early_clear("the recorder didn't start", 1); return 0; }
 	helper_watch(&pa_snd_mic, mic_poll);
+	os_mic_sync();
 	logm("pyapp %s: record: started at the press (%s s at most), for the app to take over", app, maxs);
 	return 1;
 }
 int pyapp_record_early_on(void) { return early.on; }   /* (cyberslate.h) one runs that no app has taken yet */
+int pyapp_mic_recording(void) { return mic_app != NULL && !mic_paused; }
 /* the app's request meets the recorder the press started: 1 taken over (A has the recording, at P), 0 there was none
  * for it (one that was for another wish is stopped first) */
 static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int clean, int wave, int stream, int offrecord, int paused) {
@@ -450,7 +457,7 @@ static int early_take(PyApp *a, const char *p, const char *p2, long max_s, int c
 	early.on = 0;
 	snprintf(mic_dest, sizeof(mic_dest), "%s", p);
 	snprintf(mic_dest2, sizeof(mic_dest2), "%s", p2 ? p2 : "");
-	mic_app = a;
+	mic_app = a, mic_paused = 0, os_mic_sync();
 	if (wave) vglyph_reset(&pa_vg, 400);
 	pa_log(a, "record: taken over from the press (started %.0f ms earlier; %ld s at most)", now_ms() - early.t0, max_s);
 	if (early.rec) pa_log(a, "record: listening"), snd_say(a, "record", "rec", "0", 0);
@@ -517,7 +524,7 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	if (fd2 >= 0) close(fd2);
 	if (!ok) { mic_drop(a); mic_err(a, "the recorder didn't start"); return; }
 	helper_watch(&pa_snd_mic, mic_poll);
-	mic_app = a;
+	mic_app = a, mic_paused = paused, os_mic_sync();
 	if (wv >= 0 && json_int(l, t, wv)) vglyph_reset(&pa_vg, paused ? 0 : 400);
 	pa_log(a, "record: started (%s s at most%s%s%s)", maxs, stream ? ", stream" : "", offrecord ? ", off the record by voice" : "", paused ? ", paused" : "");
 }
@@ -1017,11 +1024,11 @@ void pa_snd_record_abort(PyApp *a) {
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 }
 void pa_snd_record_pause(PyApp *a) {
-	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "pause");
+	if (mic_app == a && helper_running(&pa_snd_mic)) mic_paused = 1, os_mic_sync(), helper_sendf(&pa_snd_mic, "pause");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 0);
 }
 void pa_snd_record_resume(PyApp *a) {
-	if (mic_app == a && helper_running(&pa_snd_mic)) helper_sendf(&pa_snd_mic, "resume");
+	if (mic_app == a && helper_running(&pa_snd_mic)) mic_paused = 0, os_mic_sync(), helper_sendf(&pa_snd_mic, "resume");
 	if (pa_vg_app == a) vglyph_reset(&pa_vg, 400);
 }
 void pa_snd_record_play(PyApp *a, const char *l, const jtok *t) {
@@ -1090,7 +1097,7 @@ static void spk_watch(void) {   /* (speak.c's: its program said something, or en
 		}
 	} else if (!speak_busy()) spk_app = NULL, pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: said"), snd_say(a, "speak", "end", "0", 0);
 }
-/* Extended speak options (used by kit.ArticleScreen for Read Along-style sentence tracking):
+/* Extended speak options (used by kit.ArticleScreen for Books-style sentence tracking):
  *   "parts": [P0, P1, …] queues each plain-text string as one sentence and emits {"what":"at","v":K} as part K begins.
  *   "voice": "chosen" uses the system read-aloud voice and speed (ignoring RATE).
  *   "append": 1 appends parts to the active queue without restarting the voice helper (keeps page turns seamless).
@@ -1167,8 +1174,9 @@ int pyapp_speak_button(int b) {
 	return 1;
 }
 void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not kept) and its playing end */	if (mic_app == a) {
-		mic_app = NULL;
+		mic_app = NULL, mic_paused = 0;
 		if (helper_running(&pa_snd_mic)) helper_stop(&pa_snd_mic);   /* (its SIGTERM: what it has is kept, whole) */
+		os_mic_sync();
 		pa_log(a, "record: ended with the app (what was said is kept)");
 	}
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop();

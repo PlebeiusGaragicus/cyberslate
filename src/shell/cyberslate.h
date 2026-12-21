@@ -286,7 +286,7 @@ int localsend_move(const char *src, const char *dir, char *dst, size_t n);   /* 
 	name, never over a file ("name (2).ext"); 0: moved, DST where; -1 */
 void localsend_route(const LsItem *items, int n);   /* a DONE's whole work where things go to their usual places (and the app's list) */
 void localsend_audiobooks(void);   /* the card for Audiobooks: audio files, filed as books (Audiobooks' + › LocalSend) */
-void localsend_books(void);        /* … for Read Along: books, to the Reader's folder (its +) */
+void localsend_books(void);        /* … for Books: books, to the Reader's folder (its +) */
 extern Screen localsend_screen, localsend_ask, localsend_app_screen;
 int web_config_main(int argc, char **argv);
 
@@ -327,8 +327,8 @@ void qr_draw(const char *text, double cx, double y, double box);
  * panel's backdrop is (8×8 blocks scaled back up), washed toward white by FADE (0–255): W × H fb bytes, malloc'd */
 unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_inv, int fade);
 
-/* lockscreen.c: what a wake asks for in Apps mode: none, slide or a 3 × 3 pattern (Settings › Unlock;
- * config/startup.conf lock=none|slide|pattern); back to sleep if not unlocked in 10 s */
+/* lockscreen.c: what a wake asks for in Apps mode: none (default), a 3 × 3 pattern, or a PIN (Settings › Unlock;
+ * config/startup.conf lock=none|pattern|pin); back to sleep if not unlocked in 10 s */
 extern Screen lock_screen, unlock_screen, unlock_set_screen, unlock_check_screen;
 int lock_wanted(void);          /* a mode other than none */
 extern int lock_pin;            /* PIN among Unlock's modes (the CyberSlate's prog_init; Bitchit: 0) */
@@ -611,13 +611,14 @@ int transcribe_endpoint(char *url, size_t un, char *key, size_t kn);   /* ABVStu
 #include "transcript.h"   /* (a recording made text: transcript.c) */
 /* (dictate.c, the CyberSlate's) dictation into whatever text is being typed: the keyboard's microphone key */
 int dictate_state(void);   /* -1 no headset mic; -2 disabled offline; 0 idle; 1 listening; 2 fetching */
+void light_mic_pulse(int hot);
 void dictate_tap(void);    /* the key: start listening; again: stop, and the words go in where the cursor is */
 void dictate_cancel(const char *why);   /* dictation, if any, ends now with nothing typed (the power button) */
 double voice_settings(double y);             /* Settings › hold Bluetooth: headset mic stack switch */
 int voice_settings_tap(const Ev *e);
 int headset_stack(void);                     /* (headset.c) our Bluetooth stack is active */
 void audiobooks_release(void);               /* (app_audiobooks.c) pause player and close audio stream */
-void reader_release(void);                   /* (app_reader.c) stop Read Along Listen and close TTS helper */
+void reader_release(void);                   /* (app_reader.c) stop Books Listen and close TTS helper */
 void pinknoise_release(void);                /* (app_pinknoise.c) stop Pink Noise and close helper */
 void audio_quiet(const char *who);           /* (cyberslate.c) stop all audio players before call/recording */
 void audio_back(const char *who);            /* (cyberslate.c) resume player stopped by audio_quiet */

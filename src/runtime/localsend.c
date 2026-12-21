@@ -615,14 +615,14 @@ void localsend_route(const LsItem *it, int n) {
 	if (moved) hist_save();
 }
 static void app_done(const LsItem *it, int n, const char *why, void *ctx) { (void)why, (void)ctx, localsend_route(it, n); }
-/* the card for an app that takes one kind: Audiobooks' + (its hook, audiobooks_localsend), Read Along's + */
+/* the card for an app that takes one kind: Audiobooks' + (its hook, audiobooks_localsend), Books' + */
 static void ab_done(const LsItem *it, int n, const char *why, void *ctx) {
 	(void)why, (void)ctx;
 	localsend_route(it, n);
 	if (n) audiobooks_added();   /* (the library looks again) */
 }
 void localsend_audiobooks(void) { localsend_receive(&(LsAsk){.who = "Audiobooks", .kinds = "audio"}, ab_done, NULL); }
-void localsend_books(void) { localsend_receive(&(LsAsk){.who = "Read Along", .kinds = "book"}, app_done, NULL); }
+void localsend_books(void) { localsend_receive(&(LsAsk){.who = "Books", .kinds = "book"}, app_done, NULL); }
 static void app_enter(void) {
 	char p[600], v[8];
 	cfg_path(p, sizeof(p), "localsend.conf");

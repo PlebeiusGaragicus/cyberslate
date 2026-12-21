@@ -1275,7 +1275,7 @@ class AddScreen(kit.KitScreen):
             (HOT_PICK_BOOK, "Build from a Kindle book",
              "Pick any DRM-free EPUB, Markdown, or text file on your CyberSlate, then how much of it you want: thirty minutes, an eighth, or a quarter."),
             (HOT_LOCALSEND, "Send a book from your phone",
-             "Send an EPUB over Wi-Fi with LocalSend. It is also added to your CyberSlate library for Read Along."),
+             "Send an EPUB over Wi-Fi with LocalSend. It is also added to your CyberSlate library for Books."),
             (HOT_ASK_PLATO, "Ask Plato anything", ask_desc),
         ]
         for hot, title, desc in cards:
@@ -1446,12 +1446,12 @@ class BookPickScreen(kit.KitScreen):
         d.header("Select a book")
         y = HEADER_H + 18
 
-        # Top action card: Send new book with LocalSend (saved to shared library for Read Along too!)
+        # Top action card: Send new book with LocalSend (saved to shared library for Books too!)
         lsh = 130.0
         d.round_rect(MARGIN, y, W, lsh, 22, BLACK)
         d.text_box(BOLD, 12.5, MARGIN + 24, y + 18, W - 80, 34, LEFT, WHITE, "Send new book with LocalSend")
         d.text_wrap(SANS, 8.8, MARGIN + 24, y + 56, W - 80, 2, 0, LEFT, LIGHT,
-                    "Send an EPUB from your phone — added to your library so Read Along can use it too.")
+                    "Send an EPUB from your phone — added to your library so Books can use it too.")
         d.text_box(BOLD, 15, DW - MARGIN - 48, y, 30, lsh, RIGHT, WHITE, "›")
         d.hot_shape(HOT_LOCALSEND, MARGIN, y, W, lsh, MARGIN, y, W, lsh, 22)
         y += lsh + 18

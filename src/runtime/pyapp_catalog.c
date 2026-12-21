@@ -604,7 +604,7 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 		if (!def[0]) snprintf(def, sizeof(def), "default");   /* (none chosen: the endpoint's own default, if it lists one) */
 	}
 	if (o->kind == 'v') {   /* voice picker (kit.VoicePick): "No voice", then Studio voices (user voices first) as in
-				 * Read Along's picker, plus the app's default if absent from the current list */
+				 * Books' picker, plus the app's default if absent from the current list */
 		const char *vid, *vnm;
 		int mine, have_def = !def[0] || !strcmp(def, "none");
 		for (int k = 0; !have_def && studio_voice_at(k, &vid, &vnm, &mine); k++) have_def = !strcmp(vid, def);
@@ -782,7 +782,7 @@ static void pa_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 			pa_own(ls_id, dst);
 			const char *sl = strrchr(dst, '/'), *b = sl ? sl + 1 : dst;
 			if (it[i].kind == LS_BOOK && a && !a->vibe) {
-				/* Mirror received EPUBs into CyberSlate's own books folder so Read Along & every app sees them without mixing into Amazon's documents/ */
+				/* Mirror received EPUBs into CyberSlate's own books folder so Books & every app sees them without mixing into stock folders */
 				char bdir[700], bdst[1200], btmp[1220];
 				pa_book_write_dir(bdir, sizeof(bdir));
 				mkdir(bdir, 0755);

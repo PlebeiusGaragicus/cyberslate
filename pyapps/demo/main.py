@@ -25,7 +25,7 @@ CARD_H: float = 236.0
 THUMB_W, THUMB_H = 150.0, 203.0
 
 # tours shown as "coming" until their folders exist
-PLANNED: "list[str]" = ["Made on demand", "The Agent", "Read Along", "Listening", "Talk and Debate", "Journal",
+PLANNED: "list[str]" = ["Made on demand", "The Agent", "Books", "Listening", "Talk and Debate", "Journal",
                         "Your day", "Messages", "The slate itself"]
 
 

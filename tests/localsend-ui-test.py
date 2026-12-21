@@ -10,7 +10,7 @@ taps, the phone's LocalSend app stood in for by this test (its requests, as prot
   files it as an entry (Journal's inbox); Done: the receiver gone, the spool empty;
   Cancel with nothing sent: nothing changed.
 Audiobooks › + › From the LocalSend app: the card asks for audio; of a book and two audio files the two are taken,
-  filed as one book (the sender's name and the day), and the library has it. Read Along › +: books only; the book is in
+  filed as one book (the sender's name and the day), and the library has it. Books › +: books only; the book is in
   the Reader's folder and in the library when the card closes.
 A Python app (Quizme, in the test's copy only) asks for pictures, two at most (app.localsend): the card says who wants
   what; of a book and three pictures only two pictures are offered a place; they land in the app's own
@@ -116,7 +116,7 @@ check("Cancel with nothing sent: the receiver gone, nothing changed", wait(lambd
       and [f for f in tree(books) if f not in b0] == nb)
 s.close()
 
-# ---- Audiobooks' + and Read Along's +: the card for their kind
+# ---- Audiobooks' + and Books' +: the card for their kind
 import re
 def session(app):
     global port, s
@@ -161,7 +161,7 @@ def nbooks():
     return int(m[-1]) if m else -1
 n0 = nbooks()
 s.tap(382, 44, 1.5)    # +
-check("Read Along's +: the card, for books", wait(serving) and s.logged("for Read Along: book"), s.logtext()[-300:])
+check("Books' +: the card, for books", wait(serving) and s.logged("for Books: book"), s.logtext()[-300:])
 toks, up = send("rd", 1)
 nb = [f for f in tree(books) if f not in b0]
 check("only the book is taken, into the Reader's folder; the library has one more", toks == ["e"] and up == [200] and nb == ["The Odyssey.epub"]

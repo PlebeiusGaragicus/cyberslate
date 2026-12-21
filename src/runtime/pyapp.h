@@ -80,6 +80,7 @@ int pyapp_play_hears_buttons(void);   /* an app's player (app.play) runs: the he
 int pyapp_play_media_button(int b);   /* route centralized AVRCP button 0..4 when active; 1 if handled */
 int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream, int offrecord);
 int pyapp_record_early_on(void);
+int pyapp_mic_recording(void);        /* cyberslate-mic is running and unpaused */
 void pyapp_sound_quiet(void);
 int pyapp_capture_active(void);       /* front Python screen is actively capturing voice (PTT held or Continuous) */
 int pyapp_power_stop(void);           /* deliver generic {"ev":"stop_capture"} to front capturing Python screen */

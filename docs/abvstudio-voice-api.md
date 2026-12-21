@@ -1,7 +1,7 @@
 # ABVStudio's voice API: speech and transcription for the Kindle apps
 
 Contract for ABVStudio's speech and transcription endpoints at `https://api.abvstudio.net`, used by
-Read Along and other CyberSlate apps on the Kindle Basic 2024. Read Along uses two Studio voices
+Books and other CyberSlate apps. Books uses two Studio voices
 (alternating narrator and characters, defaulting to `bm_george` and `bf_emma`) when Wi-Fi is
 available and falls back to the on-device voices (Joanna, Salli) offline.
 
@@ -101,9 +101,9 @@ person's voices.
 - A voice renamed in ABVStudio keeps its id; one deleted and recorded again
   gets a new id.
 
-## Read Along with two voices
+## Books with two voices
 
-Read Along already cuts the page into pieces at sentence ends and at the edges
+Books already cuts the page into pieces at sentence ends and at the edges
 of a quotation, and reads each piece as the narrator or as a character
 (`app_reader.c`: `narrator()`, `dialog_voice2()`, the `Expr` of a piece). The
 server needs nothing more than that: **one request per piece, with that
@@ -113,12 +113,12 @@ piece's voice.**
   contrast: man and woman, both British). Other pairs worth offering in the
   Voice panel: `bm_george` + `am_michael`, `bf_emma` + `bm_george`,
   `af_heart` + `am_michael`. Nobody has compared pairs by ear yet.
-- The requests are independent, so the three pieces Read Along keeps ahead of
+- The requests are independent, so the three pieces Books keeps ahead of
   the voice can be fetched ahead in order. Do not send them at once: the server
   takes them one at a time anyway, and a queue of requests from one Kindle
   holds up another reader's.
 - Speed: either send `speed` (the voice re-speaks; changes take a new request)
-  or keep the Kindle's own resampling on the fetched audio. Read Along's speeds
+  or keep the slate's own resampling on the fetched audio. Books' speeds
   go to 3.4x and the server's stop at 2.
 - Deep (the lowered pitch): the server has no pitch control; the Kindle's own
   resampling would still work on these voices, but a real man's voice
@@ -245,7 +245,7 @@ Implemented on the Kindle Basic 2024 in `cyberslate/src/cyberslate_tts.c` and `c
 The Kindle has curl 8.15 / libcurl 4.8 with OpenSSL 3: cyberslate-tts loads `libcurl.so.4` (dlopen) and keeps one handle,
 so one TLS handshake serves a whole session.
 
-### How Read Along uses it
+### How Books uses it
 
 - **Format: MP3, always at the voice's own speed** (no `speed` field). The speed is made on the Kindle (Sonic, pitch
   kept, 0.6–3.4×), so a piece is fetched once and plays at any speed.

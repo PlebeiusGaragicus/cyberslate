@@ -1,5 +1,5 @@
 /*
- * reader_store.c — Read Along settings, reading state, book metadata/TOC loading,
+ * reader_store.c — Books settings, reading state, book metadata/TOC loading,
  * chapter fraction math, mtime-cached index.tsv, and ingest/open helpers.
  */
 #include "reader_int.h"
@@ -25,7 +25,7 @@ void rd_layout_opts(LayoutOpts *o) {
 	o->x = RD_MARGINS[rd_rs.margin];
 	o->w = DW - 2 * RD_MARGINS[rd_rs.margin];
 	o->top = TEXT_TOP;
-	/* (room for the footer's controls or Read Along: stops cleanly clear of their tops) */
+	/* (room for the footer's controls or Read Aloud: stops cleanly clear of their tops) */
 	o->bottom = rd_foot_room() ? DH - FOOT_TALL - 6 : FOOT_Y - 14;
 	o->justify = rd_rs.justify;
 	o->serif = rd_rs.serif;

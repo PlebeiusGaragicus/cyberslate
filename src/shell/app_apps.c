@@ -17,7 +17,7 @@
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), Experiments folder (util 2), and tileless routes
  * (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in apps_build below,
- * giving the first-party order (four per row, 4×4 on page 1): Agent · Calendar · Journal · Read Along /
+ * giving the first-party order on page 1: Assistant · Calendar · Journal · Audio · Books /
  * Storytime · Podcasts · Audiobooks · Papers / Debate · Academy · Logic · Math / Images · Messages · Experiments ·
  * Settings (Experiments holds Cashu, Talk, Pray, Music; Kindle is tucked inside Settings). First-party apps fill the
  * first page(s); Vibe code and vibe-coded apps always start on a new page (apps_slots). */
@@ -25,8 +25,9 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
 	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, .settings = agent_settings, .settings_tap = agent_settings_tap},
-	{"audio", "Audio", "Podcasts and audio files", icon_podcasts, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap},
-	{"reader", "Read Along", "Books read to you", icon_readalong, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
+	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap},
+	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
+	{"books", "Books", NULL, NULL, -1, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 0, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
@@ -50,7 +51,7 @@ static const RApp C_APPS[] = {
 	{"button", "Button", "Power and page buttons", icon_button, 1, &button_screen, 0},
 	{"battery", "Battery", "Track use over time", icon_battery_tile, 1, &battery_screen, 0},
 	{"keyboard", "Keyboard", "Key style, swipe typing", icon_keyboard_tile, 1, &keyboard_screen, 0},
-	{"unlock", "Unlock", "Slide, pattern, PIN or none", icon_unlock, 1, &unlock_screen, 0},
+	{"unlock", "Unlock", "Pattern, PIN or none", icon_unlock, 1, &unlock_screen, 0},
 	{"nightshift", "Night Shift", "Dark mode at night", icon_nightshift, 1, &nightshift_screen, 0},
 	{"webconfig", "Web Config", "direct-connect to config", icon_webconfig, 1, &webconfig_screen, 0},
 	{"providers", "Providers", "Your AI server", icon_providers, 1, &providers_screen, 0},
@@ -82,7 +83,7 @@ static int napps, apps_cap, apps_built = -1;   /* (pyapp_scans() as the table wa
 /* the system's glyphs an app.json may name ("icon": "book"); its own shapes: icon_ops_draw */
 static const struct { const char *name; void (*fn)(double cx, double cy, double s, int g); } GLYPHS[] = {
 	{"cards", icon_quizme}, {"journal", icon_journal_paper}, {"picture", icon_photos}, {"socrates", icon_socrates}, {"academy", icon_academy}, {"aristotle", icon_aristotle}, {"bitcoin", icon_bitcoin_b},
-	{"eye", icon_cyber_eye}, {"checklist", icon_todo}, {"book", icon_readalong}, {"robot", icon_robot}, {"agent", icon_agent},
+	{"eye", icon_cyber_eye}, {"checklist", icon_todo}, {"book", icon_books}, {"robot", icon_robot}, {"agent", icon_agent},
 	{"calendar", icon_calendar_page}, {"newspapers", icon_news_pile}, {"papers", icon_papers}, {"podcast", icon_podcasts},
 	{"cassette", icon_audiobooks}, {"storybook", icon_storytime}, {"dreamcatcher", icon_dreamcatcher}, {"compass", icon_hotspot},
 	{"cashu", icon_cashu_tile},
@@ -236,19 +237,19 @@ static int all_apps_shown(void) {
 	const char *e = getenv("CYBERSLATE_ALL_APPS");
 	return e && *e == '1';
 }
-static int first_draft_app(const char *id) {
+static int first_draft_app(const RApp *a) {
 	if (all_apps_shown()) return 1;
-	return !strcmp(id, "chat") || !strcmp(id, "calendar") || !strcmp(id, "journal") ||
-	       !strcmp(id, "audio") || !strcmp(id, "reader") || !strcmp(id, "utilities");
+	/* Unified Audio replaces standalone Podcasts and Audiobooks on Home unless CYBERSLATE_ALL_APPS=1 */
+	return strcmp(a->id, "podcasts") != 0 && strcmp(a->id, "audiobooks") != 0;
 }
 void rapps_tick(void) {
 	pyapp_tick();   /* (the Python apps: one tick for them all, whatever is hidden) */
 	for (int i = 0; i < NAPPS; i++)
-		if (APPS_[i].tick && ((first_draft_app(APPS_[i].id) && !app_hidden(APPS_[i].id)) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].tick();
+		if (APPS_[i].tick && ((first_draft_app(&APPS_[i]) && !app_hidden(APPS_[i].id)) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].tick();
 }
 void rapps_online(void) {
 	for (int i = 0; i < NAPPS; i++)
-		if (APPS_[i].online && ((first_draft_app(APPS_[i].id) && !app_hidden(APPS_[i].id)) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].online();
+		if (APPS_[i].online && ((first_draft_app(&APPS_[i]) && !app_hidden(APPS_[i].id)) || (APPS_[i].screen && stack_has(APPS_[i].screen)))) APPS_[i].online();
 }
 int rapps_n(void) { return NAPPS; }
 const RApp *rapp_at(int i) { return &APPS_[i]; }
@@ -262,11 +263,11 @@ int rapp_list(char *out, size_t n) {
 
 /* ---- the grid (Apps, and the Settings/Experiments folders) ------------------------------------------------------ */
 #define GRID_Y (HEADER_H + 4)            /* (Apps, under its top bar; under a header in Settings/Experiments) */
-#define TILE 88.0
+#define TILE 86.0
 int apps_depth;   /* where Apps is on the stack (its apps' ✕ come back to it: cyberslate.c), 0 when it isn't */
 static int wn_unread = -1;
-static int home_cols(void) { return (!all_apps_shown() && DW > 900) ? 3 : (DW > 900 ? 5 : 4); }
-static int home_rows(void) { return (!all_apps_shown() && DW > 900) ? 2 : (DH < 900 ? 3 : 5); }
+static int home_cols(void) { return DW > 900 ? 5 : 4; }
+static int home_rows(void) { return DH < 900 ? 3 : 5; }
 
 static void tile(int i, double cx, double cy, double s) {
 	icon_tile(cx, cy, s);
@@ -321,7 +322,7 @@ static int apps_slots(int *slot) {   /* the pages; SLOT[row] (if asked): its pag
 	for (int i = 0; i < NAPPS; i++) {
 		if (slot) slot[i] = -1;
 		if (APPS_[i].util != 0) continue;
-		if (!first_draft_app(APPS_[i].id)) continue;
+		if (!first_draft_app(&APPS_[i])) continue;
 		int vibe = APPS_[i].vibe || !strcmp(APPS_[i].id, "vibecoder");   /* (hidden or not: the second part's first) */
 		if (app_hidden(APPS_[i].id)) continue;   /* (Settings › Hidden apps) */
 		if (vibe && !second) second = 1, n = (n + ps - 1) / ps * ps;   /* (the second part: from the top of a page) */
@@ -361,13 +362,14 @@ static int util_count(void) {
 	return n;
 }
 static int util_pages(void) { int n = util_count(), ps = page_size(); return n ? (n + ps - 1) / ps : 1; }
-static void grid(int util, double y0) {   /* Home 3×2 landscape grid (or paged multi-col grid) */
+static void grid(int util, double y0) {   /* Home 5×3 centered landscape grid (or paged multi-col grid) */
 	int total = NAPPS, first = 0, k = 0;
-	int cols = home_cols(), spacious = !util && !all_apps_shown() && DW > 900;
-	double cell_w = (DW - 2 * MARGIN) / cols;
-	double cell_h = spacious ? 268.0 : (DH < 900 ? 196.0 : 176.0);
-	double tile_s = spacious ? 104.0 : TILE;
-	if (spacious) y0 = HEADER_H + (DH - HEADER_H - 2 * cell_h) / 2.0;
+	int cols = home_cols(), wide = DW > 900;
+	double x_pad = wide ? 92.0 : MARGIN;
+	double cell_w = (DW - 2 * x_pad) / cols;
+	double cell_h = DH < 900 ? 178.0 : 176.0;
+	double tile_s = TILE;
+	if (!util && wide) y0 = HEADER_H + 28.0;
 	int *slot = !util && total > 0 ? malloc((size_t)total * sizeof(*slot)) : NULL;
 	if (!util) {
 		if (!slot) return;
@@ -380,26 +382,20 @@ static void grid(int util, double y0) {   /* Home 3×2 landscape grid (or paged 
 			at = k++ - util_page * page_size();
 			if (at < 0 || at >= page_size()) continue;
 		} else if ((at = slot[i] - first) < 0 || slot[i] < 0 || at >= page_size()) continue;
-		double x = MARGIN + (at % cols) * cell_w, cx = x + cell_w / 2;
-		double cy = y0 + (at / cols) * cell_h + (spacious ? 20 : 12) + tile_s / 2;
+		double x = x_pad + (at % cols) * cell_w, row_y = y0 + (at / cols) * cell_h, cx = x + cell_w / 2;
+		double cy = row_y + 14.0 + tile_s / 2;
 		int making = APPS_[i].py && APPS_[i].making >= 0, waits = making && APPS_[i].unmade;
 		app_tile(i, cx, cy, tile_s);
-		double pt = spacious ? 12.0 : 10.5;
-		while (pt > 9 && text_w(SEMI, pt, APPS_[i].name) > cell_w - 8) pt -= 0.5;
-		text_box(SEMI, pt, x + 2, cy + tile_s / 2 + (spacious ? 12 : 6), cell_w - 4, 38, CENTRE, waits ? GRAY : BLACK, APPS_[i].name);
-		if (spacious && APPS_[i].what && APPS_[i].what[0]) {
-			char sub[64];
-			snprintf(sub, sizeof(sub), "%s", APPS_[i].what);
-			fit_text(sub, sizeof(sub), SANS, 9.0, cell_w - 20);
-			text_box(SANS, 9.0, x + 10, cy + tile_s / 2 + 48, cell_w - 20, 28, CENTRE, DARK, sub);
-		}
+		double pt = 10.5;
+		while (pt > 8.5 && text_w(SEMI, pt, APPS_[i].name) > cell_w - 8) pt -= 0.5;
+		text_box(SEMI, pt, x + 2, cy + tile_s / 2 + 8, cell_w - 4, 34, CENTRE, waits ? GRAY : BLACK, APPS_[i].name);
 		if (!strcmp(APPS_[i].id, "messages") && wn_unread > 0) unread_badge(cx, cy);
 		if (making && !waits) {   /* (an app being changed: it opens as it is; the ring on its corner) */
 			disc(cx + tile_s / 2 - 4, cy - tile_s / 2 + 4, 19, WHITE);
 			making_ring(cx + tile_s / 2 - 4, cy - tile_s / 2 + 4, 13, APPS_[i].making);
 		}
 		/* (a tap anywhere in the cell; the press inverts the tile, not the cell: the rule) */
-		hot_shape(HOT_APP0 + i, x + 8, cy - tile_s / 2 - 10, cell_w - 16, cell_h - 16,
+		hot_shape(HOT_APP0 + i, x + 6, row_y + 6, cell_w - 12, cell_h - 12,
 			  cx - tile_s / 2, cy - tile_s / 2, tile_s, tile_s, tile_s * 0.24);
 	}
 	free(slot);
@@ -492,7 +488,7 @@ static void apps_event(const Ev *e) {
 		redraw(fb_color ? RD_FLASH : RD_FAST);
 		return;
 	}
-	if (e->type == EV_KEY) {   /* hardware page-turn buttons cycle Apps pages (wrapping like Read Along / Podcasts) */
+	if (e->type == EV_KEY) {   /* hardware page-turn buttons cycle Apps pages (wrapping like Books / Audio) */
 		apps_page_fit();
 		int n = apps_pages();
 		if (n < 2 || (n == 2 && apps_key_turned)) return;
@@ -524,12 +520,12 @@ Screen apps_screen = {.name = "apps", .enter = apps_enter, .draw = apps_draw, .e
 /* ---- Split-View Settings Hub (folder == 1 on landscape) & Experiments folder ----------------------------------- */
 enum { HOT_SCAT0 = 50, NSCAT = 5 };
 static int set_cat;
-static const struct { const char *name; const char *ids[7]; } SET_CATS[NSCAT] = {
+static const struct { const char *name; const char *ids[8]; } SET_CATS[NSCAT] = {
 	{"Connectivity",    {"wifi", "bluetooth", "ssh", "localsend", "piggyback", NULL}},
 	{"Display & Sleep", {"display", "screensaver", "nightshift", "wordmark", NULL}},
 	{"Buttons & Input", {"button", "keyboard", "unlock", NULL}},
-	{"AI & Sync",       {"providers", "sync", "webconfig", "vibecode", NULL}},
-	{"System & Kobo",   {"about", "battery", "startup", "kindle", "hidden", NULL}},
+	{"AI & Sync",       {"providers", "studio", "sync", "webconfig", "vibecode", NULL}},
+	{"System & Kobo",   {"about", "demo", "battery", "startup", "kindle", "hidden", NULL}},
 };
 static int util_key_turned;
 static void settings_hub_draw(void) {
@@ -551,7 +547,6 @@ static void settings_hub_draw(void) {
 	int k = 0;
 	for (int j = 0; SET_CATS[set_cat].ids[j] && k < 6; j++) {
 		const char *id = SET_CATS[set_cat].ids[j];
-		if (!strcmp(id, "hidden") && !all_apps_shown()) continue;
 		int idx = apps_find(id);
 		if (idx < 0 || app_hidden(id)) continue;
 		const RApp *a = &APPS_[idx];

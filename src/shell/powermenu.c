@@ -123,16 +123,16 @@ void power_tap(void) {
 		return;
 	}
 	/* While audio is playing on the player (or its sleep screen is up), the power button toggles player pseudo-sleep
-	 * regardless of the Button setting; over Control Center or the read-along transcript, Shortcuts opens so a
+	 * regardless of the Button setting; over Control Center or the synced transcript, Shortcuts opens so a
 	 * screenshot can be taken without yanking the user to the sleep screen. */
 	Screen *t_now = top();
 	int bypass_player = t_now == &status_screen || (t_now && !strcmp(t_now->name, "audiobook_transcript")) || menu_up();
 	if (power_player_wants() && !bypass_player) { tap_at = -1e9; power_player_tap(); return; }
+	if (lock_showing() && !menu_up()) { tap_at = -1e9; power_sleep("a press over the lock"); return; }
 	if (!held_mode()) { tap_at = -1e9; power_sleep("the power button"); return; }   /* (Power button sleeps: as the Kindle) */
 	int two = t - tap_at < TAP2_MS;
 	tap_at = two ? -1e9 : t;
 	if (two) { power_sleep("two taps"); return; }
-	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }
 	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); return; }
 	logm("power button: control center");
 	status_open();

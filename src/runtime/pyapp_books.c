@@ -1,5 +1,5 @@
 /*
- * pyapp_books.c — device book scanning/import, audiobook export, and Read Along opening for Python apps.
+ * pyapp_books.c — device book scanning/import, audiobook export, and Books opening for Python apps.
  */
 #include "pyapp_internal.h"
 #include "reader/bookcache.h"
@@ -239,7 +239,7 @@ void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 	snprintf(ob_app_id, sizeof(ob_app_id), "%s", a->id);
 	if (!found[0]) {
 		pa_log(a, "open_book: not found (%s / %s)", file, title);
-		pa_book_failed("Copy the EPUB to your Kindle library to open it in Read Along");
+		pa_book_failed("Copy the EPUB to your library to open it in Books");
 		return;
 	}
 	pa_log(a, "open_book: %s (q=%.40s ch=%.40s)", found, quote, ch);

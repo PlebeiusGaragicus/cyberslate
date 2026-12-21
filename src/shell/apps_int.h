@@ -9,7 +9,7 @@ enum { HOT_APP0 = 100, HOT_WORDMARK = 90 };
 
 /* Built-in vector tile icons (app_icons.c) */
 void icon_kindle_kid(double cx, double cy, double s, int g);
-void icon_readalong(double cx, double cy, double s, int g);
+void icon_books(double cx, double cy, double s, int g);
 void icon_audiobooks(double cx, double cy, double s, int g);
 void icon_podcasts(double cx, double cy, double s, int g);
 void icon_journal_paper(double cx, double cy, double s, int g);

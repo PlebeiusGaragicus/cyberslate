@@ -335,7 +335,7 @@ class Build:
                                        "changing the code, and again after every fix.",
                         "input_schema": {"type": "object", "properties": {"taps": {
                             "type": "array", "description": "Points to tap in turn after the first screen, at most 8: [[x, y], …] in screen units "
-                                                            "(the screen is 758 wide, 1024 high)",
+                                                            "(the screen is 1024 wide, 758 high)",
                             "items": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}}}, "required": []}}, self.tool_check)
         ts.update(self.web)
         ts["download"] = (self.assets.spec(), self.assets.download)

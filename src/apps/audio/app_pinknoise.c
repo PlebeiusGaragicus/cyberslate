@@ -812,7 +812,7 @@ static void tc_draw(void) { PlayerSleepCard c = tc_card(); player_sleep_card_dra
 static void tc_event(const Ev *e) { PlayerSleepCard c = tc_card(); player_sleep_card_event(&c, e); }
 Screen pn_timer_screen = {.name = "pn_timer", .draw = tc_draw, .event = tc_event, .overlay = 1, .area = tc_area, .blur = 1};
 
-/* ---- No headphones (Read Along's card) ------------------------------------------------------------------------------ */
+/* ---- No headphones (Books' card) ----------------------------------------------------------------------------------- */
 static const OutCard OC = {.who = "pinknoise", .paused = "Paused. This Kindle plays only through Bluetooth headphones.",
 			  .waiting = "This Kindle plays only through Bluetooth headphones. The mix plays when they connect.",
 			  .lost = &out_lost, .want = &out_want, .asked = &out_asked};

@@ -60,7 +60,7 @@ static int genie_target_idx(void) {
 	const char *nm = NULL, *sub = NULL;
 	int sw_on = 0;
 	PySetting ps;
-	int has = (a->settings != NULL) || (a->py_settings != NULL) ||
+	int has = a->vibe || (a->settings != NULL) || (a->py_settings != NULL) ||
 		  (a->py && (pyapp_switch(a->id, 0, &nm, &sub, &sw_on) || pyapp_setting(a->id, 0, &ps)));
 	return has ? idx : -1;
 }

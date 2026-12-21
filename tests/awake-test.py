@@ -145,12 +145,17 @@ s.close()
 os.remove(f"{seed}/config/button.conf")
 
 # ---- the lock
-put(f"{seed}/config/startup.conf", "lock=slide\n")
-s = Slate("todo", host=host, env=env, seed=seed)
+import hashlib as _hashlib
+_sec = f"{seed}/.sec-lock"
+os.makedirs(_sec, exist_ok=True)
+put(f"{_sec}/unlock-pattern", "abc123 " + _hashlib.sha256(b"abc123:0367").hexdigest() + "\n")
+put(f"{seed}/config/startup.conf", "lock=pattern\n")
+s = Slate("todo", host=host, env=dict(env, CYBERSLATE_SECRETS=_sec), seed=seed)
 s._line("power 1 0 0 0")
 s.wait(2.5)
 check("the lock armed at the sleep: said, HOLD L", s.logged("hold: lock on (armed for the sleep)") and "L" in battline(s)[1].split()[12])
 s.close()
+os.remove(f"{_sec}/unlock-pattern")
 b = battline(s)
 check("our app not up: IDLE_s -1, BT -1", len(b) > 1 and b[1].split()[9] == "-1" and b[1].split()[11] == "-1")
 

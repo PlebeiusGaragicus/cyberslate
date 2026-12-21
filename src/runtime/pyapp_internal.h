@@ -231,7 +231,7 @@ void pa_seeds_watch_start(PyApp *a, const char *l, const jtok *t);
 void pa_seeds_watch_stop(PyApp *a);
 void pa_vault_bridge_tick(void);
 
-/* Device books, audiobook export, and Read Along opening (pyapp_books.c) */
+/* Device books, audiobook export, and Books opening (pyapp_books.c) */
 int pa_add_audiobook(PyApp *a, const char *file, const char *name, char *dst, size_t dn);
 int pa_book_scan_roots(char roots[][700], int max);
 void pa_book_write_dir(char *out, size_t n);

@@ -58,7 +58,7 @@ static void dp_draw(void) {
 	y = setting_section(y, "COVER");
 	int cv = cover_on();
 	y = setting_switch(y, HOT_COVER, "Magnetic sleep cover",
-			   cv ? "Opening wakes without unlock; closing sleeps"
+			   cv ? "Opening wakes the slate; closing sleeps"
 			      : "Magnet sensor off; only power button wakes", cv);
 	y = setting_section(y, "KEEPING IT AWAKE NOW");
 	char h[4][120];
