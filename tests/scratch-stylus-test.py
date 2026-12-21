@@ -60,66 +60,86 @@ def load_current_page():
     return json.load(open(os.path.join(nb_dir, nb["id"], f"{pg_id}.json")))
 
 
-# Stylus tap on tool rail (x=42, y=150) must NOT switch tools or draw
-send_pen(s, "down", 42, 150, 2800, 0)
-send_pen(s, "up", 42, 150, 0, 0)
-time.sleep(0.25)
+# Stylus tap on tool rail ("Pen" at x=47, y=190) switches tool to "pen" inside Scratch without drawing a stroke
+send_pen(s, "down", 47, 190, 2800, 0)
+send_pen(s, "up", 47, 190, 0, 0)
+time.sleep(0.35)
 pg = load_current_page()
-check("stylus outside paper rect creates no stroke", pg is not None and len(pg["strokes"]) == 0, pg)
+check("stylus tap on Scratch rail creates no stroke", pg is not None and len(pg["strokes"]) == 0, pg)
 
-# Draw a pressure-modulated fountain stroke inside paper
-send_pen(s, "down", 220, 240, 800, 0)
-for step in range(1, 10):
-    send_pen(s, "move", 220 + step * 35, 240 + step * 12, 800 + step * 350, 0)
-send_pen(s, "up", 535, 348, 0, 0)
-time.sleep(0.9)  # allow 0.65s dry-ink settle to run too
+# Draw a long 140-point stroke (>300 JSON tokens, <4000 bytes) to verify pa_draw_op_d never drops it on redraw
+send_pen(s, "down", 180, 220, 900, 0)
+for step in range(1, 140):
+    px_ = 180 + (step * 4.5)
+    py_ = 220 + ((step % 16) - 8) * 6.0
+    send_pen(s, "move", px_, py_, 900 + (step % 20) * 140, 0)
+send_pen(s, "up", 805, 220, 0, 0)
+time.sleep(0.8)  # allow 0.55s zero-redraw settle
+pg = load_current_page()
+check("stylus rail tap switched to pen & long 140-pt stroke persisted",
+      pg is not None and len(pg["strokes"]) == 1 and pg["strokes"][0]["t"] == "pen"
+      and len(pg["strokes"][0]["p"]) >= 360,
+      f"n={len(pg['strokes']) if pg else None} t={pg['strokes'][0]['t'] if pg and pg['strokes'] else None} npts={len(pg['strokes'][0]['p'])//3 if pg and pg['strokes'] else 0}")
+
+# Switch back to Nib (x=47, y=126) by stylus tap and draw a curved fountain stroke
+send_pen(s, "down", 47, 126, 2800, 0)
+send_pen(s, "up", 47, 126, 0, 0)
+time.sleep(0.3)
+send_pen(s, "down", 220, 340, 700, 0)
+for step in range(1, 12):
+    send_pen(s, "move", 220 + step * 35, 340 + (step - 6) ** 2 * 2.2, 700 + step * 300, 0)
+send_pen(s, "up", 605, 419, 0, 0)
+time.sleep(0.75)
 pg = load_current_page()
 check("fountain stroke persisted with pressure variation",
-      pg is not None and len(pg["strokes"]) == 1 and pg["strokes"][0]["t"] == "fountain"
-      and len(pg["strokes"][0]["p"]) >= 12
-      and max(pg["strokes"][0]["p"][2::3]) > min(pg["strokes"][0]["p"][2::3]),
-      pg)
-
-# Barrel button 1 (BTN_STYLUS, btns=1) draws a translucent yellow highlighter stroke
-send_pen(s, "down", 220, 420, 2200, 1)
-for step in range(1, 6):
-    send_pen(s, "move", 220 + step * 50, 420, 2200, 1)
-send_pen(s, "up", 470, 420, 0, 1)
-time.sleep(0.85)
-pg = load_current_page()
-check("BTN_STYLUS draws translucent highlighter (mode=1)",
-      pg is not None and len(pg["strokes"]) == 2
-      and pg["strokes"][1]["t"] == "highlighter" and pg["strokes"][1]["m"] == 1,
+      pg is not None and len(pg["strokes"]) == 2 and pg["strokes"][1]["t"] == "fountain"
+      and max(pg["strokes"][1]["p"][2::3]) > min(pg["strokes"][1]["p"][2::3]),
       pg["strokes"][-1] if pg and pg["strokes"] else pg)
 
-# Save a visual shot of the rendered strokes (pen + highlighter on dot paper!)
+# Barrel button 1 (BTN_STYLUS, btns=1) draws a translucent yellow highlighter stroke
+send_pen(s, "down", 220, 500, 2200, 1)
+for step in range(1, 6):
+    send_pen(s, "move", 220 + step * 55, 500, 2200, 1)
+send_pen(s, "up", 495, 500, 0, 1)
+time.sleep(0.75)
+pg = load_current_page()
+check("BTN_STYLUS draws translucent highlighter (mode=1)",
+      pg is not None and len(pg["strokes"]) == 3
+      and pg["strokes"][2]["t"] == "highlighter" and pg["strokes"][2]["m"] == 1,
+      pg["strokes"][-1] if pg and pg["strokes"] else pg)
+
+# Save a visual shot after a full redraw (Undo + Redo) to prove the 140-pt stroke survives full frame redraw!
+s.tap(47, 650, 0.4)  # Undo highlighter
+s.tap(47, 710, 0.5)  # Redo highlighter (forces full redraw of all 3 strokes including the 140-pt one)
 shot_path = os.path.join(root, "..", ".build", "shots-scratch", "scratch-drawn.png")
 os.makedirs(os.path.dirname(shot_path), exist_ok=True)
 s.shot(shot_path)
 
-# Barrel button 2 (BTN_STYLUS2, btns=2) erases the first stroke by swiping across it
-send_pen(s, "down", 320, 220, 2000, 2)
-send_pen(s, "move", 340, 290, 2000, 2)
-send_pen(s, "move", 360, 350, 2000, 2)
-send_pen(s, "up", 360, 350, 0, 2)
+# Barrel button 2 (BTN_STYLUS2, btns=2) erases the curved fountain stroke by swiping across it
+send_pen(s, "down", 380, 310, 2000, 2)
+send_pen(s, "move", 400, 370, 2000, 2)
+send_pen(s, "move", 420, 420, 2000, 2)
+send_pen(s, "up", 420, 420, 0, 2)
 time.sleep(0.4)
 pg = load_current_page()
-check("BTN_STYLUS2 erases intersected stroke leaving highlighter intact",
-      pg is not None and len(pg["strokes"]) == 1 and pg["strokes"][0]["t"] == "highlighter",
-      pg)
+check("BTN_STYLUS2 erases intersected stroke leaving pen & highlighter intact",
+      pg is not None and len(pg["strokes"]) == 2 and pg["strokes"][0]["t"] == "pen" and pg["strokes"][1]["t"] == "highlighter",
+      [x["t"] for x in pg["strokes"]] if pg else None)
 
-# Finger tap Undo restores the erased fountain stroke
-s.tap(47, 650, 0.5)
+# Stylus tap Undo restores the erased fountain stroke
+send_pen(s, "down", 47, 650, 2600, 0)
+send_pen(s, "up", 47, 650, 0, 0)
+time.sleep(0.45)
 pg = load_current_page()
-check("finger tap Undo restores erased stroke",
-      pg is not None and len(pg["strokes"]) == 2,
+check("stylus tap Undo restores erased stroke",
+      pg is not None and len(pg["strokes"]) == 3,
       len(pg["strokes"]) if pg else None)
 
 # Finger tap Redo reapplies erase
 s.tap(47, 710, 0.5)
 pg = load_current_page()
 check("finger tap Redo reapplies erase",
-      pg is not None and len(pg["strokes"]) == 1,
+      pg is not None and len(pg["strokes"]) == 2,
       len(pg["strokes"]) if pg else None)
 
 if not all(ok):

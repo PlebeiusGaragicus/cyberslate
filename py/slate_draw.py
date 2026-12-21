@@ -76,6 +76,7 @@ class Screen:
     moves: bool = False           # True: the finger's "down", "move" and "up" come as events too (a drag); see App.layer
     fingers: bool = False         # True: each finger's "finger_down", "finger_move", "finger_up" come too, two at once (an instrument)
     stylus: bool = False          # True: active stylus strokes on app.paper() are inked in C and delivered as "pen_stroke"/"pen_erase"
+    stylus_ui: bool = False       # True: real stylus contact outside paper taps UI controls (Scratch exception)
     sync_arrows: bool = False     # the header shows the sync arrows for this app's own sync (App(sync=)): a tap runs it
     app: "App"
 
@@ -118,7 +119,7 @@ class Draw:
         elif self._when == "L": a = ("L", list(a))
         elif self._when: a = ("if", self._when, list(a))
         line = json.dumps(list(a), ensure_ascii=False, separators=(",", ":"))
-        if len(line) > (RICH_LINE_MAX if a[0] == "rich" else LINE_MAX) and a[0] != "polygon":   # (cut the longest string, say so:
+        if len(line) > (RICH_LINE_MAX if a[0] == "rich" else LINE_MAX) and a[0] not in ("polygon", "stroke"):   # (cut the longest string, say so:
             # never a line the system drops whole. A polygon has no text: the system takes one of up to 1 MB, PA_LINE_MAX; a
             # rich op's Markdown (an essay, kit.ArticleScreen) as much as that too)
             a = list(a)
@@ -156,10 +157,15 @@ class Draw:
 
     def stroke(self, pts: "list[float]", r: int = 0, g: int = 0, b: int = 0, mode: int = 0) -> None:
         """A variable-width antialiased stylus stroke: PTS is flat [x0, y0, w0, x1, y1, w1, ...] in design units.
-        mode=0: opaque ink in RGB (or grey if r==g==b); mode=1: translucent multiply highlighter preserving dark ink."""
+        mode=0: opaque ink in RGB (or grey if r==g==b); mode=1: translucent darken highlighter preserving dark ink."""
         if len(pts) < 3:
             return
         self._op("stroke", int(mode), int(r), int(g), int(b), pts)
+
+    def paper_grid(self, tpl: str, x: float, y: float, w: float, h: float) -> None:
+        """Draw a notebook background template ("blank"|"dot"|"grid"|"lined") natively in C."""
+        if tpl and tpl != "blank":
+            self._op("paper_grid", tpl, x, y, w, h)
 
     def dashed_line(self, x0: float, y0: float, x1: float, y1: float, t: float, dash: float, g: int) -> None:
         """A dashed line: dashes and gaps `dash` long."""

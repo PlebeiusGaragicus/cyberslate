@@ -399,35 +399,64 @@ static void capsule_dev(double ax, double ay, double bx, double by, double r, in
 void line(double x0, double y0, double x1, double y1, double t, int g) {
 	capsule_dev(X(x0), Y(y0), X(x1), Y(y1), t * U / 2, g);
 }
-/* variable-radius tapered capsule: k = ax, ay, bx, by, r0, r1 (device px) */
-static double sdf_taper(double x, double y, const double *k) {
-	double pax = x - k[0], pay = y - k[1], bax = k[2] - k[0], bay = k[3] - k[1];
-	double l2 = bax * bax + bay * bay;
-	double h = l2 > 0 ? (pax * bax + pay * bay) / l2 : 0;
-	if (h < 0) h = 0;
-	if (h > 1) h = 1;
-	double r = k[4] + (k[5] - k[4]) * h;
-	return hypot(pax - bax * h, pay - bay * h) - r;
-}
-static void row_taper(int y, const double *k, double *a, double *b) {
-	double dx = k[2] - k[0], dy = k[3] - k[1], L = hypot(dx, dy);
-	double R = (k[4] > k[5] ? k[4] : k[5]) + 1.5;
-	if (fabs(dy) < 1e-6 || L == 0) { *a = -1e9, *b = 1e9; return; }
-	double yc = y + 0.5;
-	double xa = k[0] + ((yc - k[1]) * dx - R * L) / dy, xb = k[0] + ((yc - k[1]) * dx + R * L) / dy;
-	if (xa > xb) { double t = xa; xa = xb; xb = t; }
-	*a = xa - 1, *b = xb + 2;
-}
+/* Fast antialiased variable-radius tapered capsule (squared-distance rejection + solid interior fast path). */
 void stroke_seg(double x0, double y0, double r0, double x1, double y1, double r1, int g) {
 	double ax = X(x0), ay = Y(y0), bx = X(x1), by = Y(y1);
 	double ra = r0 * U, rb = r1 * U;
-	if (ra < 0.4) ra = 0.4;
-	if (rb < 0.4) rb = 0.4;
+	if (ra < 0.45) ra = 0.45;
+	if (rb < 0.45) rb = 0.45;
 	double rmax = ra > rb ? ra : rb;
-	double k[6] = {ax, ay, bx, by, ra, rb};
-	int ix0 = (int)floor(fmin(ax, bx) - rmax - 1), ix1 = (int)ceil(fmax(ax, bx) + rmax + 1);
-	int iy0 = (int)floor(fmin(ay, by) - rmax - 1), iy1 = (int)ceil(fmax(ay, by) + rmax + 1);
-	shade(ix0, iy0, ix1, iy1, sdf_taper, row_taper, k, g);
+	double bax = bx - ax, bay = by - ay;
+	double l2 = bax * bax + bay * bay;
+	double inv_l2 = l2 > 1e-6 ? 1.0 / l2 : 0.0;
+	double dr = rb - ra;
+
+	int iy0 = (int)floor(fmin(ay, by) - rmax - 1.0);
+	int iy1 = (int)ceil(fmax(ay, by) + rmax + 1.0);
+	int ix0 = (int)floor(fmin(ax, bx) - rmax - 1.0);
+	int ix1 = (int)ceil(fmax(ax, bx) + rmax + 1.0);
+	if (iy0 < clip.y) iy0 = clip.y;
+	if (iy1 > clip.y + clip.h) iy1 = clip.y + clip.h;
+	if (ix0 < clip.x) ix0 = clip.x;
+	if (ix1 > clip.x + clip.w) ix1 = clip.x + clip.w;
+	if (ix0 >= ix1 || iy0 >= iy1) return;
+
+	double L = l2 > 1e-6 ? sqrt(l2) : 0.0;
+	double Rrow = rmax + 1.5;
+	int use_row = fabs(bay) > 1e-4 && L > 0.0;
+
+	for (int y = iy0; y < iy1; y++) {
+		double yc = y + 0.5;
+		int xa = ix0, xb = ix1;
+		if (use_row) {
+			double a = ax + ((yc - ay) * bax - Rrow * L) / bay;
+			double b = ax + ((yc - ay) * bax + Rrow * L) / bay;
+			if (a > b) { double t = a; a = b; b = t; }
+			int ia = (int)floor(a - 1.0), ib = (int)ceil(b + 2.0);
+			if (ia > xa) xa = ia;
+			if (ib < xb) xb = ib;
+		}
+		double pay = yc - ay;
+		for (int x = xa; x < xb; x++) {
+			double pax = (x + 0.5) - ax;
+			double h = inv_l2 > 0.0 ? (pax * bax + pay * bay) * inv_l2 : 0.0;
+			if (h < 0.0) h = 0.0;
+			else if (h > 1.0) h = 1.0;
+			double dx = pax - bax * h, dy = pay - bay * h;
+			double d2 = dx * dx + dy * dy;
+			double r = ra + dr * h;
+			double ro = r + 0.5;
+			if (d2 >= ro * ro) continue;
+			double ri = r - 0.5;
+			if (ri > 0.0 && d2 <= ri * ri) {
+				blend(x, y, g, 255);
+			} else {
+				double dist = sqrt(d2) - r;
+				int a = (int)((0.5 - dist) * 255.0 + 0.5);
+				if (a > 0) blend(x, y, g, a > 255 ? 255 : a);
+			}
+		}
+	}
 }
 void dashed_line(double x0, double y0, double x1, double y1, double t, double dash, int g) {
 	double L = hypot(x1 - x0, y1 - y0);

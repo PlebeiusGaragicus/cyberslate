@@ -46,7 +46,7 @@ from slate_net import _AppNetMixin
 class App(_AppNetMixin, _AppAudioMixin):
     """The app: its screens' stack, the loop, the questions to the system, the AI. One per process (main.py's `app`)."""
 
-    def __init__(self, id, root, sleep=None, sleep_sync=None, sync=None, inbox=None):
+    def __init__(self, id, root, sleep=None, sleep_sync=None, sync=None, inbox=None, stylus_ui: bool = False):
         """ROOT: the first screen's class. SLEEP: a Screen class drawn as the slate's sleep screen when Screensaver has
         this app chosen (drawn once, no touch; `app.sleeping` is True). SLEEP_SYNC(app, done): at the sleep's wakes
         (4 a day, Wi-Fi up), fetch what the face shows (app.https…), then done(ok); the face is drawn after it.
@@ -55,6 +55,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         done(result): True worked, False failed, None not set up. INBOX(app): file what the system handed the app
         (app.inbox_items(): a player's bookmark, a screenshot…), as it starts and whenever more comes."""
         self.id, self.root = id, root
+        self.stylus_ui = bool(stylus_ui)
         self.sleep_face, self.sleep_sync, self.sync_fn, self.inbox_fn = sleep, sleep_sync, sync, inbox
         self._syncing, self._sync_again = False, False
         self._ws = {}   # id → WebSocket
@@ -570,7 +571,8 @@ class App(_AppNetMixin, _AppAudioMixin):
         self._send({"f": "begin"})
         sys.stdout.write("\n".join(d.ops) + ("\n" if d.ops else ""))
         self._send({"f": "end", "redraw": how, "depth": len(self.stack), "screen": s.name, "moves": 1 if s.moves else 0,
-                    "fingers": 1 if s.fingers else 0, "stylus": 1 if s.stylus else 0, "sync": 1 if s.sync_arrows else 0})
+                    "fingers": 1 if s.fingers else 0, "stylus": 1 if s.stylus else 0,
+                    "stylus_ui": 1 if (s.stylus_ui or self.stylus_ui) else 0, "sync": 1 if s.sync_arrows else 0})
         if _trace: log("frame %s: %d ops, %.1f ms" % (s.name, len(d.ops), (time.monotonic() - t) * 1000))
 
     def _dispatch(self, d):

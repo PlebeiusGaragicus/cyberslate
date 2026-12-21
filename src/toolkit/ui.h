@@ -236,6 +236,8 @@ struct Screen {
 	int blur;                   /* an overlay: the screen below blurred behind it (with ui_blur set) */
 	int fingers;                /* wants EV_FDOWN/EV_FMOVE/EV_FUP: each finger apart, two at once (set_fingers) */
 	int stylus;                 /* wants EV_PEN_DOWN/EV_PEN_MOVE/EV_PEN_UP (stylus input is ignored elsewhere) */
+	int stylus_ui;              /* allow real stylus tip contact outside paper to tap UI buttons (Scratch exception) */
+	int (*stylus_on_paper)(double x, double y); /* optional: 1 if (x,y) is on the drawing paper (else UI if stylus_ui) */
 	int no_home;                /* a swipe down from the top edge is its own, not Home (the lock, player sleep, a canvas): ui_home */
 	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
 	void *ctx;                  /* optional per-instance owner (read via ui_active_screen()->ctx inside callbacks) */

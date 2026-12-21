@@ -1315,6 +1315,8 @@ void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy) {
 	dispatch_touch(cs, what, devx, devy, rawx, rawy);
 }
 
+static int pen_as_ui;
+
 void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pen_%s %d %d p=%d b=%d", cs, what, devx, devy, pressure, btns);
@@ -1327,10 +1329,29 @@ void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns,
 		if (ui_on_input) ui_on_input();
 	}
 	Screen *t = top();
-	if (!t || !t->stylus) return;   /* Stylus never drives non-paper UI screens or buttons. */
+	if (!t) { pen_as_ui = 0; return; }
+	double dx = ux(devx), dy = uy(devy);
+	if (ty == EV_PEN_DOWN) {
+		int on_paper = t->stylus && (!t->stylus_on_paper || t->stylus_on_paper(dx, dy));
+		if (on_paper) {
+			pen_as_ui = 0;
+		} else if (t->stylus_ui) {
+			pen_as_ui = 1;
+			dispatch_touch(cs, "down", devx, devy, devx, devy);
+			return;
+		} else {
+			pen_as_ui = 0;
+			return;   /* Stylus never drives non-paper UI screens outside opt-in apps. */
+		}
+	} else if (pen_as_ui) {
+		if (ty == EV_PEN_UP) pen_as_ui = 0;
+		dispatch_touch(cs, what, devx, devy, devx, devy);
+		return;
+	}
+	if (!t->stylus) return;
 	Ev e = {
 		.type = ty,
-		.x = ux(devx), .y = uy(devy),
+		.x = dx, .y = dy,
 		.devx = devx, .devy = devy,
 		.cs = cs, .hot = -1,
 		.pressure = pressure <= 0 ? 0.0 : pressure >= 4095 ? 1.0 : pressure / 4095.0,

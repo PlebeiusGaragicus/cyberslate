@@ -442,10 +442,11 @@ void pa_on_line(PyApp *a, char *l) {
 				if (!strncmp(a->frame[i], "[\"scroll\",", 10)) { pa_sc_take(a, a->frame[i]); break; }
 			if (!a->sc_on && pa_sc_app == a) pa_sc_app = NULL;
 			int mv = json_get(l, t, 0, "moves"), sy = json_get(l, t, 0, "sync"), fg = json_get(l, t, 0, "fingers");
-			int st = json_get(l, t, 0, "stylus");
+			int st = json_get(l, t, 0, "stylus"), su = json_get(l, t, 0, "stylus_ui");
 			a->moves = mv >= 0 && json_int(l, t, mv);
 			a->fingers = a->screen->fingers = fg >= 0 && json_int(l, t, fg);
 			a->stylus = a->screen->stylus = st >= 0 && json_int(l, t, st);
+			a->stylus_ui = a->screen->stylus_ui = su >= 0 && json_int(l, t, su);
 			if (!a->stylus) a->paper_on = 0, pa_pen_reset(a);
 			if (a->visible && top() == a->screen) set_fingers(a->fingers);
 			a->sync_slot = sy >= 0 && json_int(l, t, sy);
@@ -514,7 +515,7 @@ void pa_on_line(PyApp *a, char *l) {
 		int r = json_get(l, t, 0, "rect"), w = json_get(l, t, 0, "wf"), fl = json_get(l, t, 0, "flash");
 		char wf[8] = "GL16";
 		if (w >= 0) json_str(l, t, w, wf, sizeof(wf));
-		if (r < 0 || t[r].type != J_ARR || t[r].size != 4 || !a->visible || top() != a->screen) return;
+		if (r < 0 || t[r].type != J_ARR || t[r].size != 4 || !a->visible || top() != a->screen || a->pen_active) return;
 		double v[4] = {0};
 		for (int i = 0; i < 4; i++) {
 			int e = json_at(t, r, i);

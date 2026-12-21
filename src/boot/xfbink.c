@@ -25,6 +25,7 @@
  * software cfa_color_mapping pass and avoiding 529 ms GCC16 collision upgrades), enable hardware Y8->Y1 dithering on
  * A2 (94 ms) and DU (165 ms) updates, and use non-flashing GLR16 (REAGL) / GLRC16 (Color Regal) where appropriate. */
 #define KOBO_HWTCON_FLAG_USE_DITHERING  0x00000001u
+#define KOBO_HWTCON_FLAG_FORCE_A2_OUTPUT 0x00000010u
 #define KOBO_HWTCON_FLAG_CFA_SKIP       0x00008000u
 #define KOBO_DITHER_Y8_Y1_S             0x00000302
 #define KOBO_UPD_PARTIAL                0u
@@ -335,11 +336,13 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 	int flash = c->is_flashing ? 1 : 0;
 	WFM_MODE_INDEX_T req = c->wfm_mode;
 	if (req == WFM_A2 || req == WFM_DU) {
-		/* Fast 1-bit waveforms (A2: ~94 ms, DU: ~165 ms): skip Kaleido CFA pass and hardware-dither Y8 -> Y1
-		 * so greys, fades, anti-aliased strokes, and touch highlights crisp-ink instead of stalling or vanishing. */
+		/* Fast 1-bit waveforms (A2: ~94 ms, DU: ~165 ms): skip Kaleido CFA pass, hardware-dither Y8 -> Y1,
+		 * and on A2 set FORCE_A2_OUTPUT (Kobo's hardware handwriting flag in hwtcon_core.c) so black ink
+		 * and white erases drive cleanly even over grey template dots or previous AA pixels. */
 		upd.waveform_mode = (req == WFM_A2) ? KOBO_WFM_A2 : KOBO_WFM_DU;
 		upd.update_mode = KOBO_UPD_PARTIAL;
-		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP | KOBO_HWTCON_FLAG_USE_DITHERING;
+		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP | KOBO_HWTCON_FLAG_USE_DITHERING |
+			    (req == WFM_A2 ? KOBO_HWTCON_FLAG_FORCE_A2_OUTPUT : 0u);
 		upd.dither_mode = KOBO_DITHER_Y8_Y1_S;
 	} else if (has_color) {
 		/* Rect contains chromatic RGB pixels: run Kaleido 3 CFA color waveforms. */

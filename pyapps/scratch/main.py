@@ -98,8 +98,21 @@ def _stroke_hit(stroke: dict, epts: list, erad: float) -> bool:
     if n <= 0:
         return False
     en = len(epts) // 2
-    for j in range(en):
-        px, py = epts[j * 2], epts[j * 2 + 1]
+    # Sample eraser segments densely so fast swipes never jump over thin strokes
+    samples = []
+    if en == 1:
+        samples.append((epts[0], epts[1]))
+    else:
+        step = max(4.0, erad * 0.6)
+        for j in range(en - 1):
+            x0, y0 = epts[j * 2], epts[j * 2 + 1]
+            x1, y1 = epts[(j + 1) * 2], epts[(j + 1) * 2 + 1]
+            L = math.hypot(x1 - x0, y1 - y0)
+            k = max(1, int(math.ceil(L / step)))
+            for m in range(k + 1):
+                t = m / k
+                samples.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
+    for px, py in samples:
         if n == 1:
             if math.hypot(px - pts[0], py - pts[1]) <= erad + pts[2] * 0.5:
                 return True
@@ -391,6 +404,7 @@ class ScratchScreen(Screen):
         self.redo_stack = []
         self._erase_snap = None
         self._dirty_box = None
+        self._dirty_needs_redraw = False
         self._settle_gen = 0
 
     def enter(self):
@@ -468,7 +482,7 @@ class ScratchScreen(Screen):
             self.undo_stack.pop(0)
         self.redo_stack.clear()
 
-    def _schedule_settle(self, bbox):
+    def _schedule_settle(self, bbox, needs_redraw: bool = False):
         if bbox and len(bbox) == 4:
             if self._dirty_box is None:
                 self._dirty_box = list(bbox)
@@ -477,6 +491,8 @@ class ScratchScreen(Screen):
                 self._dirty_box[1] = min(self._dirty_box[1], bbox[1])
                 self._dirty_box[2] = max(self._dirty_box[2], bbox[2])
                 self._dirty_box[3] = max(self._dirty_box[3], bbox[3])
+        if needs_redraw:
+            self._dirty_needs_redraw = True
         self._settle_gen += 1
         gen = self._settle_gen
 
@@ -488,44 +504,22 @@ class ScratchScreen(Screen):
             y0 = max(py, self._dirty_box[1] - 8.0)
             x1 = min(px + pw, self._dirty_box[2] + 8.0)
             y1 = min(py + ph, self._dirty_box[3] + 8.0)
+            do_rd = self._dirty_needs_redraw
             self._dirty_box = None
+            self._dirty_needs_redraw = False
             if x1 > x0 + 2 and y1 > y0 + 2:
-                self.app.redraw(RD_QUIET)
+                # C's wet-ink path already wrote exact antialiased RGB pixels into fb/fb_rgb, so normal strokes
+                # settle with zero full-frame redraw (only erase_area redraws to restore template dots underneath).
+                if do_rd:
+                    self.app.redraw(RD_QUIET)
                 self.app.update(x0, y0, x1 - x0, y1 - y0, wf="REAGL", flash=False)
 
-        self.app.after(0.65, do_settle)
+        self.app.after(0.55, do_settle)
 
     # ---- Drawing ----
 
     def _draw_template(self, d, px: float, py: float, pw: float, ph: float, tpl: str):
-        if tpl == "blank":
-            return
-        if tpl == "dot":
-            step = 28.0
-            y = py + step
-            while y < py + ph - 8.0:
-                x = px + step
-                while x < px + pw - 8.0:
-                    d.disc(x, y, 1.35, LIGHT)
-                    x += step
-                y += step
-        elif tpl == "grid":
-            step = 28.0
-            y = py + step
-            while y < py + ph - 4.0:
-                d.hline(px + 2.0, px + pw - 2.0, y, 1.0, PALE)
-                y += step
-            x = px + step
-            while x < px + pw - 4.0:
-                d.line(x, py + 2.0, x, py + ph - 2.0, 1.0, PALE)
-                x += step
-        elif tpl == "lined":
-            step = 36.0
-            d.line(px + 74.0, py + 2.0, px + 74.0, py + ph - 2.0, 1.4, LIGHT)
-            y = py + 52.0
-            while y < py + ph - 12.0:
-                d.hline(px + 2.0, px + pw - 2.0, y, 1.2, LIGHT)
-                y += step
+        d.paper_grid(tpl, px, py, pw, ph)
 
     def _draw_header(self, d):
         d.header("")
@@ -793,7 +787,7 @@ class ScratchScreen(Screen):
                 "b": bbox if (isinstance(bbox, list) and len(bbox) == 4) else None,
             })
             self._save_page()
-            self._schedule_settle(bbox)
+            self._schedule_settle(bbox, needs_redraw=(tool == "erase_area"))
             return
 
         if e.type == "key":
@@ -866,7 +860,7 @@ class ScratchScreen(Screen):
             self.app.redraw(RD_FAST)
 
 
-app = App("scratch", ScratchScreen)
+app = App("scratch", ScratchScreen, stylus_ui=True)
 
 if __name__ == "__main__":
     app.run()

@@ -117,6 +117,7 @@ typedef struct {
 	int moves;                /* the frame's screen wants the finger's down, moves and up (a drag) */
 	int fingers;              /* …each finger's down, moves and up, apart (slate's Screen.fingers: two at once) */
 	int stylus;               /* …active stylus input (slate's Screen.stylus; pen never drives finger UI) */
+	int stylus_ui;            /* …allow real stylus tip contact outside paper to tap UI buttons (Scratch exception) */
 	int paper_on;             /* native C fast-ink paper rect configured by {"c":"paper", ...} */
 	double paper_x, paper_y, paper_w, paper_h;
 	char pen_tool[20], pen_btn1[20], pen_btn2[20];
@@ -127,7 +128,9 @@ typedef struct {
 	double pen_eff_size;
 	double *pen_pts;          /* triples: x, y, width (design units) */
 	int pen_npts, pen_cap, pen_sent_erase;
-	double pen_last_x, pen_last_y, pen_last_w;
+	double pen_last_x, pen_last_y, pen_last_w, pen_p_smooth;
+	double pen_mid_x, pen_mid_y, pen_mid_w;   /* previous midpoint for quadratic Bezier smoothing */
+	int pen_has_mid;
 	double pen_minx, pen_miny, pen_maxx, pen_maxy;
 	Rect pen_dirty;
 	double pen_last_flush, pen_last_erase_ms;

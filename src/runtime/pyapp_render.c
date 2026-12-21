@@ -190,7 +190,7 @@ static void pa_draw_op_d(PyApp *a, const char *l, int depth) {
 	if (depth > 8) return;
 	size_t len = strlen(l);
 	int cap = 300;
-	if (len > 4000) {
+	if (len > 200) {
 		int c = 16;
 		for (const char *q = l; *q; q++) c += *q == ',';
 		if (c > cap) cap = c;
@@ -321,7 +321,23 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 			player_speed(N(1), N(2), r < 0 ? 0 : r >= PLAYER_NRATES ? PLAYER_NRATES - 1 : r, (int)N(4), (int)N(5));
 		}
 		else if (!strcmp(op, "progress_bar")) progress_bar(N(1), N(2), N(3), N(4), N(5));
-		else if (!strcmp(op, "polygon")) {
+		else if (!strcmp(op, "paper_grid") && S(1, s1)) {   /* ["paper_grid", "dot"|"grid"|"lined", x, y, w, h] */
+			double gx = N(2), gy = N(3), gw = N(4), gh = N(5);
+			if (!strcmp(s1, "dot")) {
+				for (double y = gy + 28.0; y < gy + gh - 8.0; y += 28.0)
+					for (double x = gx + 28.0; x < gx + gw - 8.0; x += 28.0)
+						disc(x, y, 1.35, LIGHT);
+			} else if (!strcmp(s1, "grid")) {
+				for (double y = gy + 28.0; y < gy + gh - 4.0; y += 28.0)
+					hline(gx + 2.0, gx + gw - 2.0, y, 1.0, PALE);
+				for (double x = gx + 28.0; x < gx + gw - 4.0; x += 28.0)
+					line(x, gy + 2.0, x, gy + gh - 2.0, 1.0, PALE);
+			} else if (!strcmp(s1, "lined")) {
+				line(gx + 74.0, gy + 2.0, gx + 74.0, gy + gh - 2.0, 1.4, LIGHT);
+				for (double y = gy + 52.0; y < gy + gh - 12.0; y += 36.0)
+					hline(gx + 2.0, gx + gw - 2.0, y, 1.2, LIGHT);
+			}
+		} else if (!strcmp(op, "polygon")) {
 			int v = json_at(t, 0, 2);
 			if (v < 0 || t[v].type != J_ARR || t[v].size < 6) break;
 			int n = t[v].size / 2;
@@ -737,15 +753,15 @@ static void send_ev(PyApp *a, const Ev *e, const char *type) {
 	if (o) pa_send_json(a, o);
 	free(o);
 }
-/* ---- native C fast-ink stylus paper surface (Kobo Libra Colour A2 wet ink) -------------------------------------- */
-#define PEN_FLUSH_MS 26.0
-#define PEN_ERASE_MS 80.0
+/* ---- native C fast-ink stylus paper surface (Kobo Libra Colour direct HWTCON A2 wet ink) ----------------------- */
+#define PEN_FLUSH_MS 14.0
+#define PEN_ERASE_MS 75.0
 #define PEN_MAX_PTS  8192
 
 void pa_pen_reset(PyApp *a) {
 	free(a->pen_pts);
 	a->pen_pts = NULL;
-	a->pen_npts = a->pen_cap = a->pen_active = a->pen_sent_erase = 0;
+	a->pen_npts = a->pen_cap = a->pen_active = a->pen_sent_erase = a->pen_has_mid = 0;
 	a->pen_dirty = (Rect){0, 0, 0, 0};
 	if (a->screen) a->screen->tick_ms = 0;
 }
@@ -862,8 +878,9 @@ void pa_pen_flush(PyApp *a, int force) {
 	if (!a->visible || top() != a->screen || rect_empty(a->pen_dirty)) return;
 	double now = now_ms();
 	if (!force && (now - a->pen_last_flush) < PEN_FLUSH_MS) return;
-	ui_track_ink();
-	update_free(a->pen_dirty, WF_A2);
+	/* Direct HWTCON A2 update (with FORCE_A2_OUTPUT in xfbink.c): lets HWTCON's 64 hardware LUTs pipeline
+	 * rapid overlapping handwriting strokes natively without update_free()'s 95 ms userspace cell deferrals. */
+	update(a->pen_dirty, WF_A2, 0);
 	a->pen_dirty = (Rect){0, 0, 0, 0};
 	a->pen_last_flush = now;
 }
@@ -908,13 +925,30 @@ static void pen_send_stroke(PyApp *a) {
 	free(o);
 }
 
+static void pen_wet_quad(PyApp *a, double x0, double y0, double w0, double cx, double cy, double cw,
+			 double x1, double y1, double w1) {
+	/* Midpoint quadratic Bezier curve from (x0,y0) through control (cx,cy) to (x1,y1). */
+	double len = hypot(cx - x0, cy - y0) + hypot(x1 - cx, y1 - cy);
+	int steps = len > 18.0 ? 4 : len > 8.0 ? 3 : len > 3.0 ? 2 : 1;
+	double px_ = x0, py_ = y0, pw_ = w0;
+	for (int i = 1; i <= steps; i++) {
+		double t = (double)i / (double)steps, u = 1.0 - t;
+		double nx = u * u * x0 + 2.0 * u * t * cx + t * t * x1;
+		double ny = u * u * y0 + 2.0 * u * t * cy + t * t * y1;
+		double nw = u * u * w0 + 2.0 * u * t * cw + t * t * w1;
+		pen_wet_seg(a, px_, py_, pw_, nx, ny, nw);
+		pen_push_pt(a, nx, ny, nw);
+		px_ = nx, py_ = ny, pw_ = nw;
+	}
+}
+
 static void pa_pen_event(PyApp *a, const Ev *e) {
 	if (!a->paper_on) return;
 	if (e->type == EV_PEN_DOWN) {
 		if (e->x < a->paper_x || e->x > a->paper_x + a->paper_w ||
 		    e->y < a->paper_y || e->y > a->paper_y + a->paper_h) return;
 		a->pen_active = 1;
-		a->pen_npts = a->pen_sent_erase = 0;
+		a->pen_npts = a->pen_sent_erase = a->pen_has_mid = 0;
 		a->pen_dirty = (Rect){0, 0, 0, 0};
 		a->pen_eff_btns = e->pen_btns;
 		if ((e->pen_btns & 2) && a->pen_btn2[0]) {
@@ -930,14 +964,16 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 			a->pen_eff_size = a->pen_size;
 			a->pen_eff_r = a->pen_r, a->pen_eff_g = a->pen_g, a->pen_eff_b = a->pen_b;
 		}
-		double w = pen_width(a, a->pen_eff_tool, a->pen_eff_size, e->pressure);
+		a->pen_p_smooth = e->pressure;
+		double w = pen_width(a, a->pen_eff_tool, a->pen_eff_size, a->pen_p_smooth);
 		a->pen_minx = e->x - w, a->pen_miny = e->y - w;
 		a->pen_maxx = e->x + w, a->pen_maxy = e->y + w;
 		pen_push_pt(a, e->x, e->y, w);
 		a->pen_last_x = e->x, a->pen_last_y = e->y, a->pen_last_w = w;
+		a->pen_mid_x = e->x, a->pen_mid_y = e->y, a->pen_mid_w = w;
 		a->pen_last_flush = 0;
 		a->pen_last_erase_ms = now_ms();
-		if (a->screen) a->screen->tick_ms = 30;
+		if (a->screen) a->screen->tick_ms = 16;
 		pa_send_json(a, "{\"ev\":\"pen_down\"}");
 		if (strcmp(a->pen_eff_tool, "erase_stroke") != 0) {
 			pen_wet_seg(a, e->x, e->y, w, e->x, e->y, w);
@@ -949,14 +985,26 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 	if (e->type == EV_PEN_MOVE) {
 		double cx = e->x < a->paper_x ? a->paper_x : e->x > a->paper_x + a->paper_w ? a->paper_x + a->paper_w : e->x;
 		double cy = e->y < a->paper_y ? a->paper_y : e->y > a->paper_y + a->paper_h ? a->paper_y + a->paper_h : e->y;
-		double w = pen_width(a, a->pen_eff_tool, a->pen_eff_size, e->pressure);
-		if (hypot(cx - a->pen_last_x, cy - a->pen_last_y) < 0.9 && fabs(w - a->pen_last_w) < 0.35) return;
-		pen_push_pt(a, cx, cy, w);
+		a->pen_p_smooth = 0.6 * e->pressure + 0.4 * a->pen_p_smooth;
+		double w = pen_width(a, a->pen_eff_tool, a->pen_eff_size, a->pen_p_smooth);
+		if (hypot(cx - a->pen_last_x, cy - a->pen_last_y) < 1.1 && fabs(w - a->pen_last_w) < 0.4) return;
 		if (strcmp(a->pen_eff_tool, "erase_stroke") != 0) {
-			pen_wet_seg(a, a->pen_last_x, a->pen_last_y, a->pen_last_w, cx, cy, w);
+			double mx = 0.5 * (a->pen_last_x + cx);
+			double my = 0.5 * (a->pen_last_y + cy);
+			double mw = 0.5 * (a->pen_last_w + w);
+			if (!a->pen_has_mid) {
+				pen_wet_seg(a, a->pen_last_x, a->pen_last_y, a->pen_last_w, mx, my, mw);
+				pen_push_pt(a, mx, my, mw);
+				a->pen_has_mid = 1;
+			} else {
+				pen_wet_quad(a, a->pen_mid_x, a->pen_mid_y, a->pen_mid_w,
+					     a->pen_last_x, a->pen_last_y, a->pen_last_w, mx, my, mw);
+			}
+			a->pen_mid_x = mx, a->pen_mid_y = my, a->pen_mid_w = mw;
 			pa_pen_flush(a, 0);
-		} else if (now_ms() - a->pen_last_erase_ms >= PEN_ERASE_MS) {
-			pen_send_erase_batch(a);
+		} else {
+			pen_push_pt(a, cx, cy, w);
+			if (now_ms() - a->pen_last_erase_ms >= PEN_ERASE_MS) pen_send_erase_batch(a);
 		}
 		a->pen_last_x = cx, a->pen_last_y = cy, a->pen_last_w = w;
 		return;
@@ -965,6 +1013,11 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 		a->pen_active = 0;
 		if (a->screen) a->screen->tick_ms = 0;
 		if (strcmp(a->pen_eff_tool, "erase_stroke") != 0) {
+			if (a->pen_has_mid && hypot(a->pen_last_x - a->pen_mid_x, a->pen_last_y - a->pen_mid_y) > 0.3) {
+				pen_wet_seg(a, a->pen_mid_x, a->pen_mid_y, a->pen_mid_w,
+					    a->pen_last_x, a->pen_last_y, a->pen_last_w);
+				pen_push_pt(a, a->pen_last_x, a->pen_last_y, a->pen_last_w);
+			}
 			pa_pen_flush(a, 1);
 			pen_send_stroke(a);
 		} else {
@@ -972,6 +1025,7 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 			pen_send_stroke(a);
 		}
 		a->pen_npts = 0;
+		a->pen_has_mid = 0;
 	}
 }
 
@@ -1079,6 +1133,7 @@ static void pa_leave(PyApp *a) {
 	a->screen->moves = 0, a->over = 0, a->sc_on = 0;
 	a->screen->fingers = a->fingers = 0;
 	a->screen->stylus = a->stylus = a->paper_on = 0;
+	a->screen->stylus_ui = a->stylus_ui = 0;
 	pa_pen_reset(a);
 	a->capturing = 0;
 	pa_media_leave(a);
@@ -1129,10 +1184,16 @@ static void pa_s_leave(void) { PyApp *a = pa_cur_screen(); if (a) pa_leave(a); }
 static void pa_s_resume(void) { PyApp *a = pa_cur_screen(); if (a) pa_resume(a); }
 static void pa_s_tick(void) { PyApp *a = pa_cur_screen(); if (a) pa_tick_screen(a); }
 static void pa_s_flush(void) { PyApp *a = pa_cur_screen(); if (a) pa_flush(a); }
+static int pa_s_stylus_on_paper(double x, double y) {
+	PyApp *a = pa_by_screen(top());
+	return a && a->paper_on && x >= a->paper_x && x <= a->paper_x + a->paper_w &&
+	       y >= a->paper_y && y <= a->paper_y + a->paper_h;
+}
 
 
 void pa_screen_init(PyApp *a) {
 	a->screen_obj = (Screen){.name = a->id, .enter = pa_s_enter, .draw = pa_s_draw, .event = pa_s_event,
-				 .leave = pa_s_leave, .resume = pa_s_resume, .tick = pa_s_tick, .flush = pa_s_flush, .ctx = a};
+				 .leave = pa_s_leave, .resume = pa_s_resume, .tick = pa_s_tick, .flush = pa_s_flush,
+				 .stylus_on_paper = pa_s_stylus_on_paper, .ctx = a};
 	a->screen = &a->screen_obj;
 }
