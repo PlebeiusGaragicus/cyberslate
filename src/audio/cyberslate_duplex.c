@@ -5,7 +5,7 @@
  * continuously, model audio streams down as generated, and barge-in works natively.
  *
  *   the mic (SCO: mSBC at 16 kHz with a headset that has it, else CVSD; sco_session.c, heard at 16 kHz either way)
- *   → 20 ms blocks of 16-bit PCM → a WebSocket (the Kindle's own libcurl, dlopen: curl 8.15 speaks ws/wss)
+ *   → 20 ms blocks of 16-bit PCM → a WebSocket (the slate's own libcurl, dlopen: curl 8.15 speaks ws/wss)
  *   → ABVStudio's broker, /v1/calls/live (Phone contacts)
  *   ← each of the model's frames at 16 kHz (the Studio resamples) ← a small buffer against the network's jitter
  *   ← the headset (16 kHz on an mSBC link; halved to 8 kHz on a CVSD one).
@@ -86,7 +86,7 @@ static void say(const char *fmt, ...)
 	va_end(ap);
 }
 static void note(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
-static void note(const char *fmt, ...)   /* (stderr: rossini's log of the helper, the probe's terminal) */
+static void note(const char *fmt, ...)   /* (stderr: cyberslate's log of the helper, the probe's terminal) */
 {
 	va_list ap;
 	va_start(ap, fmt);
@@ -115,7 +115,7 @@ static int keys(void)
 	return 0;
 }
 
-/* ---- the Kindle's libcurl, for the WebSocket ---------------------------------------------------------------------------- */
+/* ---- the slate's libcurl, for the WebSocket ---------------------------------------------------------------------------- */
 typedef long long c_off;
 struct ws_frame { int age, flags; c_off offset, bytesleft; size_t len; };
 #define WS_TEXT 1
@@ -144,7 +144,7 @@ static int curl_load(void)
 		if (!h) h = dlopen("/opt/cyberslate/lib/libcurl.so.4", RTLD_LAZY);
 	}
 	if (!h) {
-		say("err This Kindle's libcurl couldn't be loaded");
+		say("err This slate's libcurl couldn't be loaded");
 		return -1;
 	}
 #define SYM(v, n) do { *(void **)&v = dlsym(h, n); if (!v) { say("err libcurl has no %s (no WebSockets?)", n); return -1; } } while (0)
@@ -174,7 +174,7 @@ static int ws_open(void)   /* 0: the socket is open (the handshake done) */
 	c_getinfo(curl, 0x200002, &code);                 /* CURLINFO_RESPONSE_CODE */
 	if (r || (code && code != 101)) {
 		if (code == 401 || code == 403)
-			say("err The Studio didn't take this Kindle's key");
+			say("err The Studio didn't take this slate's key");
 		else if (code)
 			say("err The Studio didn't open the line (%ld)", code);
 		else

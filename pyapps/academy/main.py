@@ -4093,7 +4093,7 @@ class AcademyApp(kit.App):
         self._dev_books_cache = None
 
     def has_readable_book(self, book_file: str, title: str) -> bool:
-        """True if an EPUB/ebook matching BOOK_FILE or TITLE exists in the Kindle library or academy/imports/."""
+        """True if an EPUB/ebook matching BOOK_FILE or TITLE exists in the slate library or academy/imports/."""
         ext_ok = (".epub", ".azw3", ".mobi", ".kfx")
         bf = os.path.basename(book_file or "").strip()
         if bf and bf.lower().endswith(ext_ok) and os.path.isfile(os.path.join(self.data, "imports", bf)):

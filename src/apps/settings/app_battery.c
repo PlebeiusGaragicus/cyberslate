@@ -222,7 +222,7 @@ static void b_draw(void) {
 	y += 104;   /* (room over the graph for the charging bracket and its bolt) */
 	if (nrows < 2) {
 		text_wrap(SANS, 11, MARGIN + 30, y + 70, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
-			  "Collecting: a reading is kept every minute the Kindle is awake. The graph and the list fill in as it's used.");
+			  "Collecting: a reading is kept every minute the slate is awake. The graph and the list fill in as it's used.");
 		return;
 	}
 	graph_y = y;

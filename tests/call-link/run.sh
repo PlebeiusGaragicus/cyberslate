@@ -1,5 +1,5 @@
 #!/bin/sh
-# tests/call-link/run.sh SCRIPT [MODE] — on the Kindle (tests/call-link-device.py puts it there): the stand-in server and
+# tests/call-link/run.sh SCRIPT [MODE] — on the slate (tests/call-link-device.py puts it there): the stand-in server and
 # the harness on loopback, each of the harness's lines with its time. `sh down` and `sh up` in a script cut and mend the
 # link: two iptables rules that drop the test's own port on lo, taken out again when the run ends however it ends.
 D=/var/tmp/call-link; P=18765; PY=/mnt/base-us/python3/bin/python3.14

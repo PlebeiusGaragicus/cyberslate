@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-tests/offrecord-device.py — off the record, on the Kindle itself (not run by tools/check.sh: it needs the Kindle on
+tests/offrecord-device.py — off the record, on the slate itself (not run by tools/check.sh: it needs the slate on
 SSH, and no Mac build has the recorder). cyberslate-mic's own `live` mode takes a 22 s recording at the speed it was
-spoken and streams it to a stand-in transcriber on the Kindle's loopback (tests/offrecord/fakestt.py), which says what
+spoken and streams it to a stand-in transcriber on the slate's loopback (tests/offrecord/fakestt.py), which says what
 the recording "says". No headset is needed and nothing is played.
 The recording is a 440 Hz tone, and a 2 kHz tone from where "off the record" begins until after "on the record":
   the words before "off the record" are told, cut before the phrase; `off`, then `cut` at where the phrase began;
@@ -33,7 +33,7 @@ pcm = struct.pack("<%dh" % (SECS * 16000), *(int(3000 * math.sin(2 * math.pi * (
 with open(f"{tmp}/in.wav", "wb") as f:
     f.write(b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
 with open(f"{tmp}/words.json", "w") as f: json.dump(WORDS, f)
-with open(f"{tmp}/voice.env", "w") as f:   # (a made-up key: every address is the Kindle's own loopback, never the Studio)
+with open(f"{tmp}/voice.env", "w") as f:   # (a made-up key: every address is the slate's own loopback, never the Studio)
     f.write(f"API_KEY=test-key\nTRANSCRIBE_URL=http://127.0.0.1:{PORT}/v1/audio/transcriptions\nTRANSCRIBE_WS_URL=ws://127.0.0.1:{PORT}/v1/audio/transcriptions/stream\n")
 with open(f"{tmp}/run.sh", "w") as f: f.write(f"""#!/bin/sh
 cd {K} || exit 1

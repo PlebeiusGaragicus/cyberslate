@@ -259,7 +259,7 @@ void logs_each(const char *name, const char *from, void (*fn)(const char *path, 
  * Under logs_keep, touch.txt archives to logs/YYYY-MM/ at month boundaries. At 8 MB (~1 day
  * of use) it rotates to touch.txt.1 (replacing any earlier .1) so the latest day is always
  * kept and total size stays ≤ 16 MB. Recording writes to storage on every input line, so
- * remove the flag file when not tuning. Because several processes write to it (rossini, sleep
+ * remove the flag file when not tuning. Because several processes write to it (cyberslate, sleep
  * screen renders), a process rotates only if its fd still matches touch.txt's inode. */
 int tlog_on;
 static int tlog_month;   /* month_now() when touch.txt was opened */

@@ -35,7 +35,7 @@ PRESETS = [100, 500, 1000, 5000]
 
 
 class ReceiveScreen(kit.KitScreen):
-    """Receive ecash offline over the Kindle's own Wi-Fi, via Lightning, or by pasting an online token."""
+    """Receive ecash offline over the slate's own Wi-Fi, via Lightning, or by pasting an online token."""
     name = "receive"
     ticks = True
 

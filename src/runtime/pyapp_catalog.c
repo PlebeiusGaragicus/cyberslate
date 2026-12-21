@@ -44,7 +44,7 @@ int pa_id_ok(const char *s) {   /* a folder's name that is an app's id: a letter
 	if (!(*s >= 'a' && *s <= 'z')) return 0;
 	for (; *s; s++, n++)
 		if (!((*s >= 'a' && *s <= 'z') || (*s >= '0' && *s <= '9') || *s == '-' || *s == '_')) return 0;
-	return n < 32;   /* (so not ID.good, ID.caps, ID.face: on the Kindle they are in the same folder) */
+	return n < 32;   /* (so not ID.good, ID.caps, ID.face: on the slate they are in the same folder) */
 }
 int pa_mf_flag(const char *b, const jtok *t, const char *key, int def) {   /* 1, true: 1; 0, false: 0; not there: DEF */
 	int k = json_get(b, t, 0, key);
@@ -241,7 +241,7 @@ int pa_grant(PyApp *a) {   /* its grant as it is now (SECRETS/grants/ID, the sys
 	return a->keys[0] != 0;
 }
 
-/* `rossini shot quizme+qdeck`: a name past a Python app's is its own screen's (sent to it; slate's goto_NAME) */
+/* `cyberslate shot quizme+qdeck`: a name past a Python app's is its own screen's (sent to it; slate's goto_NAME) */
 void pyapp_open_at(Screen *s, const char *names) {   /* a deep link: the app's screens NAMES ("album:alb01:1", '+' between),
 							  * opened at its next start (sent with its hello), or now if it runs */
 	PyApp *a = pa_by_screen(s);
@@ -305,10 +305,10 @@ int pyapp_headset_press(const char *app_id) {
 }
 
 /* ---- sleep faces: an app using `slate.App(…, sleep=Face, sleep_sync=fn)` declares its capabilities at start
- * ({"c":"caps"} → CYBERSLATE_HOME/pyapps/ID.caps) and appears in Screensaver. On sleep, `rossini sleepscreen ID` launches
+ * ({"c":"caps"} → CYBERSLATE_HOME/pyapps/ID.caps) and appears in Screensaver. On sleep, `cyberslate sleepscreen ID` launches
  * the app with {"mode":"sleep"} to render one frame and exit, saving its ops to pyapps/ID.face as a fallback if a
  * future render crashes or times out (if no saved face exists, the caller falls back to Today). On scheduled sleep
- * wakes, `rossini sleep-sync` runs {"mode":"sleep_sync"} first with Wi-Fi up so the face has fresh data. */
+ * wakes, `cyberslate sleep-sync` runs {"mode":"sleep_sync"} first with Wi-Fi up so the face has fresh data. */
 PyApp *pa_by_id(const char *id) {
 	for (int i = 0; id && i < pa_npa(); i++)
 		if (!PA[i]->gone && !strcmp(PA[i]->id, id)) return PA[i];
@@ -470,7 +470,7 @@ int pyapp_sleep_has_data(const char *id) {   /* 1 if ID has no sleep_sync or its
 }
 
 /* ---- background app sync (slate's App(sync=fn), e.g. To-do's CalDAV) -----------------------------------------------
- * The app may run sync while open; the system also triggers it on sleep wakes (`rossini sleep-sync` → pyapp_sync_wait)
+ * The app may run sync while open; the system also triggers it on sleep wakes (`cyberslate sleep-sync` → pyapp_sync_wait)
  * and from C screens showing the app's data (pyapp_sync_now). While syncing, the app reports {"c":"sync_state"} so
  * header sync indicators animate. */
 static int bg_maybe(const char *id) {   /* true if the app declares bg=1 or its caps file is missing / lacks a "bg="

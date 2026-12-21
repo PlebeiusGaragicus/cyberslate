@@ -173,7 +173,7 @@ enum {
 	EV_TAP,       /* x, y = where the finger went down; hot = hotspot there */
 	EV_SWIPE,     /* dir: 'u' 'd' 'l' 'r' (the way the finger moved) */
 	EV_KEY,       /* key: "pageup" / "pagedown" */
-	EV_WAKE,      /* the Kindle woke from sleep (pause mode) */
+	EV_WAKE,      /* the slate woke from sleep (pause mode) */
 	EV_HOLD,      /* the finger stayed put for HOLD_MS (screens with moves on); no tap or swipe follows */
 	EV_TYPE,      /* a key on a physical keyboard, only to type_screen: key = the character (UTF-8) or enter, backspace,
 	               * delete, tab, esc, left, right, up, down, home, end; "s+" before a name: with shift (selects),

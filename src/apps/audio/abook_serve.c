@@ -6,7 +6,7 @@
  * ("bad too many wrong codes": reopening the screen generates a new code). Only audio and picture files, only under
  * ROOT, no "..", 500 MB kept free; nothing is deleted from here. It ends with its parent (PDEATHSIG, so a crashed
  * parent doesn't leave the port and firewall open). One connection at a time (the page sends one file at a time). Port
- * 8080 is opened in the firewall while it runs and closed as it ends (sshd.sh does the same for 2222).
+ * 8080 is opened in the firewall while it runs and closed as it ends.
  * Lines on stdout, for the screen (the path last: it has spaces): ready PORT | file SIZE PATH (begun) |
  * prog DONE SIZE PATH (each MB) | got SIZE PATH | bad WHY
  * `abook-serve ROOT CODE PORT podcasts` (Podcasts' import): another page (Overcast's OPML file, or feed addresses
@@ -49,14 +49,14 @@ static const char PAGE[] =
 	".row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #ddd}"
 	".bar{height:8px;background:#ddd;border-radius:4px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;"
 	"background:#111;width:0}.muted{color:#777}.err{color:#b00}</style></head><body>"
-	"<h1>Add audiobooks</h1><p>to the Kindle's Audiobooks: a folder of MP3s (each file a chapter), or an M4B.</p>"
+	"<h1>Add audiobooks</h1><p>to the slate's Audiobooks: a folder of MP3s (each file a chapter), or an M4B.</p>"
 	"<div id=drop><b>Drop a book's folder here</b><div class=muted style='margin:8px 0'>or</div>"
 	"<label class=btn>Choose a folder<input id=dir type=file webkitdirectory hidden></label>"
 	"<label class=btn>Choose files<input id=files type=file multiple hidden accept='.mp3,.m4b,.m4a,.jpg,.jpeg,.png'></label></div>"
 	"<div id=name hidden><p>These files have no folder: the book's name</p><input id=book type=text></div>"
 	"<div id=queue></div><div class=bar><i id=all></i></div><p id=status class=muted></p>"
-	"<button id=go class=go hidden>Send to the Kindle</button>"
-	"<h1 style='font-size:18px;margin-top:28px'>On the Kindle</h1><div id=books class=muted>…</div>"
+	"<button id=go class=go hidden>Send to the slate</button>"
+	"<h1 style='font-size:18px;margin-top:28px'>On the slate</h1><div id=books class=muted>…</div>"
 	"<script>"
 	"const base=location.pathname.replace(/\\/+$/,''),ok=/\\.(mp3|m4b|m4a|mp4|jpe?g|png)$/i;let q=[];"
 	"const $=i=>document.getElementById(i);"
@@ -78,11 +78,11 @@ static const char PAGE[] =
 	"function put(x,done,total){return new Promise(r=>{const p=x.path||($('book').value.trim()||'New book')+'/'+x.file.name;"
 	"const h=new XMLHttpRequest();h.open('PUT',base+'/f/'+p.split('/').map(encodeURIComponent).join('/'));"
 	"h.upload.onprogress=e=>{$('all').style.width=((done+e.loaded)*100/total)+'%';$('status').textContent='Sending '+p+'…'};"
-	"h.onload=()=>r(h.status==200?'':h.responseText||('error '+h.status));h.onerror=()=>r('the Kindle stopped answering');h.send(x.file)})}"
+	"h.onload=()=>r(h.status==200?'':h.responseText||('error '+h.status));h.onerror=()=>r('the slate stopped answering');h.send(x.file)})}"
 	"$('go').onclick=async()=>{$('go').hidden=true;const total=q.reduce((a,x)=>a+x.file.size,0)||1;let done=0,bad=[];"
 	"for(const x of q){const e=await put(x,done,total);if(e)bad.push((x.path||x.file.name)+': '+e);done+=x.file.size;"
 	"$('all').style.width=(done*100/total)+'%'}"
-	"$('status').innerHTML=bad.length?'<span class=err>'+bad.join('<br>')+'</span>':'Done. They are on the Kindle.';"
+	"$('status').innerHTML=bad.length?'<span class=err>'+bad.join('<br>')+'</span>':'Done. They are on the slate.';"
 	"q=[];$('queue').innerHTML='';$('book').value='';$('name').hidden=true;books()};"
 	"function books(){fetch(base+'/list').then(r=>r.text()).then(t=>{$('books').innerHTML=t.trim()?t.trim().split('\\n')"
 	".map(l=>{const[n,c,b]=l.split('\\t');return`<div class=row><span>${n.replace(/[&<>]/g,x=>'&#'+x.charCodeAt(0)+';')}</span><span class=muted>${+c} files, ${(b/1e6)"
@@ -97,17 +97,17 @@ static const char POD_PAGE[] =
 	"border:2px solid #111;border-radius:999px;background:#fff;cursor:pointer;margin:6px 0;display:inline-block}"
 	"button.go{background:#111;color:#fff}textarea{font:14px ui-monospace,monospace;padding:8px 12px;border:2px solid #111;"
 	"border-radius:10px;width:100%;box-sizing:border-box}.row{padding:6px 0;border-bottom:1px solid #ddd}.muted{color:#777}"
-	"</style></head><body><h1>Import podcasts</h1><p>to the Kindle's Podcasts. From Overcast: overcast.fm › Account › "
+	"</style></head><body><h1>Import podcasts</h1><p>to the slate's Podcasts. From Overcast: overcast.fm › Account › "
 	"Export OPML, then choose that file. Or paste feed addresses below, one a line.</p>"
 	"<label class=btn>Choose an OPML file<input id=f type=file accept='.opml,.xml,.txt' hidden></label>"
-	"<textarea id=t rows=6 placeholder='https://…'></textarea><button id=go class=go>Send to the Kindle</button>"
-	"<p id=status class=muted></p><h1 style='font-size:18px;margin-top:28px'>On the Kindle</h1><div id=shows class=muted>…</div>"
+	"<textarea id=t rows=6 placeholder='https://…'></textarea><button id=go class=go>Send to the slate</button>"
+	"<p id=status class=muted></p><h1 style='font-size:18px;margin-top:28px'>On the slate</h1><div id=shows class=muted>…</div>"
 	"<script>"
 	"const base=location.pathname.replace(/\\/+$/,''),$=i=>document.getElementById(i);"
 	"const esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));"
 	"function send(name,body){$('status').textContent='Sending…';fetch(base+'/f/'+encodeURIComponent(name),{method:'PUT',body})"
-	".then(r=>r.text().then(t=>{$('status').textContent=r.ok?'Sent: the Kindle subscribes to them and reads their feeds.':t;"
-	"setTimeout(shows,3000)})).catch(()=>$('status').textContent='The Kindle stopped answering')}"
+	".then(r=>r.text().then(t=>{$('status').textContent=r.ok?'Sent: the slate subscribes to them and reads their feeds.':t;"
+	"setTimeout(shows,3000)})).catch(()=>$('status').textContent='The slate stopped answering')}"
 	"$('f').onchange=e=>{const f=e.target.files[0];if(f)send(f.name.replace(/[^\\w. -]/g,'_').replace(/^[.]+/,''),f)};"
 	"$('go').onclick=()=>{const t=$('t').value.trim();if(t)send('feeds-'+Date.now()+'.txt',t),$('t').value=''};"
 	"function shows(){fetch(base+'/list').then(r=>r.text()).then(t=>{$('shows').innerHTML=t.trim()?t.trim().split('\\n')"
@@ -214,8 +214,8 @@ static void put_file(int fd, const char *root, char *rel, long long len, const c
 	struct statvfs vs;
 	if (statvfs(root, &vs) == 0 && (long long)vs.f_bavail * (long long)vs.f_frsize - 500LL * 1000 * 1000 < len) {   /* (not len + …:
 		a Content-Length near the top would wrap) */
-		reply_text(fd, 507, "the Kindle is nearly full (500 MB are kept free)");
-		say("bad the Kindle is nearly full");
+		reply_text(fd, 507, "the slate is nearly full (500 MB are kept free)");
+		say("bad the slate is nearly full");
 		return;
 	}
 	char dir[1400], path[1700], part[1800], show[600];

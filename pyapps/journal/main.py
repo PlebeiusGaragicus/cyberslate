@@ -8,7 +8,7 @@ ABVStudio's transcription over Wi-Fi, become the entry's text (what was typed be
 voice entry has a microphone under its time; opened, its player sits over the first lines of its words (a tap opens all
 of them on a scrolling page). A voice memo's text is not editable.
 
-The file: journal.jsonl in the app's data folder (app.data: /mnt/us/cyberslate/journal/ on the Kindle), a line each:
+The file: journal.jsonl in the app's data folder (app.data: CYBERSLATE_HOME/journal/), a line each:
 {"date":"YYYY-MM-DD","time":"HH:MM","text":…[,"image":…][,"audio":NAME,"secs":S[,"heard":1][,"rec":1][,"blank":1]]}
 (heard: its words are in the text; rec: being recorded; blank: the transcriber heard no words in it, so it isn't sent
 again automatically). A voice memo is an entry from its first second so a power loss mid-recording never loses it:
@@ -35,7 +35,7 @@ Journal is an inbox to the Agent: a written entry with words has Share with Agen
 call seeded with its words), and a voice memo with a brief has Chat › to continue from the transcript and synopsis.
 
 List: newest first, each day under a small centred heading; each entry shows its time on the left (a picture: a small
-framed one) and up to 4 lines, scrolling in pops (rossini's scroll view). An entry shows its day and time (tap: month
+framed one) and up to 4 lines, scrolling in pops (cyberslate's scroll view). An entry shows its day and time (tap: month
 picker), its text, Share with Agent at its foot and a small trash icon in the header that confirms via kit.Confirm
 before deleting; emptying a written entry deletes it (a voice entry is deleted only via the trash icon, removing its
 recording too).
@@ -68,7 +68,7 @@ def audio_path(name): return os.path.join(journal_dir(), "audio", name)
 
 
 # A voice memo's files: audio/NAME.wav as recorded (uncleaned, which the transcriber hears best),
-# NAME.kindle.wav cleaned on the Kindle as it recorded (RNNoise, used for playback), and
+# NAME.kindle.wav cleaned on the slate as it recorded (RNNoise, used for playback), and
 # NAME.words.json holding its sentences with per-word timestamps (slate.Spoken) for tap-to-seek and follow-along.
 def copy_name(name, kind): return name[:-4] + "." + kind + ".wav"
 def words_path(name): return audio_path(name[:-4] + ".words.json")
@@ -431,7 +431,7 @@ def wav_secs(path, fix=False):
 
 
 def mend(a, entries=None):
-    """Voice memos left "rec" with nothing recording them (the Kindle died, the app crashed): their length from the
+    """Voice memos left "rec" with nothing recording them (the slate died, the app crashed): their length from the
     file, its header put right; one with no audio loses it (and goes, if it has no words either). A file still
     growing (written to in the last 10 s: another process of Journal records it) is left alone. Transcripts saved
     truncated at 4,095 bytes by an older editor buffer limit are flagged to be fetched again (redo)."""
@@ -775,7 +775,7 @@ class EntryScreen(Screen):
             elif self.e.text.strip(): talk(a, self.e, e)
 
     def leave(self):
-        if not self.skip: self.commit()   # (closed some other way: Apps opened, the Kindle asleep)
+        if not self.skip: self.commit()   # (closed some other way: Apps opened, the slate asleep)
 
 
 def timed_words(a, e, w, pt, dividers=True):
@@ -2045,7 +2045,7 @@ def pending(a, J=None):
 
 def sync(a, done):
     """The app's sync (slate's App(sync=)): what waited for Wi-Fi sent for its words, then the memos with words and no
-    brief given to the agent (brief.py), one at a time. rossini runs it when Wi-Fi comes up (app.json "online": 1), on
+    brief given to the agent (brief.py), one at a time. cyberslate runs it when Wi-Fi comes up (app.json "online": 1), on
     the charger, at the sleep's wakes and from the control center's Sync; the list runs it as it opens. A sync stopped
     part way (its time is up: 2 minutes with no screen, more on the charger) leaves the rest for the next."""
     mend(a)

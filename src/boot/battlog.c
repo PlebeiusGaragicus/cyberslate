@@ -1,5 +1,5 @@
 /*
- * battlog.c — battery usage logger for the Battery app. Runs as a child of the gesture watcher (`rossini watch`,
+ * battlog.c — battery usage logger for the Battery app. Runs as a child of the gesture watcher (`cyberslate watch`,
  * started at boot and respawned; this dies with it), spawning no subprocesses and reading only the fuel gauge's sysfs
  * (bd71827_bat) and a few status files.
  *
@@ -10,9 +10,9 @@
  * full, held by the charger), or D discharging; APP is our app in front (/tmp/cyberslate/front, main.c's front_set, while
  * /tmp/cyberslate/app.pid is alive) or "kindle" (Amazon's UI); WIFI 1 = wlan0 up; AUDIO 1 = cyberslate-tts used the CPU this
  * minute (speaking: Listen, Bot's read aloud), or cyberslate-play did (Audiobooks uses ~3% of a core, so it has a lower
- * threshold); ASLEEP 1 = the screensaver is up (/tmp/cyberslate/asleep, sleepscreen.c) while the Kindle is not yet
+ * threshold); ASLEEP 1 = the screensaver is up (/tmp/cyberslate/asleep, sleepscreen.c) while the slate is not yet
  * suspended. While suspended this process is frozen: the next line follows a gap, and CHARGE across it is sleep drain.
- * When battlog_more is set (awake.c), four extra columns record why the Kindle was awake:
+ * When battlog_more is set (awake.c), four extra columns record why the slate was awake:
  *   … ASLEEP BT LIGHT IDLE_s HOLD
  * A "# …" line names the columns and is re-emitted whenever the column set changes. With logs_keep set, logs are
  * archived monthly into logs/YYYY-MM/ (sys.c's logs_month) and kept indefinitely; otherwise battery.tsv rotates to
@@ -68,7 +68,7 @@ static long ticks_of(const char *comm) {   /* the CPU so far of the processes ca
 	return sum;
 }
 /* (cyberslate.h) the "# …" line naming the columns, and the line of this minute (MA: the minute's mean current; AUDIO:
- * a voice or the player worked): what loop() writes, and what `rossini battlog-line` prints (the tests) */
+ * a voice or the player worked): what loop() writes, and what `cyberslate battlog-line` prints (the tests) */
 void battlog_head(char *o, size_t n) {
 	snprintf(o, n, "# EPOCH CAP%% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP%s%s (battlog.c)\n",
 		 battlog_more && battlog_more_names ? " " : "", battlog_more && battlog_more_names ? battlog_more_names : "");

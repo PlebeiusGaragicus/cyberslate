@@ -4,7 +4,7 @@ Talk — call one of ABVStudio's voices through the headset. The voices are full
 Not Claude (that is the Agent's Voice mode, and Debate): small conversation models that chat in character, make
 things up and follow no instructions.
 
-Home: who can be called, the Studio's Phone contacts for this Kindle's key: yours first, then the Studio's own under
+Home: who can be called, the Studio's Phone contacts for this slate's key: yours first, then the Studio's own under
 its headings (People, Places to call, Ask, Make-believe, Other languages), kept for when the Studio can't be asked.
 A tap on a row calls; its ⓘ opens the contact: who they are, who answers (Haru or PersonaPlex, chosen there and
 kept), Call, and Edit (one of yours) or "Make my own from this" (one of the Studio's). + makes a contact: say who
@@ -818,8 +818,8 @@ class Talk(kit.App):
             busy = listing.get("busy")
             self.line = str(busy.get("who") or "Someone") if isinstance(busy, dict) and not self.calling() else ""
             self.keep_list()
-        elif r.refused or r.status in (401, 403): self.said = "The Studio didn't take this Kindle's key."
-        elif r.error.startswith("No key"): self.said = "This Kindle has no key for the Studio yet."
+        elif r.refused or r.status in (401, 403): self.said = "The Studio didn't take this slate's key."
+        elif r.error.startswith("No key"): self.said = "This slate has no key for the Studio yet."
         elif r.status: self.said = "The Studio answered %d. The list is the last one it gave." % r.status
         else: self.said = "The Studio can't be reached. The list is the last one it gave." if self.contacts else "The Studio can't be reached."
         if self.said: self.logm("talk: %s (%s)" % (self.said, r.error or r.status))

@@ -5,22 +5,22 @@ its own directory.
 
 On the Mac (no namespaces there; in tools/check.sh): the paths an app names are opened beneath its data folder, no
 symlink followed, by the programs that run for it; and an app's data folder is only ever one the system marked.
-  1. `rossini https-once … ROOT`: a body file and an answer's file in the folder work
+  1. `cyberslate https-once … ROOT`: a body file and an answer's file in the folder work
   2. … a body file that is a link out of the folder, in a linked folder, past "..", or outside: not read, not sent
   3. … an answer's file that is a link out, or in a linked folder: the file outside untouched
   4. … a request file that is a link out: not read
-  5. `rossini llm-stream REQ ROOT`: a request that is a link out: not read
+  5. `cyberslate llm-stream REQ ROOT`: a request that is a link out: not read
   6. an app whose data folder's name is taken by something else (no .pyapp in it) doesn't start, and says so
   7. … with no folder there: it starts, the folder made and marked
 
-On the Kindle (`--kindle cyberslate.local`, over SSH; the real thing: rossini is root there and /mnt/us checks no owner):
+On the Kindle (`--kindle cyberslate.local`, over SSH; the real thing: cyberslate is root there and /mnt/us checks no owner):
 a probe app, tests/jail-test.py's own, installed for the test and removed after.
-  8. cold (`rossini pyapp-jail`): its uid is its own, not root's or nobody's; of /mnt/us it sees its folder, its data,
+  8. cold (`cyberslate pyapp-jail`): its uid is its own, not root's or nobody's; of /mnt/us it sees its folder, its data,
      the SDK; not the Journal, another app's data, the binaries, /var/local, /proc, /etc; it writes its data and its
      __pycache__ and nothing else; it can't become root
   9. warm (opened as a tile is: a fork of the warm Python): the same, from inside the running app
  10. a grant `reads=journal` (root's file): Journal's folder readable, not writable; without it, not there
- 11. `rossini https-once` as the app's: a body file outside its data folder isn't sent
+ 11. `cyberslate https-once` as the app's: a body file outside its data folder isn't sent
 Usage: python3 -I tests/jail-test.py [BUILD_DIR/cyberslate-host] | --kindle HOST
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
@@ -104,10 +104,10 @@ def kindle(hostname):
         r = subprocess.run([f"{ROOT}/tools/kssh", hostname, cmd], input=inp, capture_output=True, timeout=t)
         return r.returncode, r.stdout.decode(errors="replace"), r.stderr.decode(errors="replace")
     H, PY = "/mnt/us/cyberslate", "/mnt/base-us/python3/bin/python3.14"
-    R = os.environ.get("JAIL_TEST_ROSSINI") or f"{H}/bin/cyberslate"   # (a build not deployed yet: copied to the Kindle's /tmp)
+    R = os.environ.get("JAIL_TEST_ROSSINI") or f"{H}/bin/cyberslate"   # (a build not deployed yet: copied to the slate's /tmp)
     rc, o, e = K("id -u; cat /mnt/us/cyberslate/VERSION")
     if rc: sys.exit("can't reach %s over SSH: %s" % (hostname, e[-200:]))
-    print("the Kindle:", o.split("\n")[1])
+    print("the slate:", o.split("\n")[1])
     K(f"mkdir -p {H}/pyapps/jailprobe")
     K(f"cat > {H}/pyapps/jailprobe/probe.py", PROBE.encode())
     K(f"cat > {H}/pyapps/jailprobe/main.py", MAIN.encode())
@@ -128,7 +128,7 @@ def kindle(hostname):
         if r: confined(r, "10 reads=journal", reads_journal=True)
         K("rm -f /var/local/cyberslate/grants/jailprobe")
         # 9. warm: opened as a tile is. Apps started anew (it finds the probe's folder; `launch.sh APP` would start a
-        # rossini whose warm Python isn't ready yet: a cold start), its warm Python waited for, then a tap on the tile
+        # cyberslate whose warm Python isn't ready yet: a cold start), its warm Python waited for, then a tap on the tile
         APPS = f"sh {H}/launch.sh about > /dev/null 2>&1; sleep 1; sh {H}/launch.sh apps checked > /dev/null 2>&1"   # (`apps` over Apps would only close it)
         K(f"rm -f {H}/jailprobe/probe.json; {APPS}", t=90)
         time.sleep(4)

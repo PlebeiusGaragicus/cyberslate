@@ -11,7 +11,7 @@ CYBERSLATE_YT_SITE and CYBERSLATE_YT_THUMBS point there).
   the app by taps: a search (its request has the words; the rows), a video's card, Download: the player asked with the
     visitor id, the audio in ranged pieces (one refused with 403: a new address asked for, then it goes on), the book in
     AUDIOBOOKS/YouTube/TITLE/TITLE.m4a and the list says so; downloads.json kept
-  Audiobooks' +: the card; Search YouTube opens the app over the library; Over the Kindle's own network starts the
+  Audiobooks' +: the card; Search YouTube opens the app over the library; Over the slate's own network starts the
     network (a stand-in hostnet.sh) and the upload page on it, Done stops both
 Usage: python3 -I tests/youtube-test.py [BUILD_DIR/cyberslate-host]
 Live (optional, against the real YouTube when downloads stop working):
@@ -240,12 +240,12 @@ if have_ffmpeg:
     s = Slate("audiobooks", host=host, env=dict(ENV, CYBERSLATE_HOSTNET=stub, HOSTNET_RUN=hn), wait=2.5)
     s.tap(534, 44); time.sleep(1)
     s.shot(f"{T}/plus.png")
-    # the card: Search YouTube, Over Wi-Fi, From the LocalSend app, Over the Kindle's own network (rows 128 apart, from the card's top + 110)
+    # the card: Search YouTube, Over Wi-Fi, From the LocalSend app, Over the slate's own network (rows 128 apart, from the card's top + 110)
     h = 110 + 4 * 128 + 40; top = (1024 - h) / 2
     s.tap(379, top + 110 + 3 * 128 + 36); time.sleep(3)
     s.shot(f"{T}/own.png")
     calls = open(f"{hn}/calls").read() if os.path.exists(f"{hn}/calls") else ""
-    check("Over the Kindle's own network: hostnet.sh start PID local, then the upload page on it", "start" in calls and "local" in calls
+    check("Over the slate's own network: hostnet.sh start PID local, then the upload page on it", "start" in calls and "local" in calls
           and s.logged("abook-serve started") and s.logged("ownnet: up for audiobooks"), (calls, s.logtext()[-800:]))
     s.tap(379, 1024 - 64); time.sleep(1.5)
     calls = open(f"{hn}/calls").read()

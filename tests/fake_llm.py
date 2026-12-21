@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/fake_llm.py — a stand-in model server for tests and for trying a chat on the Mac build with no network. It speaks
-both APIs rossini's transport does (llm_stream.c), streamed:
+both APIs cyberslate's transport does (llm_stream.c), streamed:
   POST …/chat/completions   OpenAI's (llm.env's endpoint: ABVStudio, llama.cpp)
   POST …/messages           Anthropic's Messages (claude.env)
   GET  …/models             the endpoint's list
@@ -161,7 +161,7 @@ class Server:
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
 
     def env_lines(self):
-        """(llm.env's text, claude.env's text) that point rossini at this server"""
+        """(llm.env's text, claude.env's text) that point cyberslate at this server"""
         return ("LLM_URL=http://127.0.0.1:%d/v1\nAPI_KEY=fake-endpoint-key\n" % self.port,
                 "ANTHROPIC_API_KEY=fake-claude-key\nANTHROPIC_URL=http://127.0.0.1:%d/v1/messages\n" % self.port)
 

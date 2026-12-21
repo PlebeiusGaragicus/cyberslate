@@ -1,7 +1,7 @@
 """
 yt.py — YouTube without an account, NewPipe's way: its own app's API ("innertube"), asked as the apps ask it, no
 JavaScript. Only the requests and what is read from the answers: main.py sends them
-through app.https (the Kindle's Python has no ssl) and tools/youtube-test.py with urllib.
+through app.https (the slate's Python has no ssl) and tools/youtube-test.py with urllib.
 
     search_request(query)            → a Request; parse_search(answer) → (videos, visitor id)
     player_request(video, visitor)   → a Request; parse_player(answer) → Audio (its address, size, title…) or why not
@@ -163,7 +163,7 @@ def parse_player(answer: Any) -> "tuple[Audio | None, str]":
         if size <= 0: continue
         best = (f, size)
         break
-    if not best: return None, "YouTube gave no audio file this Kindle can play."
+    if not best: return None, "YouTube gave no audio file this slate can play."
     f, size = best
     try: secs = int(d.get("lengthSeconds") or 0)
     except ValueError: secs = 0

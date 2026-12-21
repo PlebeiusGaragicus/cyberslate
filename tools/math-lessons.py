@@ -2,7 +2,7 @@
 """
 tools/math-lessons.py [APP] — the lesson cards of the Math app (or of APP, another py/study.py app: logic): each
 lessons/NAME.py run here (cyberslate-texd: tools/build-texd.sh .build/cyberslate), its last frame kept as the card's picture
-and its length, in lessons/NAME.json (kept in the repo: the Kindle doesn't make them). Run after changing a lesson.
+and its length, in lessons/NAME.json (kept in the repo: the slate doesn't make them). Run after changing a lesson.
 """
 import json, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

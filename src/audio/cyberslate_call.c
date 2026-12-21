@@ -1279,7 +1279,7 @@ static const char *SHORT_TURNS = "Usually one to three short sentences; go longe
 static const char *LONG_TURNS = "They asked for full answers: give a complete, considered assessment, as long as the "
 	"question deserves, in clear spoken paragraphs; it is said aloud and shown to them as text too.";
 static const char *MEDIUM =
-	"You are talking with the user through their headphones in a live spoken conversation, on their Kindle. Everything "
+	"You are talking with the user through their headphones in a live spoken conversation, on their e-reader. Everything "
 	"you write is spoken aloud by a voice, sentence by sentence, as you write it. "
 	"Latency-sensitive: begin your answer immediately.\n\n"
 	"- Talk the way a thoughtful person talks on a phone call: natural, warm, direct. %s\n"
@@ -2098,7 +2098,7 @@ static void llm_turn(unsigned my_turn)
  * the commit, then its final. A chunk the link didn't take is a saved clip (`saved_wav`, its file in --save-dir) and is
  * tried again after 2, 4, 8, then every 15 s, and at once after another chunk has gone through or on `retry`. Every
  * chunk's words are told the moment they come (`heard`; a saved clip's into its bubble first, `saved_ok`) and kept for
- * `send` in the order they were said. tests/call-link-device.py runs this on the Kindle over a link it cuts. */
+ * `send` in the order they were said. tests/call-link-device.py runs this on the slate over a link it cuts. */
 #define WS_TEXT   STT_WS_TEXT
 #define WS_BINARY STT_WS_BINARY
 static void ws_close(SttWs *w) { stt_ws_close(w); }

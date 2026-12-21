@@ -3,7 +3,7 @@
  * Pure transport: no prompts, conversations, or tools live here. The app (py/agentkit.py) owns the request, tool loop,
  * and chat log; this translates the request to the provider's API and normalizes the stream into uniform JSON events.
  *
- *   rossini llm-stream REQ.json [ROOT [local]]   a child of rossini (pyapp.c's `{"c":"llm_turn"}`); as root: the keys are
+ *   cyberslate llm-stream REQ.json [ROOT [local]]   a child of cyberslate (pyapp.c's `{"c":"llm_turn"}`); as root: the keys are
  *                                           llm.env's and claude.env's, never in the app's reach. REQ is the app's
  *                                           word: read beneath ROOT (its data folder), no symlink followed.
  *

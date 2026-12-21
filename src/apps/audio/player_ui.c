@@ -651,7 +651,7 @@ int audiobooks_settings_tap(const Ev *e) { return skip_settings_tap(e, "audioboo
 /* ---- Shared player session lifecycle (player_ui.h) ------------------------------------------------------------------ */
 void player_session_pk_sync(PlayerSession *s, int want, int force) {
 	if (!s || !s->powerkey || !*s->powerkey) return;
-	int w = want && !s->kindle_sleeping;
+	int w = want && !s->slate_sleeping;
 	if (w == s->pk_held) return;
 	if (!w && !force && now_ms() - s->pk_tap_at < 2000) return;   /* (keep key 2 s after our tap; a tick returns it) */
 	s->pk_held = w;
@@ -675,7 +675,7 @@ void player_session_doze_leave(PlayerSession *s, int dim_back, const char *light
 }
 void player_session_sleep_prep(PlayerSession *s, int active, int log_close) {
 	if (!s || (!active && !s->dozing && !s->pk_held)) return;
-	s->kindle_sleeping = 1;
+	s->slate_sleeping = 1;
 	if (s->dozing) {
 		while (top() && top() != s->doze_screen && top()->overlay) pop();
 		if (top() == s->doze_screen) {

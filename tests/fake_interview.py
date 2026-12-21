@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/fake_interview.py REQ.json [ROOT] — a stand-in for every model call of Debate's Job interview
-(pyapps/debate/interview.py), run in `rossini llm-stream`'s place (CYBERSLATE_LLM_STREAM_CMD) by tests/interview-test.py.
+(pyapps/debate/interview.py), run in `cyberslate llm-stream`'s place (CYBERSLATE_LLM_STREAM_CMD) by tests/interview-test.py.
 It tells the calls apart by their system prompts and prints llm-stream's events: the chair's welcome (three jobs),
 the panel (three people, a multipart question each), the feedback (which says how many answers it was given, and a
 VERDICT line).

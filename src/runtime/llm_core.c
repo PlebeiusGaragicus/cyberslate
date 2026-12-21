@@ -81,7 +81,7 @@ const char *llm_effort_for(const LlmModel *m, const char *choice) {
 	return out[0] ? out : EFFORT_NAMES[want];
 }
 
-/* look up ID in cache/models.txt (`rossini agent-models`: ID \t NAME \t CONTEXT \t EFFORTS \t DEFAULT; older caches
+/* look up ID in cache/models.txt (`cyberslate agent-models`: ID \t NAME \t CONTEXT \t EFFORTS \t DEFAULT; older caches
  * may hold ID alone); returns 0 if not listed */
 int llm_model_meta(const char *id, LlmModel *m) {
 	memset(m, 0, sizeof(*m));

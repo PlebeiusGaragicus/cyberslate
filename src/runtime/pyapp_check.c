@@ -4,7 +4,7 @@
  */
 #include "pyapp_internal.h"
 
-/* ---- `rossini pyapp-exec ID DIR`: the app's process, set up, then Python ------------------------------------------- */
+/* ---- `cyberslate pyapp-exec ID DIR`: the app's process, set up, then Python ------------------------------------------- */
 int pyapp_exec_main(int argc, char **argv) {
 	if (argc < 4) { fprintf(stderr, "usage: cyberslate pyapp-exec ID DIR\n"); return 2; }
 	const char *id = argv[2], *dir = argv[3];
@@ -22,7 +22,7 @@ int pyapp_exec_main(int argc, char **argv) {
 	cs_dir = kd, cs_home = kh;
 	const char *py = pa_py_find();
 	int kindle = !access("/mnt/us", F_OK) || !access("/opt/python3", F_OK);   /* (asked before the namespace: keep .pyc on device) */
-	if (geteuid() == 0) {   /* (the Kindle) its own namespace: only its folder, its data, the SDK and the Python */
+	if (geteuid() == 0) {   /* (the slate) its own namespace: only its folder, its data, the SDK and the Python */
 		JailPath jp[JP_MAX];
 		if (jail_enter(jp, pa_jail_paths(id, dir, jp))) {
 			fprintf(stderr, "pyapp-exec: its namespace couldn't be made (%s): not started\n", strerror(errno));
@@ -34,8 +34,8 @@ int pyapp_exec_main(int argc, char **argv) {
 		fprintf(stderr, "pyapp-exec: can't stop being root: not started\n");
 		return 1;
 	}
-	/* Exit when rossini exits (set after priv_drop_to, which clears PDEATHSIG): a wedged app spinning in a loop
-	 * never reads EOF on its pipe and would otherwise burn CPU indefinitely after rossini exits. */
+	/* Exit when cyberslate exits (set after priv_drop_to, which clears PDEATHSIG): a wedged app spinning in a loop
+	 * never reads EOF on its pipe and would otherwise burn CPU indefinitely after cyberslate exits. */
 	prctl(PR_SET_PDEATHSIG, SIGTERM);
 	if (getppid() == 1) return 1;
 	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
@@ -45,7 +45,7 @@ int pyapp_exec_main(int argc, char **argv) {
 	char ts[32];
 	strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", localtime(&t));
 	fprintf(stderr, "=== %s %s: %s %s (pid %d, uid %d)\n", ts, id, py, dir, (int)getpid(), (int)getuid());
-	/* (-B on the Mac: no __pycache__ in the repo's folder; the Kindle keeps its .pyc, a faster start) */
+	/* (-B on the Mac: no __pycache__ in the repo's folder; the slate keeps its .pyc, a faster start) */
 	/* (-S: no site, 70 ms less; nothing of it is used) */
 	if (!kindle) execlp(py, py, "-I", "-S", "-B", "-X", "faulthandler", run, id, dir, (char *)NULL);
 	else execlp(py, py, "-I", "-S", "-X", "faulthandler", run, id, dir, (char *)NULL);
@@ -53,7 +53,7 @@ int pyapp_exec_main(int argc, char **argv) {
 	return 127;
 }
 
-/* ---- `rossini pyapp-jail ID CMD ARG…`: CMD run as app ID's process is (its namespace, its uid): what an app can reach,
+/* ---- `cyberslate pyapp-jail ID CMD ARG…`: CMD run as app ID's process is (its namespace, its uid): what an app can reach,
  * looked at from inside (tools/jail-test.py). CMD's path as it is in there (the Python: /mnt/base-us/python3/bin/…) */
 int pa_id_ok(const char *s);int pyapp_jail_main(int argc, char **argv) {
 	if (argc < 4 || !pa_id_ok(argv[2])) { fprintf(stderr, "usage: cyberslate pyapp-jail ID CMD ARG…\n"); return 2; }
@@ -76,7 +76,7 @@ int pa_id_ok(const char *s);int pyapp_jail_main(int argc, char **argv) {
 	return 127;
 }
 
-/* ---- `rossini app-check ID`: headless check of app ID (spawned by {"c":"app_check"} for the Vibe code agent).
+/* ---- `cyberslate app-check ID`: headless check of app ID (spawned by {"c":"app_check"} for the Vibe code agent).
  * Runs the app's current code in its own process, namespace, and uid until its first frame (and once more as its
  * sleep face if it defines one), using a sandboxed data folder. Non-drawing commands (Wi-Fi, network, toasts) are
  * suppressed, and no version is marked good or bad. Prints one JSON line to stdout:
@@ -357,7 +357,7 @@ int pyapp_check_main(int argc, char **argv) {
 	return ok ? 0 : 1;
 }
 
-/* ---- `rossini pyapp-zygote`: the warm Python's process (stdin: its socket), set up as an app's, then zygote.py ------ */
+/* ---- `cyberslate pyapp-zygote`: the warm Python's process (stdin: its socket), set up as an app's, then zygote.py ------ */
 int pyapp_zygote_main(int argc, char **argv) {
 	(void)argc, (void)argv;
 	const char *kd = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), *kh = env_or("CYBERSLATE_HOME", kd);
@@ -373,9 +373,9 @@ int pyapp_zygote_main(int argc, char **argv) {
 	signal(SIGPIPE, SIG_DFL);
 	snprintf(q, sizeof(q), "%s/py", kd);
 	if (chdir(q)) { fprintf(stderr, "pyapp-zygote: no folder %s\n", q); return 1; }
-	/* On the Kindle the zygote stays uid 0 with only JAIL_CAPS_ZYGOTE so each fork can join its app's mount namespace
+	/* On the slate the zygote stays uid 0 with only JAIL_CAPS_ZYGOTE so each fork can join its app's mount namespace
 	 * (setns) and drop to the app's uid before any app code runs. It executes only read-only SDK code (py/) and
-	 * accepts requests solely over rossini's socket; PR_SET_NO_NEW_PRIVS prevents any exec from gaining privileges. */
+	 * accepts requests solely over cyberslate's socket; PR_SET_NO_NEW_PRIVS prevents any exec from gaining privileges. */
 	if (geteuid() == 0 && caps_keep(JAIL_CAPS_ZYGOTE)) {
 		fprintf(stderr, "pyapp-zygote: can't lay down root's capabilities (%s): not started\n", strerror(errno));
 		return 1;
@@ -383,8 +383,8 @@ int pyapp_zygote_main(int argc, char **argv) {
 #ifdef __linux__
 	prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 #endif
-	/* it ends with its rossini, and its apps with it (zygote.py's SIGHUP; rossini's SIGTERM ends only it): a datagram
-	 * socket's recv never sees the other end close, so it would wait forever, one more for each rossini process */
+	/* it ends with its cyberslate, and its apps with it (zygote.py's SIGHUP; cyberslate's SIGTERM ends only it): a datagram
+	 * socket's recv never sees the other end close, so it would wait forever, one more for each cyberslate process */
 	prctl(PR_SET_PDEATHSIG, SIGHUP);
 	if (getppid() == 1) return 1;
 	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);

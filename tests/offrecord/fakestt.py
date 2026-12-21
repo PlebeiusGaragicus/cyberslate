@@ -1,5 +1,5 @@
 """tests/offrecord/fakestt.py PORT WORDS.json [MODE] — a stand-in for the Studio's streaming transcription on 127.0.0.1, run on
-the Kindle by tests/offrecord-device.py. WORDS.json is what the test's recording "says": [[word, seconds], …] on the
+the slate by tests/offrecord-device.py. WORDS.json is what the test's recording "says": [[word, seconds], …] on the
 recording's own clock. This server keeps that clock by counting the audio it is sent (every utterance's, one after
 another), so each utterance's words are the ones said while it lasted: a partial every 0.5 s of audio, with "tail"
 empty once nothing was said for a second (the speaker has paused); the final with each word's time from the

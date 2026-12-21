@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/photos-net-test.py — Photos' network (cyberslate/pyapps/photos/net.py) on the Mac against a local server shaped like
-ABVStudio's /photos, through rossini (app.https with the key the system grants it (SECRETS/grants/photos):
+ABVStudio's /photos, through cyberslate (app.https with the key the system grants it (SECRETS/grants/photos):
 photos.env's PHOTOS_KEY as Bearer, the URL from photos.env's PHOTOS_URL):
   1. opening lists the albums (GET /albums.tsv), the key on it, never in the app's hands;
   2. a vote waiting (photos/votes/PID) is sent (POST /PID/vote {"vote":1}), its file gone;
@@ -82,7 +82,7 @@ def secrets(key):
     os.makedirs(sec, mode=0o700, exist_ok=True)
     with open(f"{sec}/photos.env", "w") as f: f.write("PHOTOS_URL=%s\nPHOTOS_KEY=%s\n" % (URL, key))
     os.chmod(f"{sec}/photos.env", 0o600)
-    os.makedirs(f"{sec}/grants", mode=0o700, exist_ok=True)   # (the system's grant, as on the Kindle)
+    os.makedirs(f"{sec}/grants", mode=0o700, exist_ok=True)   # (the system's grant, as on the slate)
     with open(f"{sec}/grants/photos", "w") as f:
         f.write("keys=photos.env:PHOTOS_KEY storytime.env:STORY_KEY llm.env:API_KEY\nhost=api.abvstudio.net 127.0.0.1\n")   # (the test's server)
     return sec
@@ -94,7 +94,7 @@ for _ in range(60):
     time.sleep(0.25)
 time.sleep(1.0)
 gets = [p for m, p, a in seen if m == "GET"]
-check("1. opening lists the albums, the key added by rossini", "/photos/albums.tsv" in gets and
+check("1. opening lists the albums, the key added by cyberslate", "/photos/albums.tsv" in gets and
       all(a == "Bearer k-123" for m, p, a in seen if m in ("GET", "POST")), seen[:6])
 check("   … the list kept", os.path.exists(f"{s.home}/photos/albums.tsv") and "Net album" in open(f"{s.home}/photos/albums.tsv").read())
 body = next((b for m, p, b in seen if m == "BODY" and p == "/photos/ph002/vote"), "")

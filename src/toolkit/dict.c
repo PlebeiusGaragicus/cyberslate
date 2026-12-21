@@ -51,7 +51,7 @@
 #define FIRST_MAX 4.5   /* the first letter's key must be within ~1.5 keys of the first touch */
 #define USER_FREQ 50000 /* a word the user taught: fairly common */
 #define SW_N 32
-/* swipe weights: variables so `rossini dict-eval` can try others (env DICT_SW_LOC etc.) */
+/* swipe weights: variables so `cyberslate dict-eval` can try others (env DICT_SW_LOC etc.) */
 static double SW_LOC = 4.0, SW_COVER = 0.75, SW_LAMBDA = 0.25, SW_END = 1.2;
 static double SW_ENDW = 0.5, SW_ORDER = 1;   /* end precision; letters covered in order */
 static double SW_DTW = 3, SW_SHAPE = 1;   /* elastic matching band; shape weight */
@@ -507,7 +507,7 @@ void dict_learn(const char *word) {
 	logm("dict: learned \"%s\"", w);
 }
 
-/* ---- rossini dict-bench [RING]: timings without a screen (over SSH) ---------------------------------------- */
+/* ---- cyberslate dict-bench [RING]: timings without a screen (over SSH) ---------------------------------------- */
 int dict_bench_main(int argc, char **argv) {
 	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
 	cs_home = env_or("CYBERSLATE_HOME", "/mnt/us/cyberslate");
@@ -557,7 +557,7 @@ int dict_bench_main(int argc, char **argv) {
 	return 0;
 }
 
-/* ---- rossini dict-eval FILE: swipe accuracy on recorded swipes (tools: FUTO's dataset, our logs) -------- */
+/* ---- cyberslate dict-eval FILE: swipe accuracy on recorded swipes (tools: FUTO's dataset, our logs) -------- */
 static double env_d(const char *n, double d) {
 	const char *v = getenv(n);
 	return v && *v ? atof(v) : d;

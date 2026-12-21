@@ -3,10 +3,10 @@
  */
 #include "pyapp_internal.h"
 
-/* ---- warm Python zygote: `rossini pyapp-zygote` (with memory cap, logging to logs/pyapp-zygote.txt) runs py/zygote.py,
+/* ---- warm Python zygote: `cyberslate pyapp-zygote` (with memory cap, logging to logs/pyapp-zygote.txt) runs py/zygote.py,
  * pre-imports the SDK and standard library, and waits on a Unix datagram socket. Launching an app sends its id, dir,
  * and fds (stdin/stdout pipes, log, and mount-namespace fd on device) over SCM_RIGHTS; the forked child starts in
- * ~10 ms instead of a cold Python startup. Restarts automatically if it exits or if py/ changes; skipped in `rossini shot`
+ * ~10 ms instead of a cold Python startup. Restarts automatically if it exits or if py/ changes; skipped in `cyberslate shot`
  * (CYBERSLATE_SHOT), and any failure falls back to a cold `pyapp-exec` start. */
 static int zfd = -1, zready;
 static pid_t zpid;
@@ -84,11 +84,11 @@ int pa_zygote_fork(PyApp *a) {   /* 1: A's process forked by the warm Python, it
 	size_t ol = 0, oc = 0;
 	json_put(&o, &ol, &oc, "{\"id\":", 6), json_quote(&o, &ol, &oc, a->id, strlen(a->id));
 	json_put(&o, &ol, &oc, ",\"dir\":", 7), json_quote(&o, &ol, &oc, a->dir, strlen(a->dir));
-	/* (root, the Kindle: the app's namespace made here; the fork joins it and becomes the app's uid, or doesn't run) */
+	/* (root, the slate: the app's namespace made here; the fork joins it and becomes the app's uid, or doesn't run) */
 	int ns = -1, nfd = 3;
 	if (geteuid() == 0) {
-		/* (kept for the app's next start while its paths are the same folders: making one forks rossini, ~60 ms on the
-		 * Kindle, six times the rest of a warm start. The key: each path, its inode, how it is given) */
+		/* (kept for the app's next start while its paths are the same folders: making one forks cyberslate, ~60 ms on the
+		 * slate, six times the rest of a warm start. The key: each path, its inode, how it is given) */
 		JailPath jp[JP_MAX];
 		char u[64], key[1600] = "";
 		double t0 = now_ms();

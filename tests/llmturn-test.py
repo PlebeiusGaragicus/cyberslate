@@ -2,7 +2,7 @@
 """
 tests/llmturn-test.py — a Python app's conversation with a model, on the Mac by taps: slate's app.llm_turn and
 app.models, cyberslate/py/agentkit.py (Conversation, run_turn, Skills), pyapp.c's turns,
-`rossini llm-stream` (llm_stream.c), against tests/fake_llm.py speaking both APIs. A small app made here (a button a
+`cyberslate llm-stream` (llm_stream.c), against tests/fake_llm.py speaking both APIs. A small app made here (a button a
 case) runs each case and writes what it heard; the server keeps what it was sent.
   the endpoint (OpenAI's API): an answer streamed, its tokens, the chat's file; the endpoint's key, never the app's;
     a tool asked for, run by the app, its result sent back (role "tool"), the answer after it;

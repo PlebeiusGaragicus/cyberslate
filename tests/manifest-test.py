@@ -3,10 +3,10 @@
 tests/manifest-test.py — a Python app is its folder (pyapp.c's pa_scan, app_apps.c's apps_build), by real
 taps on the Mac, in a CYBERSLATE_DIR of its own with apps made here (never the repo's):
   1. A folder with a main.py and an app.json is an app: its tile is in Apps where "after" says, under its name; a tap
-     opens it; `rossini shot ID` and its deep link ID:settings open it by name.
+     opens it; `cyberslate shot ID` and its deep link ID:settings open it by name.
   2. Its own glyph ("icon": shapes) is drawn; a folder with only a main.py is an app too, named after the folder, its
      initial on its tile, the last of the apps.
-  3. A folder copied in while rossini runs is an app the next time Apps comes to the front: no build, no restart.
+  3. A folder copied in while cyberslate runs is an app the next time Apps comes to the front: no build, no restart.
   4. Its page in Apps (hold its tile) has a Settings row when its manifest names its Settings screen.
   5. A system key goes with app.https(auth="keys") only once the system grants it (SECRETS/grants/ID), only to the
      grant's hosts; an app can't give itself one, widen it by a URL in a key file, or replace a secret by a file in config/.
@@ -61,7 +61,7 @@ def make(id, manifest=None, more="", where=None):
 
 
 def usage_ids():
-    """the ids `rossini APP` takes, in Apps' order (its usage text)"""
+    """the ids `cyberslate APP` takes, in Apps' order (its usage text)"""
     r = subprocess.run([host, "nosuchapp"], env=dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=TMP), capture_output=True, text=True)
     return r.stderr.split("\n")[0].replace("usage: cyberslate ", "").split("|")
 
@@ -109,7 +109,7 @@ s = slate()
 a1 = f"{TMP}/apps1.png"
 s.shot(a1)
 ids = usage_ids()
-check("1 its id is one `rossini APP` takes, after the app its manifest names", ids[:2] == ["papers", "hello"] or ids[ids.index("papers") + 1] == "hello", ids[:8])
+check("1 its id is one `cyberslate APP` takes, after the app its manifest names", ids[:2] == ["papers", "hello"] or ids[ids.index("papers") + 1] == "hello", ids[:8])
 s.tap(*cell(1))   # (Papers, then Hello: "after": "papers")
 check("1 a folder with an app.json: its tile is after the app it names, and a tap opens it",
       s.logged("apps: open hello") and "opened: main" in pylog(s, "hello"), s.logtext()[-400:])
@@ -120,7 +120,7 @@ check("2 a folder with only a main.py is an app: named after the folder, the las
 s.close()
 
 okc, _ = shot_cli("hello", f"{TMP}/hello.png")
-check("1 `rossini shot hello`: opened by name", okc)
+check("1 `cyberslate shot hello`: opened by name", okc)
 okc, home = shot_cli("hello:settings", f"{TMP}/hello-settings.png")
 check("1 its deep link hello:settings opens that screen", okc and "opened: settings" in open(f"{home}/logs/pyapp-hello.txt").read())
 okc, _ = shot_cli("nosuchapp", f"{TMP}/none.png")
@@ -143,7 +143,7 @@ s = slate()
 make("late", {"name": "Late", "after": "hello"}, where=TMP)
 shutil.move(f"{TMP}/late", f"{KD}/pyapps/late")
 s.tap(*cell(1)); s.tap(*CLOSE)   # (Hello opened and closed: Apps comes to the front again)
-check("3 a folder copied in while rossini runs: found when Apps comes back", s.logged("pyapp: a new app: late"), s.logtext()[-300:])
+check("3 a folder copied in while cyberslate runs: found when Apps comes back", s.logged("pyapp: a new app: late"), s.logtext()[-300:])
 s.tap(*cell(2))
 check("3 … its tile after Hello's, and it opens", s.logged("apps: open late") and "opened: main" in pylog(s, "late"), s.logtext()[-300:])
 s.tap(*CLOSE)

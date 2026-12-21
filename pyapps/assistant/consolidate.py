@@ -1,7 +1,7 @@
 """
 consolidate.py — idle/overnight local-Studio cabinet consolidation pass for Assistant.
 
-Reviews active Markdown notes when the Kindle is plugged in, online, and the cabinet has
+Reviews active Markdown notes when the slate is plugged in, online, and the cabinet has
 new commits since the last pass (throttled to at most once every 12 hours). Uses a strict
 cabinet-only toolset (list_notes, read_note, edit_note, archive_note) so every change is
 Git-versioned and restorable, and never touches calendars, tickets, or the web.

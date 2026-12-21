@@ -7,7 +7,7 @@ net.py — Images' network layer (ABVStudio's /photos + /photos/studio API):
     live streaming batch status, cancel / +more, 40-step Finish, SeedVR2 Upscale, starring,
     tagging & asset metadata, rich info + color palette + lineage, and cross-canvas asset search.
 
-Every request goes through app.https(auth="keys"): rossini adds the key itself (Bearer:
+Every request goes through app.https(auth="keys"): cyberslate adds the key itself (Bearer:
 photos.env's PHOTOS_KEY, else storytime.env's STORY_KEY, else llm.env's API_KEY), only to
 ABVStudio's host, and stops after a 401 until a key file changes.
 """
@@ -25,10 +25,10 @@ def _url_quote(s):
     import urllib.parse
     return urllib.parse.quote(s, safe="")
 
-PARALLEL = 4   # (pictures in flight: each is a process and a TLS handshake, ~0.47 s of CPU on the Kindle's two cores)
+PARALLEL = 4   # (pictures in flight: each is a process and a TLS handshake, ~0.47 s of CPU on the slate's two cores)
 # Thumbnails (grid/): ~THUMB_PX pixels regardless of aspect ratio at JPEG quality THUMB_Q—crisp enough for grid
 # previews while keeping decode fast and small (~40 KB vs ~60–230 KB at 600 px); full-screen view fetches full res.
-# Already-cached thumbnails stay (rossini caches their decodes); newly fetched ones use this size.
+# Already-cached thumbnails stay (cyberslate caches their decodes); newly fetched ones use this size.
 THUMB_PX, THUMB_Q, THUMB_W_UNKNOWN = 200_000, 80, 448
 THUMBS_PER_REQ = 8   # (GET thumbs: ~40 KB each; a few requests at once still, so the first come early)
 
@@ -94,7 +94,7 @@ class Net:
 
     def studio_upload(self, data, name, cb):
         """POST /studio/uploads?name=NAME, the picture's bytes as they are: it becomes a take on ABVStudio's canvas
-        "From the Kindle" ({"take_id", "project_id", "width", "height"}), to be a reference like any other."""
+        "From the slate" ({"take_id", "project_id", "width", "height"}), to be a reference like any other."""
         self.api_json("POST", "/studio/uploads?name=%s" % _url_quote(name[:120]),
                       lambda ok, d, e, _: cb(ok, d, e), body=bytes(data), timeout=120)
 
@@ -126,7 +126,7 @@ class Net:
 
     def studio_submit(self, payload, cb):
         """POST /studio/submit {compile, batch}: ABVStudio keeps it and does the rest (Qwen4's prompts, the batch), so
-        the Kindle may close once it's answered (202: the sending as a batch summary, id "s-…"). cb(ok, data, err, code):
+        the slate may close once it's answered (202: the sending as a batch summary, id "s-…"). cb(ok, data, err, code):
         code 404 from a server without it."""
         self.api_json("POST", "/studio/submit", cb, body=payload, timeout=45)
 

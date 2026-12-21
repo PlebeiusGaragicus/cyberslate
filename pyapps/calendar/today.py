@@ -1,6 +1,6 @@
 """
 today.py — Today: the sleep screen's face (App(sleep=Face): drawn once
-as the Kindle goes to sleep and at its wakes) and the same page in the app's window (calendar:today; a swipe up
+as the slate goes to sleep and at its wakes) and the same page in the app's window (calendar:today; a swipe up
 closes it).
 
 The top: the day, and the date on the right (no time: it doesn't tick while asleep). Two columns:

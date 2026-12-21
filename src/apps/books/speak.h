@@ -21,7 +21,7 @@ int speak_started(void);                 /* the id of the sentence the voice sta
 int speak_word(int *at);                 /* the last word heard: its sentence's id (returned) and *AT its byte offset in it */
 void speak_watch(void (*fn)(void));      /* FN after the voice program's lines are read and when it ends (pyapp.c: an app's speak) */
 /* the voice: "kindle:joanna" (the default), "kindle:salli", or a Studio voice's id with the Studio's URL, key
- * and a folder for its audio (cleared each time the program starts); without them a Studio id is said by the Kindle's
+ * and a folder for its audio (cleared each time the program starts); without them a Studio id is said by the slate's
  * own. A change stops what's being said: the next sentence starts the program again */
 void speak_voice(const char *id, const char *url, const char *key, const char *dir);
 /* app_reader.c's: Books' voice picker for another app (TITLE, CUR chosen; built-in voices first,

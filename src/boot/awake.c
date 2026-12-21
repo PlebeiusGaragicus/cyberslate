@@ -1,7 +1,7 @@
 /*
  * awake.c — idle sleep owner and awake-hold logger.
  *
- * Decides when the Kindle sleeps automatically: once untouched for config/power.conf `sleep_min` (2|5|10|30, default
+ * Decides when the slate sleeps automatically: once untouched for config/power.conf `sleep_min` (2|5|10|30, default
  * 10; re-read on change), with nothing playing and no active hold. The idle timer counts from the last input (touch,
  * key, power button, wake) or when audio last stopped, whichever is later, across all screens and both Button modes
  * (powermenu.c holds the power button in both modes so powerd's own idle timer never runs while our app is up).
@@ -9,14 +9,14 @@
  *   Job: holds awake for at most JOB_CAP_MS untouched.
  *   SSH: holds awake while sshd runs (it stops itself after 2 h, or 10 min idle if started by a wake). Under Stay on,
  *     it holds awake only while a login is live or was within LOGIN_RECENT_S, and Stay on turns itself off after
- *     STAY_OFF_S without a login (here and in sshd.sh's watchdog).
+ *     STAY_OFF_S without a login (here, and in a Kindle's sshd.sh watchdog).
  *   Lock: keeps its own 10 s timeout (lockscreen.c).
- *   Every sleep request goes through awake_sleep (WHO: WHY: the Kindle sleeps), which closes menus and player sleep
+ *   Every sleep request goes through awake_sleep (WHO: WHY: the slate sleeps), which closes menus and player sleep
  *   screens, releases the power button, and presses it once. Automatic requests are suppressed for ASK_AGAIN_MS after
  *   any request so two timers firing close together cannot press twice and wake the device back up.
- *   Nothing here wakes the Kindle or switches a radio.
+ *   Nothing here wakes the slate or switches a radio.
  *
- * HOLDS: what keeps the Kindle awake, or a radio on, besides touch input. Each has a name and the first five have a
+ * HOLDS: what keeps the slate awake, or a radio on, besides touch input. Each has a name and the first five have a
  * single-letter code:
  *   P playing      sound is playing: the player (Podcasts, Audiobooks), Books' Listen, Pink Noise, read aloud,
  *                  calls, or Python app audio/recording
@@ -65,7 +65,7 @@
  * Tests (tools/awake-test.py): CYBERSLATE_AWAKE_WATCH_S (the watch's seconds), CYBERSLATE_SYSLOG (the syslog's file),
  * CYBERSLATE_SSH_PID (sshd's pid file, power_tick's look too), CYBERSLATE_STAY_FILE (cyberslate.c: Stay on's file),
  * CYBERSLATE_BACKLIGHT (the light's sysfs file), CYBERSLATE_LIGHT_FILE (light.c's level), CYBERSLATE_AWAKE_FILE (the file
- * above), CYBERSLATE_BATT (sys.c: the gauge's folder); `rossini battlog-line [SINCE]` prints battery.tsv's names and line.
+ * above), CYBERSLATE_BATT (sys.c: the gauge's folder); `cyberslate battlog-line [SINCE]` prints battery.tsv's names and line.
  */
 #include <dirent.h>
 #include <math.h>
@@ -168,7 +168,7 @@ static double job_cap_ms(void) {   /* a job holds this long untouched at most (C
 #define STAY_OFF_S (24 * 3600L)       /* Stay on off by itself after this long with no login */
 
 enum { H_PLAY, H_JOB, H_SSH, H_STAY, H_LOCK, H_BT, H_CHARGER, H_N };
-#define NLETTERS 5   /* the first five keep the Kindle awake: HOLD's letters, in this order (power-report also accepts K in older logs) */
+#define NLETTERS 5   /* the first five keep the slate awake: HOLD's letters, in this order (power-report also accepts K in older logs) */
 static const char LETTERS[] = "PJSDL";
 static const char *const NAMES[H_N] = {"playing", "job", "SSH", "Stay on", "lock", "Bluetooth", "charger"};
 typedef struct { int on, early; time_t since; } Hold;
@@ -252,7 +252,7 @@ static int ssh_on, ssh_alive, ssh_counts, stay_on, plugged, batt_pct;   /* the f
 static time_t ssh_since, stay_since, login_at;
 static int stay_expired;   /* Stay on went by itself: the SSH still running holds nothing (it is being stopped) */
 static char plug_word[16], ssh_why[120];
-/* sshd.sh's record of the last login (an epoch in sshd/last-login, beside stay-on: on the storage, so the 24 h outlive
+/* a Kindle's sshd.sh record of the last login (an epoch in sshd/last-login, beside stay-on: on the storage, so the 24 h outlive
  * a restart): its watchdog writes it every 30 s while a connection is live or one ended since (the listener's reaped
  * children's CPU moved). 0: none known */
 static time_t last_login(void) {
@@ -282,7 +282,7 @@ static void look_files(void) {
 	login_at = last_login();
 	time_t now = time(NULL), seen = login_at > stay_since ? login_at : stay_since;
 	if (stay_on && now - seen > STAY_OFF_S && unlink(ssh_stay_file) == 0) {   /* (24 h with no login: off by itself, and SSH
-		with it: nobody has used it for a day; sshd.sh's watchdog does the same when our app isn't up) */
+		with it: nobody has used it for a day; a Kindle's sshd.sh watchdog does the same when our app isn't up) */
 		logm("ssh: Stay on switched off by itself: no SSH login for %ld h; SSH stopped", (long)((now - seen) / 3600));
 		stay_on = 0, stay_since = 0, stay_expired = 1;
 		char scmd[600];
@@ -434,8 +434,8 @@ static int sleep_ask(const char *who, const char *why, int automatic) {
 	light_sleep_coming();   /* (light.c: the sleep screens' light back up waits for the wake, no fade racing powerd's off) */
 	power_menu_close();
 	media_sleep_prep();   /* (their sleep screens closed, the button given back) */
-	logm("%s: %s: the Kindle sleeps", who, why);
-	player_sleep_kindle();
+	logm("%s: %s: the slate sleeps", who, why);
+	player_sleep_slate();
 	return 1;
 }
 void awake_sleep(const char *who, const char *why) { sleep_ask(who, why, 0); }
@@ -553,7 +553,7 @@ void awake_tick(void) {
 	hold(H_JOB, job, job ? job_why : capped ? "capped" : "not asked for 30 s", 0);
 	hold(H_SSH, ssh_counts, ssh_counts || ssh_alive ? ssh_why : cyberslate_awake() ? "sshd stopped" : "sshd stopped: asleep",
 	     stay_on ? 0 : ssh_since);
-	hold(H_STAY, stay_on, stay_on ? "sshd/stay-on is there: SSH never stops by itself; it holds the Kindle awake only while "
+	hold(H_STAY, stay_on, stay_on ? "sshd/stay-on is there: SSH never stops by itself; it holds the slate awake only while "
 					"a login is live or was in the last 30 min, and goes by itself after 24 h with none"
 				      : "sshd/stay-on is gone", stay_since);
 	hold(H_LOCK, lock, lock ? (cyberslate_awake() ? "the lock screen is up" : "armed for the sleep") : "unlocked or closed", 0);

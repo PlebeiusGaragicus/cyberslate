@@ -19,7 +19,7 @@
  * (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in apps_build below,
  * giving the first-party order on page 1: Assistant · Calendar · Journal · Audio · Books /
  * Storytime · Podcasts · Audiobooks · Papers / Debate · Academy · Logic · Math / Images · Messages · Experiments ·
- * Settings (Experiments holds Cashu, Talk, Pray, Music; Kindle is tucked inside Settings). First-party apps fill the
+ * Settings (Experiments holds Cashu, Talk, Pray, Music; the Kobo tile is tucked inside Settings). First-party apps fill the
  * first page(s); Vibe code and vibe-coded apps always start on a new page (apps_slots). */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
@@ -38,15 +38,15 @@ static const RApp C_APPS[] = {
 	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
 	{"hotspot", "Hotspot Hunt", "Which way is the router?", icon_hotspot, 0, &hotspot_screen, 0, .vibe = 1},
-	/* Settings folder (util = 1): page 1 starts with About | Start up | Kindle/Kobo | Wi-Fi; Power and Cover are consolidated into Bluetooth and Display */
-	{"about", "About", "This build and this Kindle", icon_about, 1, &about_screen, 0},
-	{"startup", "Start up", "Kindle, Apps or CyberSlate only", icon_startup, 1, &startup_screen, 0},
-	{"kindle", "Kindle", "Open Amazon's Kindle UI", icon_kindle_kid, 1, NULL, 0},
+	/* Settings folder (util = 1): page 1 starts with About | Start up | Kobo | Wi-Fi; Power and Cover are consolidated into Bluetooth and Display */
+	{"about", "About", "This build and this Kobo", icon_about, 1, &about_screen, 0},
+	{"startup", "Start up", "Kobo or CyberSlate", icon_startup, 1, &startup_screen, 0},
+	{"kindle", "Kobo", "Open Kobo's stock UI", icon_kindle_kid, 1, NULL, 0},
 	{"wifi", "Wi-Fi", "Networks, on and off", icon_wifi_tile, 1, &wifinets_screen, 0},
 	{"ssh", "SSH", "Log in remotely", icon_ssh, 1, &ssh_screen, 0},
 	{"bluetooth", "Bluetooth", "Headphones, keyboards, radios", icon_bluetooth, 1, &bluetooth_screen, 0, .settings = voice_settings, .settings_tap = voice_settings_tap},
 	{"display", "Display", "Sleep timeout and cover", icon_display, 1, &display_screen, 0},
-	{"screensaver", "Screensaver", "Kindle's sleep mode", icon_screensaver, 1, &screensaver_screen, 0},
+	{"screensaver", "Screensaver", "Kobo's sleep mode", icon_screensaver, 1, &screensaver_screen, 0},
 	{"sync", "Sync", "Updates while asleep", icon_sync, 1, &sync_screen, 0},
 	{"button", "Button", "Power and page buttons", icon_button, 1, &button_screen, 0},
 	{"battery", "Battery", "Track use over time", icon_battery_tile, 1, &battery_screen, 0},
@@ -76,7 +76,7 @@ static const RApp C_APPS[] = {
  * a vibe-coded app is never among the core ones, nor a core one among those), else at the end of its kind: a core app
  * before Cashu's stub and Settings, a vibe-coded one the last of all. "last": 1 (the Vibe code app): just after
  * Settings, the first of the vibe-coded apps' page. A C row of the same id stands instead (the To-do: Calendar's tab).
- * Built at the first ask and again when Apps comes to the front (apps_refresh): a folder copied to the Kindle is an app
+ * Built at the first ask and again when Apps comes to the front (apps_refresh): a folder copied to the slate is an app
  * at the next look at Apps, with no build */
 static RApp *APPS_;
 static int napps, apps_cap, apps_built = -1;   /* (pyapp_scans() as the table was built) */
@@ -121,12 +121,7 @@ static void apps_build(void) {
 	napps = 0;
 	if (apps_reserve(NC_APPS + n)) {
 		for (int i = 0; i < NC_APPS; i++) {
-			RApp row = C_APPS[i];
-			if (!strcmp(row.id, "kindle")) row.name = "Kobo", row.what = "Open Kobo's stock UI";
-			else if (!strcmp(row.id, "about")) row.what = "This build and this Kobo";
-			else if (!strcmp(row.id, "startup")) row.what = "Kobo or CyberSlate";
-			else if (!strcmp(row.id, "screensaver")) row.what = "Kobo's sleep mode";
-			APPS_[napps++] = row;
+			APPS_[napps++] = C_APPS[i];
 		}
 	}
 	for (int i = 0; i < n; i++) placed[i] = apps_find(py[i].id) >= 0;   /* (a C row of that id: it stands) */
@@ -498,12 +493,12 @@ static void apps_event(const Ev *e) {
 		redraw(fb_color ? RD_FLASH : RD_FAST);
 		return;
 	}
-	app_event(e);   /* (no swipe exit to Kindle; the Kindle tile returns to Amazon's UI) */
+	app_event(e);   /* (no swipe exit to the stock UI; the Kobo tile opens it) */
 }
 static void apps_tick(void) {
 	int u = wn_unread_count();
 	if (u != wn_unread) wn_unread = u, redraw(RD_FAST);
-	/* the clock's minute: its rect alone (GL16), only while Apps is on top and the Kindle awake (drawn under the sleep
+	/* the clock's minute: its rect alone (GL16), only while Apps is on top and the slate awake (drawn under the sleep
 	 * screen it would show through it: the direct way paints the fb itself; the wake's repaint brings it up to date) */
 	time_t now = time(NULL);
 	struct tm tm;

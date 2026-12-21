@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/web-test.py — the web for apps and agents (cyberslate/py/web.py, agentkit.web_tools, the Vibe code
-agent's `download`; pyapp.c's "public" requests, the search key, `rossini image-fit`), on the Mac against a server this
+agent's `download`; pyapp.c's "public" requests, the search key, `cyberslate image-fit`), on the Mac against a server this
 test runs (HTTPS, a certificate of its own given as CYBERSLATE_CA_FILE; CYBERSLATE_NET_LOCAL lets a "public" request reach it).
 
   the programs by themselves: a "public" request refuses http, this machine and every private range (no connection is

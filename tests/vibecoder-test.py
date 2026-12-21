@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
 tests/vibecoder-test.py — the Vibe code app writing and changing an app, on the Mac by taps, with a scripted model in
-the real one's place (tests/fake_coder.py, run where `rossini llm-stream` would be: CYBERSLATE_LLM_STREAM_CMD). In a
+the real one's place (tests/fake_coder.py, run where `cyberslate llm-stream` would be: CYBERSLATE_LLM_STREAM_CMD). In a
 CYBERSLATE_DIR of its own: nothing is written into the repo.
 
   the file tools (cyberslate/pyapps/vibecoder/tools.py, by themselves): read's offset, limit and notices; edit's exact,
     unique, non-overlapping replacements; ls, find, grep; only /app is written; no path leaves the tree (.., a symlink,
     a dotfile); a Python file that doesn't compile is said at the write; the SDK's docs made from its source
-  `rossini app-check`: an app that starts (its texts, its sleep face), one that raises (the error, where, its log), one
+  `cyberslate app-check`: an app that starts (its texts, its sleep face), one that raises (the error, where, its log), one
     whose method takes an SDK name (kit.App says which), one whose text doesn't fit its box
   a new app, from Apps: New app, a name, what it does, Build → its folder and app.json at once, a tile that waits
     (.building); the model looks around, is refused outside /app, writes code that fails the check, reads the error,
@@ -16,7 +16,7 @@ CYBERSLATE_DIR of its own: nothing is written into the repo.
   a change (vibecoder:change:ID): the files kept aside, the edit, the check; Put it back restores them
   a model that never writes anything: sent back three times, then failed; its tile waits on; Delete asks twice
   a model that goes on changing an app that passed its check: the harness ends the turn; what broke is put back
-  the store (rossini/examples): its list, an app's page, Add (the app copied to vibe/, and it starts), then Open
+  the store (examples/): its list, an app's page, Add (the app copied to vibe/, and it starts), then Open
 Usage: python3 -I tests/vibecoder-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, subprocess, sys, tempfile, time
@@ -93,7 +93,7 @@ check("/examples is the store's apps and the installed ones as one folder (a nam
 kd = tools.api_doc(f"{ROOT}/py/kit.py")
 check("… kit's too: the bases and declared settings", "## class ListScreen(KitScreen)" in kd and "def Choice(label: str" in kd and "## class Confirm" in kd, kd[:200])
 
-# ---- `rossini app-check` ----
+# ---- `cyberslate app-check` ----
 def app_check(app_id, home, *more):
     e = dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=home, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_SECRETS=f"{T}/sec")
     r = subprocess.run([host, "app-check", app_id, *more], env=e, capture_output=True, text=True, timeout=60)

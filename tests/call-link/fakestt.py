@@ -1,4 +1,4 @@
-"""tests/call-link/fakestt.py PORT [MODE] — a stand-in for the Studio's transcription on 127.0.0.1, run on the Kindle by
+"""tests/call-link/fakestt.py PORT [MODE] — a stand-in for the Studio's transcription on 127.0.0.1, run on the slate by
 tests/call-link-device.py: the streaming WebSocket (/v1/audio/transcriptions/stream) and the plain POST. Its words are
 made up from how much audio came ("phraseSEQ of N.Ns", a partial a second of audio; "posted N s").
 MODE: nows (the WebSocket's open is answered 404), slow (a final takes 7 s), err4 (phrase 4's commit is answered with an

@@ -3,7 +3,7 @@
 tests/replay_coder.py REQ.json — a build of the Vibe code app played again: the model's side of a real build, word for
 word, at its recorded pace.
 
-Run in `rossini llm-stream`'s place (CYBERSLATE_LLM_STREAM_CMD), as tests/fake_coder.py is. REPLAY_BUILD is a kept build:
+Run in `cyberslate llm-stream`'s place (CYBERSLATE_LLM_STREAM_CMD), as tests/fake_coder.py is. REPLAY_BUILD is a kept build:
 a folder with build.json (the build's state, its steps' times) and chat-1.jsonl (its conversation), as
 docs/demo-reel/quotes-build. The Nth answer asked for is the conversation's Nth assistant message, printed as llm-stream's
 events after the time the model took for it then (from the steps; REPLAY_SPEED: 2 is twice as fast). Its tool calls keep

@@ -6,13 +6,13 @@
 #include "os.h"
 
 
-const char *audiobooks_play_cmd;   /* cyberslate-play (set by rossini); NULL: the screens draw, nothing plays */
-void (*audiobooks_wifi_on)(void);    /* Wi-Fi on, if it's off (rossini's wifi_auto_on); NULL: no Add audiobooks */
-void (*audiobooks_qr)(const char *text, double cx, double y, double box);   /* a QR code (rossini's qrcodegen) */
-void (*audiobooks_powerkey)(int on);   /* the power button taken from powerd, or given back (rossini's); NULL: never */
-void (*audiobooks_localsend)(void);          /* Audiobooks › + › From the LocalSend app (rossini's: localsend.c's card, audio only) */
-void (*audiobooks_youtube)(void);            /* Audiobooks › + › Search YouTube (rossini's: the Python app `youtube`) */
-void (*audiobooks_ownnet)(int on);           /* … › Over the Kindle's own network (rossini's ownnet.c) */
+const char *audiobooks_play_cmd;   /* cyberslate-play (set by cyberslate); NULL: the screens draw, nothing plays */
+void (*audiobooks_wifi_on)(void);    /* Wi-Fi on, if it's off (cyberslate's wifi_auto_on); NULL: no Add audiobooks */
+void (*audiobooks_qr)(const char *text, double cx, double y, double box);   /* a QR code (cyberslate's qrcodegen) */
+void (*audiobooks_powerkey)(int on);   /* the power button taken from powerd, or given back (cyberslate's); NULL: never */
+void (*audiobooks_localsend)(void);          /* Audiobooks › + › From the LocalSend app (cyberslate's: localsend.c's card, audio only) */
+void (*audiobooks_youtube)(void);            /* Audiobooks › + › Search YouTube (cyberslate's: the Python app `youtube`) */
+void (*audiobooks_ownnet)(int on);           /* … › Over the slate's own network (cyberslate's ownnet.c) */
 const AbNet *(*audiobooks_ownnet_state)(void);
 const AbHost *ab_host;   /* another app's player (Podcasts), NULL: Audiobooks' own */
 
@@ -178,7 +178,7 @@ const char *audiobooks_resume(const char *id, int play) {
 	if (ab_want_try()) return NULL;
 	if (ab_indexing) return NULL;
 	want.on = 0;
-	return "That book isn't on the Kindle any more";
+	return "That book isn't on the slate any more";
 }
 /* (apps.h) jump to book ID at FILE and MS (keeping the prior listening position via ab_play_at), immediately or once
  * indexing finishes. Returns NULL on success or while indexing, else an error message */
@@ -188,7 +188,7 @@ const char *audiobooks_open_at(const char *id, int file, double ms) {
 	if (ab_want_try()) return NULL;
 	if (ab_indexing) { logm("audiobooks: a bookmark: waiting for the index"); return NULL; }
 	want.on = 0;
-	return "That book isn't on the Kindle any more";
+	return "That book isn't on the slate any more";
 }
 static void indexed(int st, const char *out, void *ctx) {
 	(void)ctx;
@@ -241,9 +241,9 @@ int ab_sleep_eoc = -1;   /* … or at the end of this chapter (its file; -1 off)
 PlayerSession ab_sess = PLAYER_SESSION_INIT("audiobooks", "the player", &audiobook_screen, &ab_doze_screen, 1, &audiobooks_powerkey);
 int ab_dz_preview_open;   /* (previews: the sleep screen over the player at its first tick) */
 int ab_dz_chapter;       /* (Audiobooks') the chapter it plays to the end of, there */
-int ab_dz_ended;         /* … which ended: the Kindle sleeps now */
+int ab_dz_ended;         /* … which ended: the slate sleeps now */
 /* Audiobooks, or a host with podcast sleep, playing or its screen up: the power button is ours; otherwise powerd's (it
- * sleeps). FORCE: given back now (the app closing, the Kindle told to sleep), not after the tap's 2 s */
+ * sleeps). FORCE: given back now (the app closing, the slate told to sleep), not after the tap's 2 s */
 void ab_powerkey_sync_(int force) {
 	int want = (!ab_host || ab_host->doze) && ab_pb_open && (ab_playing == 1 || ab_sess.dozing);
 	player_session_pk_sync(&ab_sess, want, force);
@@ -314,7 +314,7 @@ void ab_play_book(const AbBook *b) {
 	ab_playing = 0;
 	ab_sleep_eoc = -1;
 	if (!pl_spawn()) {
-		snprintf(ab_note, sizeof(ab_note), "%s", audiobooks_play_cmd ? "The player didn't start" : "No player on this Kindle");
+		snprintf(ab_note, sizeof(ab_note), "%s", audiobooks_play_cmd ? "The player didn't start" : "No player on this slate");
 		ab_note_until = now_ms() + 4000;
 		ab_save_place(1);
 		return;
@@ -328,7 +328,7 @@ void ab_play_book(const AbBook *b) {
 		else ab_pl_send("add %s", ab_pb.f[i].path);
 	}
 	ab_pl_send("go %d %.0f", ab_pb.file, ab_pb.at);
-	ab_playing = 1, paused_at = 0, ab_sess.kindle_sleeping = 0;
+	ab_playing = 1, paused_at = 0, ab_sess.slate_sleeping = 0;
 	logm("audiobooks: playing %s, %s at %.0f s", ab_pb.title, ab_pb.f[ab_pb.file].name, ab_pb.at / 1000);
 	if (!ab_is_transient_pb())
 		player_now_playing(ab_host ? ab_host->dir : "audiobooks", ab_pb.id, ab_pb.title, ab_pb.author, ab_pb.cover);   /* (the last played: the control center, the headphones) */
@@ -353,7 +353,7 @@ void ab_pause(int on) {
 			ab_place_at(&ab_pb, e, &f, &at);
 			ab_go(f, at);
 		}
-		ab_pl_send("resume"), ab_playing = 1, paused_at = 0, ab_sess.kindle_sleeping = 0;
+		ab_pl_send("resume"), ab_playing = 1, paused_at = 0, ab_sess.slate_sleeping = 0;
 	}
 	ab_light_sync();
 	ab_powerkey_sync();
@@ -424,7 +424,7 @@ void audiobooks_release(void) {
 void ab_redraw(int full) {   /* (the player, or a list with its pill: Audiobooks', or the host's) */
 	Screen *t = top();
 	if (t == &ab_doze_screen) {   /* (the sleep screen: only the buttons and the line over them change) */
-		if (!redraw_pending() && !ab_sess.kindle_sleeping) ab_dz_strip();
+		if (!redraw_pending() && !ab_sess.slate_sleeping) ab_dz_strip();
 		return;
 	}
 	if (t == &audiobook_screen || t == &audiobooks_screen || t == &audio_screen || (ab_host && t && !t->overlay && t != &ab_add_screen))
@@ -433,7 +433,7 @@ void ab_redraw(int full) {   /* (the player, or a list with its pill: Audiobooks
 static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pause/Stop pause, Next/Previous skip) */
 	/* (ignore while sleeping: during the ~90 s before powerd suspends, CPU and Bluetooth are still up and a
 	 * stray Play press would otherwise start audio under the sleep screen) */
-	if (!cyberslate_awake()) { logm("audiobooks: headphone button %d: the Kindle sleeps: nothing", c); return; }
+	if (!cyberslate_awake()) { logm("audiobooks: headphone button %d: the slate sleeps: nothing", c); return; }
 	logm("audiobooks: headphone button %d", c);
 	if (c == 0) ab_toggle();
 	else if (c == 1 || c == 2) ab_pause(1);
@@ -457,7 +457,7 @@ static void pl_line(char *l) {
 	double ms = 0;
 	if (!strncmp(l, "pos ", 4) && sscanf(l + 4, "%d %lf", &n, &ms) == 2) {
 		if (!ab_pb_open || n < 0 || n >= ab_pb.nf) return;
-		ab_pb.file = n, ab_pb.at = ms;   /* (playing holds the Kindle awake: awake.c reads ab_state; no keep_awake) */
+		ab_pb.file = n, ab_pb.at = ms;   /* (playing holds the slate awake: awake.c reads ab_state; no keep_awake) */
 		if (ab_sleep_eoc >= 0 && ab_pb.nch > 0 && ab_playing == 1 && ab_sleep_eoc + 1 < ab_pb.nch && ab_pb.at >= ab_pb.ch[ab_sleep_eoc + 1].ms) {
 			int next_c = ab_ch_at(ab_pb.at);
 			logm("audiobooks: sleep timer: the end of the chapter");
@@ -486,7 +486,7 @@ static void pl_line(char *l) {
 			ab_dz_ended = 1;
 			ab_save_place(1);
 			ab_redraw(0);
-			ab_sleep_kindle("the sleep screen: the end of the chapter");
+			ab_sleep_slate("the sleep screen: the end of the chapter");
 			return;
 		}
 		if (ab_sleep_eoc >= 0 && n != ab_sleep_eoc && ab_playing == 1) {   /* (the sleep timer: this chapter is over) */
@@ -523,7 +523,7 @@ static void pl_line(char *l) {
 		ab_redraw(0);
 		if (!ab_host && ab_sess.dozing) {
 			ab_sleep_eoc = -1, player_timer_clear(&ab_timer);
-			ab_sleep_kindle("the sleep screen: the end of the book");
+			ab_sleep_slate("the sleep screen: the end of the book");
 		} else if (ab_sleep_eoc >= 0) {
 			ab_sleep_eoc = -1, ab_timer.mins = 0;
 			timer_slept("the sleep timer: the end of the chapter");
@@ -573,11 +573,11 @@ void ab_pl_poll(void) {
 }
 
 /* ---- every screen's tick: the player's lines, the sleep timer (idle sleep is handled by awake.c) --------------------- */
-/* sleep timer expired after pausing: put the Kindle to sleep unless it was touched within the last minute (in which
+/* sleep timer expired after pausing: put the slate to sleep unless it was touched within the last minute (in which
  * case normal idle sleep in awake.c takes over) */
 static void timer_slept(const char *why) {
 	if (now_ms() - ui_last_input() < 60000) { logm("audiobooks: %s: touched a moment ago: no sleep now", why); return; }
-	ab_sleep_kindle(why);
+	ab_sleep_slate(why);
 }
 void ab_sleep_tick(void) {
 	double scale = 1.0;
@@ -592,12 +592,12 @@ void ab_sleep_tick(void) {
 		ab_pl_send("gain %.4f", ab_vol_gain() * scale);
 	}
 }
-/* (abook.h) called by awake_sleep before the Kindle sleeps: close the sleep screen and hand the power button back to
+/* (abook.h) called by awake_sleep before the slate sleeps: close the sleep screen and hand the power button back to
  * powerd */
 void ab_sleep_prep(void) {
 	player_session_sleep_prep(&ab_sess, ab_pb_open, 1);
 }
-void ab_sleep_kindle(const char *why) { awake_sleep("audiobooks", why); }   /* (abook.h) */
+void ab_sleep_slate(const char *why) { awake_sleep("audiobooks", why); }   /* (abook.h) */
 void ab_tick_all(void) {
 	ab_pl_poll();
 	if (ab_playing == 1 && ab_is_live_pb()) {
@@ -655,7 +655,7 @@ AbBook *ab_act_bk(void) {
 /* ---- for a host (Podcasts) ---------------------------------------------------------------------------------------- */
 void ab_use(const AbHost *h) {
 	ab_host = h;
-	ab_sess.kindle_sleeping = 0;
+	ab_sess.slate_sleeping = 0;
 	ab_load_conf();
 }
 void ab_play(const AbBook *b) { ab_play_book(b); }
@@ -704,7 +704,7 @@ int ab_state(void) { return ab_pb_open ? ab_playing : 0; }
 void ab_toggle_play(void) { ab_toggle(); }
 void ab_toggle_play_tap(void) { ab_toggle_tap(); }
 int ab_dozing(void) { return ab_sess.dozing; }
-/* rossini's `powerkey` line: a tap powerd ignored because we hold it (not ours now: a press a moment after we gave it
+/* cyberslate's `powerkey` line: a tap powerd ignored because we hold it (not ours now: a press a moment after we gave it
  * back, which powerd had) */
 void ab_power_key(void) {
 	player_session_power_key(&ab_sess, ab_playing == 1, 1, "the power button, paused");
@@ -731,5 +731,5 @@ int ab_play_at_s(const AbBook *b, double s) {
 const char *audiobooks_open_at_s(const char *id, double s) {   /* (abook.h) */
 	for (int i = 0; i < ab_nbk; i++)
 		if (!strcmp(ab_bk[i].id, id)) { ab_play_at_s(&ab_bk[i], s); return NULL; }
-	return ab_indexing ? "Its library is being read: try again in a moment" : "That book isn't on the Kindle any more";
+	return ab_indexing ? "Its library is being read: try again in a moment" : "That book isn't on the slate any more";
 }

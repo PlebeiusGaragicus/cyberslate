@@ -9,8 +9,8 @@
  * Shared as a QR code (shell snippet saving ~/.ssh/cyberslate_ed25519 and connecting) and as a file download in Web
  * Config (webconfig.c: /TOKEN/ssh/cyberslate_ed25519). Anyone who sees the QR code can log in as root.
  *
- * Excluded from Bitchit (which holds money keys): app_ssh.c only calls ssh_share_open when set by cyberslate.c, and
- * this file is omitted from Bitchit's build.
+ * A program that holds money keys leaves this file out of its build: app_ssh.c only calls ssh_share_open when
+ * cyberslate.c sets it.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -28,7 +28,7 @@
 #include "apps.h"
 #define COMMENT "cyberslate-computer"
 #define SECRET "ssh-computer-key"            /* the private key, OpenSSH's format */
-#define LIVE_KEYS "/var/run/kssh/authorized_keys /dev/kssh/authorized_keys"   /* (sshd.sh's AUTHDIRS: the copy dropbear reads) */
+#define LIVE_KEYS "/var/run/kssh/authorized_keys /dev/kssh/authorized_keys"   /* (a Kindle's sshd.sh AUTHDIRS: the copy dropbear reads) */
 
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 static size_t b64(const uint8_t *s, size_t n, char *o) {   /* O: 4 * ((N + 2) / 3) + 1 */
@@ -274,8 +274,8 @@ static void fc_draw(void) {
 	text_box(BOLD, 14, x + 70, y, w - 70, 52, LEFT, BLACK, "Forget the key?");
 	int others = other_keys();
 	char b[600];
-	snprintf(b, sizeof(b), "Every computer or phone that has %s can no longer log in to this Kindle over SSH, from now on. "
-		 "To let one in again you'll need the Kindle in your hands: Add a computer makes a new key.", SSH_SHARE_FILE);
+	snprintf(b, sizeof(b), "Every computer or phone that has %s can no longer log in to this slate over SSH, from now on. "
+		 "To let one in again you'll need the slate in your hands: Add a computer makes a new key.", SSH_SHARE_FILE);
 	double ty = text_wrap(SANS, 10.5, x, y + 76, w, 0, 0, LEFT, BLACK, b);
 	if (others) snprintf(b, sizeof(b), "Other keys (%d) in authorized_keys stay as they are.", others);
 	else snprintf(b, sizeof(b), "It's the only key: after this nothing can log in over SSH until you make a new one here.");

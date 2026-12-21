@@ -5,7 +5,7 @@ touches on the Mac, on a small list of its own: the circle ticks an item (done t
 synced) and a second tap undoes it; the star is today's and not synced; + then a title, Enter (on to the notes), notes,
 Done: a new item, said; opened by its deep link it changes priority; Delete asks twice; Clear asks twice and keeps the
 done ones in done.jsonl; a file changed by another process (a sync) shows by itself; Calendar's Day tab leaves for
-Calendar; ✕ closes the app; its Settings (the server, the login kept by rossini).
+Calendar; ✕ closes the app; its Settings (the server, the login kept by cyberslate).
 Usage: python3 -I tests/todo-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, sys, tempfile, time
@@ -116,7 +116,7 @@ check("no crash", "CRASH" not in pylog(s5), pylog(s5)[-500:])
 s5.close()
 
 # its settings (rows on Calendar's page: from 268, a heading 64, then Server, Username, Password, 78 each):
-# the server (caldav.conf in its data folder), the login (the app's secret, kept by rossini: root's, never read back)
+# the server (caldav.conf in its data folder), the login (the app's secret, kept by cyberslate: root's, never read back)
 s6 = Slate("todo:settings", host=host, seed=SEED, wait=2.5)
 s6.tap(380, 371, wait=1.0); [s6.key(c, wait=0.2) for c in ("https://dav.", "example.org/me", "/todo/")]   # (a typed word: 15 characters at most)
 s6.wait(1.0); s6.tap(*DONE, wait=1.0)
@@ -126,7 +126,7 @@ conf = open(f"{s6.home}/calendar/caldav.conf").read() if os.path.exists(f"{s6.ho
 nf = f"{s6.env['CYBERSLATE_SECRETS']}/pyapps/calendar/caldav.netrc"
 net = open(nf).read() if os.path.exists(nf) else ""
 check("Settings: the server kept", "https://dav.example.org/me/todo/" in conf, conf)
-check("… the login kept by rossini for that host (0600)", net == 'machine "dav.example.org" login "kindle" password "s3cret-pw"\n'
+check("… the login kept by cyberslate for that host (0600)", net == 'machine "dav.example.org" login "kindle" password "s3cret-pw"\n'
       and oct(os.stat(nf).st_mode & 0o777) == "0o600", net)
 s6.shot(f"{TMP}/settings.png")
 check("… the password in no log", "s3cret-pw" not in pylog(s6) + s6.logtext())

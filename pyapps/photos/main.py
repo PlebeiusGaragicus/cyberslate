@@ -8,7 +8,7 @@ Home (ImagesHome, Agent-style):
   - Middle: Recent batches › (live & recent prompt-grouped batches)
   - Bottom: Gallery › (Albums / Lab Tests / Screenshots / Received) + packed mosaic of recent images
 
-Two albums are the Kindle's own (kind "local"): Screenshots (screenshots/shot-….png, written by the system) and
+Two albums are the slate's own (kind "local"): Screenshots (screenshots/shot-….png, written by the system) and
 Received: pictures sent from a phone or computer with the LocalSend app, asked for here (Received › +
 Receive: app.localsend) or sent to the LocalSend app in Settings (which hands them over: the inbox). Each is kept
 twice in received/: orig/ID.EXT as it came (what ABVStudio gets) and ID.jpg, grey and screen-sized, made by
@@ -17,7 +17,7 @@ A local picture's Use sends it to ABVStudio once (POST /studio/uploads → a tak
 reference, as Refine › Compose does for a picture of ABVStudio's.
 
 Full-screen View:
-  - Bottom bar: ‹  N/M  ★  👎  👍  Refine  Info  ›  (the Kindle's own pictures: Delete, Use, Info)
+  - Bottom bar: ‹  N/M  ★  👎  👍  Refine  Info  ›  (the slate's own pictures: Delete, Use, Info)
   - Refine sheet: Finish 6-step Draft -> 40-step Full (plain or TeaCache 1.4x), Upscale 2x
     (SeedVR2), Edit/Refine with Voice, Compose Scene with This, Tag & Save as Asset.
   - Info card: caption, details, Color Palette (from full-color master), tags, tappable
@@ -115,7 +115,7 @@ def f32(v): return struct.unpack("f", struct.pack("f", v))[0]
 SAFE_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 
 
-def safe_id(s):   # (letters, digits, _ - . and not a leading dot: a regex, the Kindle reads 200 albums' at each list)
+def safe_id(s):   # (letters, digits, _ - . and not a leading dot: a regex, the slate reads 200 albums' at each list)
     return bool(s) and SAFE_ID.fullmatch(s) is not None
 
 
@@ -132,7 +132,7 @@ def unesc(s):
 
 
 def field(s): return "" if s == "-" else s
-def local_pic(pid): return pid.startswith(("shot-", "recv-"))   # the Kindle's own: a screenshot, a picture received
+def local_pic(pid): return pid.startswith(("shot-", "recv-"))   # the slate's own: a screenshot, a picture received
 def recv_pic(pid): return pid.startswith("recv-")
 
 
@@ -571,7 +571,7 @@ class Lib:
 
     def albums_load(self):
         """albums.tsv read into self.albums (again only when it or the screenshots changed: 210 albums cost ~0.3 s on
-        the Kindle); whether each is filled is read when wanted, Gallery's layout made when Gallery draws."""
+        the slate); whether each is filled is read when wanted, Gallery's layout made when Gallery draws."""
         shots, recv = self.shots_list(), self.recv_list()
         try: st = os.stat(self.pdir("albums.tsv")); tsv = (st.st_mtime_ns, st.st_size, st.st_ino)
         except OSError: tsv = None
@@ -853,7 +853,7 @@ class ImagesHome(Screen):
 
     # ---- what the screen shows: the view updates from new data only once it has settled, so the UI doesn't flash and
     # shift right under a tap. Home opens on cached data; updates from ABVStudio wait until the first page's pictures
-    # are fetched (decoded ahead and cached by rossini for future opens) and the screen has been idle for SETTLE_IDLE s,
+    # are fetched (decoded ahead and cached by cyberslate for future opens) and the screen has been idle for SETTLE_IDLE s,
     # then swap in a single redraw.
     SETTLE_IDLE, SETTLE_WAIT = 2.0, 20.0
 
@@ -2025,7 +2025,7 @@ class View(Screen):
         self.app.redraw(RD_FULL)
 
     def _use_local(self):
-        """A picture of the Kindle's own as a reference for a new image: sent to ABVStudio once (it becomes a take
+        """A picture of the slate's own as a reference for a new image: sent to ABVStudio once (it becomes a take
         there), then Create opens with it, as Refine › Compose does for ABVStudio's own."""
         L, a = self.app.L, self.app
         q = self._cur()
@@ -2109,7 +2109,7 @@ class View(Screen):
 
         if e.hot == HOT_V_DEL and local_pic(q.id):
             kit.Confirm.ask(self.app, e, "Delete this picture?" if recv_pic(q.id) else "Delete this screenshot?",
-                            "The image file is removed from the Kindle.", self._do_delete)
+                            "The image file is removed from the slate.", self._do_delete)
             return
         if e.hot == HOT_V_USE and local_pic(q.id): self._use_local(); return
 

@@ -9,13 +9,13 @@
 #                                                    tools/drive.py's driven sessions (the guide, tests); DIR is the
 #                                                    caller's to remove
 #
-# A NAME is an app or a deep link (`rossini APP`: chat, todo:item:3, storytime:new), APP+SCREEN… (a screen further in pushed
+# A NAME is an app or a deep link (`cyberslate APP`: chat, todo:item:3, storytime:new), APP+SCREEN… (a screen further in pushed
 # over it: cyberslate.c's prog_inner_screen names), or one of entry()'s below (a screen drawn with CYBERSLATE_… settings: a book open in
 # the Reader, a list's second page, …). Its file: the name with `:` and `+` as `-`.
 #
 # Needs BUILD_DIR/cyberslate-host (tools/build.sh --host BUILD_DIR; BUILD_DIR defaults to .build/cyberslate).
-# What the screens see: the Basic's panel (1072x1448 @ 300), a fake `date` of the Kindle's tools (lipc-get-prop and
-# friends answer fixed values; no network: curl fails at once), a home that holds only SEED (default tools/shots-seed:
+# What the screens see: the Kobo's panel (CYBERSLATE_SCREEN, 1680x1264 @ 300), stand-ins for the device's tools (no
+# network: curl fails at once), a home that holds only SEED (default tools/shots-seed:
 # invented calendars, to-dos, a journal, chats, books, audiobooks, podcasts, papers, stories, photos, so the lists are
 # full and page; tools/shots-seed-gen.py makes most of it; SEED=/nonexistent: an empty home), each screen its own fresh
 # copy, and a FIXED CLOCK (SHOT_NOW, an epoch; default 2026-11-12 10:30 Pacific: cyberslate-host's time() is that; the
@@ -66,7 +66,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	logic logic+practice logic+problem:sy-follows:2 logic+problem:ev-cards:1 logic+problem:fa-name:5
 	sleep-today sleep-blockclock sleep-mempool"
 # (the first 31: every app by its name; the rest: screens further in, which the seed fills; sleep-MODE: a sleep screen
-# as `rossini sleepscreen MODE --png` draws it, Python apps' faces too)
+# as `cyberslate sleepscreen MODE --png` draws it, Python apps' faces too)
 # (not in LIST: apps:status, the quick-settings panel: its sync arrows turn with the clock, so two runs differ there;
 # bitchat-demo, bitchat-dm, bitchat-wipe, Bitchat's made-up conversation: its messages' times are the real clock's)
 [ $# -gt 0 ] && LIST=$*
@@ -129,7 +129,7 @@ entry() {
 	audiobook-wayback) A=audiobooks+audiobook E="CYBERSLATE_AB_RET=300 CYBERSLATE_AB_KEPT=1" ;;   # (a Journal bookmark's way back: the pill)
 	podcasts-bookmarks) A=podcasts E="CYBERSLATE_POD_TAB=2" ;;   # (every episode's bookmarks: one here, one a clip, one from before)
 	audiobook-add) A=audiobooks+audiobook_add E="CYBERSLATE_AB_ADD_DEMO=1" ;;
-	audiobook-add-own) A=audiobooks+audiobook_add E="CYBERSLATE_AB_ADD_DEMO=1 CYBERSLATE_AB_ADD_OWN=1" ;;   # (+ › Over the Kindle's own network: its made-up name and password)
+	audiobook-add-own) A=audiobooks+audiobook_add E="CYBERSLATE_AB_ADD_DEMO=1 CYBERSLATE_AB_ADD_OWN=1" ;;   # (+ › Over the slate's own network: its made-up name and password)
 	audiobook-doze) A=audiobooks+audiobook+podcast_sleep E="CYBERSLATE_DOZE_PLAYING=1" ;;
 	podcasts-shows) A=podcasts E="CYBERSLATE_POD_TAB=1" ;;
 	podcasts-playing) A=podcasts E="CYBERSLATE_POD_NOW=1" ;;

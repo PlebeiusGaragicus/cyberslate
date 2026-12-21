@@ -508,7 +508,7 @@ static int make_key(void) {
 	free_saved(&s);
 	br_sha256_out(&c, pixels);
 	if (kernel_random(kr, sizeof(kr)) != 0) {
-		snprintf(err, sizeof(err), "The Kindle's random number generator didn't answer.");
+		snprintf(err, sizeof(err), "The slate's random number generator didn't answer.");
 		return -1;
 	}
 	int fd = open("/dev/urandom", O_WRONLY);   /* (mixed into the kernel's pool, not credited) */
@@ -567,7 +567,7 @@ static void draw_chat_rows(void) {
 		if (nchats == 0) {
 			text_wrap(SANS, 10, MARGIN + 40, 356, DW - 2 * MARGIN - 80, 4, 0, CENTRE, DARK,
 				  "Show your code, and scan it with White Noise on a phone (New chat › Scan QR Code) to start "
-				  "a chat with this Kindle.");
+				  "a chat with this slate.");
 			button(HOT_CODE, (DW - 320) / 2, 470, 320, 76, "Show my code", 1);
 		}
 		return;
@@ -615,17 +615,17 @@ static void wn_draw(void) {
 	/* protocol switcher pill opening Messages' popover (app_messages.c) */
 	header_switch("White Noise", view == V_READY ? "My code" : NULL, view == V_READY ? HOT_CODE : 0, HOT_SWITCH);
 	if (view == V_SCRIBBLE) {
-		text_box(BOLD, 14, MARGIN, 100, DW - 2 * MARGIN, 40, CENTRE, BLACK, "Make this Kindle's key");
+		text_box(BOLD, 14, MARGIN, 100, DW - 2 * MARGIN, 40, CENTRE, BLACK, "Make this slate's key");
 		text_box(SANS, 11, MARGIN, 140, DW - 2 * MARGIN, 34, CENTRE, DARK,
 			 "Scribble in the box until the bar is full.");
 		round_frame(AREA_X, AREA_Y, AREA_W, AREA_H, 16, 3, BLACK);
 		draw_bar();
 		text_box(SANS, 9, MARGIN, BAR_Y + BAR_H + 14, DW - 2 * MARGIN, 30, CENTRE, GRAY,
-			 "Your strokes and their timing are mixed with the Kindle's randomness.");
+			 "Your strokes and their timing are mixed with the slate's randomness.");
 	} else if (view == V_MAKING || view == V_STARTING) {
 		const char *a = view == V_MAKING ? "Setting up White Noise…" : "Starting White Noise…";
 		const char *b = !wifi_online() ? "Waiting for Wi-Fi…"
-			      : view == V_MAKING ? "Publishing this Kindle's key to the relays."
+			      : view == V_MAKING ? "Publishing this slate's key to the relays."
 						 : "Connecting to the relays.";
 		text_box(BOLD, 14, MARGIN, 380, DW - 2 * MARGIN, 44, CENTRE, BLACK, a);
 		text_box(SANS, 11, MARGIN, 440, DW - 2 * MARGIN, 34, CENTRE, DARK, b);
@@ -1166,7 +1166,7 @@ static void net_watch(void) {   /* every tick: an address but no relay for 6 s �
 	} else no_relay_since = 0;
 }
 static void wn_tick(void) {   /* wnkit's files (only when its seq moved), the pending key, the screens */
-	/* idle sleep is handled globally rather than holding the Kindle awake while waiting for a scan or message */
+	/* idle sleep is handled globally rather than holding the slate awake while waiting for a scan or message */
 	char s[32] = "";
 	kit_read("seq", s, sizeof(s));
 	static double noted;   /* (relays connected: tell the Wi-Fi icon now and then, so it needn't check itself) */

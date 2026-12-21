@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/websocket-test.py — Python apps' WebSockets (slate's app.websocket(), pyapp.c's ws_*, `rossini ws-relay`)
+tests/websocket-test.py — Python apps' WebSockets (slate's app.websocket(), pyapp.c's ws_*, `cyberslate ws-relay`)
 on the Mac against a small WebSocket server this test runs (a nostr relay's shape: text frames, pings):
   1. it opens (on_open), a text goes and its echo comes back;
   2. a ping from the server between messages doesn't hold anything up;

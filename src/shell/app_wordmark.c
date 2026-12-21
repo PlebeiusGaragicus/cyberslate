@@ -118,7 +118,7 @@ static void wf_draw(void) {
 	cy_load();
 	if (cy_n <= 0) {
 		text_wrap(SANS, 10, MARGIN, HEADER_H + 40, DW - 2 * MARGIN, 4, 0, CENTRE, DARK,
-			  "No fonts in fonts/cyber/ on the Kindle: CYBERSLATE is in Audiowide.");
+			  "No fonts in fonts/cyber/ on the slate: CYBERSLATE is in Audiowide.");
 		return;
 	}
 	if (wf_page < 0 || wf_page >= wf_pages()) wf_page = cy_i >= 0 ? cy_i / WF_PER : 0;

@@ -3,16 +3,16 @@ caldav.py — one two-way sync of the To-do's list with a CalDAV collection of V
 list appears in iPhone Reminders).
 
 sync(store, url, synced_on) is a generator: it yields each request ({"method", "url", "headers", "body"}) and is sent
-back the answer (.status, 0 = none came; .data; .headers; .refused), so the app runs it through app.https (rossini's
-TLS, the login added by rossini: the app never holds the password) and a test through anything. It returns the status:
-ok, net (no answer: tried again later), auth (401: the login is refused, and rossini sends it no more until it's set
+back the answer (.status, 0 = none came; .data; .headers; .refused), so the app runs it through app.https (cyberslate's
+TLS, the login added by cyberslate: the app never holds the password) and a test through anything. It returns the status:
+ok, net (no answer: tried again later), auth (401: the login is refused, and cyberslate sends it no more until it's set
 anew: a server may ban an address after a few), server (5xx), error.
 
 1. REPORT (Depth 1, calendar-query VCALENDAR > VTODO, getetag + calendar-data): every item on the server.
 2. By uid: only on the server → added here (a tombstone for it → DELETE instead, If-Match; changed on the phone since
    it was deleted here, or a 412 → it stays and comes back here). On both, clean here → the server's copy if its ETag
    changed. Dirty here and the server's ETag still the stored one → PUT with If-Match, only the properties changed here
-   edited inside the raw object. The server's ETag changed but nothing the Kindle shows did (iOS adds
+   edited inside the raw object. The server's ETag changed but nothing the slate shows did (iOS adds
    X-APPLE-SORT-ORDER; an upload whose answer was never applied) → the same edit into the server's copy, If-Match its
    ETag (shown_same). Changed on both sides → the server wins (logged). Here with an href but not on the server →
    deleted on the phone: removed here. Here without an href → PUT <collection><uid>.ics, If-None-Match: *. Tombstones
@@ -160,7 +160,7 @@ def read_todo(raw):
             "done": status.upper() in ("COMPLETED", "CANCELLED") if status else completed is not None}
 
 
-# ---- the Kindle's fields ↔ a VTODO ----------------------------------------------------------------------------------
+# ---- the slate's fields ↔ a VTODO ----------------------------------------------------------------------------------
 def pri_from(p): return 0 if 1 <= p <= 4 else 1 if p == 5 else 2   # (0, 6–9, none: Soon)
 def pri_to(i): return ("1", "5", "9")[i]
 
@@ -176,7 +176,7 @@ def noon_of(ymd):
     return time.mktime((y, m, d, 12, 0, 0, 0, 0, -1))
 
 
-def stamp_of_day(ymd):   # today: now; another day: its noon (the Kindle keeps dates)
+def stamp_of_day(ymd):   # today: now; another day: its noon (the slate keeps dates)
     return utc_stamp(None if not ymd or ymd == today() else noon_of(ymd))
 
 
@@ -194,7 +194,7 @@ def remind_utc(t):
 
 
 def minimal(t):
-    """An item made on the Kindle (or one whose object was lost): a minimal VTODO."""
+    """An item made on the slate (or one whose object was lost): a minimal VTODO."""
     now = utc_stamp()
     L = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:" + PRODID, "BEGIN:VTODO", "UID:" + escape(t["uid"]), "DTSTAMP:" + now,
          "CREATED:" + stamp_of_day(t.get("created", "")), "LAST-MODIFIED:" + now, "SUMMARY:" + escape(t.get("title", ""))]
@@ -211,7 +211,7 @@ def minimal(t):
 
 
 def patched(raw, t):
-    """The raw object with what changed on the Kindle (and only that) written into it; (text, how many fields)."""
+    """The raw object with what changed on the slate (and only that) written into it; (text, how many fields)."""
     r = read_todo(raw)
     if r is None: return None, 0
     n = 0
@@ -244,7 +244,7 @@ def patched(raw, t):
 
 
 def shown_same(base, s):
-    """Nothing the Kindle shows differs between BASE (the object as last fetched or sent) and the server's S."""
+    """Nothing the slate shows differs between BASE (the object as last fetched or sent) and the server's S."""
     b = read_todo(base) if base else None
     if b is None: return False
     return (b["summary"], b["desc"], b["due"], b["done"], b["completed"], pri_from(b["priority"])) == \
@@ -304,7 +304,7 @@ def read_raw(store, uid):
     except OSError: return None
 
 
-def server_fields(href, etag, f):   # the server's copy, in the Kindle's fields
+def server_fields(href, etag, f):   # the server's copy, in the slate's fields
     t = {"uid": f["uid"], "title": f["summary"], "notes": f["desc"], "priority": PRI_KEYS[pri_from(f["priority"])],
          "created": f["created"] or f["dtstamp"] or today(), "href": href, "etag": etag}
     if f["due"]: t["due"] = f["due"]
@@ -391,13 +391,13 @@ def sync(store, url, synced_on=True):
                 elif read_raw(store, L["uid"]) is None: keep_raw(store, L["uid"], raw)
                 continue
             # (never acknowledged here but on the server by its uid: our own upload whose answer was lost, so our
-            # change goes on top of it; else: did anything the Kindle shows change there?)
+            # change goes on top of it; else: did anything the slate shows change there?)
             merge = not same and (not L.get("href") or shown_same(read_raw(store, L["uid"]), f))
             if not same and not merge:   # changed on both sides: the server wins
                 log('"%s" changed here and on the server: the server\'s copy wins' % L.get("title"))
                 set_from(href, etag, raw, f, L["dirty"])
                 continue
-            if merge: log('"%s": the server\'s copy changed, not in anything the Kindle shows: the change here goes on top' % L.get("title"))
+            if merge: log('"%s": the server\'s copy changed, not in anything the slate shows: the change here goes on top' % L.get("title"))
             base = raw if merge else read_raw(store, L["uid"])
             text, n = patched(base, L) if base else (minimal(L), 1)
             if text is None: text, n = minimal(L), 1

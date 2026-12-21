@@ -2,7 +2,7 @@
 """
 tests/fake_coder.py REQ.json [ROOT] — a stand-in for the model that writes apps, for tests/vibecoder-test.py.
 
-Run in `rossini llm-stream`'s place (CYBERSLATE_LLM_STREAM_CMD: pyapp.c's turn_start): it reads the request the Vibe code
+Run in `cyberslate llm-stream`'s place (CYBERSLATE_LLM_STREAM_CMD: pyapp.c's turn_start): it reads the request the Vibe code
 app's agent sent and prints llm-stream's events, a line of JSON each. What it "decides" is a fixed script, chosen by
 the first message and by how many answers it has given in this conversation:
 

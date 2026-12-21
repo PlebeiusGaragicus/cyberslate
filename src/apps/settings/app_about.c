@@ -1,7 +1,7 @@
 /*
  * app_about.c — Settings › About: what is installed, and on what. Read when it opens; nothing on the network.
  *
- *   THIS BUILD   the commit (tools/deploy.sh's VERSION, CYBERSLATE_DIR/VERSION: "REV DATE TIME rossini MD5"; REV
+ *   THIS BUILD   the commit (tools/deploy.sh's VERSION, CYBERSLATE_DIR/VERSION: "REV DATE TIME cyberslate MD5"; REV
  *                "+dirty": not all of it committed), when it was installed (the Mac's clock, Pacific), the binary's
  *                fingerprint (MD5's first 8), the installs so far (logs/deploy.txt's "deploy: done" lines), how long
  *                this run has been going (/proc/self/stat).

@@ -1,11 +1,11 @@
 /*
- * piggyback.c — Piggyback: when no Wi-Fi is available, a phone's own mobile data carries the Kindle's requests without
- * a hotspot. The Kindle puts up its own network with no router and no DNS (hostnet.sh start PID local), so a phone
+ * piggyback.c — Piggyback: when no Wi-Fi is available, a phone's own mobile data carries the slate's requests without
+ * a hotspot. The slate puts up its own network with no router and no DNS (hostnet.sh start PID local), so a phone
  * that joins keeps its cellular; the phone opens a page served here (piggyback_serve.c, a helper child) and that page
- * relays requests: it takes the next request from the Kindle, posts it out, and posts the answer back.
+ * relays requests: it takes the next request from the slate, posts it out, and posts the answer back.
  *
  * A system service: it runs under any screen once started (a memo is recorded in Journal while it is up) and ends at
- * Stop, when the Kindle sleeps or after 30 minutes (hostnet.sh's guard), or when the app closes.
+ * Stop, when the slate sleeps or after 30 minutes (hostnet.sh's guard), or when the app closes.
  *   The screen (Settings › Piggyback): Start → "1. Join" (a WIFI: QR code) → a device joins (udhcpd's leases, or the
  *     small button) → "2. Open" (the page's address) → the browser asks → an Allow | Deny card showing device info →
  *     Linked.
@@ -158,7 +158,7 @@ static void sv_start(void) {
 	if (!helper_start(&sv, av, NULL)) { stopped("The page didn't start."); return; }
 	helper_watch(&sv, sv_poll);
 }
-static void net_stop(const char *why) {   /* everything of it ends; the Kindle's Wi-Fi comes back */
+static void net_stop(const char *why) {   /* everything of it ends; the slate's Wi-Fi comes back */
 	int was = net;
 	net = N_OFF, ready = 0, joined = 0, lnk = L_NONE, was_linked = 0;
 	helper_stop(&sv);
@@ -169,7 +169,7 @@ static void net_stop(const char *why) {   /* everything of it ends; the Kindle's
 	char cmd[900];
 	hostnet(cmd, sizeof(cmd), "stop piggyback > /dev/null 2>&1");
 	run_bg(cmd);
-	logm("piggyback: stopped (%s); the Kindle's Wi-Fi coming back", why);
+	logm("piggyback: stopped (%s); the slate's Wi-Fi coming back", why);
 }
 static void stopped(const char *why) {
 	snprintf(note, sizeof(note), "%s", why);
@@ -234,7 +234,7 @@ void piggyback_tick(void) {   /* (prog_tick: once a second, whatever is in front
 	double t = now_ms();
 	char p[400];
 	snprintf(p, sizeof(p), "%s/state", run_dir());
-	if (!exists(p)) { stopped("The Kindle's network stopped (it slept, or 30 minutes went by)."); return; }
+	if (!exists(p)) { stopped("The slate's network stopped (it slept, or 30 minutes went by)."); return; }
 	if (!joined && t - look_at >= 2000) look_at = t, leases_look();
 	int linked = piggyback_linked(), busy = 0;
 	if (linked != was_linked) {
@@ -395,7 +395,7 @@ static void ak_draw(void) {
 	snprintf(l, sizeof(l), "%s%s%s", who_ip, who_name[0] ? " \xc2\xb7 " : "", who_name);
 	text_box(SANS, 10, x, AK_Y + 136, w, 40, CENTRE, DARK, l);
 	text_wrap(SANS, 10, x, AK_Y + 190, w, 4, 0, CENTRE, DARK,
-		  "Its page will carry this Kindle's requests to ABVStudio over the phone's internet, with this Kindle's key.");
+		  "Its page will carry this slate's requests to ABVStudio over the phone's internet, with this slate's key.");
 	button(HOT_DENY, x, AK_Y + AK_H - 116, w / 2 - 10, 84, "Deny", 0);
 	button(HOT_ALLOW, x + w / 2 + 10, AK_Y + AK_H - 116, w / 2 - 10, 84, "Allow", 1);
 }

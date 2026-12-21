@@ -159,7 +159,7 @@ Screen audiobook_contents_screen = {.name = "audiobook_contents", .enter = c_ent
 static const int SL_MIN[] = {0, 15, 30, 45, 60, -1};
 static const char *SL_LABEL[] = {"Off", "15 min", "30 min", "45 min", "1 hour", "End of chapter"};
 /* the first choice disables the countdown timer: playback runs to the end of the episode/book and stops without
- * auto-advancing; the Kindle then sleeps immediately if on the sleep screen, or after the normal idle timeout (awake.c) */
+ * auto-advancing; the slate then sleeps immediately if on the sleep screen, or after the normal idle timeout (awake.c) */
 static const char *sl_label(int i) { return i ? SL_LABEL[i] : ab_host ? "End of episode" : "End of book"; }
 static void sl_moon(double cx, double cy) { ab_icon_moon(cx, cy, 46, BLACK); }
 static void sl_sub(char *s, size_t n) {
@@ -239,8 +239,8 @@ Screen ab_fx_screen = {.name = "audiobook_effects", .draw = fx_draw, .event = fx
 		       .tick = ab_tick, .blur = 1};
 
 /* No headphones (Books' card): plays only through Bluetooth headphones */
-static const OutCard OC = {.who = "audiobooks", .paused = "Paused. This Kindle plays only through Bluetooth headphones.",
-			  .waiting = "This Kindle plays only through Bluetooth headphones. The book plays when they connect.",
+static const OutCard OC = {.who = "audiobooks", .paused = "Paused. This slate plays only through Bluetooth headphones.",
+			  .waiting = "This slate plays only through Bluetooth headphones. The book plays when they connect.",
 			  .lost = &ab_out_lost, .want = &ab_out_want, .asked = &ab_out_asked};
 void ab_out_card(int lost) {
 	ab_out_lost = lost;
@@ -266,7 +266,7 @@ static void ac_tick(void) {   /* (as Pink Noise's and the Reader's: "Connectingâ
 Screen ab_out_screen = {.name = "audiobook_headphones", .draw = ac_draw, .event = ac_event, .overlay = 1, .area = ac_area, .blur = 1,
 			       .tick = ac_tick};
 
-/* a book's actions (a hold on its row): Start over, Mark as finished (or not), Remove from Kindle (asked again) */
+/* a book's actions (a hold on its row): Start over, Mark as finished (or not), Remove from slate (asked again) */
 #define BA_W fmin(600.0, DW - 2 * MARGIN)
 #define BA_H 470.0
 #define BA_X ((DW - BA_W) / 2)
@@ -282,7 +282,7 @@ static void ba_draw(void) {
 	double bw = BA_W - 60, bh = 72, y = BA_Y + 130;
 	button(HOT_BA_START, BA_X + 30, y, bw, bh, "Start over", 0);
 	button(HOT_BA_FINISH, BA_X + 30, y + bh + 16, bw, bh, act_book->finished ? "Mark as not finished" : "Mark as finished", 0);
-	button(HOT_BA_REMOVE, BA_X + 30, y + 2 * (bh + 16), bw, bh, "Remove from Kindle", 0);
+	button(HOT_BA_REMOVE, BA_X + 30, y + 2 * (bh + 16), bw, bh, "Remove from slate", 0);
 	text_box(SANS, 9, BA_X + 30, y + 3 * (bh + 16), bw, 40, CENTRE, GRAY, "A tap outside closes this");
 }
 static void ba_remove(AbBook *b) {   /* the book's files (only under AUDIOBOOKS_DIR), its place, its marks, its cover */
@@ -362,9 +362,9 @@ Screen ab_actions_screen = {.name = "audiobook_actions", .enter = ba_enter, .dra
 
 /* ---- + : source picker card over the library -------------------------------------------------------------------------
  * Offers Search YouTube (Python app `youtube`), Over Wi-Fi (upload page on home Wi-Fi), From the LocalSend app, and
- * Over the Kindle's own network (ownnet.c); each option is shown only when rossini set its hook. */
+ * Over the slate's own network (ownnet.c); each option is shown only when cyberslate set its hook. */
 enum { HOT_SRC_YT = 1, HOT_SRC_WIFI, HOT_SRC_OWN, HOT_SRC_CARD, HOT_SRC_LS };
-static int add_own;   /* ab_add_screen on the Kindle's own network (set by the card, until it closes) */
+static int add_own;   /* ab_add_screen on the slate's own network (set by the card, until it closes) */
 #define SRC_W fmin(660.0, DW - 2 * MARGIN)
 #define SRC_X ((DW - SRC_W) / 2)
 #define SRC_ROW_H (DH < 900 ? 112.0 : 128.0)
@@ -410,10 +410,10 @@ Screen ab_src_screen = {.name = "audiobook_source", .draw = src_draw, .event = s
  * Wi-Fi on (the session's: it goes off as the app closes, if it was off), then `abook-serve AUDIOBOOKS_DIR CODE 8080`
  * in a child (abook_serve.c: one page, PUTs into a book's folder, the port open in the firewall only while it runs).
  * The address and a QR code; the files listed as they arrive, the one coming in with a bar (its rect alone, GL16, at
- * most every 1.5 s). The Kindle is kept awake meanwhile. Leaving stops the server; the library looks again. */
+ * most every 1.5 s). The slate is kept awake meanwhile. Leaving stops the server; the library looks again. */
 #define SV_PORT 8080
 #define SV_STATUS_Y 690.0
-static Helper sv = HELPER_INIT;   /* `rossini abook-serve` (abook_serve.c): helper.c */
+static Helper sv = HELPER_INIT;   /* `cyberslate abook-serve` (abook_serve.c): helper.c */
 static int sv_ready, sv_files, sv_dirty;
 static char sv_code[8], sv_cur[300], sv_last[3][300], sv_err[200], sv_root[1100];
 static long long sv_done, sv_size, sv_bytes;
@@ -487,14 +487,14 @@ static void add_status(void) {   /* what came in: the file coming, the files and
 	for (int i = 0; i < 3 && sv_last[i][0]; i++) text_box(SANS, 9, x, y + 112 + i * 32, w, 30, LEFT, DARK, sv_last[i]);
 }
 enum { HOT_ADD_DONE = 1 };
-static int add_ip(char *ip, size_t n) {   /* the address the page is served at: Wi-Fi's, or the Kindle's own network's */
+static int add_ip(char *ip, size_t n) {   /* the address the page is served at: Wi-Fi's, or the slate's own network's */
 	if (!add_own) return wifi_ip(ip, n);
 	const AbNet *o = audiobooks_ownnet_state ? audiobooks_ownnet_state() : NULL;
 	if (!o || o->state != 2) return 0;
 	snprintf(ip, n, "%s", o->ip);
 	return 1;
 }
-static void own_draw(void) {   /* the Kindle's own network: 1. join it (a WIFI: code), 2. open the page (its address) */
+static void own_draw(void) {   /* the slate's own network: 1. join it (a WIFI: code), 2. open the page (its address) */
 	const AbNet *o = audiobooks_ownnet_state ? audiobooks_ownnet_state() : NULL;
 	char url[160], wq[200];
 	if (!o || o->state != 2 || !sv_ready) {
@@ -577,7 +577,7 @@ static void add_tick(void) {   /* (a book may be playing under it: its lines and
 	keep_awake();   /* (uploads take minutes, untouched: a job, awake.c's 30 min cap) */
 	char ip[64];
 	int has_ip = add_ip(ip, sizeof(ip));
-	static int own_was = -9;   /* (the Kindle's network starting, up or failed: the whole screen) */
+	static int own_was = -9;   /* (the slate's network starting, up or failed: the whole screen) */
 	int own_now = add_own && audiobooks_ownnet_state ? audiobooks_ownnet_state()->state : -9;
 	if (own_now != own_was) own_was = own_now, sv_dirty = 2;
 	if (sv.rfd < 0 && has_ip && !sv_err[0]) sv_spawn(), sv_dirty = 2;
@@ -605,7 +605,7 @@ static void add_enter(void) {
 	else snprintf(sv_root, sizeof(sv_root), "%s", abook_root());
 	mkdir(sv_root, 0755);
 	ab_add_screen.tick_ms = 500;
-	if (getenv("CYBERSLATE_AB_ADD_OWN")) add_own = 1;   /* (previews: on the Kindle's own network) */
+	if (getenv("CYBERSLATE_AB_ADD_OWN")) add_own = 1;   /* (previews: on the slate's own network) */
 	if (add_own && audiobooks_ownnet) audiobooks_ownnet(1);
 	else if (audiobooks_wifi_on) audiobooks_wifi_on();
 	if (getenv("CYBERSLATE_AB_ADD_DEMO")) {   /* (previews: a server running, a file coming in) */
@@ -615,7 +615,7 @@ static void add_enter(void) {
 		snprintf(sv_last[0], sizeof(sv_last[0]), "The Tao of Philosophy/03 Coincidence of Opposites.mp3");
 		snprintf(sv_last[1], sizeof(sv_last[1]), "The Tao of Philosophy/02 Images Of God.mp3");
 	}
-	logm("audiobooks: add: open%s", add_own ? " (the Kindle's own network)" : "");
+	logm("audiobooks: add: open%s", add_own ? " (the slate's own network)" : "");
 }
 static void add_leave(void) {
 	sv_kill();

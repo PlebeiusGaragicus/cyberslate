@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/powerd-test.py — comprehensive unit & integration tests for cyberslate-powerd
-(src/helpers/cyberslate_powerd.c, Phase 2.2) against mock sysfs, evdev, uevent, RTC,
+(src/daemons/cyberslate_powerd.c) against mock sysfs, evdev, uevent, RTC,
 frontlight, and /sys/power/state fixtures on the host.
 
 Usage: python3 -I tests/powerd-test.py [BUILD_DIR/cyberslate-host]
@@ -622,7 +622,7 @@ try:
 finally:
     shutil.rmtree(warm_tmp, ignore_errors=True)
 
-# 11. Phase 2 Kobo daemon hardening: perceptual 0..100 LUT, light.conf persistence (0 stays 0!),
+# 11. Kobo: perceptual 0..100 LUT, light.conf persistence (0 stays 0!),
 #     gpio-keys deep-sleep wake gating, sleep_prepare/sleep_ready handshake, bezel LED, and battlog
 k2_tmp = tempfile.mkdtemp(prefix="powerd-kobo-")
 try:

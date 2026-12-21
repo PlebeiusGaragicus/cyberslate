@@ -2,8 +2,8 @@
  * app_screensaver.c — Apps › Settings › Screensaver: picks the sleep screen via preview cards, saved in
  * CYBERSLATE_HOME/config/screensaver.conf as `mode=today|blockclock|book|photo|none|<app-face>` (defaults to the first
  * offered mode):
- *   Today       app_today.c: date, next 24 hours of calendars, and to-dos;
- *   Block Clock app_blockclock.c in sleep form (no ✕, no Refresh, no fetch): cached Bitcoin numbers;
+ *   Today       the date, the next 24 hours of calendars, and to-dos;
+ *   Block Clock the blockclock app's sleep face (no fetch): cached Bitcoin numbers;
  *   Book cover  Amazon's own lock-screen cover; choosing it removes our custom sleep image (sleepscreen_unsave);
  *   Photo       a picture chosen in Photos (Info › Use as sleep screen), copied to config/sleep-photo.jpg (Photos'
  *               cache keeps only the newest 150) and scaled to cover the screen with overflow cropped and no bars
@@ -31,7 +31,7 @@
 #include "cyberslate.h"
 
 /* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces
- * from pyapp.c; NULL on Bitchit). Each face card uses a capture at CYBERSLATE_HOME/pyapps/ID.face.png, generated on demand. */
+ * from pyapp.c; NULL: none). Each face card uses a capture at CYBERSLATE_HOME/pyapps/ID.face.png, generated on demand. */
 #define MAXM 16
 #define NFIXED 4
 static struct { const char *id, *name; } MODES[MAXM] = {
@@ -137,8 +137,7 @@ int screensaver_updates_event(const Ev *e) {
 	redraw(RD_FAST);
 	return 1;
 }
-void (*screensaver_chosen)(const char *id);   /* (cyberslate.h) the program's, when a choice is made (Bitchit: a fetch if
-					       * it has no numbers yet) */
+void (*screensaver_chosen)(const char *id);   /* (cyberslate.h) the program's, when a choice is made */
 void screensaver_set(const char *id) {
 	char p[600];
 	conf_path(p, sizeof(p));
@@ -157,7 +156,7 @@ void icon_screensaver(double cx, double cy, double s, int g) {
 
 /* ---- preview cards: panel-proportioned thumbnails with name underneath, the active one framed in black with a ✓.
  * Today and Block Clock use static sample captures (CYBERSLATE_DIR/icons/ss-today.png with example events/to-dos, and
- * ss-blockclock.png, generated with `rossini sleepscreen MODE --png FILE`). Book cover shows the thumbnail of the
+ * ss-blockclock.png, generated with `cyberslate sleepscreen MODE --png FILE`). Book cover shows the thumbnail of the
  * most recently opened book in cc.db (Amazon draws the real cover). Photo shows config/sleep-photo.jpg; tapping when
  * unset or already active opens Photos to pick one. */
 int stbi_info(char const *filename, int *x, int *y, int *comp);
@@ -218,7 +217,7 @@ static void thumb_load(int i) {
 	else screensaver_photo_path(p, sizeof(p));
 	if (p[0] && exists(p)) thumbs[i] = i == M_PHOTO ? load_cover(p, px(pw), px(ph)) : image_load(p, px(pw), px(ph));
 }
-/* an app's face as its card: CYBERSLATE_HOME/pyapps/ID.face.png, captured by `rossini sleepscreen ID --png` when there is
+/* an app's face as its card: CYBERSLATE_HOME/pyapps/ID.face.png, captured by `cyberslate sleepscreen ID --png` when there is
  * none or its face changed since (pyapps/ID.face, written at each sleep) */
 static void face_png(int i, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face.png", cs_home, MODES[i].id); }
 static int capturing[MAXM];
@@ -349,7 +348,7 @@ const char *screensaver_mode_name(void) {   /* (cyberslate.h) the chosen one's n
 	return m;
 }
 
-/* ---- the Photo sleep screen (`rossini sleepscreen photo`): the chosen picture filling the screen (cropped, no bars) - */
+/* ---- the Photo sleep screen (`cyberslate sleepscreen photo`): the chosen picture filling the screen (cropped, no bars) - */
 static Gray sp_img;
 static void sp_enter(void) {
 	char p[600];
@@ -364,7 +363,7 @@ static void sp_draw(void) {
 static void sp_leave(void) { gray_free(&sp_img); }
 Screen sleepphoto_screen = {.name = "sleepphoto", .enter = sp_enter, .draw = sp_draw, .leave = sp_leave};
 
-/* ---- None sleep screen (`rossini sleepscreen none`): blurs and washes the captured pre-sleep screen (SLEEP_UNDER, or
+/* ---- None sleep screen (`cyberslate sleepscreen none`): blurs and washes the captured pre-sleep screen (SLEEP_UNDER, or
  * CYBERSLATE_SLEEP_UNDER .png for card capture) via blur_backdrop. Rotates the capture if the panel orientation changed
  * (e.g. Oasis accelerometer). */
 #define UNDER_WASH 40   /* (lighter than the popups' 70: it's the whole screen, nothing over it) */

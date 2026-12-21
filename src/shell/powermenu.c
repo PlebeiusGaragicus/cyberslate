@@ -1,8 +1,8 @@
 /*
  * powermenu.c — CyberSlate power-button handler and Shortcuts overlay. Press behavior follows Settings › Button
  * (app_button.c, button_mode):
- *   Power button sleeps      a press sleeps the Kindle
- *   Power button shortcuts   one press opens Shortcuts (below); two within TAP2_MS sleep the Kindle
+ *   Power button sleeps      a press sleeps the slate
+ *   Power button shortcuts   one press opens Shortcuts (below); two within TAP2_MS sleep the slate
  *
  * The power button is captured in both modes whenever our app is up and awake via powerd's preventScreenSaver
  * (shell.c powerkey_take), so awake.c owns the sole idle-sleep timer while HAL powerButtonPressed events still arrive
@@ -10,8 +10,8 @@
  * Amazon's restart menu (distinguished by shell.c).
  * While audio is playing (Podcasts/Audiobooks/Storytime, Listen, Pink Noise) or a player's sleep screen is up, a press
  * toggles the player's pseudo-sleep (LOCK) in both modes; when paused, Shortcuts applies.
- * The press that wakes the Kindle (arriving before `power 0`, plus WOKE_MS margin) is ignored.
- * On sleep, the hold is released (player_sleep_kindle) and re-acquired on wake (powerkey_rehold). Idle sleep is
+ * The press that wakes the slate (arriving before `power 0`, plus WOKE_MS margin) is ignored.
+ * On sleep, the hold is released (player_sleep_slate) and re-acquired on wake (powerkey_rehold). Idle sleep is
  * handled by awake.c.
  *
  * Shortcuts overlay: a card anchored near the bottom over a blurred screen with Home (returns to Apps), Screenshot
@@ -46,7 +46,7 @@ static void menu_close(void) {
 	while (menu_up()) pop();
 	screenshot_discard();
 }
-static int held_mode(void) { return button_mode() != BUTTON_KINDLE; }   /* (control-center mode) */
+static int held_mode(void) { return button_mode() != BUTTON_SLEEP; }   /* (control-center mode) */
 void power_menu_close(void) {
 	while (top() == &power_menu_screen || top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen)
 		pop();
@@ -96,7 +96,7 @@ void power_hold_sync(void) {
 	powerkey_take(1);
 }
 
-/* the Kindle sleeps: a player's sleep screen while one plays, else really (awake.c's awake_sleep) */
+/* the slate sleeps: a player's sleep screen while one plays, else really (awake.c's awake_sleep) */
 static void power_sleep(const char *why) {
 	int had = menu_up();
 	menu_close();
@@ -129,7 +129,7 @@ void power_tap(void) {
 	int bypass_player = t_now == &status_screen || (t_now && !strcmp(t_now->name, "audiobook_transcript")) || menu_up();
 	if (power_player_wants() && !bypass_player) { tap_at = -1e9; power_player_tap(); return; }
 	if (lock_showing() && !menu_up()) { tap_at = -1e9; power_sleep("a press over the lock"); return; }
-	if (!held_mode()) { tap_at = -1e9; power_sleep("the power button"); return; }   /* (Power button sleeps: as the Kindle) */
+	if (!held_mode()) { tap_at = -1e9; power_sleep("the power button"); return; }   /* (Power button sleeps: as the slate) */
 	int two = t - tap_at < TAP2_MS;
 	tap_at = two ? -1e9 : t;
 	if (two) { power_sleep("two taps"); return; }

@@ -6,7 +6,7 @@
 //!   {"id": 1, "ok": true, "result": {...}}
 //!   {"id": 1, "ok": false, "error": "..."}
 //!
-//! `rossini` constructs the `"role"` field itself; the Python app can never elevate its role.
+//! `cyberslate` constructs the `"role"` field itself; the Python app can never elevate its role.
 
 use std::fs;
 use std::path::PathBuf;

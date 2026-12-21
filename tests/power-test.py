@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 tests/power-test.py — the power button on the Mac (cyberslate/src/system/powermenu.c, screenshot.c, app_button.c)
-by `powerkey` lines (shell.c's helper writes one for each press on the Kindle).
+by `powerkey` lines (shell.c's helper writes one for each press on the slate).
 Power button shortcuts (the default): a press opens them, a press closes them, two presses sleep; Sleep sleeps; ▾ shows
 the sleep screens' cards, one chosen; ⏻'s Restart asks again before it restarts; Home goes to Apps; a tap above closes;
-left untouched past the idle limit (CYBERSLATE_IDLE_SLEEP_S, here 6 s) the Kindle sleeps.
+left untouched past the idle limit (CYBERSLATE_IDLE_SLEEP_S, here 6 s) the slate sleeps.
 Screenshot (the shortcuts' button): taken; Save to Photos writes photos/screenshots/shot-….png;
 Markup's stroke and Done; Journal entry: an entry with "image"; Vibe code ticket: a ticket with the screenshot,
 and one with Include off. Photos: the Screenshots tab.
@@ -33,9 +33,9 @@ check("a press: the power menu", s.logged("power button: the menu"))
 key(s)
 check("a press again: closed", s.logged("power_menu closed"))
 key(s, 0.2); key(s)
-check("two presses: the Kindle sleeps", s.logged("two taps: the Kindle sleeps") and slept() == 1)
+check("two presses: the slate sleeps", s.logged("two taps: the slate sleeps") and slept() == 1)
 key(s); s.tap(*SLEEP)
-check("Sleep: the Kindle sleeps", s.logged("the shortcuts' Sleep: the Kindle sleeps") and slept() == 2)
+check("Sleep: the slate sleeps", s.logged("the shortcuts' Sleep: the slate sleeps") and slept() == 2)
 key(s); s.tap(*PICK); s.tap(*BLOCKCLOCK)
 check("▾, a card: that sleep screen chosen", s.logged("screensaver: blockclock (the power menu)"))
 s.tap(*PWR); s.tap(*RESTART)
@@ -105,7 +105,7 @@ n0 = slept()
 s.wait(3); s.tap(300, 50); s.wait(4)
 check("touched 4 s ago: awake", slept() == n0)
 s.wait(4)
-check("untouched 6 s: the Kindle sleeps", s.logged("nothing holding it: the Kindle sleeps") and slept() == n0 + 1)
+check("untouched 6 s: the slate sleeps", s.logged("nothing holding it: the slate sleeps") and slept() == n0 + 1)
 s.close()
 
 print("all as expected" if all(ok) else "NOT as expected")

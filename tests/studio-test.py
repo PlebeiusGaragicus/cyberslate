@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 tests/studio-test.py — Settings › Studio (pyapps/studio: the Studio's queue, load, memory and heat) on the Mac against a
-local server shaped like the Studio's GET /system/overview, through rossini (app.https with the key the system grants
+local server shaped like the Studio's GET /system/overview, through cyberslate (app.https with the key the system grants
 it: SECRETS/grants/studio, llm.env's API_KEY as Bearer; the address from llm.env's STUDIO_URL):
-  1. opening asks once, the key added by rossini and in no log; the answer is kept (overview.json) and drawn;
+  1. opening asks once, the key added by cyberslate and in no log; the answer is kept (overview.json) and drawn;
   2. the System tab shows the machine from the same answer: nothing more is asked;
   3. it never asks by itself; Refresh asks again, and what changed there is drawn;
   4. opened again with the Studio down: what it last heard is shown at once, and why there is nothing newer;
@@ -104,7 +104,7 @@ s = Slate("studio", host=host, env={**E, "CYBERSLATE_SECRETS": secrets("k-123")}
 kept = f"{s.home}/studio/overview.json"
 wait_for(lambda: os.path.exists(kept))
 time.sleep(1.0)
-check("1. opening asks once, the key added by rossini", seen == [("/system/overview", "Bearer k-123")], seen)
+check("1. opening asks once, the key added by cyberslate", seen == [("/system/overview", "Bearer k-123")], seen)
 check("   … the answer kept (overview.json)", os.path.exists(kept) and json.load(open(kept))["overview"]["commit"] == "abc1234def")
 check("   … and logged as heard", "answer: ok, 1 waiting or running, 1 finished" in applog(s), applog(s)[-300:])
 check("   … the key in no log", "k-123" not in applog(s) + s.logtext())
@@ -140,7 +140,7 @@ KEY["good"] = "k-new"   # (the server's key changed: ours is refused)
 n0 = len(seen)
 s = Slate("studio", host=host, seed=home1, env={**E, "CYBERSLATE_SECRETS": secrets("k-123")}, wait=2.5)
 wait_for(lambda: "refused" in applog(s))
-check("5. a refused key: said, the kept answer still there", ("refused the API key" in applog(s) or "refused this Kindle's key" in applog(s)) and len(seen) == n0 + 1 and
+check("5. a refused key: said, the kept answer still there", ("refused the API key" in applog(s) or "refused this slate's key" in applog(s)) and len(seen) == n0 + 1 and
       json.load(open(f"{s.home}/studio/overview.json"))["overview"]["commit"] == "abc1234def", (applog(s)[-300:], seen[n0:]))
 s.close()
 n0 = len(seen)

@@ -332,7 +332,7 @@ void rd_listen_start(void) {
 	rd_tts_err[0] = 0;
 	if (!rd_tts_spawn()) { snprintf(rd_tts_err, sizeof(rd_tts_err), "The voice didn't start"); return; }
 	rd_listening = 1;
-	rd_rz_sess.kindle_sleeping = 0;
+	rd_rz_sess.slate_sleeping = 0;
 	player_now_playing("reader", rd_rsha, rd_rtitle, reader_author, reader_cover);   /* (the last played: the control center, the headphones) */
 	rd_ofl_listen();   /* (the voice program is Listen's now: it stays when a saving ends) */
 	reader_screen.tick_ms = 100;
@@ -379,7 +379,7 @@ void rd_listen_pause(int on) {
 	if (!on) audio_claim("reader", AUDIO_READER);
 	rd_tts_send(on ? "pause" : "resume");
 	rd_listening = on ? 2 : 1;
-	if (!on) rd_rz_sess.kindle_sleeping = 0;
+	if (!on) rd_rz_sess.slate_sleeping = 0;
 	rd_pl_light_sync();
 }
 void rd_listen_rate(int d) {   /* a step slower or faster; re-read from the word being heard */

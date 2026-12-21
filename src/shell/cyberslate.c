@@ -121,7 +121,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	prog_woke = woke;   /* (the power button: held again, the wake's press no tap: powermenu.c; what woke it: awake.c) */
 	logs_keep = 1;   /* (the logs kept for good, by month: sys.c) */
 	media_init();    /* (media_session.c: unified exclusive playback, AVRCP, and Now Playing) */
-	awake_init();    /* (who keeps the Kindle awake, seen and logged: awake.c; battery.tsv's four columns) */
+	awake_init();    /* (who keeps the slate awake, seen and logged: awake.c; battery.tsv's four columns) */
 	radio_init();    /* (Boondocking, No emissions: radio.c answers every radio-on's question) */
 	sleep_ssh_on_wake_file = 0;   /* (a wake starts SSH only if it was on at the sleep, or Stay on) */
 	lock_pin = 1;   /* (Unlock › PIN) */
@@ -138,7 +138,7 @@ const char *const prog_usage =
 int sleep_form;   /* (cyberslate.h: a C screen drawn as the sleep screen, not opened: shell.c's sleepscreen_render) */
 /* ---- Journal entry points: the headset's voice memo, a quick note with a screenshot ------------------------------ */
 void journal_voice_press(void) {   /* (cyberslate.h) the headset's button: open Journal voice notebook, or toggle capture if already there */
-	if (lock_showing()) { logm("journal: the headset's button, but the Kindle is locked"); return; }
+	if (lock_showing()) { logm("journal: the headset's button, but the slate is locked"); return; }
 	const char *mic = pyapp_mic_owner();
 	if (mic && strcmp(mic, "journal") != 0) {
 		logm("journal: the headset's button, but %s is recording: stopping it instead", mic);
@@ -172,7 +172,7 @@ void journal_quick_note_image(const char *path) {   /* (cyberslate.h) a quick no
 }
 /* the header: ✕ where Back leaves the app (a first screen, Calendar's To-do tab, and Journal), ‹
  * elsewhere; the Wi-Fi icon only on the apps' main screens */
-static int from_apps;   /* `rossini apps`: Apps is at the bottom of the stack, the app chosen above it */
+static int from_apps;   /* `cyberslate apps`: Apps is at the bottom of the stack, the app chosen above it */
 static int closes_app(void) {
 	Screen *t = top_drawn();   /* (the screen drawn, including under a menu) */
 	if (t == &settings_screen || t == &experiments_screen) return 0;   /* (a folder: ‹ back to Apps) */
@@ -309,7 +309,7 @@ void power_player_tap(void) {   /* (whose: Listen's, Pink Noise's or the player'
 	else if (pk_want_pn) pinknoise_power_key();
 	else ab_power_key();
 }
-/* `rossini sleep-sync [--force]`: periodic sync during a sleep-screen wake (sleepscreen.c: 00, 06, 12, 18 o'clock)
+/* `cyberslate sleep-sync [--force]`: periodic sync during a sleep-screen wake (sleepscreen.c: 00, 06, 12, 18 o'clock)
  * before redrawing the sleep screen. Turns Wi-Fi on if it was off, waits up to WAKE_WIFI_S for wifid to connect
  * (sleepscreen.c's abortSuspend wakes it), runs Python apps' syncs (pyapp_sync_wait) and the active sleep face's sync
  * while still asleep, then restores Wi-Fi if we turned it on. No window.
@@ -370,7 +370,7 @@ static int sleep_sync(int argc, char **argv) {
 	return !up ? 2 : (todo == 0 || face == 0) ? 1 : 0;
 }
 /* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then cyberslate_open's), or a deep link to a
- * screen further in (reachable over SSH and `rossini shot`):
+ * screen further in (reachable over SSH and `cyberslate shot`):
  *   storytime:new, storytime:pick (New story; its book picker over that), storytime:story:ID (a story's page),
  *   storytime:read:ID (that story opened in the Reader); photos:album:ID[:N] (that album; its picture N);
  *   apps:status / apps:light (Apps with the quick-settings panel), apps:utilities / apps:settings (Settings folder),
@@ -486,7 +486,7 @@ void prog_setup(const Start *st, int shot) {
 static void open_youtube(void) {   /* (Audiobooks › + › Search YouTube) the Python app `youtube` over the library */
 	Screen *s = pyapp_screen("youtube");
 	if (s) pyapp_push_at(s, "");
-	else toast("YouTube isn't on this Kindle");
+	else toast("YouTube isn't on this slate");
 }
 /* a recording and the Agent (transcript.c): the players' AI popup opens either a new chat (chat_name == NULL) or an
  * existing thread about it (one app at a time: the player closes); a time tapped in its answers, or Listen ›, reopens the player there */
@@ -518,7 +518,7 @@ static void listen_at(const char *dir, double s) {
 void prog_setup_late(void) {
 	audiobooks_ai = audio_ai, chat_listen_at = listen_at;
 	audiobooks_localsend = localsend_audiobooks;   /* (Audiobooks › + › From the LocalSend app) */
-	audiobooks_youtube = open_youtube;   /* (Audiobooks › +: YouTube, the Kindle's own network) */
+	audiobooks_youtube = open_youtube;   /* (Audiobooks › +: YouTube, the slate's own network) */
 	audiobooks_ownnet = ownnet_onoff, audiobooks_ownnet_state = ownnet_state;
 	screensaver_photos = pyapp_screen("photos");   /* (Screensaver › Photo picks one in Photos; NULL: not installed) */
 	calsync_setup();   /* (the sync arrows, left of the Wi-Fi icon, on a Python app's screen that asks for them) */
@@ -532,7 +532,7 @@ void prog_setup_late(void) {
 	ui_pagebtn_timeout = pagebtn_timeout;
 	ui_pagebtn_tick = pagebtn_tick;
 	awake_charger_hook = on_charger;
-	ssh_wake_file = NULL;   /* (unused on CyberSlate; shell.c sets it for Bitchit) */
+	ssh_wake_file = NULL;   /* (no "Back on after sleep" switch) */
 }
 Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen further in, pushed over APP's */
 	static const struct { const char *name; Screen *s; } LIST[] = {
@@ -588,7 +588,7 @@ void prog_tick(void) {
 	call_tick();         /* (a call's helper that won't end after `end`: stopped, call.c) */
 	os_mic_sync();       /* (frontlight tally pulse whenever the mic is hot) */
 	power_tick();        /* (the power button held, the idle sleep: powermenu.c) */
-	awake_tick();        /* (after it: who keeps the Kindle awake, seen and logged; decides nothing: awake.c) */
+	awake_tick();        /* (after it: who keeps the slate awake, seen and logged; decides nothing: awake.c) */
 }
 void prog_closing(void) { vault_on_sleep(); }
 void prog_closed(void) { podcasts_quit(); vault_shutdown(); }   /* (a background download stopped, its .part kept: it goes on at the next open) */

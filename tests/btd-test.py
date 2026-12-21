@@ -676,7 +676,7 @@ def main():
                     fsrv.close()
                     if os.path.exists(fake_sock):
                         os.unlink(fake_sock)
-            # 12. Phase 2: mode=no-emissions live enforcement and built-in bt_idle_min auto-off
+            # 12. mode=no-emissions live enforcement and built-in bt_idle_min auto-off
             if proc is not None:
                 stop_btd(proc)
                 proc = None

@@ -2,9 +2,9 @@
 """
 tests/piggyback-test.py — Piggyback (piggyback.c, piggyback_serve.c) on the Mac by real taps, hostnet.sh stood in for by
 a script (CYBERSLATE_HOSTNET, HOSTNET_RUN), the phone's page by this test (its requests, as cyberslate/pages/piggyback.html
-makes them) and ABVStudio's transcription by a server here (voice.env's TRANSCRIBE_URL). The Kindle has no internet (no
+makes them) and ABVStudio's transcription by a server here (voice.env's TRANSCRIBE_URL). The slate has no internet (no
 CYBERSLATE_WIFI_IF):
-  Start: the Kindle's network asked for (start PID local), "1. Join"; a lease in udhcpd's file: "2. Open"; the page
+  Start: the slate's network asked for (start PID local), "1. Join"; a lease in udhcpd's file: "2. Open"; the page
   is served; a browser's hello: the card, with what it is (iPhone, Safari, iOS) and nothing handed to it yet; another
   browser's requests refused; Allow: linked, and Journal's memo that waited is handed to the page (its address, the
   key, its fields), its file fetched, its words posted back: the entry has them. A second browser while one is linked:
@@ -72,7 +72,7 @@ python3 -I -c "
 import os, struct, sys
 n = 32000
 for o in sys.argv[1:]:
-    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')   # (rossini hands it the file open: @FD)
+    f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')   # (cyberslate hands it the file open: @FD)
     f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))" "$2" $4
 echo "done 2.0"
 ''')
@@ -121,7 +121,7 @@ def token():
 check("it starts with nothing up", not calls() and not s.logged("piggyback: starting"))
 time.sleep(2.0)                                        # (the "Saved in Journal" toast goes by itself)
 s.tap(379, 585, 1.5)                                   # Start
-check("Start: the Kindle's own network asked for, with no router (local)", wait(lambda: any(c.startswith("start ") and c.endswith(" local") for c in calls())))
+check("Start: the slate's own network asked for, with no router (local)", wait(lambda: any(c.startswith("start ") and c.endswith(" local") for c in calls())))
 check("the network is up, its page served", wait(lambda: s.logged("piggyback: its network is up: CyberSlate-TEST") and s.logged("piggyback: the page is up")))
 tok = token()
 s.shot(f"{tmp}/join.png")
@@ -139,8 +139,8 @@ s.shot(f"{tmp}/open.png")
 st, body = req(f"/{tok}/hello", b"sid=")
 j = json.loads(body) if st == 200 else {}
 sid = j.get("sid", "")
-check("hello: a session, waiting for the Kindle", st == 200 and len(sid) == 32 and j.get("state") == "wait")
-check("the Kindle says who asks", wait(lambda: s.logged("piggyback: iPhone \xc2\xb7 Safari \xc2\xb7 iOS 18.7 at 127.0.0.1 asks") or s.logged("piggyback: iPhone · Safari · iOS 18.7 at 127.0.0.1 asks")))
+check("hello: a session, waiting for the slate", st == 200 and len(sid) == 32 and j.get("state") == "wait")
+check("the slate says who asks", wait(lambda: s.logged("piggyback: iPhone \xc2\xb7 Safari \xc2\xb7 iOS 18.7 at 127.0.0.1 asks") or s.logged("piggyback: iPhone · Safari · iOS 18.7 at 127.0.0.1 asks")))
 time.sleep(1.0)
 s.shot(f"{tmp}/ask.png")
 check("not allowed yet: no request handed, no file", json.loads(req(f"/{tok}/next?sid={sid}")[1]).get("state") == "wait" and req(f"/{tok}/file/1?sid={sid}")[0] == 403)
@@ -166,7 +166,7 @@ check("the request: ABVStudio's address, the key, the form's fields, the file's 
       job.get("url") == "http://127.0.0.1:%d/t" % srv.server_port and job.get("auth") == "Bearer test-key" and
       job.get("fields") == {"response_format": "ndjson"} and job.get("name", "").endswith(".wav"))
 st, data = req(f"/{tok}/{job.get('file')}?sid={sid}")
-check("its file comes from the Kindle, whole", st == 200 and data[:4] == b"RIFF" and len(data) >= len(wav) - 100)
+check("its file comes from the slate, whole", st == 200 and data[:4] == b"RIFF" and len(data) >= len(wav) - 100)
 check("… and to nobody else", req(f"/{tok}/{job.get('file')}?sid=" + "f" * 32)[0] == 403)
 def post_out(job, data):   # what the page does: multipart to the address, the key as its Bearer
     b = "----pb" + os.urandom(6).hex()
@@ -231,11 +231,11 @@ if node:
           wait(lambda: got["n"] > n0 and memo(n2).get("heard") == 1 and memo(n2).get("text") == "The tide was out and the phone carried this.", 25))
     pg.terminate()
     out = pg.communicate()[0]
-    check("… and says so: waiting, linked, the answer back", "Waiting for the Kindle" in out and "state: Linked" in out and "answer back to the Kindle" in out)
+    check("… and says so: waiting, linked, the answer back", "Waiting for the slate" in out and "state: Linked" in out and "answer back to the slate" in out)
 else: print("(no node here: the page's own script not run)")
 time.sleep(1.5)
-os.unlink(f"{tmp}/run/state")                          # the network gone by itself (hostnet.sh's guard: the Kindle slept, 30 minutes)
-check("the network gone by itself: the screen says so", wait(lambda: s.logged("The Kindle's network stopped")))
+os.unlink(f"{tmp}/run/state")                          # the network gone by itself (hostnet.sh's guard: the slate slept, 30 minutes)
+check("the network gone by itself: the screen says so", wait(lambda: s.logged("The slate's network stopped")))
 s.shot(f"{tmp}/gone.png")
 s.close()
 print("pictures:", tmp)

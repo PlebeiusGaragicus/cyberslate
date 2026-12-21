@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/os-layer-test.py — end-to-end host tests for Phase 3 OS-layer services:
+tests/os-layer-test.py — end-to-end host tests for the OS layer's services:
   1. In-shell single-owner screensaver (`subscribe shell` -> `sleep_prepare` -> `shell_render_sleepscreen`
      -> `run_path("last-sleep.png")` -> `sleep_ready` -> `powerd` cuts light & enters `screenSaver`).
   2. `mode=none` live-framebuffer capture (`sleep_grab_fb` -> `SLEEP_UNDER` + blurred `last-sleep.png`).

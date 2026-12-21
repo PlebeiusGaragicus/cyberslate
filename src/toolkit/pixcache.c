@@ -2,7 +2,7 @@
  * pixcache.c — see pixcache.h. A decoded picture is kept as its bare grey pixels, a file a picture and size, named by
  * a hash of the key (the path, the file's size, time and inode, the box, the turn) with the key itself inside (a
  * collision is a miss). The newest PIXCACHE_MB are kept (a hit touches its file), and nothing is written once the
- * partition has less than PIXCACHE_FREE_MB left: it is the Kindle's own /var/local.
+ * partition has less than PIXCACHE_FREE_MB left: it is the slate's own /var/local.
  * On the Kindle Basic 2024, decoding a 600-wide grey JPEG thumbnail takes ~50 ms (and Images' Home draws ~26).
  */
 #include "pixcache.h"

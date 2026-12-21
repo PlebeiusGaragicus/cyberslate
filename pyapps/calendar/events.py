@@ -4,7 +4,7 @@ Basil event. A title, the day (the month picker), All day or a start and an end 
 start is on the next day), and notes.
 
 Save sends it to the configured Google Apps Script web app (google/add-event.gs) as JSON. The script takes a secret
-token in that JSON: the app never has it. It writes {{KEY}} where the token goes and asks rossini to send the request
+token in that JSON: the app never has it. It writes {{KEY}} where the token goes and asks cyberslate to send the request
 with the key this app is granted (app.https(auth="keys", key_in="body"); the grant, root's: add-event.env's TOKEN, to
 script.google.com only). The web app's address is add-event.env's URL (app.secret_env).
 The script adds events to one calendar, Basil, and changes only Basil events so other events on a shared calendar can't

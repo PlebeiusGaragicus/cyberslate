@@ -19,7 +19,7 @@
  * (papers/saved.tsv), "PDF only" when arXiv has no HTML version, and Read · Chat · History. Read opens the Reader;
  * Chat starts a new Agent chat on the paper with starter prompts (Summarize, What's new?, …); History lists prior
  * chats (paper_chats_screen) to reopen. Read and Chat first download arxiv.org/html/<id> and ingest it into
- * cache/books/arxiv-<id>/ (`rossini paper-ingest`) if not cached; when arXiv has no HTML (roughly one in eight new
+ * cache/books/arxiv-<id>/ (`cyberslate paper-ingest`) if not cached; when arXiv has no HTML (roughly one in eight new
  * papers), the book contains the abstract alone so Chat still works from it.
  */
 #include <ctype.h>

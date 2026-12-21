@@ -183,7 +183,7 @@ int bookctx_fits(const char *dir, const char *home, long context, long *tokens) 
 static void book_part(Buf *s, const Item *it, int whole) {   /* a book: its head, then how to read it (or all of it) */
 	const Book *b = it->b;
 	char head[800], words[160];
-	snprintf(head, sizeof(head), "You are a thoughtful reading companion on a Kindle e-reader. The user is reading \"%s\"%s%s.\n\n",
+	snprintf(head, sizeof(head), "You are a thoughtful reading companion on an e-reader. The user is reading \"%s\"%s%s.\n\n",
 		 b->title, b->author[0] ? " by " : "", b->author);
 	bputs(s, head);
 	if (whole) {
@@ -204,18 +204,18 @@ static void book_part(Buf *s, const Item *it, int whole) {   /* a book: its head
 }
 static void one_part(Buf *s, const Item *it) {   /* a paper, an article or a transcript alone */
 	if (it->kind == 3) {
-		bputs(s, "You are a listening companion on a Kindle. The user has the "), bputs(s, it->noun), bputs(s, " \""), bputs(s, it->b->title), bputs(s, "\"");
+		bputs(s, "You are a listening companion on an e-reader. The user has the "), bputs(s, it->noun), bputs(s, " \""), bputs(s, it->b->title), bputs(s, "\"");
 		if (it->b->author[0]) bputs(s, " ("), bputs(s, it->b->author), bputs(s, ")");
 		bputs(s, "; its whole transcript is below.\n\n"), bputs(s, TRANSCRIPT_METHOD), bputs(s, "\n\n"), bputs(s, LANGUAGE);
 		bputs(s, "\n\n## The transcript\n\n<transcript>\n"), bputs(s, it->text), bputs(s, "\n</transcript>");
 	} else if (it->kind == 2) {
-		bputs(s, "You are a reading companion on a Kindle e-reader. The user is reading the article \""), bputs(s, it->b->title), bputs(s, "\"");
+		bputs(s, "You are a reading companion on an e-reader. The user is reading the article \""), bputs(s, it->b->title), bputs(s, "\"");
 		if (it->b->author[0]) bputs(s, " by "), bputs(s, it->b->author);
 		if (it->src[0]) bputs(s, " ("), bputs(s, it->src), bputs(s, ")");
 		bputs(s, "; its full text is below.\n\n"), bputs(s, ARTICLE_METHOD), bputs(s, "\n\n"), bputs(s, LANGUAGE);
 		bputs(s, "\n\n## The article\n\n<article>\n"), bputs(s, it->text), bputs(s, "\n</article>");
 	} else {
-		bputs(s, "You are a research companion on a Kindle e-reader. The user is reading the arXiv paper \""), bputs(s, it->b->title), bputs(s, "\"");
+		bputs(s, "You are a research companion on an e-reader. The user is reading the arXiv paper \""), bputs(s, it->b->title), bputs(s, "\"");
 		if (it->b->author[0]) bputs(s, " by "), bputs(s, it->b->author);
 		if (it->id[0]) bputs(s, " (arXiv:"), bputs(s, it->id), bputs(s, ")");
 		bputs(s, "; its full text is below.\n\n"), bputs(s, PAPER_METHOD), bputs(s, "\n\n"), bputs(s, LANGUAGE);
@@ -266,7 +266,7 @@ int bookctx_load_many(const char *const *dirs, int n, const char *home, int voic
 		}
 	} else {   /* several papers and articles: a list, then each one's text */
 		char num[120];
-		snprintf(num, sizeof(num), "You are a reading companion on a Kindle e-reader. The user is reading these %d texts:\n\n", k);
+		snprintf(num, sizeof(num), "You are a reading companion on an e-reader. The user is reading these %d texts:\n\n", k);
 		bputs(&s, num);
 		for (int i = 0; i < k; i++) snprintf(num, sizeof(num), "%d. ", i + 1), bputs(&s, num), item_line(&s, &it[i]), bputs(&s, "\n");
 		bputs(&s, "\nTheir full texts are below, each in a <document> with its number.\n\n"), bputs(&s, MULTI_METHOD), bputs(&s, "\n\n"), bputs(&s, LANGUAGE);

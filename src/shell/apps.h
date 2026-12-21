@@ -12,10 +12,10 @@ extern char self_exe[];   /* path to this binary for spawning subcommands */
 /* SSH paths and hooks (app_ssh.c, awake.c) */
 extern const char *ssh_script, *ssh_keys_file, *ssh_dropbear;
 extern const char *ssh_stay_file;   /* "Stay on" flag file (NULL disables switch) */
-extern int ssh_switching;           /* sshd.sh start/stop in flight */
+extern int ssh_switching;           /* the SSH script's start/stop in flight */
 int ssh_stay_on(void);
 int ssh_is_running(void);           /* 1 if sshd PID file holds a live pid > 0 */
-const char *ssh_ctl_script(void);   /* ssh_script, or default /mnt/us/sshd/sshd.sh */
+const char *ssh_ctl_script(void);   /* ssh_script, or /opt/cyberslate/kobo-ssh.sh */
 extern const char *ssh_wake_file;   /* "Back on after sleep" flag file */
 extern const char *ssh_name;        /* mDNS hostname shown in SSH command */
 

@@ -1,8 +1,8 @@
 #!/bin/sh
-# build-hostapd.sh BUILD_DIR — hostapd for the Kindle's own Wi-Fi network (rossini/hostnet.sh) → cyberslate/bin/hostapd.
+# build-hostapd.sh BUILD_DIR — hostapd for the slate's own Wi-Fi network (device/hostnet.sh) → cyberslate/bin/hostapd.
 # Amazon's wpa_supplicant has no AP mode ("AP mode support not included in the build"), so: hostapd 2.11 (nl80211; its
 # own crypto, CONFIG_TLS=internal: no OpenSSL) on libnl 3.11.0 (libnl-3 and libnl-genl-3 only), static musl armhf via
-# zig, as rossini is. Fetched once into BUILD_DIR, SHA-256 checked against the pins below (upstream PGP keys: hostapd by
+# zig, as cyberslate is. Fetched once into BUILD_DIR, SHA-256 checked against the pins below (upstream PGP keys: hostapd by
 # Jouni Malinen EC4AA0A9…EFC895FA, libnl by Thomas Haller 49EA7C67…4DFC5728); built once (delete BUILD_DIR/hostapd-2.11
 # to build again). Called by tools/build.sh.
 set -e

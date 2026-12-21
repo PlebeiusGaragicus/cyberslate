@@ -139,7 +139,7 @@ out.write(f"{cs[0] + 15} powerkey 1 0 0 0\n")
 out.flush()
 time.sleep(1.0)
 check("a press over the lock: sleeps again (no shortcuts)",
-      logged("a press over the lock: the Kindle sleeps")
+      logged("a press over the lock: the slate sleeps")
       and not logged("power button: the menu")
       and open(f"{tmp}/slept").read().count("pressed") == n0 + 1)
 out.close()

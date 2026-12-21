@@ -3,7 +3,7 @@
 tests/localsend-ui-test.py — LocalSend on the slate (src/system/localsend.c, localsend_serve.c) on the Mac by real
 taps, the phone's LocalSend app stood in for by this test (its requests, as protocol v2 makes them):
   the LocalSend app (Settings) › Receive: the card, its receiver started (and only now), Wi-Fi asked for;
-  a send: nothing answered and nothing written until the Kindle's card (who, how many, how big) is answered;
+  a send: nothing answered and nothing written until the slate's card (who, how many, how big) is answered;
   Decline: 403, nothing kept; Accept: the files come, each to where it belongs (a book to the Reader's folder, an
   audio file to Audiobooks as a book of its own, a picture to Images' inbox, a file of no kind to `received`, a "book"
   that isn't one to `received` too, a name already there kept beside it), the list says so; a text: in the list, To Journal
@@ -15,7 +15,7 @@ Audiobooks › + › From the LocalSend app: the card asks for audio; of a book 
 A Python app (Quizme, in the test's copy only) asks for pictures, two at most (app.localsend): the card says who wants
   what; of a book and three pictures only two pictures are offered a place; they land in the app's own
   inbox/localsend/ and its `localsend` event names them; nothing went to Books.
-  In a check's run (`rossini app-check`, the sandbox): no card and no receiver; two sample pictures arrive at once in
+  In a check's run (`cyberslate app-check`, the sandbox): no card and no receiver; two sample pictures arrive at once in
   the check's own folder.
 Usage: python3 -I tests/localsend-ui-test.py [BUILD_DIR/cyberslate-host]
 """
@@ -70,7 +70,7 @@ def offer(alias="Ana's iPhone"):
 res = {}
 def ask(key): res[key] = req("POST", "prepare-upload", offer())
 th = threading.Thread(target=ask, args=("no",)); th.start()
-check("a send: the Kindle's card asks, the sender waits, nothing written",
+check("a send: the slate's card asks, the sender waits, nothing written",
       wait(lambda: s.logged("Ana's iPhone asks to send 6 files")) and th.is_alive() and tree(spool) == [])
 s.shot(f"{tmp}/ask.png")
 s.tap(*DECLINE, 1.0); th.join(8)

@@ -55,7 +55,7 @@
 #include <unistd.h>
 
 /* minimp3_ex maps a file with MAP_POPULATE, which makes the kernel read the entire file on open (~9 s for 85 MB on
- * the Kindle). Disabling it lets pages fault in as they are read. */
+ * the slate). Disabling it lets pages fault in as they are read. */
 #include <sys/mman.h>
 #undef MAP_POPULATE
 #define MAP_POPULATE 0

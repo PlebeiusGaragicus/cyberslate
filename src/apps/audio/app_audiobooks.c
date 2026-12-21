@@ -656,7 +656,7 @@ static void p_draw(void) {
 		hot(HOT_AI, rx - 44, ry - 44, 88, 88, 44);
 	}
 	/* while playing, draw the bottom-edge LOCK tab over the power button (pressing opens the sleep screen); hide it
-	 * when paused, since power then belongs to powerd and puts the Kindle to sleep */
+	 * when paused, since power then belongs to powerd and puts the slate to sleep */
 	if ((!ab_host || ab_host->doze) && ab_playing == 1) player_power_tab("LOCK");
 	/* the title, the author, the chapter (a host's episode: its title on two lines, the show · its date) */
 	if (ab_host && ab_pb.nf == 1) {
@@ -1046,7 +1046,7 @@ static void dz_event(const Ev *e) {
 }
 static void dz_tick(void) {
 	ab_tick_all();
-	if (top() != &ab_doze_screen || ab_sess.kindle_sleeping) return;
+	if (top() != &ab_doze_screen || ab_sess.slate_sleeping) return;
 	if (!redraw_pending() && dz_key() != dz_shown) {
 		dz_lines();
 		if (DW > 900) update(drect(0, 0, DW, DZ_LAND_HEAD + 2), WF_GL16, 0);

@@ -25,7 +25,7 @@ int pa_in_data(const PyApp *a, const char *p) {   /* P is in the app's data fold
 	snprintf(d, sizeof(d), "%s/%s/", cs_home, a->id);
 	return !strncmp(p, d, strlen(d)) && !strstr(p, "/../");
 }
-/* {"c":"app_check","id":N,"app":ID}: a builder's (the Vibe code app's) ask: `rossini app-check ID`, a child: the
+/* {"c":"app_check","id":N,"app":ID}: a builder's (the Vibe code app's) ask: `cyberslate app-check ID`, a child: the
  * vibe-coded app ID started once with no screen; its answer is that program's line of JSON ({"ev":"job"}) */
 int pa_id_ok(const char *s);void pa_start_check(PyApp *a, const char *l, const jtok *t) {
 	int id = json_get(l, t, 0, "id"), ap = json_get(l, t, 0, "app");
@@ -61,7 +61,7 @@ int pa_id_ok(const char *s);void pa_start_check(PyApp *a, const char *l, const j
 	for (int i = 0; i < PA_JOBS; i++)
 		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
 }
-/* {"c":"image_shrink","id":N,"src":P,"dst":P,"w":W,"h":H,"quality":Q} (not "q": that is a question's key): `rossini image-fit` (a child, as nobody, shut in the
+/* {"c":"image_shrink","id":N,"src":P,"dst":P,"w":W,"h":H,"quality":Q} (not "q": that is a question's key): `cyberslate image-fit` (a child, as nobody, shut in the
  * app's data folder): the picture SRC (a download: whatever a server sent) decoded there, made grey, shrunk to fit W x H
  * pixels and written as DST (a JPEG of quality Q; "….pgm": its bare pixels). Both paths in the app's data folder. Its
  * answer is that program's line ({"w","h","from_w","from_h","bytes"}), or why not */
@@ -98,7 +98,7 @@ void pa_cancel_llm(PyApp *a, long id) {	for (int i = 0; i < PA_JOBS; i++)
 int pa_secret_name_ok(const char *s);void pa_secret_file(const char *id, const char *name, const char *ext, char *p, size_t n);static void file_ident(const char *p, char *o, size_t n);
 static void keys_ident(const char *keys, char *o, size_t n);
 /* System web-search key (SECRETS/search.env "TAVILY_API_KEY=tvly-…"). Any app may request app.https(auth="search")
- * (used by web.py): rossini attaches the key as Bearer only to search_host(), never exposing it to apps. Without this
+ * (used by web.py): cyberslate attaches the key as Bearer only to search_host(), never exposing it to apps. Without this
  * file, search falls back to keyless sources in web.py. */
 #define SEARCH_KEYS "search.env:TAVILY_API_KEY"
 static const char *search_host(void) {
@@ -133,12 +133,12 @@ static void https_done(int status, const char *out, void *ctx) {
 	pa_llm_done(status, out, ctx);
 }
 int pyapp_net_busy(void) {   /* (cyberslate.h; wifi_need.c, the tick) a web request or an AI answer runs: YouTube's download goes on
-			     * after its app closes (slate's busy()), so Wi-Fi and the Kindle stay up for it (a job: awake.c's cap) */
+			     * after its app closes (slate's busy()), so Wi-Fi and the slate stay up for it (a job: awake.c's cap) */
 	for (int i = 0; i < PA_JOBS; i++)
 		if (pa_jobs[i]) return 1;
 	return 0;
 }
-/* {"c":"https","id":N,"req":PATH}: `rossini https-once REQ` (its request and its answer's file in the data folder) */
+/* {"c":"https","id":N,"req":PATH}: `cyberslate https-once REQ` (its request and its answer's file in the data folder) */
 void pa_start_https(PyApp *a, const char *l, const jtok *t) {	int id = json_get(l, t, 0, "id"), rq = json_get(l, t, 0, "req");
 	char req[700] = "", qs[1100], qr[1500], cmd[5000];
 	if (id < 0 || rq < 0) return;
@@ -164,7 +164,7 @@ void pa_start_https(PyApp *a, const char *l, const jtok *t) {	int id = json_get(
 		if ((ka = json_get(rq_s, rt, 0, "auth")) >= 0) json_str(rq_s, rt, ka, j->auth, sizeof(j->auth));
 		needs_root = j->auth[0] || json_get(rq_s, rt, 0, "secret_url") >= 0;
 	}
-	/* "search": the system's web search key (SEARCH_KEYS), which every app may have rossini send, to that service alone */
+	/* "search": the system's web search key (SEARCH_KEYS), which every app may have cyberslate send, to that service alone */
 	if (!strcmp(j->auth, "search")) sh_quote(qk, sizeof(qk), SEARCH_KEYS), sh_quote(qh, sizeof(qh), search_host());
 	/* (its id: its secrets, for an "auth"; its key grant; its data folder: all the program opens is beneath it) */
 	snprintf(cmd, sizeof(cmd), "exec %s https-once %s %s %s %s %s %s 2>>%s/logs/pyapp-%s.txt", qs, qr, a->id, qk, qh,
@@ -176,7 +176,7 @@ void pa_start_https(PyApp *a, const char *l, const jtok *t) {	int id = json_get(
 }
 
 
-/* ---- WebSockets (nostr relays or any ws:// / wss:// service): each connection is a `rossini ws-relay URL` child
+/* ---- WebSockets (nostr relays or any ws:// / wss:// service): each connection is a `cyberslate ws-relay URL` child
  * running as nobody, exchanging one JSON line per message: app text in, {"open"} / {"msg"} / {"closed","why"} out,
  * forwarded as {"ev":"ws","id":N,…}. Commands: {"c":"ws_open","id":N,"url"}, {"c":"ws_send","id":N,"text"},
  * {"c":"ws_close","id":N}. All connections close when the app exits. */
@@ -254,11 +254,11 @@ void pa_ws_close_all(PyApp *a) {   /* (the app ended, or one asked) */	for (int 
 		if (wsc[i].a == a) helper_stop(&wsc[i].h), wsc[i].a = NULL;
 }
 
-/* ---- streamed LLM turns: each is a `rossini llm-stream REQ ROOT` child (llm_stream.c holds the API keys), forwarding
+/* ---- streamed LLM turns: each is a `cyberslate llm-stream REQ ROOT` child (llm_stream.c holds the API keys), forwarding
  * events as {"ev":"turn","id":N,"e":WHAT,"v":…} (text, think, status, tool, usage, message, then done or err).
  * Commands: {"c":"llm_turn","id":N,"req":PATH} (PATH beneath the app's data folder) and {"c":"llm_turn_stop","id":N}
  * (emits "stopped"). Turns continue after the screen closes while the app stays busy (slate's busy()), keep the
- * Kindle awake (pyapp_tick), and terminate if the app exits. */
+ * slate awake (pyapp_tick), and terminate if the app exits. */
 #define TURN_MAX 4
 typedef struct { PyApp *a; long id; unsigned gen; Helper h; int over; } Turn;
 static Turn turns[TURN_MAX];
@@ -342,7 +342,7 @@ void pa_turn_start(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 	c->a = a, c->id = one.id, c->gen = one.gen, c->over = 0;
 	c->h.line_max = PA_LINE_MAX;
 	/* (CYBERSLATE_LLM_STREAM_CMD, never as root: a program run in llm-stream's place, with its arguments and its lines:
-	 * the tests' model, and the Mac build asking the Kindle's own models, tools/llm-via-kindle.sh) */
+	 * the tests' model, and the Mac build asking the slate's own models, tools/llm-via-slate.sh) */
 	const char *via = getuid() ? getenv("CYBERSLATE_LLM_STREAM_CMD") : NULL;
 	char *argv[] = {self_exe, "llm-stream", req, dd, local ? "local" : NULL, NULL}, *argv_via[] = {(char *)via, req, dd, NULL};
 	pa_log(a, "turn %ld: started", c->id);
@@ -425,7 +425,7 @@ void pa_models_say(PyApp *a, const char *l, const jtok *t) {	int ki = json_get(l
 }
 
 
-/* ---- per-app secrets: credentials that rossini applies on the app's behalf and never returns to it. Stored as
+/* ---- per-app secrets: credentials that cyberslate applies on the app's behalf and never returns to it. Stored as
  * SECRETS/pyapps/ID/NAME.netrc (root-owned 0600 in 0700 directories), one line `machine HOST login "…" password "…"`.
  * The app writes credentials via app.secret_set, queries metadata without the password via secret_info, and attaches
  * them via app.https(auth=NAME) (https-once reads them as root, restricts them to HOST, then drops to nobody). A 401
@@ -614,7 +614,7 @@ void pa_secret_url_set(PyApp *a, const char *l, const jtok *t) {	char name[64] =
 }
 
 
-/* ---- `rossini https-once REQ.json [APP]`: an app's web request (a child; as nobody: TLS is all it adds to what the
+/* ---- `cyberslate https-once REQ.json [APP]`: an app's web request (a child; as nobody: TLS is all it adds to what the
  * app's own Python can do). REQ: {"method", "url", "headers": [[name, value], …], "body": text, "body_file": path, "out":
  * path, "max": bytes, "timeout": ms, "auth": NAME}. The answer's body goes into OUT (whole or not at all); stdout:
  * {"status", "type", "bytes", "url"} (redirects followed, 5 at most), or what went wrong (exit 1). AUTH: APP's secret
@@ -675,7 +675,7 @@ static int host_listed(const char *list, const char *host) {   /* HOST is one of
 	return 0;
 }
 static int ho_dropped;
-static int ho_drop_ca(const char *root, int ca) {   /* 0: nobody now, in a namespace that holds ROOT alone (the Kindle);
+static int ho_drop_ca(const char *root, int ca) {   /* 0: nobody now, in a namespace that holds ROOT alone (the slate);
 							      * CA: the CAs loaded first (what fetches nothing needn't) */
 	if (ho_dropped) return 0;
 	if (ca) net_ca_load();   /* (before nobody: the bundle stays readable; none on the Mac without CYBERSLATE_CA_FILE) */
@@ -699,7 +699,7 @@ static FILE *ho_fopen(const char *root, const char *p, int write) {   /* a file 
 	if (!f && fd >= 0) close(fd);
 	return f;
 }
-/* ---- `rossini image-fit ROOT SRC DST W H Q`: a downloaded picture made ours (a child, as nobody, in a namespace that
+/* ---- `cyberslate image-fit ROOT SRC DST W H Q`: a downloaded picture made ours (a child, as nobody, in a namespace that
  * holds ROOT alone): whatever a server sent is decoded here, where a decoder's fault reaches nothing, and what is kept
  * is a grey JPEG of our own writing (or "….pgm", its pixels), shrunk to fit W x H. stdout: {"w","h","from_w",
  * "from_h","bytes"}, or why not (exit 1) */
@@ -743,7 +743,7 @@ int image_fit_main(int argc, char **argv) {
 }
 int https_once_main(int argc, char **argv) {
 	if (argc < 3) { fprintf(stderr, "usage: cyberslate https-once REQ.json [APP [KEYS HOSTS [plain|auth [ROOT]]]]\n"); return 2; }
-	/* ROOT (the app's data folder, from rossini): the request, its body file and its answer's file are the app's words:
+	/* ROOT (the app's data folder, from cyberslate): the request, its body file and its answer's file are the app's words:
 	 * each opened beneath ROOT, no symlink followed. And once nothing of root's is left to read, this process is in a
 	 * namespace that holds ROOT alone and is nobody: what a server sends is parsed where it can reach nothing else */
 	const char *root = argc > 7 && argv[7][0] ? argv[7] : NULL;
@@ -776,7 +776,7 @@ int https_once_main(int argc, char **argv) {
 	long max = (k = json_get(req, t, 0, "max")) >= 0 ? (long)json_int(req, t, k) : HO_MAX_DEF;
 	long tmo = (k = json_get(req, t, 0, "timeout")) >= 0 ? (long)json_int(req, t, k) : 30000;
 	/* "public": 1: an address a model chose (a page's text may have chosen it for the model). Only the public internet
-	 * over https:// is reached, at every hop: not this Kindle, not the home network's machines (net.h) */
+	 * over https:// is reached, at every hop: not this slate, not the home network's machines (net.h) */
 	int must_https = 0;
 	if ((k = json_get(req, t, 0, "public")) >= 0 && json_int(req, t, k)) {
 		net_public_only = 1;
@@ -975,7 +975,7 @@ int https_once_main(int argc, char **argv) {
 	}
 	free(body);
 	memset(ahdr, 0, sizeof(ahdr)), memset(hdr2, 0, sizeof(hdr2));
-	(void)guard;   /* (a 401 is remembered by rossini, root, as the job ends: https_done) */
+	(void)guard;   /* (a 401 is remembered by cyberslate, root, as the job ends: https_done) */
 	http_header(h, "Content-Type", type, sizeof(type));
 	static char hk[4096];   /* (the headers asked for, read after the body: http_close frees them) */
 	hk[0] = 0;
@@ -1024,7 +1024,7 @@ int https_once_main(int argc, char **argv) {
 	return 0;
 }
 
-/* ---- `rossini ws-relay URL`: one WebSocket for a Python app (a child, as nobody): its stdin's lines (JSON strings)
+/* ---- `cyberslate ws-relay URL`: one WebSocket for a Python app (a child, as nobody): its stdin's lines (JSON strings)
  * sent as text messages; what comes, on stdout: {"open":1}, {"msg":"…"} a line each, {"closed":1,"why":"…"} at the end */
 int ws_relay_main(int argc, char **argv) {
 	if (argc < 3) { fprintf(stderr, "usage: cyberslate ws-relay URL\n"); return 2; }

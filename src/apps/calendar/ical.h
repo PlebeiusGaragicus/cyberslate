@@ -4,7 +4,7 @@
  *
  * Handles what Google Calendar's "secret address" feeds contain: folded lines,
  * escaped text, DTSTART/DTEND/DURATION as UTC, floating, TZID (from the file's
- * VTIMEZONE blocks; there is no zoneinfo on the Kindle) or all-day dates,
+ * VTIMEZONE blocks; there is no zoneinfo on the slate) or all-day dates,
  * RRULE (FREQ DAILY/WEEKLY/MONTHLY/YEARLY with INTERVAL, COUNT, UNTIL, BYDAY,
  * BYMONTHDAY, BYMONTH, WKST), EXDATE, RECURRENCE-ID overrides and cancelled
  * events. Floating times and dates are in the local zone (env TZ).

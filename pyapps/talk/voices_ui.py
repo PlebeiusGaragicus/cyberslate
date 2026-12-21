@@ -168,7 +168,7 @@ class VoiceClient:
 
     def _err(self, r, fallback: str) -> str:
         if r.refused or r.status in (401, 403):
-            return "The Studio refused this Kindle's key."
+            return "The Studio refused this slate's key."
         try:
             d = r.json().get("detail") if r.data else None
             if isinstance(d, str) and d:
@@ -178,7 +178,7 @@ class VoiceClient:
         if r.status:
             return "The Studio answered %d: %s." % (r.status, fallback)
         if str(getattr(r, "error", "")).startswith("No key"):
-            return "This Kindle has no key for the Studio yet."
+            return "This slate has no key for the Studio yet."
         return "Can't reach the Studio."
 
     def refresh(self, done: Callable[[bool, str], None] | None = None) -> None:

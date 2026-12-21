@@ -411,7 +411,7 @@ Screen rd_player_screen = {.name = "player", .enter = player_enter, .draw = play
 /* ---- Listen's sleep screen ---------------------------------------------------------------------------------------
  * Shared layout with Podcasts and Audiobooks (player_ui.c): while playing, we intercept the power button
  * (reader_powerkey) to open this screen (three small transport buttons, full-width cover, section title, WAKE).
- * Pressing power here returns to the player; when paused, the power button belongs to powerd and sleeps the Kindle.
+ * Pressing power here returns to the player; when paused, the power button belongs to powerd and sleeps the slate.
  * The frontlight turns off here and restores (or dims if "Dim while listening" is enabled) on leaving. */
 enum { HOT_RZ_BACK = 1, HOT_RZ_PLAY, HOT_RZ_FWD, HOT_RZ_PAUSE };
 static Gray rz_art;
@@ -492,7 +492,7 @@ static void rz_leave(void) {
 Screen reader_doze_screen = {.name = "listen_sleep", .enter = rz_enter, .leave = rz_leave, .draw = rz_draw, .event = rz_event,
 			     .tick = rz_tick, .tick_ms = 500, .no_home = 1};
 /* main.c's `powerkey` line while it's ours (reader_powerkey): the sleep screen from the player while the voice reads;
- * back from it, always; paused (a press just after the pause): the Kindle sleeps */
+ * back from it, always; paused (a press just after the pause): the slate sleeps */
 void (*reader_powerkey)(int on);
 void reader_power_key(void) {
 	player_session_power_key(&rd_rz_sess, rd_listening == 1, pl_open, "power button, not reading");
@@ -645,7 +645,7 @@ Screen rd_marks_screen = {.name = "contents", .enter = marks_enter, .draw = mark
  * play/pause, or starts at Listen's place; Pause (1) pauses, Stop (2) pauses (never loses the place); Next (3) and
  * Previous (4) skip 30 s, as the player's buttons do. On the page or in the player alike */
 void rd_listen_button(int code) {
-	if (!cyberslate_awake()) { logm("listen: headphone button %d: the Kindle sleeps: nothing", code); return; }   /* (as Audiobooks') */
+	if (!cyberslate_awake()) { logm("listen: headphone button %d: the slate sleeps: nothing", code); return; }   /* (as Audiobooks') */
 	logm("listen: headphone button %d", code);
 	if (code == 0) {
 		if (!rd_listening) rd_listen_start();
@@ -748,7 +748,7 @@ static void voice_draw(void) {
 	text_box(BOLD, 14, VP_X + 26, VP_Y + 16, VP_W - 52, 56, LEFT, BLACK, "Voice");
 	double lx = VP_X + 24, rx = VP_X + VP_W - 24, cx = VP_X + 196, h = 62, y = VP_Y + 92;
 	double dw = 150, sw = rx - dw - 16 - cx;   /* (the voices' switch, then Deep) */
-	if (here) {   /* whose voices: the Studio's over Wi-Fi, or the Kindle's own */
+	if (here) {   /* whose voices: the Studio's over Wi-Fi, or the slate's own */
 		static const char *SRC[] = {"Studio", "Kindle"};
 		text_box(SEMI, 10, lx, y, 170, h, LEFT, DARK, "Voices");
 		segmented_pill(HOT_VP_SRC0, cx, y, rx - cx, h, SRC, NULL, 2, !st);
@@ -854,8 +854,8 @@ Screen rd_voice_screen = {.name = "voice", .enter = voice_enter, .draw = voice_d
  * (last headphones via reader_bt_connect, enabling Bluetooth if off), Bluetooth › (returns here automatically on
  * connect), and Not now (or tap outside). After Play, Connect or Bluetooth › it auto-resumes on connect (out_want);
  * after a mid-playback disconnect alone, it stays paused until Play is tapped. */
-static const OutCard OC = {.who = "listen", .paused = "Listening is paused. This Kindle plays only through Bluetooth headphones.",
-			  .waiting = "This Kindle plays only through Bluetooth headphones. Listening starts when they connect.",
+static const OutCard OC = {.who = "listen", .paused = "Listening is paused. This slate plays only through Bluetooth headphones.",
+			  .waiting = "This slate plays only through Bluetooth headphones. Listening starts when they connect.",
 			  .lost = &rd_out_lost, .want = &rd_out_want, .asked = &rd_out_asked};
 void rd_out_card(int lost) {
 	rd_out_lost = lost;

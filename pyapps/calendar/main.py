@@ -7,9 +7,9 @@ Calendar — the CyberSlate's calendar, its To-do and its Today page (exported a
   settings.py the calendars and the To-do's sync
 
 Everything it keeps is in its data folder: todo.jsonl and caldav/ (the To-do), calendars.json and feeds/ (the
-calendars as last fetched), view (the tab last shown), added-events.jsonl, basil-events.txt. Its secrets are rossini's:
+calendars as last fetched), view (the tab last shown), added-events.jsonl, basil-events.txt. Its secrets are cyberslate's:
 the To-do's login (app.secret_set), each calendar's private address (app.secret_url_set), the Google script's token
-(a granted key). rossini reads the iCalendar files for it (app.ical).
+(a granted key). cyberslate reads the iCalendar files for it (app.ical).
 
 Opened by name: calendar (the tab last shown), calendar:todo, calendar:day, calendar:tomorrow, calendar:today,
 calendar:item:N (a to-do), calendar:event:UID (an event's details), calendar:settings.

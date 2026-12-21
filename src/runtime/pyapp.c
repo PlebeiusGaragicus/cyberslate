@@ -47,8 +47,8 @@ unsigned long long pa_bad_ver(const PyApp *a) {
 
 /* ---- an app's data folder: CYBERSLATE_HOME/ID/, the one place its process can write (app.data). The system makes it and
  * marks it (.pyapp in it). A folder of that name with no mark is something else's (config/, bin/, another program's
- * files): never given to an app, which then doesn't start. On the Kindle CYBERSLATE_HOME is /mnt/us/cyberslate */
-int pa_checking;   /* (`rossini app-check`: the newest version run once to see that it starts; nothing marked or kept) */
+ * files): never given to an app, which then doesn't start. CYBERSLATE_HOME is /mnt/onboard/cyberslate on the Kobo (a Kindle's: /mnt/us/cyberslate) */
+int pa_checking;   /* (`cyberslate app-check`: the newest version run once to see that it starts; nothing marked or kept) */
 static char crash_app[40], crash_tb[3200], crash_ev[320];   /* (the last crash an app told: crash_ticket) */
 int pa_check_closed;  /* (app-check: app requested close; reported in check output without closing anything) */
 /* App-check runs against an empty sandboxed data folder (CYBERSLATE_HOME/.check/ID), never the app's real data, because
@@ -107,7 +107,7 @@ int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if th
 	}
 	return 1;
 }
-/* ---- what an app's process can reach (jail.h; the Kindle: a mount namespace of its own, as rossini is root there):
+/* ---- what an app's process can reach (jail.h; the slate: a mount namespace of its own, as cyberslate is root there):
  * the Python and the SDK read-only, its folder DIR read-only but for its __pycache__, its data folder; and by its
  * grant (SECRETS/grants/ID "reads=ID2 …": the user's word, root's file) other apps' data folders, read-only. Nothing
  * else of /mnt/us exists for it: not the Journal, not another app's files, not what root runs */
@@ -395,7 +395,7 @@ int pa_start(PyApp *a, const char *goto_names) {   /* 1 = running (its first fra
 	char *argv[] = {self_exe, "pyapp-exec", a->id, a->dir, NULL};
 	a->started = now_ms();
 	a->h.line_max = PA_LINE_MAX;
-	a->warm = pa_zygote_fork(a);   /* (a warm Python forked: ~10 ms; else a cold start, ~0.4 s on the Kindle) */
+	a->warm = pa_zygote_fork(a);   /* (a warm Python forked: ~10 ms; else a cold start, ~0.4 s on the slate) */
 	if (!a->warm && !helper_start(&a->h, argv, NULL)) {
 		snprintf(a->err, sizeof(a->err), "it couldn't be started");
 		a->state = PA_FAILED;
@@ -528,7 +528,7 @@ void pyapp_tick(void) {
 			continue;
 		}
 		if (!a->visible && a->hidden_at) {
-			/* Closed apps exit on their own once idle (slate's App.busy). Only reap them here once rossini also
+			/* Closed apps exit on their own once idle (slate's App.busy). Only reap them here once cyberslate also
 			 * has no active work on their behalf (recordings, jobs, or streaming LLM turns). */
 			double gone = now_ms() - a->hidden_at;
 			int working = pa_mic_is(a) || pa_ply_holds(a);

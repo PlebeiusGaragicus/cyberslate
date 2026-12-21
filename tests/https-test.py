@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tests/https-test.py — Python apps' web requests (slate's app.https(), pyapp.c's {"c":"https"} and `rossini https-once`)
-on the Mac, against a local HTTPS server this test runs (a certificate made for it, given to rossini as
+tests/https-test.py — Python apps' web requests (slate's app.https(), pyapp.c's {"c":"https"} and `cyberslate https-once`)
+on the Mac, against a local HTTPS server this test runs (a certificate made for it, given to cyberslate as
 CYBERSLATE_CA_FILE), from an app (Quizme, in the test's copy only, asks them all as it opens):
   1. a GET of JSON: ok, the status, the type, resp.json()
   2. a POST of a dict (sent as JSON) with a header of its own: the server saw both
@@ -11,10 +11,10 @@ CYBERSLATE_CA_FILE), from an app (Quizme, in the test's copy only, asks them all
   6. save=: the answer in the file, not in memory
   7. max_bytes: too big refused, no file left
   8. a server that doesn't answer: timed out, in about its timeout
-  9. a certificate rossini doesn't trust: refused
- 10. a request file outside the app's data folder: refused by rossini
+  9. a certificate cyberslate doesn't trust: refused
+ 10. a request file outside the app's data folder: refused by cyberslate
  11. the job files cleaned up
- 12–17. a login rossini keeps for the app (secret_set), a refused one not sent again
+ 12–17. a login cyberslate keeps for the app (secret_set), a refused one not sent again
  18. an address that is itself the secret (secret_url_set): fetched by name, never said back; only its host is the app's
  19. a granted key in a request's body ({{KEY}}, key_in="body"): there, on no header, to the grant's hosts only
 Usage: python3 -I tests/https-test.py [BUILD_DIR/cyberslate-host]
@@ -131,7 +131,7 @@ def _go(self):
                                                                        "error": out, "data": b""}})())
     a._busy += 1
     a._send({{"c": "https", "id": a._jid, "req": "/tmp/elsewhere.json"}})
-    # a login rossini keeps (secret_set) on the requests, never the app's to read; a refused one not sent again
+    # a login cyberslate keeps (secret_set) on the requests, never the app's to read; a refused one not sent again
     a.secret_set("svc", "localhost", "kindle", "pw1")
     a.secret_set("bad", "localhost", "kindle", "wrong")
     a.secret_set("other", "elsewhere.example", "kindle", "pw1")
@@ -189,7 +189,7 @@ check("8. no answer: timed out, in about its timeout", not g("slow").get("ok", T
       and 1.5 < g("slow").get("secs", 0) < 4.5, g("slow"))
 check("9. a certificate not trusted: refused", not g("untrusted").get("ok", True) and g("untrusted").get("error"), g("untrusted"))
 check("10. a request outside its data folder: refused", not g("outside").get("ok", True) and "refused" in g("outside").get("error", ""), g("outside"))
-check("12. a login on the request (rossini's: Basic, to its machine), a header brought back (want)",
+check("12. a login on the request (cyberslate's: Basic, to its machine), a header brought back (want)",
       g("auth").get("ok") and g("auth").get("headers", {}).get("etag") == '"e-42"', g("auth"))
 info = json.load(open(f"{s.home}/quizme/secret-info.json")) if os.path.exists(f"{s.home}/quizme/secret-info.json") else {}
 check("13. secret_info: the machine and login, not the password", info == {"machine": "localhost", "login": "kindle", "password": 1, "url_host": ""}, info)

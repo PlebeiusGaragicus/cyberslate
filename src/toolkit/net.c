@@ -1,5 +1,5 @@
 /*
- * net.c — see net.h. TLS 1.2 with BearSSL (the Kindle's OpenSSL is too old to link), verifying certificates against
+ * net.c — see net.h. TLS 1.2 with BearSSL (the slate's OpenSSL is too old to link), verifying certificates against
  * the firmware's curl CA bundle, plus plain http:// and a ws:///wss:// WebSocket client.
  */
 #include "net.h"

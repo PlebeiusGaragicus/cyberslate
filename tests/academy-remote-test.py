@@ -6,7 +6,7 @@ implementing /academy/jobs, /build, /pause, /resume, /cover, /artifacts/{aid}, a
      build onto Home, pulls already-finished Lesson 1 + book cover automatically.
   2. Tapping the Studio build opens BuildScreen (showing 'Hosted on ABVStudio' + Blueprint with ✓ Lesson 1),
      tapping 'Build Lesson 2 next' sends POST /build {"units": [1]}, and tapping Refresh pulls Lesson 2.
-  3. Tapping '+' -> 'Build from a Kindle book' -> picking sample.md uploads the book bytes via POST /academy/jobs,
+  3. Tapping '+' -> 'Build from a book' -> picking sample.md uploads the book bytes via POST /academy/jobs,
      transitions seamlessly to BuildScreen ('Running on ABVStudio · safe to close Academy or sleep'), pauses via
      POST /pause, and deletes cleanly via the trash popup confirmation (DELETE /academy/jobs/{jid}).
 Run: python3 -I tests/academy-remote-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]."""

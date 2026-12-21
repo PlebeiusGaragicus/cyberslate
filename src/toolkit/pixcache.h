@@ -8,7 +8,7 @@
 #include <sys/stat.h>
 #include "ui.h"
 
-/* the folder: /var/local/cyberslate-cache on the Kindle (ext4, 0700, root's), when this process is root; CYBERSLATE_PRIV_DIR if
+/* the folder: /var/local/cyberslate-cache on the slate (ext4, 0700, root's), when this process is root; CYBERSLATE_PRIV_DIR if
  * set (the Mac's tests; "" = none). NULL: nothing is kept (not root, or the folder isn't root's alone) */
 const char *priv_dir(void);
 

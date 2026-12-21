@@ -1034,7 +1034,7 @@ class VaultSettingsScreen(kit.KitScreen):
             d.text_wrap(SANS, 10, MARGIN, y + 344, DW - 2 * MARGIN, 2, 0, LEFT, DARK, self.status)
 
         d.text_box(SANS, 9.5, MARGIN, DH - 86, DW - 2 * MARGIN - kit.TRASH_W - 20, 48, LEFT, GRAY,
-                   "Wipe encrypted vault from this Kindle")
+                   "Wipe encrypted vault from this slate")
         kit.trash_button(d, HOT_VS_WIPE, DW - MARGIN - kit.TRASH_W, DH - 94)
 
     def tap(self, hot: int, e: Ev) -> None:
@@ -1074,7 +1074,7 @@ class VaultSettingsScreen(kit.KitScreen):
                 self.app,
                 e,
                 "Wipe Cashu vault?",
-                "Erases the encrypted vault from this Kindle. Opens a second trusted confirmation.",
+                "Erases the encrypted vault from this slate. Opens a second trusted confirmation.",
                 lambda: self.app.secure("wipe", {}, lambda ok, _: self.app.pop() if ok else None),
                 yes="Continue",
             )

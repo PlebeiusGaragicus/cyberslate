@@ -46,8 +46,8 @@ static int pa_out_lost, pa_out_want;
 static double pa_out_asked;
 static const OutCard PA_OC = {
 	.who = "pyapp",
-	.paused = "Paused. This Kindle plays only through Bluetooth headphones.",
-	.waiting = "This Kindle plays only through Bluetooth headphones. Playback starts when they connect.",
+	.paused = "Paused. This slate plays only through Bluetooth headphones.",
+	.waiting = "This slate plays only through Bluetooth headphones. Playback starts when they connect.",
 	.lost = &pa_out_lost, .want = &pa_out_want, .asked = &pa_out_asked,
 };
 static Screen pa_out_screen;
@@ -306,7 +306,7 @@ void pa_ply_stop(void) {
 }
 static void ply_handle_button(PyApp *a, int n) {
 	/* ignore headphone buttons while asleep so a paused player cannot resume under the sleep screen */
-	if (!cyberslate_awake()) { pa_log(a, "play: headphone button %d: the Kindle sleeps: nothing", n); return; }
+	if (!cyberslate_awake()) { pa_log(a, "play: headphone button %d: the slate sleeps: nothing", n); return; }
 	char v[16];
 	snprintf(v, sizeof(v), "%d", n);
 	pa_log(a, "play: headphone button %d", n);
@@ -477,7 +477,7 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	int offrecord = stream && of >= 0 && json_int(l, t, of);
 	int paused = ps >= 0 && json_int(l, t, ps);
 	if (slot < 0 || slot > 2) slot = 0;
-	if (!voice_mic_cmd) { mic_err(a, "no recorder on this Kindle"); return; }
+	if (!voice_mic_cmd) { mic_err(a, "no recorder on this slate"); return; }
 	if (cp >= 0 && !snd_path_of(a, l, t, "copy", p2, sizeof(p2), 0)) { mic_err(a, "the copy must go in the app's data folder"); return; }
 	if (early.on) {   /* (the press started one: this request takes it over, or it is stopped and this goes on as ever) */
 		if (slot == 0 && snd_path(a, l, t, p, sizeof(p), 0) &&
@@ -556,7 +556,7 @@ void pa_snd_play(PyApp *a, const char *l, const jtok *t) {	char p[700], to[16] =
 	PyApp *was = ply_app ? ply_app : (ply_pend.waiting ? ply_pend.app : NULL);
 	pa_ply_stop();
 	if (was && was != a && pa_alive(was)) snd_say(was, "play", "end", "1", 0);   /* (another app's: taken, it hears so) */
-	if (!voice_play_cmd) { snd_say(a, "play", "err", "No player on this Kindle", 1); return; }
+	if (!voice_play_cmd) { snd_say(a, "play", "err", "No player on this slate", 1); return; }
 	if (mic_app || dictate_state() > 0) { snd_say(a, "play", "err", "A recording is on: stop it first", 1); return; }
 	if (!snd_path(a, l, t, p, sizeof(p), 1)) { snd_say(a, "play", "err", "It isn't there to play", 1); return; }
 	int at = json_get(l, t, 0, "at"), rt = json_get(l, t, 0, "rate"), kp = json_get(l, t, 0, "keep"),
@@ -624,7 +624,7 @@ void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t) {	static char c[163
 	if (pa_tone_app != a || !helper_running(&snd_tone)) {
 		if (k == 1 || k == 4 || k == 5) return;   /* (off, unloop, hush: nothing sounds) */
 		if (!a->visible || top_base() != a->screen) return;   /* (only the app in front) */
-		if (!tone_cmd) { snd_say(a, "tone", "err", "No instrument on this Kindle", 1); return; }
+		if (!tone_cmd) { snd_say(a, "tone", "err", "No instrument on this slate", 1); return; }
 		if (mic_app || dictate_state() > 0) { snd_say(a, "tone", "err", "A recording is on: stop it first", 1); return; }
 		if (call_busy()) { snd_say(a, "tone", "err", "A call is on", 1); return; }
 		pa_tone_stop();
@@ -986,7 +986,7 @@ void pa_snd_transcribe(PyApp *a, const char *l, const jtok *t) {	int id = json_g
 	*j = (PaJob){a, (long)json_int(l, t, id), a->jobs_gen, 0, ""};
 	if (!snd_path(a, l, t, p, sizeof(p), 1)) { pa_llm_done(1, "The recording isn't there", j); return; }
 	if (!transcribe_endpoint(url, sizeof(url), key, sizeof(key))) { pa_llm_done(1, "Transcripts need ABVStudio's key (llm.env)", j); return; }
-	if (!wifi_online()) {   /* (no internet of the Kindle's own: through a phone's page, if one is linked: piggyback.c) */
+	if (!wifi_online()) {   /* (no internet of the slate's own: through a phone's page, if one is linked: piggyback.c) */
 		if (piggyback_post_file(url, key, p, fmt, pa_llm_done, j)) {
 			pa_log(a, "transcribe %ld: through the phone (Piggyback)", j->id);
 			for (int i = 0; i < PA_JOBS; i++)   /* (among its jobs, with no child of ours: the app is working while it is out) */
@@ -1006,7 +1006,7 @@ void pa_snd_transcribe(PyApp *a, const char *l, const jtok *t) {	int id = json_g
 	for (int i = 0; i < PA_JOBS; i++)
 		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
 }
-/* {"c":"speak","text":T,"rate":F}, {"c":"speak_stop"}: speak T over Bluetooth headphones using the Kindle's offline
+/* {"c":"speak","text":T,"rate":F}, {"c":"speak_stop"}: speak T over Bluetooth headphones using the slate's offline
  * voice (speak.c: cyberslate-tts, Joanna; no network or API key), stripping Markdown and queueing one sentence at a time
  * at F× speed (0.5–3). Replaces any current speech (unless "append": 1 below), claims audio from other players, and
  * requires the foreground app. Emits "end" (0 finished, 1 preempted), "wait" (headphones card shown), or "err". */
@@ -1111,7 +1111,7 @@ void pa_snd_speak(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l,
 	int parts = pi >= 0 && t[pi].type == J_ARR && t[pi].size > 0;
 	if (parts && (!s || !*s)) free(s), s = strdup(" ");
 	const char *why = NULL;
-	if (!speak_available()) why = "No voice on this Kindle";
+	if (!speak_available()) why = "No voice on this slate";
 	else if (mic_app || dictate_state() > 0) why = "A recording is on: stop it first";
 	else if (call_busy()) why = "A call is on";
 	else if (!a->visible) why = "Only the app in front can speak";
@@ -1186,7 +1186,7 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (vp_app == a) vp_app = NULL;
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
-int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (cyberslate.h; paused: nothing heard, the Kindle may sleep) */
+int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (cyberslate.h; paused: nothing heard, the slate may sleep) */
 const char *pyapp_mic_owner(void) { return mic_app ? mic_app->id : early.on ? early.app : NULL; }
 void pyapp_record_stop_active(void) {
 	if (mic_app) pa_snd_record_stop(mic_app, 0);

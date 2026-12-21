@@ -1,9 +1,8 @@
 /*
- * cyberslate_powerd.c — Standalone pure-Linux power daemon for the Kindle Basic 2024 (Phase 2.2).
+ * cyberslate_powerd.c — the power daemon: the slate's own, in place of the stock one.
  *
- * Replaces Amazon's powerd + lipc power calls when running CyberSlate without Amazon userland:
  *   - Frontlight control via /dev/frontlight ioctls (FL_IOCTL_SET_INTENSITY / GET_INTENSITY / GET_RANGE_MAX,
- *     exact 25-entry Rossini perceptual LUT 0..24 -> 0..2047) with sysfs fallback and non-blocking smooth fades.
+ *     25-entry perceptual LUTs 0..24 -> 0..100 on the Kobo, 0..2047 on an e-reader) with sysfs fallback and non-blocking smooth fades.
  *   - Power button via BD71828 PMIC uevents (bd7182x_short_push KOBJ_ONLINE, bd7182x_mid_push KOBJ_OFFLINE)
  *     and /dev/input/event* KEY_POWER (deduplicated; hardware ~20-40 s long-press reset stays PMIC-level).
  *   - Hall cover sensor via NETLINK_KOBJECT_UEVENT (HALLSENSOR=opened|closed) + sysfs hall_detect,

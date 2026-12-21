@@ -1,5 +1,5 @@
 /*
- * net.h — TCP, TLS (BearSSL, with the Kindle's own CA bundle) and HTTP POST (or GET) with a
+ * net.h — TCP, TLS (BearSSL, with the slate's own CA bundle) and HTTP POST (or GET) with a
  * streamed response (an LLM endpoint's server-sent events). Blocking, with timeouts:
  * run it in a child process, never in the UI loop.
  */

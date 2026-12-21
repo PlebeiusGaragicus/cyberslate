@@ -48,7 +48,7 @@
 
 
 #define PA_SYNC_MS 400        /* after an event: how long its frame is waited for before the loop goes on */
-#define PA_FIRST_MS 8000      /* a start: how long the first frame is waited for (cold Python on the Kindle: ~0.5 s) */
+#define PA_FIRST_MS 8000      /* a start: how long the first frame is waited for (cold Python on the slate: ~0.5 s) */
 #define PA_BACK_MS 3000       /* a Back unanswered this long: the app is stopped and closed */
 #define PA_PROVEN_MS 20000    /* running this long after its first frame: the version is good */
 #define PA_IDLE_MS 3000       /* closed, not working: stopped if it hasn't gone by itself */
@@ -90,10 +90,10 @@ typedef struct {
 	int color_ref;            /* disable frontlight warmth while in foreground for accurate color (e.g. Images) */
 	/* Declared switches drawn directly on the app's long-press page in Apps (matching C apps, with no nested
 	 * submenu). app.json "switches": [{"key", "name", "sub", "on": default}]; stored in ID/settings.conf as KEY=0|1
-	 * (written by rossini, read by slate's app.setting(KEY)). */
+	 * (written by cyberslate, read by slate's app.setting(KEY)). */
 	struct { char key[24], name[48], sub[120]; int def; } sw[PA_NSW];
 	int nsw;
-	/* system keys it may have rossini use: a grant, the system's to give (SECRETS/grants/ID: "keys=FILE:NAME …" and
+	/* system keys it may have cyberslate use: a grant, the system's to give (SECRETS/grants/ID: "keys=FILE:NAME …" and
 	 * "host=…", root's; pa_grant reads it), never the app's own to take. The first key set goes as Bearer on
 	 * app.https(auth="keys"), only to the grant's hosts ("host=a.example b.example"); a "*_URL" in those files is the app's to read
 	 * (secret_env), never the keys */
@@ -106,7 +106,7 @@ typedef struct {
 	unsigned frames;          /* frames since its start */
 	int in_poll;              /* its lines being read (pa_poll): a read of them from inside one waits for the outer */
 	double started, first_at, hidden_at, back_at;
-	double worked_at;         /* closed: when rossini last had something running for it (a job, a recording) */
+	double worked_at;         /* closed: when cyberslate last had something running for it (a job, a recording) */
 	int proven, fallback;     /* its version copied as the good one; running the good copy */
 	unsigned long long ver;   /* the folder's fingerprint (0: none) */
 	char dir[600];            /* the folder running */
@@ -128,7 +128,7 @@ typedef struct {
 	int tpick, tpicking;      /* a time being picked ({"c":"timepick"}): minutes, -1 until Done; sent back at the resume */
 	char tpick_id[24];
 	int sync_slot;            /* the frame's screen wants the sync arrows in its header (slate's Screen.sync_arrows) */
-	/* its scroll view (["scroll", …] and ["R", y, h, op] rows): rossini scrolls it under the finger, in pops */
+	/* its scroll view (["scroll", …] and ["R", y, h, op] rows): cyberslate scrolls it under the finger, in pops */
 	int sc_on, sc_id;
 	double sc_y, sc_h, sc_content, sc_max, sc_off, *sc_stops;
 	int sc_nstops, sc_rule;

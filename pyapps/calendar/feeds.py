@@ -1,10 +1,10 @@
 """
 feeds.py — Calendar's calendars: which ones (calendars.json), their feeds as last fetched (feeds/ID.ics), the events of
-a span of days (rossini reads the iCalendar files: app.ical), the due to-dos and the events saved here that a feed
+a span of days (cyberslate reads the iCalendar files: app.ical), the due to-dos and the events saved here that a feed
 doesn't have yet among them, and the sync that fetches them.
 
 A calendar's address is a secret (whoever has a Google "secret address in iCal format" reads the calendar): the app
-hands it to rossini once (app.secret_url_set("cal-ID", url)) and never sees it again; a fetch names it
+hands it to cyberslate once (app.secret_url_set("cal-ID", url)) and never sees it again; a fetch names it
 (app.https(secret_url="cal-ID")). So calendars.json holds only {"id", "name", "hidden"}; the order is the calendars'
 (their marks go by it).
 

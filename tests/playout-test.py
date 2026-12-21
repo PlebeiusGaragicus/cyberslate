@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/playout-test.py — a call's sound for the headset (cyberslate/src/helpers/playout.c, cyberslate-duplex's queue) on the
+tests/playout-test.py — a call's sound for the headset (cyberslate/src/audio/playout.c, cyberslate-duplex's queue) on the
 Mac: the file compiled as it is and driven through ctypes with frames whose arrivals are made up (a clock of 7.5 ms
 packets, as the headset's link takes them):
   frames a little early and late: no gap, nothing cut;

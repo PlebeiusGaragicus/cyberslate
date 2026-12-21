@@ -1,5 +1,5 @@
 /*
- * app_bitchat.c — Bitchat: Bluetooth mesh chat (`rossini bitchat`, or via Messages): who's nearby, the public chat,
+ * app_bitchat.c — Bitchat: Bluetooth mesh chat (`cyberslate bitchat`, or via Messages): who's nearby, the public chat,
  * and private chats. The radio, protocol and crypto live in the cyberslate-bitchat helper (bitchat_cmd), run as a child
  * with pipes while the app is open (tab-separated lines); this file handles the UI and input.
  *
@@ -30,7 +30,7 @@
 #include "keyboard.h"
 #include "icons.h"
 
-const char *bitchat_cmd;   /* cyberslate-bitchat (set by rossini); NULL: the screens draw, nothing is heard */
+const char *bitchat_cmd;   /* cyberslate-bitchat (set by cyberslate); NULL: the screens draw, nothing is heard */
 /* Messages protocol switcher: when set, the title is a pill ("Bitchat" with a chevron) that invokes this callback,
  * and the triple-tap wipe hotspot moves to the blank header band to its right */
 int (*bitchat_allowed)(void);

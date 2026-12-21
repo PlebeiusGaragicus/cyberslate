@@ -7,7 +7,7 @@
  *   applied=0|1 (last state Night Shift applied).
  *
  * Acts only when the target state differs from `applied` (nightshift_tick, once a minute at night start/end), so
- * manual dark-mode toggles in between hold until the next boundary. Runs while rossini is alive; waking past a
+ * manual dark-mode toggles in between hold until the next boundary. Runs while cyberslate is alive; waking past a
  * boundary catches up immediately.
  */
 #include <math.h>

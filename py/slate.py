@@ -211,12 +211,12 @@ class App(_AppNetMixin, _AppAudioMixin):
             t = time.monotonic()
             d = self._read(2.0, pending=False)   # (skip _pending: popping and re-appending queued lines spins the loop
             # forever whenever a second question runs while an event is already buffered)
-            if d is None: raise SystemExit("rossini went away")
+            if d is None: raise SystemExit("cyberslate went away")
             if d.get("r") == q: return d.get("v")
             if d: self._pending.append(d)
             elif time.monotonic() - t >= 1.9:   # (no reply for 2 s: retry so a lost question cannot hang the app)
                 waited += 2.0
-                if waited >= 10: raise RuntimeError("rossini didn't answer %s in 10 s" % fn)
+                if waited >= 10: raise RuntimeError("cyberslate didn't answer %s in 10 s" % fn)
                 log("no answer to %s (q %d) in %.0f s: asked again" % (fn, q, waited))
                 self._send({"q": q, "fn": fn, "a": args})
 
@@ -536,7 +536,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         try:
             return json.loads(line.decode("utf-8", "replace"))
         except ValueError:
-            log("bad line from rossini:", line[:200])
+            log("bad line from cyberslate:", line[:200])
             return {}
 
     def _frame(self):
@@ -820,7 +820,7 @@ class App(_AppNetMixin, _AppAudioMixin):
                 wait = due if wait is None else min(wait, due)
             d = self._read(wait)
             if d is None:
-                log("rossini closed the pipe: exit")
+                log("cyberslate closed the pipe: exit")
                 return
             try:
                 if d: self._dispatch(d)

@@ -66,7 +66,7 @@ done
 import os, struct, sys
 n = 32000
 o = sys.argv[1]
-f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')   # (rossini hands it the file open: @FD)
+f = os.fdopen(int(o[1:]), 'wb') if o[:1] == '@' else open(o, 'wb')   # (cyberslate hands it the file open: @FD)
 f.write(b'RIFF' + struct.pack('<I', 36 + 2 * n) + b'WAVEfmt ' + struct.pack('<IHHIIHH', 16, 1, 1, 16000, 32000, 2, 16) + b'data' + struct.pack('<I', 2 * n) + bytes(2 * n))
 if len(sys.argv) > 2:   # (the cleaned copy: the same length)
     o = sys.argv[2]
@@ -158,7 +158,7 @@ s.tap(534, 44, 1.0); s.tap(534, 44, 1.0)   # the bin (in the header), and the sa
 check("the bin twice in the same spot: nothing deleted", len(entries()) == before + 1 and sorted(os.listdir(ad)) == sorted([mv, mv[:-4] + ".kindle.wav", mv[:-4] + ".words.json"]))
 s.tap(534, 44, 1.0); s.tap(519, 812, 1.2)   # the bin; the card's Delete
 check("the card's Delete: the entry and its recording, its copy and its times", len(entries()) == before and not os.listdir(ad))
-# a memo cut short (the Kindle died while it recorded): its entry still "rec", its header 2 s behind the file
+# a memo cut short (the slate died while it recorded): its entry still "rec", its header 2 s behind the file
 n = 16000 * 3
 with open(f"{ad}/V-20261130-090000.wav", "wb") as f:
     f.write(b"RIFF" + struct.pack("<I", 36 + 32000) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)

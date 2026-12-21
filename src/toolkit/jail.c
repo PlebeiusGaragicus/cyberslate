@@ -3,7 +3,7 @@
  *
  * The namespace (Linux, root): unshare(CLONE_NEWNS), every mount private, a tmpfs at /var/run/cyberslate/jail as the new
  * root, the paths given bound into it at their own names (a bind, then remounted read-only or not, nosuid, nodev),
- * pivot_root, the old root detached. The Kindle's kernel (4.9.77) has no Landlock and no overlayfs; it has
+ * pivot_root, the old root detached. The slate's kernel (4.9.77) has no Landlock and no overlayfs; it has
  * namespaces. Nothing here names an app.
  */
 #define _GNU_SOURCE

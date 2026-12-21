@@ -1,5 +1,5 @@
 /*
- * tests/call-link/harness.c — cyberslate-call's transcription thread (stt_main) on the Kindle with no headset and no
+ * tests/call-link/harness.c — cyberslate-call's transcription thread (stt_main) on the slate with no headset and no
  * call: phrases of made-up sound are fed into the phrase buffer as the microphone's thread would, and the helper's own
  * lines come out on stdout. Built and run by tests/call-link-device.py, which includes the helper's source as
  * call_copy.c (its files in /var/tmp renamed, so a call going on at the same time is not disturbed).

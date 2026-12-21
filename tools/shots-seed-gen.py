@@ -309,7 +309,7 @@ def books(host):
     path = 'media/books/%s.epub' % BOOK_TITLE
     put(path, lk)
     lk_time = at(path, MTIME - 20 * DAY)
-    for i, (t, a) in enumerate(SHELF):   # (put on the Kindle a day apart: the library's Recent order is theirs)
+    for i, (t, a) in enumerate(SHELF):   # (put on the slate a day apart: the library's Recent order is theirs)
         put('media/books/%s.epub' % t, small_epub(t, a))
         at('media/books/%s.epub' % t, MTIME - (i + 1) * DAY - i * 660)
     cache = os.path.join(SEED, 'cache', 'books')

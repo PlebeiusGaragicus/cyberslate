@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/eyeball-test.py — Eyeball (cyberslate/pyapps/eyeball) by real touches on the Mac: Start
-draws a puzzle, a drag moves the square through the layer (rossini's drag frames: the app hears their times), the
+draws a puzzle, a drag moves the square through the layer (cyberslate's drag frames: the app hears their times), the
 lift flashes once, Done scores it, Next goes on, a whole game of 21 ends in the results with the best kept.
 Usage: python3 -I tests/eyeball-test.py [BUILD_DIR/cyberslate-host]
 """

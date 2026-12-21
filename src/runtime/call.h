@@ -39,7 +39,7 @@ typedef struct {
 int call_start(const CallOpts *o, CallLine cb, void *ctx, char *why, size_t n);   /* 0: refused, WHY a sentence to show */
 void call_end(void);                                   /* hang up: "ending", then "ended" */
 void call_end_sent(void);                              /* hand over: "sent" chime, keep SCO link for next opener */
-void call_tick(void);                                  /* (rossini's tick) a helper that won't end is stopped */
+void call_tick(void);                                  /* (cyberslate's tick) a helper that won't end is stopped */
 void call_say(const char *text);                       /* a typed turn: answered aloud as speech is */
 void call_speed(double f);                             /* from the next sentence on */
 int call_voice(const char *id);                        /* switch Studio TTS voice live; 1 if sent to active call */
@@ -68,6 +68,6 @@ int call_dictate_start(const char *wav, int max_s, CallDictLine cb);   /* 1: bor
 void call_dictate_stop(void);
 void call_dictate_cancel(void);
 void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed);   /* a call's defaults: the default model, the read-aloud voice and speed (butler.conf) */
-extern const char *call_cmd;                           /* cyberslate-butler (set by rossini); NULL: none here */
+extern const char *call_cmd;                           /* cyberslate-butler (set by cyberslate); NULL: none here */
 extern const char *talk_cmd;                           /* cyberslate-duplex, a Studio voice's call; NULL: none here */
 #endif

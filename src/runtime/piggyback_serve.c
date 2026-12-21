@@ -1,11 +1,11 @@
 /*
- * piggyback_serve.c — Piggyback's page and HTTP relay: `rossini piggyback-serve PORT TOKEN SPOOL`, a helper child of
- * piggyback.c on toolkit/httpd.c. The Kindle is on its own network with no internet; a phone joined to it keeps its
- * cellular, and the page it opens here carries the Kindle's requests out: it asks for the next one, fetches its file
+ * piggyback_serve.c — Piggyback's page and HTTP relay: `cyberslate piggyback-serve PORT TOKEN SPOOL`, a helper child of
+ * piggyback.c on toolkit/httpd.c. The slate is on its own network with no internet; a phone joined to it keeps its
+ * cellular, and the page it opens here carries the slate's requests out: it asks for the next one, fetches its file
  * from here, posts it to the address named with the key given, and posts the answer back. The page knows nothing of
  * what it carries.
  *
- * One browser at a time, and only after the Kindle's own screen allowed it (piggyback.c's card): the key goes to no
+ * One browser at a time, and only after the slate's own screen allowed it (piggyback.c's card): the key goes to no
  * page that wasn't.
  *   GET  /TOKEN/                      the page (CYBERSLATE_DIR/pages/piggyback.html)
  *   POST /TOKEN/hello  [sid=S]        a browser asks: {"sid":S,"state":"wait"|"ok"|"denied"|"busy"} (a new one: `ask`)

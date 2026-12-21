@@ -6,11 +6,11 @@ Search: a field (words, or a pasted link) and YouTube's videos under it, each wi
 length. A tap on one: a card with Download. Its sound comes in pieces (yt.py asks YouTube as its own apps do, through
 app.https), is written as one M4A with the title, channel, picture and chapters (m4a.py) and handed to Audiobooks
 (app.add_audiobook: AUDIOBOOKS/YouTube/TITLE/). One download at a time, the rest wait their turn; one going on when
-the app closes goes on (the process stays up for it: slate's busy(); rossini keeps Wi-Fi and the Kindle up while a
+the app closes goes on (the process stays up for it: slate's busy(); cyberslate keeps Wi-Fi and the slate up while a
 request runs). With no search the screen lists the downloads, newest first.
 
 Files (app.data, /mnt/us/cyberslate/youtube/): downloads.json (the list, 60 at most: id, title, channel, secs, state,
-got, size, error, at), thumbs/ID.jpg (a result's picture, made grey by rossini), .dl/ID.N (a download's pieces,
+got, size, error, at), thumbs/ID.jpg (a result's picture, made grey by cyberslate), .dl/ID.N (a download's pieces,
 kept when it stops: Download again goes on from them), .dl/ID.cover.jpg, ID.m4a (made, then moved to Audiobooks).
 """
 import json
@@ -508,7 +508,7 @@ class YouTube(kit.App):
         self.search_job = self.https(r.url, got, method=r.method, headers=r.headers, body=r.body)
         self.redraw(RD_FAST)
 
-    # ---- the pictures (grey JPEGs made by rossini, in thumbs/) ---------------------------------------------------------
+    # ---- the pictures (grey JPEGs made by cyberslate, in thumbs/) ---------------------------------------------------------
     def thumb(self, vid: str) -> str: return os.path.join(self.data, "thumbs", vid + ".jpg")
     def thumbs_left(self) -> int: return len(self.thumb_q) + self.thumb_busy
 

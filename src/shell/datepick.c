@@ -3,7 +3,7 @@
  *   date_label  "Today", "Tomorrow", "Yesterday", "Friday" (this week), "Fri, Oct 31", "Oct 31, 2027";
  *   date_pick   a month overlay that sets a YYYY-MM-DD (To-do due date, New event day, Journal entry day);
  *   time_pick   a time-of-day overlay (hours, AM/PM, five-minute steps) for Calendar and Python apps (app.timepick).
- * Local time; noon keeps day arithmetic clear of DST (as todo_store.c's todo_noon_of, which the To-do's files use).
+ * Local time; noon keeps day arithmetic clear of DST (as pyapps/calendar's noon_of, which the To-do's files use).
  */
 #include <math.h>
 #include <stdio.h>

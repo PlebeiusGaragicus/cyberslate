@@ -75,7 +75,7 @@ static int wait_n(uint32_t *s, float per_s) {   /* samples to the next of PER_S 
 	float u = urnd(s);
 	return 1 + (int)(-logf(1.0f - u) / per_s * R);
 }
-/* sin(2π p), p in cycles (≥ 0): two parabolas, ~0.1% off. No floorf: the Kindle's Cortex-A7 (ARMv7) has no rounding
+/* sin(2π p), p in cycles (≥ 0): two parabolas, ~0.1% off. No floorf: the slate's Cortex-A7 (ARMv7) has no rounding
  * instruction, so floorf is a library call on every sample of every oscillator */
 static inline float fsin(float p) {
 	p -= (float)(int)p;

@@ -2,7 +2,7 @@
 brief.py — a voice memo's brief, made by the agent: a summary, drafted calendar events / to-dos / tickets, or web
 search answers returned to the Journal entry.
 
-A memo with words is given to the Studio's own model (agentkit.run_turn with private=True: rossini refuses any other
+A memo with words is given to the Studio's own model (agentkit.run_turn with private=True: cyberslate refuses any other
 model so transcriptions are never auto-sent elsewhere), with brief.md as its instructions, the web (a few searches and
 pages: Tavily, the system's key) and one tool, file_brief, whose input is the brief. It only drafts: no calendar or
 to-do tool is given. The brief is kept beside the memo's words, audio/NAME.brief.json (a Brief), and goes with the

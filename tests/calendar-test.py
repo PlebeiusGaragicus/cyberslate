@@ -3,17 +3,17 @@
 tests/calendar-test.py — Calendar (cyberslate/pyapps/calendar) by real touches on the Mac, against a local server that
 stands for the calendars' feeds
 and the Google script:
-  1. it opens on the tab kept (data/view), its events read by rossini (app.ical)
+  1. it opens on the tab kept (data/view), its events read by cyberslate (app.ical)
   2. as it opens with feeds an hour old it fetches them, each by its secret address's name (never the address):
      a feed that changed is shown; one that isn't an iCalendar file leaves the kept one; the arrows say so
   3. no address in the app's data folder or the logs
   4. Settings: a calendar hidden (kept in calendars.json: still synced, not shown)
-  5. … a calendar added: its address goes to rossini (root's, 0600), its feed is fetched
+  5. … a calendar added: its address goes to cyberslate (root's, 0600), its feed is fetched
   6. New event: sent to the script with the granted token in the body (the app wrote {{KEY}}), shown at once
      (added-events.jsonl), Basil (editable)
   7. Edit it (calendar:event:UID, Edit): only what changed is sent; Delete: two taps
   8. the tabs: To-do, and back; the control center's shortcuts by name (todo, day, today)
-  9. `rossini sleep-sync --force`: both of its syncs with no screen
+  9. `cyberslate sleep-sync --force`: both of its syncs with no screen
 Usage: python3 -I tests/calendar-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
@@ -121,7 +121,7 @@ wait(lambda: os.path.exists(f"{D}/feeds/c4.ics"))
 uf = f"{SEC}/pyapps/calendar/cal-c4.url"
 check("5 a calendar added: in calendars.json by name only", [c["name"] for c in cals(s)] == ["Home", "Work", "Garden-club", "Dock"]
       and "secret-d" not in open(f"{D}/calendars.json").read(), cals(s))
-check("5 … its address rossini's (0600)", os.path.exists(uf) and oct(os.stat(uf).st_mode & 0o777) == "0o600" and "secret-d/dock.ics" in open(uf).read(), uf)
+check("5 … its address cyberslate's (0600)", os.path.exists(uf) and oct(os.stat(uf).st_mode & 0o777) == "0o600" and "secret-d/dock.ics" in open(uf).read(), uf)
 check("5 … its feed fetched", os.path.exists(f"{D}/feeds/c4.ics") and "Dock day" in open(f"{D}/feeds/c4.ics").read(), (got, plog(s)[-300:]))
 s.close()
 os.unlink(uf)
@@ -184,7 +184,7 @@ TMP = tempfile.mkdtemp(prefix="calendar-test-")
 for name, want in (("todo", "todo"), ("day", "calendar"), ("today", "today"), ("todo:item:1", "todo_item")):
     s = Slate(name, host=host, wait=2.5)
     lg = plog(s)
-    check(f"8 `rossini {name}`: Calendar's own screen", "first frame" in lg and "CRASH" not in lg and "no screen" not in lg, lg[-300:])
+    check(f"8 `cyberslate {name}`: Calendar's own screen", "first frame" in lg and "CRASH" not in lg and "no screen" not in lg, lg[-300:])
     s.close()
 s = Slate("calendar", host=host, wait=2.5)
 s.tap(112, 125, wait=1.0)   # the To-do tab

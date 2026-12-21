@@ -66,7 +66,7 @@ static void md_add(const char *id, const char *name) {
 	snprintf(md_names[md_n++], sizeof(md_names[0]), "%s", name);
 }
 static const char *md_label(int i) { return md_names[i][0] ? md_names[i] : md_ids[i]; }
-/* `rossini agent-models`' lines: ID \t NAME \t CONTEXT \t EFFORTS \t DEFAULT (older caches: ID alone); def_model first */
+/* `cyberslate agent-models`' lines: ID \t NAME \t CONTEXT \t EFFORTS \t DEFAULT (older caches: ID alone); def_model first */
 static void md_load(const char *text) {
 	md_n = 0;
 	md_add(def_model, "");

@@ -1,18 +1,18 @@
 /*
- * webconfig.c — Web Config HTTP server (`rossini web-config PORT TOKEN [direct]`), spawned as a helper child of
+ * webconfig.c — Web Config HTTP server (`cyberslate web-config PORT TOKEN [direct]`), spawned as a helper child of
  * app_webconfig.c while that screen is open so endpoints, keys, calendars, and Wi-Fi networks can be entered from a
  * phone or computer browser.
  *
  *   GET  /TOKEN/        the settings page: the current values (keys masked: the last 4), a form per section
  *   POST /TOKEN/save    SECTION's fields written (a blank field keeps its value, "-" clears it), then back to the page
- *   anything else       direct (the Kindle's own network, hostnet.sh: every name is the Kindle): the phones' internet
+ *   anything else       direct (the slate's own network, hostnet.sh: every name is the slate): the phones' internet
  *                       checks answered as online (iOS: no captive sheet; the page opens in the browser from the
  *                       screen's second QR code), any other address a page that opens /TOKEN/; else 404
  *
  * Writes go through cfg.h: the keys' files are secrets (secret_path: /var/local/cyberslate, 0600), written atomically.
  * Wi-Fi networks are queued in the secrets folder (wifi-pending: "ESSID\tSMETHOD\tPSK" lines) and made by hostnet.sh
- * wifi-apply when the session ends: while the Kindle hosts its own network wifid isn't running, and a new network
- * made on the home Wi-Fi might take the Kindle off it under the phone.
+ * wifi-apply when the session ends: while the slate hosts its own network wifid isn't running, and a new network
+ * made on the home Wi-Fi might take the slate off it under the phone.
  * TOKEN: 32 hex characters (128 bits) in every path: this page writes keys. Lines on stdout, for the screen:
  * ready PORT | saved SECTION | wifi ESSID | bad WHY.
  */
@@ -84,17 +84,17 @@ static void ssh_section(void) {
 	const char *h = ssh_share_host();
 	put("<form method=post action=\"/"), put(token), put("/ssh-make\"><h2>SSH from a computer</h2>");
 	if (!ssh_share_have()) {
-		put("<p class=w>Makes a key that logs in to the Kindle as root, for this computer. Anyone who gets it can log in: "
-		    "forget it on the Kindle (SSH › Add a computer) if it's been seen.</p><button>Make the key</button></form>\n");
+		put("<p class=w>Makes a key that logs in to the slate as root, for this computer. Anyone who gets it can log in: "
+		    "forget it on the slate (SSH › Add a computer) if it's been seen.</p><button>Make the key</button></form>\n");
 		return;
 	}
-	put("<p class=w>The Kindle's key for computers: anyone who has it can log in as root. Forget it on the Kindle (SSH › "
+	put("<p class=w>The slate's key for computers: anyone who has it can log in as root. Forget it on the slate (SSH › "
 	    "Add a computer) when you don't need it.</p>"
 	    "<a class=dl href=\"/"), put(token), put("/ssh/" SSH_SHARE_FILE "\" download=\"" SSH_SHARE_FILE "\">Download "
 	    SSH_SHARE_FILE "</a><ol>"
 	    "<li>Put it in your .ssh folder (macOS and Linux: <code>~/.ssh/</code>; Windows: <code>%USERPROFILE%\\.ssh\\</code>) "
 	    "and on macOS or Linux: <code>chmod 600 ~/.ssh/" SSH_SHARE_FILE "</code></li>"
-	    "<li>On the Kindle turn SSH on (the control center's SSH), on the same Wi-Fi as the computer.</li>"
+	    "<li>On the slate turn SSH on (the control center's SSH), on the same Wi-Fi as the computer.</li>"
 	    "<li>Connect: <code>ssh -i ~/.ssh/" SSH_SHARE_FILE " -p 2222 root@"), esc(h), put("</code></li>"
 	    "<li>Or add this to <code>~/.ssh/config</code> and type <code>ssh cyberslate</code>:"
 	    "<pre>Host cyberslate\n  HostName "), esc(h), put("\n  Port 2222\n  User root\n  IdentityFile ~/.ssh/" SSH_SHARE_FILE
@@ -120,7 +120,7 @@ static void page(int fd, const char *query) {
 	    ".dl{display:block;margin-top:10px;padding:12px;text-align:center;font-weight:600;border-radius:10px;background:#111;color:#fff;text-decoration:none}"
 	    "code,pre{font:14px ui-monospace,monospace;background:#f0f0ee;border-radius:4px;padding:1px 4px}pre{padding:8px;white-space:pre-wrap}"
 	    "ol{padding-left:22px;font-size:15px}li{margin:6px 0}"
-	    "</style></head><body><header><h1>CyberSlate settings</h1><p>Saved on the Kindle as you tap Save. A blank key keeps the one "
+	    "</style></head><body><header><h1>CyberSlate settings</h1><p>Saved on the slate as you tap Save. A blank key keeps the one "
 	    "it has; a single - clears a field.</p></header>\n");
 	char ok[120] = "", qcopy[2048];
 	snprintf(qcopy, sizeof(qcopy), "%s", query);
@@ -164,11 +164,11 @@ static void page(int fd, const char *query) {
 	form_end();
 
 	put("<div style=\"background:#fff;margin:14px 12px;padding:14px 14px 16px;border-radius:12px;border:1px solid #ddd\">"
-	    "<h2>Assistant notes</h2><p class=w>Read-only view of your Assistant's Markdown notes on this Kindle.</p>"
+	    "<h2>Assistant notes</h2><p class=w>Read-only view of your Assistant's Markdown notes on this slate.</p>"
 	    "<a class=dl href=\"/"), put(token), put("/files/\">Open Assistant notes &rsaquo;</a></div>\n");
 	ssh_section();
-	form_start("wifi", "Add a Wi-Fi network", direct ? "Joined after this session, when the Kindle is back on Wi-Fi."
-							    : "Saved when you leave Web Config on the Kindle.");
+	form_start("wifi", "Add a Wi-Fi network", direct ? "Joined after this session, when the slate is back on Wi-Fi."
+							    : "Saved when you leave Web Config on the slate.");
 	put("<label>Network name<input name=essid autocapitalize=off autocorrect=off></label>"
 	    "<label>Password<input type=password name=psk autocomplete=off placeholder=\"(none: an open network)\"></label>\n");
 	form_end();

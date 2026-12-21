@@ -3,7 +3,7 @@ fsrs.py — Deterministic FSRS spaced-repetition scheduler & review deck for the
 
 Keeps all forgetting-curve math in deterministic Python code (never in an LLM prompt). Implements core
 FSRS-4.5 / FSRS-5 scheduling (stability, difficulty, retrievability, reps, lapses, due epoch) with zero
-third-party dependencies so it runs identically on the Kindle's CPython 3.14 and on the Mac.
+third-party dependencies so it runs identically on the slate's CPython 3.14 and on the Mac.
 
 Ratings: 1 = Again, 2 = Hard, 3 = Good, 4 = Easy.
 """

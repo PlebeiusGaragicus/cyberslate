@@ -2,7 +2,7 @@
 todo.py — the To-do, Calendar's first tab (docs/guide/todo.md): its list, an item, and its sync settings:
 - its list on disk (store.py: todo.jsonl);
 - its sync (caldav.py: two-way with a CalDAV collection, the same as iPhone Reminders), through app.https: the login
-  is a secret rossini keeps for the app (app.secret_set) and puts on the requests itself, so the app never holds it;
+  is a secret cyberslate keeps for the app (app.secret_set) and puts on the requests itself, so the app never holds it;
   run while it's open (as it opens, 4 s after a change, as it closes if something waits, a minute after no network)
   and by the system with no screen (App(sync=): the sleep's wakes, Calendar's sync arrows);
 - what Today and the calendar show of it (store.feed: its open items, starred, due);
@@ -12,9 +12,9 @@ Another provider would be another caldav.py; nothing in C knows this one.
 List: it sorts itself. Every item has one of three priorities, ASAP, Priority, Soon, and each
 priority is a list under a small centred heading: its open items, the earliest due date first, then those without a
 date, in the order they were made; then its done items, ticked and struck through, the last one done at the bottom.
-One continuous list that scrolls (rossini's scroll view, in pops). Tap an item's circle to mark it done: it is ticked
+One continuous list that scrolls (cyberslate's scroll view, in pops). Tap an item's circle to mark it done: it is ticked
 at once and moves to the bottom of its list once you pause (tap again to undo). At the end, "Clear N done" (two taps)
-takes the done items away. The star ("do this today"): this Kindle's alone, lapsed the
+takes the done items away. The star ("do this today"): this slate's alone, lapsed the
 next day; Today, the sleep screen, shows today's starred ones. Tap an item to open it: its title, its priority (three
 buttons), a due date (tap: a month pops up), its notes and Delete (two taps). Coming back, the list shows the item
 you made or changed. Calendar's tabs along the top go to its Day, Week and Month (views.py).
@@ -165,7 +165,7 @@ class List(kit.ListScreen):
                 d.text_box(f, 9, sx, y + 44, tw, 32, LEFT, BLACK if overdue else GRAY if done else DARK, sub)
                 sx += a.text_w(f, 9, sub) + 18
             if nl and sx < right - 40: d.text_box(SANS, 9, sx, y + 44, right - sx, 32, LEFT, GRAY, nl)
-        # (no press feedback: a touch here may be a scroll; rossini cuts them to the band)
+        # (no press feedback: a touch here may be a scroll; cyberslate cuts them to the band)
         d.hot_plain(HOT_CHECK0 + k, 0, y + 2, TEXT_X - 8, h - 4)
         d.hot_plain(HOT_ROW0 + k, TEXT_X - 8, y + 2, (DW if done else STAR_X - STAR_HOT / 2) - TEXT_X + 8, h - 4)
         if not done: d.hot_plain(HOT_STAR0 + k, STAR_X - STAR_HOT / 2, y + 2, DW - STAR_X + STAR_HOT / 2, h - 4)
@@ -357,7 +357,7 @@ class Item(kit.FormScreen):
             kit.Confirm.ask(a, e, "Delete this to-do?", "This removes it from your list.", self._do_delete)
 
     def leave(self):
-        if not self.skip: self.commit()   # (closed some other way: Apps opened, the Kindle asleep)
+        if not self.skip: self.commit()   # (closed some other way: Apps opened, the slate asleep)
 
 
 # ---- the sync's settings: the collection's URL (config/caldav.conf, as before), its login (the app's secret "caldav") --
@@ -408,7 +408,7 @@ class TodoMixin:
         self.refresh()
 
     def stale(self):
-        """The file changed since the list was read (a sync, or `rossini sleep-sync` while this stayed open): read again."""
+        """The file changed since the list was read (a sync, or `cyberslate sleep-sync` while this stayed open): read again."""
         auth = 1 if self.sync_status().get("status") == "auth" else 0
         if not self.st().stale() and auth == self.auth: return False
         log("todo: the file changed under us (a sync): read again")
@@ -427,7 +427,7 @@ class TodoMixin:
                 if bool(t.get("done")) == bool(on): wrote = False
                 elif not on: t.pop("done", None); S.touch(t)
                 else: t["done"] = storemod.today(); S.items.remove(t); S.items.append(t); S.touch(t)   # (to the end)
-            elif what == "star" and t:   # (this Kindle's alone: not dirty, nothing for the server)
+            elif what == "star" and t:   # (this slate's alone: not dirty, nothing for the server)
                 if args[0]: t["star"] = storemod.today()
                 else: t.pop("star", None)
                 S.save()
@@ -485,7 +485,7 @@ def publish(S):
 
 
 def run_sync(a, done):
-    """One sync with the CalDAV server, its requests through app.https (the login rossini's), then done(result): True
+    """One sync with the CalDAV server, its requests through app.https (the login cyberslate's), then done(result): True
     worked, False failed, None not set up, -1 it waits (no network)."""
     url = sync_url(a)
     info = a.secret_info("caldav") if url else {}

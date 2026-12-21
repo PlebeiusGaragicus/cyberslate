@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-tests/call-link-device.py — a voice call's transcription on a link that fails, on the Kindle itself (not run by
-tools/check.sh: it needs the Kindle on SSH, and no Mac build has the helper). cyberslate-call's own stt_main is driven
-with made-up phrases (tests/call-link/harness.c) against a stand-in server on the Kindle's loopback
+tests/call-link-device.py — a voice call's transcription on a link that fails, on the slate itself (not run by
+tools/check.sh: it needs the slate on SSH, and no Mac build has the helper). cyberslate-call's own stt_main is driven
+with made-up phrases (tests/call-link/harness.c) against a stand-in server on the slate's loopback
 (tests/call-link/fakestt.py); the link is cut with two iptables rules on that port alone (tests/call-link/run.sh).
   cut:   the link dies under a phrase: its clip is saved within seconds, not after the 15 s a final may take; a phrase
          said on the dead link is saved too; the link back, the next phrase streams live while both clips still wait,
@@ -115,6 +115,6 @@ p = [t for t, l in ev if l == "-- pause"]; up = at(ev, "run.sh up"); ok2 = at(ev
 check("cont_silent: quiet Continuous wait does not block saved-clip retry", ok2 is not None and up is not None and up < ok2 < p[1] and re.search(r"phrase2 .*pending 0 \| queued no", held(ev)) is not None and not left, (up, ok2, p, held(ev), left))
 
 rules = subprocess.run(kssh + ["iptables -S | grep -c 18765; rm -rf /var/tmp/call-link"], capture_output=True, text=True).stdout.strip()
-check("the Kindle's firewall is as it was", rules == "0", rules)
+check("the slate's firewall is as it was", rules == "0", rules)
 print("call-link-device: " + ("FAILED" if bad else "ok"))
 sys.exit(1 if bad else 0)

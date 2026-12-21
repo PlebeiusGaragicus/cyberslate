@@ -12,7 +12,7 @@ Marine Corps briefing architecture ("Tell 'em what you're going to tell 'em -> T
     (`opening` + natural `predict` pause) -> Middle Parts (`teach`, author's text & examples first, verbatim
     quotes, STEM worked examples & diagrams, diagnostic checks) -> Final Part Lesson Recap (`recap`).
 
-Pipeline (pure Python stdlib — runs identically on the Mac driver, ABVStudio, and the Kindle via app.llm_turn):
+Pipeline (pure Python stdlib — runs identically on the Mac driver, ABVStudio, and the slate via app.llm_turn):
 
   Stage 0  index_book(book)        Deterministic parse into chapter -> section -> paragraph with stable para_ids
                                    (c1.p003) and balanced chunks (~3,800 words max). Word-exact quote snapping.
@@ -2061,7 +2061,7 @@ def _clean_short_title(title: str) -> str:
     return t or "Untitled Book"
 
 
-# ---- Resumable Compiler Job (generator-based: runs on Mac driver AND Kindle app.llm_turn) ----
+# ---- Resumable Compiler Job (generator-based: runs on the Mac driver and the slate's app.llm_turn) ----
 
 def fix_message(faults: "list[str]") -> str:
     return (

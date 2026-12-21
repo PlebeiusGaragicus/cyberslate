@@ -150,7 +150,7 @@ class Slate:
         time.sleep(wait)
 
     def sleep_shot(self, mode, path):
-        """MODE's sleep screen as `rossini sleepscreen MODE --png` draws it, in this session's home and world"""
+        """MODE's sleep screen as `cyberslate sleepscreen MODE --png` draws it, in this session's home and world"""
         if os.path.exists(path): os.remove(path)
         subprocess.run([self.host, "sleepscreen", mode, "--png", path], env=self.env, capture_output=True, timeout=60)
         return os.path.exists(path)

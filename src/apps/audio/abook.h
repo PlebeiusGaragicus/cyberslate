@@ -57,7 +57,7 @@ typedef struct {
 	const char *(*added)(const char *path);  /* a file came: what became of it (a line for the screen) */
 	/* podcast sleep (ab_doze_screen; Audiobooks has it always): while it plays, the power button opens a screen of the
 	 * artwork and three buttons instead of sleeping; again, back to the player. The host's `ended` sees ab_dozing() and
-	 * lets the Kindle sleep */
+	 * lets the slate sleep */
 	int doze;
 	void (*doze_art)(const AbBook *b, char *o, size_t n);   /* the picture, as wide as the screen ("": the cover) */
 	void (*url)(const AbBook *b, char *o, size_t n);        /* its address on the web ("" none: the AI button's transcript is
@@ -69,8 +69,8 @@ void ab_play(const AbBook *b);        /* B (copied) playing from its place */
 void ab_cue(const AbBook *b);         /* B (copied) in the player, not playing: its pill offers ▶ */
 void ab_play_at(const AbBook *b, int file, double ms);   /* jump to FILE at MS in B (e.g. bookmark/transcript), keeping return target */
 int ab_dozing(void);                  /* the sleep screen (podcast sleep) is up */
-void ab_power_key(void);              /* a tap of the power button (rossini): the sleep screen in, or out */
-void ab_sleep_kindle(const char *why);   /* the Kindle sleeps (awake_sleep: "audiobooks: WHY: the Kindle sleeps") */
+void ab_power_key(void);              /* a tap of the power button (cyberslate): the sleep screen in, or out */
+void ab_sleep_slate(const char *why);   /* the slate sleeps (awake_sleep: "audiobooks: WHY: the slate sleeps") */
 void ab_sleep_prep(void);                 /* (awake.c, before any sleep) the button given back, the sleep screen closed */
 const AbBook *ab_now(void);           /* the book in the player (NULL: none) */
 int ab_state(void);                   /* 0 stopped, 1 playing, 2 paused */
@@ -84,12 +84,12 @@ int ab_tick_ms(void);                 /* a player screen's tick_ms now: 0 (1 s),
 void ab_draw_now(const char *title);   /* after the header TITLE: the book in the player, centred in the header (clear of TITLE) */
 void ab_cover_refresh(void);          /* drop cached player/pill/doze covers (e.g. after show artwork arrives) */
 
-/* Audiobooks › +: where books come from besides Wi-Fi, by hooks the system sets (NULL: not offered). The Kindle's own
+/* Audiobooks › +: where books come from besides Wi-Fi, by hooks the system sets (NULL: not offered). The slate's own
  * network (ownnet.c): state -1 failed (why), 0 off, 1 starting, 2 up */
 typedef struct AbNet { int state; char ssid[64], psk[32], ip[64], why[200]; } AbNet;
 extern void (*audiobooks_youtube)(void);            /* YouTube's search (the Python app `youtube`) over the library */
 extern void (*audiobooks_localsend)(void);          /* the LocalSend card, audio only (localsend.c): files from a phone's LocalSend app */
-extern void (*audiobooks_ownnet)(int on);           /* the Kindle's own network: started (1), stopped (0) */
+extern void (*audiobooks_ownnet)(int on);           /* the slate's own network: started (1), stopped (0) */
 extern const AbNet *(*audiobooks_ownnet_state)(void);
 void audiobooks_added(void);          /* (pyapp.c's add_audiobook) a book came in: the library looks again */
 /* the AI button: opens the Agent about the recording in the player (DIR, transcript.c); CHAT_NAME NULL starts a new
@@ -98,7 +98,7 @@ extern void (*audiobooks_ai)(const char *dir, const char *title, const char *cha
 /* (apps.h's open-at, by time) book ID from S seconds of the whole; the player shown. NULL ok, else why not */
 const char *audiobooks_open_at_s(const char *id, double s);
 int ab_play_at_s(const AbBook *b, double s);   /* B from S seconds of the whole (its file found), the way back kept */
-/* the Agent's picker, Listening: the recordings on the Kindle, and one's transcript folder made */
+/* the Agent's picker, Listening: the recordings on the slate, and one's transcript folder made */
 void audio_recordings(void (*add)(const char *key, const char *title, const char *sub, long when));
 int audio_transcript_dir(const char *key, char *dir, size_t n);
 

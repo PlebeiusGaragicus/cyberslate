@@ -1331,7 +1331,7 @@ if asked and not crashed:
           all(('"%s"' % n) in src_d.split("def _dispatch", 1)[1] for n in names) and len(names) == len(set(names)), names)
 
 # ==============================================================================
-# 7. Phase 2 polish: exact Undo, /files/ web viewer, Blank Slate read, Oracle, consolidation
+# 7. exact Undo, /files/ web viewer, Blank Slate read, Oracle, consolidation
 # ==============================================================================
 print("\n[7] Exact Undo, /files/ Markdown web viewer, Blank Slate read, Oracle, consolidation")
 import socket

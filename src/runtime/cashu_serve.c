@@ -1,9 +1,9 @@
 /*
  * cashu_serve.c — nobody-privileged HTTP receive page for Cashu offline receive.
  *
- *   rossini cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]
+ *   cyberslate cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]
  *
- * Runs as a child while the Cashu Receive screen is open on the Kindle's own Wi-Fi (`hostnet.sh local`).
+ * Runs as a child while the Cashu Receive screen is open on the slate's own Wi-Fi (`hostnet.sh local`).
  * HTTP parsing runs as `nobody` (`httpd_loop_privsep`); ONLY the validated body (<= 64 KB) crosses the
  * privsep pipe to the parent, which hands it straight to `cyberslate-vault` via stdin/stdout pipe with
  * `"role":"receive", "cmd":"accept"` — never writing plaintext payment bodies to `/tmp`.

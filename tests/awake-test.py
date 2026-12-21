@@ -140,7 +140,7 @@ check("a job (keep_awake asked, no touch): said, watch names it, HOLD J",
 s.close()
 s = Slate("todo", host=host, env=dict(env, CYBERSLATE_IDLE_SLEEP_S="5"), seed=seed)
 s.wait(9)
-check("past the limit: asleep by awake.c", s.logged("awake: untouched 5 s, nothing holding it: the Kindle sleeps"))
+check("past the limit: asleep by awake.c", s.logged("awake: untouched 5 s, nothing holding it: the slate sleeps"))
 s.close()
 os.remove(f"{seed}/config/button.conf")
 

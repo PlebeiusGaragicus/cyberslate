@@ -29,14 +29,14 @@ static void sy_draw(void) {
 	clear_screen(WHITE);
 	header("Sync", NULL, 0);
 	text_wrap(SANS, 9.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
-		  "When the Kindle wakes by itself to fetch while it sleeps");
+		  "When the slate wakes by itself to fetch while it sleeps");
 	double y = screensaver_updates_draw(HEADER_H + 90);
 	const char *m = screensaver_mode();
 	char say[200];
 	snprintf(say, sizeof(say), "%s",
 		 !strcmp(m, "today") ? "Your sleep screen is Today, the one these wakes update: its calendars and to-dos."
 				     : "Only the Today sleep screen updates while asleep. Yours isn't Today (Screensaver), so the "
-				       "Kindle never wakes for it.");
+				       "slate never wakes for it.");
 	text_wrap(SANS, 9, MARGIN, y + 10, DW - 2 * MARGIN, 3, 0, LEFT, DARK, say);
 }
 static void sy_event(const Ev *e) {

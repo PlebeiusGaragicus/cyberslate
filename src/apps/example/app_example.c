@@ -3,7 +3,7 @@
  * − and +, kept in config/example.conf; Reset asks first (the no-single-tap-delete rule); "Ask the clock" runs a
  * command off the loop; its Settings page (Apps › hold the tile) picks the step.
  *
- * It has no tile (util -1 in the app table): `rossini example` opens it, tools/shots.sh draws it, so it is
+ * It has no tile (util -1 in the app table): `cyberslate example` opens it, tools/shots.sh draws it, so it is
  * built and checked with everything else and cannot go stale. Nothing here is special-cased anywhere else: the row in
  * app_apps.c's table, the declarations in cyberslate.h and the file's name in tools/build.sh are all an app needs.
  */

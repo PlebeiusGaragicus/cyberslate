@@ -1,14 +1,14 @@
 /*
- * app_webconfig.c — Apps › Settings › Web Config: configure the Kindle from a phone's browser (AI endpoint and keys,
- * ABVStudio keys, calendars, SSH key, Wi-Fi networks; served by webconfig.c via `rossini web-config`, a helper child
+ * app_webconfig.c — Apps › Settings › Web Config: configure the slate from a phone's browser (AI endpoint and keys,
+ * ABVStudio keys, calendars, SSH key, Wi-Fi networks; served by webconfig.c via `cyberslate web-config`, a helper child
  * of this screen).
  *
  *   Home Wi-Fi: serves http://IP:8080/TOKEN/ as a QR code, with "Connect directly instead" for networks with client
  *     isolation (or when the phone is on another network).
- *   Direct (no Wi-Fi, or requested): hostnet.sh starts the Kindle's own AP (leaving home Wi-Fi meanwhile) and shows
+ *   Direct (no Wi-Fi, or requested): hostnet.sh starts the slate's own AP (leaving home Wi-Fi meanwhile) and shows
  *     two QR codes: one to join the AP (WIFI:…) and one to open http://10.42.0.1/ in the browser.
  * Leaving the screen stops the server, tears down the AP (restoring home Wi-Fi), and applies any queued Wi-Fi networks
- * (hostnet.sh stop / wifi-apply). Keeps the Kindle awake while open.
+ * (hostnet.sh stop / wifi-apply). Keeps the slate awake while open.
  */
 #include <math.h>
 #include <stdio.h>
@@ -161,11 +161,11 @@ static void wc_event(const Ev *e) {
 }
 static void wc_tick(void) {
 	if (mode == M_OFF) return;
-	keep_awake();   /* (the phone is typing: the Kindle mustn't sleep under it) */
+	keep_awake();   /* (the phone is typing: the slate mustn't sleep under it) */
 	if (mode == M_DIRECT && !exists(HN_STATE) && !getenv("CYBERSLATE_PREVIEW")) {
 		mode = M_STOPPED, ready = 0;
 		helper_stop(&sv);
-		snprintf(note, sizeof(note), "The Kindle's network stopped (it slept, or 30 minutes went by).");
+		snprintf(note, sizeof(note), "The slate's network stopped (it slept, or 30 minutes went by).");
 		if (top() == &webconfig_screen) redraw(RD_FAST);
 	}
 }

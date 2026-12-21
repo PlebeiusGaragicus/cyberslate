@@ -28,7 +28,7 @@
 #include "pod.h"
 #include "reader/xml.h"
 
-void (*podcasts_wifi_on)(void);   /* Wi-Fi on, if it's off (rossini's wifi_auto_on); NULL: never turned on from here */
+void (*podcasts_wifi_on)(void);   /* Wi-Fi on, if it's off (cyberslate's wifi_auto_on); NULL: never turned on from here */
 void (*podcasts_wifi_user)(void); /* Wi-Fi for user-initiated actions (download, search); NULL: podcasts_wifi_on */
 Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
 static const AbHost HOST;
@@ -39,7 +39,7 @@ static const AbHost HOST;
 #define CHECK_S (6 * 3600)
 #define SYNC_CHECK_S 3600
 #define NEW_MAX 3         /* new episodes of a show put in Episodes at one check */
-#define ROOM_MB 300LL     /* left free on the Kindle by a download */
+#define ROOM_MB 300LL     /* left free on the slate by a download */
 
 static Pods P;
 static int bg_feeds;   /* (the background reads the feeds too: podcasts_sync) */
@@ -288,7 +288,7 @@ static void dl_start(PodShow *s, PodEp *e) {
 	struct statvfs v;
 	long long got = pod_part(s, e), need = (e->size > 0 ? e->size : 150LL << 20) - (got > 0 ? got : 0) + (ROOM_MB << 20);
 	if (statvfs(pod_root(), &v) == 0 && (long long)v.f_bavail * (long long)v.f_frsize < need) {
-		fail_set(e->id, "Not enough room on the Kindle");
+		fail_set(e->id, "Not enough room on the slate");
 		logm("podcasts: no room for %s (%lld MB free)", e->title, (long long)v.f_bavail * (long long)v.f_frsize >> 20);
 		return;
 	}
@@ -329,7 +329,7 @@ static void net_kick(void) {   /* the next thing to fetch, if Wi-Fi has an addre
 	}
 	if (!have_ip()) {
 		if (!net_since) net_since = now_ms(), net_asked = 0, logm("podcasts: waiting for Wi-Fi");
-		if (now_ms() - net_asked >= 30000) {   /* (asked again every 30 s: the host says no while the Kindle sleeps) */
+		if (now_ms() - net_asked >= 30000) {   /* (asked again every 30 s: the host says no while the slate sleeps) */
 			net_asked = now_ms();
 			if (podcasts_wifi_on) podcasts_wifi_on();
 		}
@@ -411,7 +411,7 @@ static void dl_done(int st, const char *out, void *ctx) {
 	} else {
 		dl_plain = 0, dl_tries = 0;
 		logm("podcasts: %s: download failed (%d): %s", e ? e->title : dl_eid, st, why);
-		if (e) fail_set(e->id, st == 23 ? "Not enough room on the Kindle" : "Download stopped");
+		if (e) fail_set(e->id, st == 23 ? "Not enough room on the slate" : "Download stopped");
 	}
 	pod_redraw();
 	net_kick();
@@ -496,7 +496,7 @@ static void cue_ep(PodShow *s, PodEp *e) {   /* in the player, not playing: the 
 	abook_chaps_free(b.ch, b.nch);
 }
 /* (apps.h) open episode ID at MS in the player, keeping its prior position as the return target (ab_play_at). If the
- * episode isn't on the Kindle (e.g. already played and deleted), re-queue it to download with its place set to MS.
+ * episode isn't on the slate (e.g. already played and deleted), re-queue it to download with its place set to MS.
  * Returns NULL on success (or queued download), else an error message. */
 const char *podcasts_open_at(const char *id, double ms) {
 	PodEp *e;
@@ -530,7 +530,7 @@ const char *podcasts_resume(const char *id, int play) {
 	PodEp *e;
 	PodShow *s = ep_find(id, &e);
 	if (!s || !e) return "That episode isn't in Podcasts any more";
-	if (!pod_have(s, e)) return "That episode isn't on the Kindle any more";
+	if (!pod_have(s, e)) return "That episode isn't on the slate any more";
 	if (ab_host != &HOST) {
 		ab_save_place(1);
 		ab_use(&HOST);
@@ -581,7 +581,7 @@ static void h_ended(const AbBook *b) {
 	logm("podcasts: finished %s: stopped (nothing next)", e->title);
 	pod_save(&P);
 	ab_close();
-	if (ab_dozing()) ab_sleep_kindle("podcast sleep: the episode ended");   /* (its sleep screen closed first) */
+	if (ab_dozing()) ab_sleep_slate("podcast sleep: the episode ended");   /* (its sleep screen closed first) */
 	if (top() == &audiobook_screen) pop();   /* (Episodes; the wake shows it) */
 	pod_redraw();
 }
@@ -1085,7 +1085,7 @@ Screen podcast_actions_screen = {.name = "podcast_actions", .enter = ac_enter, .
 
 /* ---- Bookmarks tab ---------------------------------------------------------------------------------------------------
  * All episode bookmarks (CYBERSLATE_HOME/podcasts/EPID.marks), newest first. A tap plays the episode from that timestamp if
- * it is still on the Kindle, otherwise plays the saved 60 s clip around the bookmark (podcasts/clips/) so finished and
+ * it is still on the slate, otherwise plays the saved 60 s clip around the bookmark (podcasts/clips/) so finished and
  * deleted episodes stay listenable; with neither, re-queues the episode download. × opens a delete confirmation for
  * the bookmark and its clip. */
 #define BM_ROW 104.0
@@ -1164,7 +1164,7 @@ static void bm_draw(void) {
 		strftime(d, sizeof(d), "%b %d", localtime(&w));
 		snprintf(l1, sizeof(l1), "%s", m->label);
 		fit_text(l1, sizeof(l1), SEMI, 10, tw);
-		snprintf(l2, sizeof(l2), "%s \xc2\xb7 %s%s%s%s", t, d, way < 0 ? " \xc2\xb7 not kept" : way == 0 ? " \xc2\xb7 not on this Kindle" : WAY[way],
+		snprintf(l2, sizeof(l2), "%s \xc2\xb7 %s%s%s%s", t, d, way < 0 ? " \xc2\xb7 not kept" : way == 0 ? " \xc2\xb7 not on this slate" : WAY[way],
 			 m->note[0] ? "  \xc2\xb7  " : "", m->note);
 		fit_text(l2, sizeof(l2), SANS, 9, tw);
 		text_box(SEMI, 10, MARGIN, y + 8, tw, 42, LEFT, BLACK, l1);
@@ -1406,7 +1406,7 @@ static void sh_draw(void) {
 		cx += text_w(SEMI, 9, c) + 24;
 	}
 	if (nhere) {
-		disc(cx + 13, cy, 13, BLACK), play_glyph(cx + 14, cy, 13, WHITE);   /* (on the Kindle: ▶, as the rows) */
+		disc(cx + 13, cy, 13, BLACK), play_glyph(cx + 14, cy, 13, WHITE);   /* (on the slate: ▶, as the rows) */
 		snprintf(c, sizeof(c), "%d", nhere);
 		text_box(SEMI, 9, cx + 32, cy - 16, 80, 32, LEFT, BLACK, c);
 	}

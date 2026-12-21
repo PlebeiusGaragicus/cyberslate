@@ -1,7 +1,7 @@
 #!/bin/sh
-# tools/build-texd.sh BUILD_DIR — cyberslate-texd, TeX → SVG (MathJax 4 in QuickJS-ng; src/helpers/texd/), for the Math app
+# tools/build-texd.sh BUILD_DIR — cyberslate-texd, TeX → SVG (MathJax 4 in QuickJS-ng; src/sidecars/texd/), for the Math app
 # and py/scene.py: BUILD_DIR/cyberslate-texd (this Mac, for the host build, guide shots and tests) and bin/cyberslate-texd
-# (the Kindle: static musl, Cortex-A7). Fetches pinned QuickJS-ng (git) and MathJax (npm) into BUILD_DIR only, bundles
+# (the device: static musl, Cortex-A7). Fetches pinned QuickJS-ng (git) and MathJax (npm) into BUILD_DIR only, bundles
 # tex.mjs with esbuild, compiles it to bytecode with qjsc. Needs git, npm, cmake, cc, zig. ~3.6 MB of bytecode: the
 # font ranges kept (RANGES) cover Latin, Greek, the math alphabets, arrows, symbols and shapes; not other scripts.
 set -e

@@ -36,7 +36,7 @@ def main(a):
     s = Slate("apps", host=host, env=env, wait=2.5, world=True)
     home = s.env.get("CYBERSLATE_HOME", s.home)
     os.makedirs(f"{home}/cache", exist_ok=True)
-    with open(f"{home}/cache/models.txt", "w") as f:   # (the model's name as the Kindle showed it)
+    with open(f"{home}/cache/models.txt", "w") as f:   # (the model's name as the slate showed it)
         f.write("default\t%s\t524288\tnone,low,medium,high\tmedium\n" % st.get("model_name", "default"))
 
     lock, rows, t0, last, stop = threading.Lock(), [], time.time(), [None], threading.Event()

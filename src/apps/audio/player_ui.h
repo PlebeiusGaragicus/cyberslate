@@ -69,7 +69,7 @@ int light_is_dim(void);
  * center is open or another screen (e.g. a note or another app) covers the player that asked for it, and dims again
  * when the player returns to the front */
 void player_light_front(void);
-int cyberslate_awake(void);   /* (shell.c; as cyberslate.h) 0 while the Kindle sleeps: the players ignore headphone buttons then */
+int cyberslate_awake(void);   /* (shell.c; as cyberslate.h) 0 while the slate sleeps: the players ignore headphone buttons then */
 void light_restore_stale(void);   /* an app start: a dim an earlier run left (config/light-base): the light back */
 void light_sleeping(void);   /* (power 1) a fade under way: stopped at once, its end level kept for the wake */
 void light_woke(void);       /* (power 0) that level */
@@ -106,9 +106,9 @@ void out_card_draw(const OutCard *c);
 void out_card_event(const OutCard *c, const Ev *e);   /* (Not now, or a tap outside: pops) */
 void out_card_auto(const OutCard *c);                 /* auto-connect if HFP is alive while A2DP dropped */
 
-/* the Kindle put to sleep as by its power button (lockscreen.c; SSH's hold on the screen saver let go first, back at the
+/* the slate put to sleep as by its power button (lockscreen.c; SSH's hold on the screen saver let go first, back at the
  * wake). The CyberSlate's code asks awake.c (awake_sleep), which calls this: when it sleeps by itself is awake.c's */
-void player_sleep_kindle(void);
+void player_sleep_slate(void);
 /* ---- the players' sleep screen (shared by Podcasts, Audiobooks and Books' Listen) ----------------------------------
  * Small buttons along the top (back · ⏯ · forward, the skips as far in from the edges as from ⏯), the picture full
  * width under them, the title centred under it (or a line over it), and the power button's tab: WAKE. In each player,
@@ -176,7 +176,7 @@ typedef struct {
 	void (*const *powerkey)(int on);   /* pointer to global hook (e.g. &audiobooks_powerkey) */
 	int dozing;
 	int pk_held;
-	int kindle_sleeping;
+	int slate_sleeping;
 	double pk_tap_at;
 	int light_saved;                   /* -1 when not dimmed; init with PLAYER_SESSION_INIT */
 } PlayerSession;

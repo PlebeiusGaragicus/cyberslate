@@ -33,7 +33,7 @@ int ab_ai_dir(char *dir, size_t n, int prepare) {   /* the player's recording's 
 	if (ab_host && ab_host->url) ab_host->url(&ab_pb, url, sizeof(url));
 	return prep_book(&ab_pb, key, url, dir, n);
 }
-/* (abook.h) the recordings on the Kindle for the Agent's picker (Listening): Podcasts' downloaded episodes, then the
+/* (abook.h) the recordings on the slate for the Agent's picker (Listening): Podcasts' downloaded episodes, then the
  * audiobooks; ADD(key, title, sub, when) each */
 void audio_recordings(void (*add)(const char *key, const char *title, const char *sub, long when)) {
 	Pods P = {0};
@@ -57,7 +57,7 @@ void audio_recordings(void (*add)(const char *key, const char *title, const char
 	}
 	if (b) abook_free(b, n);
 }
-/* (abook.h) KEY's transcript folder made, for the Agent's picker: 0 when it isn't on the Kindle */
+/* (abook.h) KEY's transcript folder made, for the Agent's picker: 0 when it isn't on the slate */
 int audio_transcript_dir(const char *key, char *dir, size_t n) {
 	int ok = 0;
 	if (!strncmp(key, "podcast:", 8)) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/idle-sleep-test.py — the idle matrix: left untouched, the Kindle is asked to sleep within the limit, whatever is
+tests/idle-sleep-test.py — the idle matrix: left untouched, the slate is asked to sleep within the limit, whatever is
 in front, in both Button modes; with a hold on, it stays awake until the hold ends. On the Mac, cyberslate-host by real
 scripted taps (tests/drive.py's Slate), the limits 6 s (CYBERSLATE_IDLE_SLEEP_S, CYBERSLATE_PAUSE_SLEEP_S), 48 cells at a
 time: about a minute (its two 1 min timers).
@@ -9,8 +9,8 @@ time: about a minute (its two 1 min timers).
 
 A cell = a fresh home (tools/shots-seed), one Button mode (config/button.conf: `shortcuts` tap=menu, `kindle`
 tap=kindle), a screen reached by taps, then nothing. "Asked to sleep": the program ran its sleep command
-(player_sleep_kindle; here CYBERSLATE_PAUSE_SLEEP_CMD, a line in a file) within LIMIT + MARGIN of the last touch and not
-before LIMIT - 1; the log's line that says why ("…: the Kindle sleeps") is shown with -v.
+(player_sleep_slate; here CYBERSLATE_PAUSE_SLEEP_CMD, a line in a file) within LIMIT + MARGIN of the last touch and not
+before LIMIT - 1; the log's line that says why ("…: the slate sleeps") is shown with -v.
   every app             the ids the program's own usage line names (app_apps.c's rapp_list: a new app is here by itself)
                         and the deep links there that need no id, opened and left; the power button's shortcuts
   every player state    Podcasts, Audiobooks, Storytime, Books' Listen (the player, and on the page), Pink Noise:
@@ -40,7 +40,7 @@ KNOWN_GAPS = []
 # without it prints the cells that need it as gaps ("not run, needs a hook"); one with it runs them.
 HOOKS = {
     "CYBERSLATE_SSH_PID": "sshd's pid file, for /var/run/kssh.pid (powermenu.c:94 power_tick; no Mac test can write there)",
-    "CYBERSLATE_STAY_FILE": "Stay on's file, for /mnt/us/sshd/stay-on (cyberslate.c:100 ssh_stay_file); sshd.sh's last-login beside it",
+    "CYBERSLATE_STAY_FILE": "Stay on's file, for /mnt/us/sshd/stay-on (cyberslate.c:100 ssh_stay_file); a Kindle's sshd.sh last-login beside it",
     "CYBERSLATE_JOB_CAP_S": "a job's cap (awake.c: 30 min untouched)",
 }
 # Cells nobody can write yet: what they need isn't in the program under any name (the names here are proposals).
@@ -169,7 +169,7 @@ class World(Slate):
         if "stay" in hold:   # SSH › Stay on is on
             e["CYBERSLATE_STAY_FILE"] = f"{self.tmp}/stay-on"
             open(e["CYBERSLATE_STAY_FILE"], "w").write("SSH stays on (idle-sleep-test)\n")
-        if "login" in hold:  # … and sshd.sh saw a login a minute ago (its last-login, beside stay-on)
+        if "login" in hold:  # … and a Kindle's sshd.sh saw a login a minute ago (its last-login, beside stay-on)
             open(f"{self.tmp}/last-login", "w").write(f"{int(time.time()) - 60}\n")
         if "stay" in hold and "login" not in hold and "stale" not in hold and "nolog" not in hold:   # (no login for 40 min)
             open(f"{self.tmp}/last-login", "w").write(f"{int(time.time()) - 2400}\n")
@@ -225,12 +225,12 @@ class World(Slate):
 
     # -- what happened
     n0 = l0 = 0
-    def asks(self):   # how often the program ran its sleep command (player_sleep_kindle, lockscreen.c)
+    def asks(self):   # how often the program ran its sleep command (player_sleep_slate, lockscreen.c)
         try: return open(self.slept).read().count("slept")
         except OSError: return 0
 
     def sleep_lines(self):   # the log's lines that say a sleep was asked, and why
-        return [x[20:] for x in self.logtext().splitlines() if x.endswith(": the Kindle sleeps") or x.endswith("back to sleep")]
+        return [x[20:] for x in self.logtext().splitlines() if x.endswith(": the slate sleeps") or x.endswith("back to sleep")]
 
     def why(self):   # … the first since the mark
         l = self.sleep_lines()
@@ -322,7 +322,7 @@ def c_doze_ended(start, line):
 def c_ab_timer(w):   # Audiobooks' sleep timer, End of chapter: the stand-in's next `file` 3 s into playing
     ab_playing(w); w.tap(*PLAYER_MOON); w.need("open audiobook_sleep"); w.tap(*TIMER_EOC); w.need("sleep timer End of chapter")
     w.after("audiobooks: sleep timer: the end of the chapter", "the timer's end", 10); return w.sleeps(soonest=0)
-def c_ab_doze_chapter(w):   # Audiobooks' sleep screen plays to the chapter's end, then the Kindle sleeps
+def c_ab_doze_chapter(w):   # Audiobooks' sleep screen plays to the chapter's end, then the slate sleeps
     ab_playing(w); w.power(0.3); w.need("open podcast_sleep")
     w.after("the sleep screen: the end of the chapter", "the chapter's end"); return w.sleeps(soonest=0)
 

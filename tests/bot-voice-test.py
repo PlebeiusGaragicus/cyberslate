@@ -20,7 +20,7 @@ open(f"{home}/config/voice.env", "w").write("API_KEY=stand-in-key\nVOICE_URL=htt
 os.makedirs(f"{kd}/bin")
 import drive as _dr; _dr.make_cs_dir(kd, root, skip=("bin",))
 if os.path.islink(f"{kd}/voices"): os.remove(f"{kd}/voices")
-os.makedirs(f"{kd}/voices/english", exist_ok=True)   # (stand-ins for the Kindle's two voices: both offered)
+os.makedirs(f"{kd}/voices/english", exist_ok=True)   # (stand-ins for the slate's two voices: both offered)
 for v in ("joanna", "salli"):
     for x in ("json", "mpa"): open(f"{kd}/voices/english/en_us_{v}24_a11y.{x}", "w").close()
 said = f"{tmp}/said.txt"

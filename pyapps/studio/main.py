@@ -11,7 +11,7 @@ It reads, and changes nothing there. It asks when it opens and when Refresh is t
 CPU kept busy for a meter nobody watches); what it last heard is kept and shown at once, with its time, until the new
 answer comes. An answer that comes just after a touch waits until the screen has been still for two seconds.
 
-The key is the system's (SECRETS/grants/studio: migrations/006-studio-grant.sh), sent by rossini; the app never has it.
+The key is the system's (SECRETS/grants/studio: migrations/006-studio-grant.sh), sent by cyberslate; the app never has it.
 Data (app.data): overview.json, the last answer.
 """
 import json
@@ -166,7 +166,7 @@ def job_line(j: Job) -> str:
 class StudioApp(kit.App):
     id = "studio"
     ov: "Overview | None"      # the last answer (kept in overview.json), None: never heard
-    heard: float               # when it came (the Kindle's clock), 0: never
+    heard: float               # when it came (the slate's clock), 0: never
     asking: bool               # a request is out
     why: str                   # why the last request brought nothing, "": it did
     tab: int                   # TABS' index

@@ -2,7 +2,7 @@
 cabinet.py — the Assistant's Markdown workspace with automatic pure-Python Git versioning.
 
 Everything lives under ROOT (typically app.data/cabinet/), backed by a real loose-object .git
-repository written with stdlib hashlib + zlib (no git binary or shell required on the Kindle,
+repository written with stdlib hashlib + zlib (no git binary or shell required on the slate,
 and 100% readable by standard `git log`, `git diff`, `git show`, and `git fsck` on a computer).
 
 Every write, edit, archive, or restore commits atomically with a human-readable summary.

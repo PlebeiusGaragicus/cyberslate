@@ -155,7 +155,7 @@ static void ar_draw(void) {
 	snprintf(t, sizeof(t), "Archive %s?", a->name);
 	text_box(BOLD, 14, x, AR_Y + 24, w, 60, CENTRE, BLACK, t);
 	text_wrap(SANS, 10, x, AR_Y + 96, w, 4, 0, CENTRE, DARK,
-		  "Its tile leaves Apps. Nothing is deleted: the app and everything it keeps stay on this Kindle. "
+		  "Its tile leaves Apps. Nothing is deleted: the app and everything it keeps stay on this slate. "
 		  "To get it back: Settings \xe2\x80\xba Hidden apps, and switch it on.");
 	button(HOT_AR_NO, x, AR_Y + AR_H - 116, w / 2 - 10, 84, "Cancel", 0);
 	button(HOT_AR_YES, x + w / 2 + 10, AR_Y + AR_H - 116, w / 2 - 10, 84, "Archive", 1);

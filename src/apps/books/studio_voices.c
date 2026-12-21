@@ -4,7 +4,7 @@
 #include "reader_int.h"
 
 /* the Studio's voices (docs/abvstudio-voice-api.md): ABVStudio's speech API reads the book over Wi-Fi in two of
- * Kokoro's voices (or cloned voices), the narrator's and the characters'; the Kindle's own (Joanna, Salli) say what
+ * Kokoro's voices (or cloned voices), the narrator's and the characters'; the slate's own (Joanna, Salli) say what
  * it can't get. Stored in books/reader-voice.conf (on, narrator, character). Fallback English voices list: */
 RdStv rd_stv = {1, "bm_george", "bf_emma"};
 static const StVoice ST_VOICES[] = {
@@ -153,12 +153,12 @@ static int pk_layout(int draw, int *sel_page) {
 	int page = 0;
 	if (!pv_loaded) rd_pv_load();
 	if (pk_ext && pk_ext_studio && !rd_studio_here()) {
-		if (draw) text_wrap(SANS, 9, lx, y + 10, w, 3, 0, LEFT, GRAY, "The Studio's voices need the Studio's key on this Kindle.");
+		if (draw) text_wrap(SANS, 9, lx, y + 10, w, 3, 0, LEFT, GRAY, "The Studio's voices need the Studio's key on this slate.");
 		return 1;
 	}
-	if (pk_ext && !pk_ext_studio) {   /* the Kindle's own */
+	if (pk_ext && !pk_ext_studio) {   /* the slate's own */
 		double cw = (w - 3 * PK_GAP) / 4;
-		if (draw) text_box(SEMI, 9, lx, y, w, PK_LABEL - 4, LEFT, DARK, "On this Kindle");
+		if (draw) text_box(SEMI, 9, lx, y, w, PK_LABEL - 4, LEFT, DARK, "On this slate");
 		y += PK_LABEL;
 		for (int v = 0, c = 0; v < 2; v++) {
 			char j[700], m[700];
@@ -199,7 +199,7 @@ static int pk_layout(int draw, int *sel_page) {
 		if (!n) {   /* (no cloned voice in the Studio's list) */
 			if (draw && page == pk_page)
 				text_wrap(SANS, 9, lx, y - 6, w, 2, 0, LEFT, GRAY,
-					  "None yet. A voice you clone in the Studio's Voices is listed here once the Studio shares it with this Kindle.");
+					  "None yet. A voice you clone in the Studio's Voices is listed here once the Studio shares it with this slate.");
 			y += 2 * PK_LABEL - 16;
 		}
 		for (int r = 0; r < rows; r++) {

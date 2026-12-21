@@ -61,7 +61,7 @@ class Studio(http.server.BaseHTTPRequestHandler):
         if method == "POST" and path == "/transcripts/jobs":
             b = json.loads(body)
             jid = "%016x" % (0x100 + len(STUDIO["jobs"]))
-            if b.get("url"):   # (the episode's address can't be fetched here: the Kindle sends the file)
+            if b.get("url"):   # (the episode's address can't be fetched here: the slate sends the file)
                 STUDIO["jobs"][jid] = {"id": jid, "state": "failed", "progress": 0, "error": "the address answered 404", "url": b["url"]}
             else:
                 STUDIO["jobs"][jid] = {"id": jid, "state": "transcribing", "progress": 50, "error": "", "upload": b["upload"], "polls": 0}

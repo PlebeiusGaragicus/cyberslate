@@ -7,7 +7,7 @@
  * finished items newest first as 3 × 2 cards showing the source book in italics, cover (ABVStudio artwork or printed
  * jacket) with a "New" badge until opened, and whole-word wrapped title. Story detail (storytime_story_screen): cover,
  * source book, metadata, teaser, Listen and Read (or Cancel/Remove while pending). New (storytime_new_screen): pick a
- * book (storytime_pick_screen lists Reader-compatible books on the Kindle, newest opened first, prepared by Reader
+ * book (storytime_pick_screen lists Reader-compatible books on the slate, newest opened first, prepared by Reader
  * ingest), choose "A new story" (30 · 60 · 90 min, model from cache/models.txt, Surprise me) or "Illustrations".
  *
  * Files (CYBERSLATE_HOME/storytime/; storytime-sync.sh handles network sync in a child):
@@ -848,7 +848,7 @@ static void story_event(const Ev *e) {
 		int failed = sel_pend && !strcmp(c->status, "failed");
 		ui_confirm(e->y,
 			   sel_pend ? (failed ? "Remove this request?" : "Cancel this request?") : "Delete this story?",
-			   sel_pend ? "Its progress on the server is discarded." : "Its file and cover are removed from the Kindle.",
+			   sel_pend ? "Its progress on the server is discarded." : "Its file and cover are removed from the slate.",
 			   sel_pend ? (failed ? "Remove" : "Cancel it") : "Delete", story_del_yes, NULL);
 		return;
 	}
@@ -889,7 +889,7 @@ Screen storytime_story_screen = {.name = "storytime-story", .enter = story_enter
 				 .tick = story_tick, .leave = story_leave};
 
 /* ---- New story ------------------------------------------------------------------------------------------------- */
-/* Source book picker: any DRM-free book on the Kindle that the Reader supports (sideloaded and Send to Kindle),
+/* Source book picker: any DRM-free book on the slate that the Reader supports (sideloaded, and a Kindle's Send to Kindle),
  * queried from cc.db via LIBRARY_WHERE (KFX/AZW/MOBI/AZW3/EPUB with covers) plus unlisted files from reader_find_cmd,
  * ordered by most recently opened. Text is extracted via reader_prepare in a child process (which rejects DRM books).
  * Selection persists in storytime/book. */
@@ -1353,7 +1353,7 @@ static void pick_draw(void) {
 	if (listing && !nsrc) { text_box(SANS, 12, MARGIN, PLIST_Y + 40, DW - 2 * MARGIN, 50, LEFT, DARK, "Looking for books…"); return; }
 	if (!nsrc) {
 		text_wrap(SANS, 12, MARGIN, PLIST_Y + 40, DW - 2 * MARGIN, 6, 0, LEFT, DARK,
-			  "No books our Reader can read: send one with Send to Kindle, or copy an EPUB to the books folder.");
+			  "No books our Reader can read: copy an EPUB to the books folder.");
 		return;
 	}
 	if (spage >= spages()) spage = spages() - 1;

@@ -8,7 +8,7 @@ tests/pyapp-test.py — the Python apps' safety nets (cyberslate/src/system/pyap
      code's), the same crash not filed twice while its ticket is open.
   4. A failing version with no good copy: the screen says what failed (Quizme stopped, the error, the log's name) and
      Back still leaves.
-  5. A Back the app never answers (it hangs): rossini stops it after 3 s and closes the app; the app's log has where
+  5. A Back the app never answers (it hangs): cyberslate stops it after 3 s and closes the app; the app's log has where
      it hung (SIGUSR1 to slate's faulthandler first).
   6. Two questions in one handler while an event waits aside: both answered, Back still closes it.
   7. app.rich_cuts with STEP 1: every line's top, however long the text.

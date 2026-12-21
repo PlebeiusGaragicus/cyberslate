@@ -2,8 +2,8 @@
  * cover.c — Magnetic sleep-cover preference (Settings › Display: app_display.c). Saved in
  * CYBERSLATE_HOME/config/startup.conf as "cover=on|off" (defaults to off).
  *
- * Under cyberslate-powerd on Kobo, powerd reads startup.conf live on every Hall sensor event (and in Phase 2
- * directly manages gpio-keys Hall.deepslp_wake_en). When enabled, opening the cover wakes straight to the last
+ * cyberslate-powerd reads startup.conf live on every Hall sensor event and manages gpio-keys
+ * Hall.deepslp_wake_en itself. When enabled, opening the cover wakes straight to the last
  * screen without asking for the lock (power-button wakes still ask: Settings › Unlock); closing puts the slate
  * to sleep. When disabled, any unexpected cover wake goes straight back to sleep.
  */
@@ -52,5 +52,5 @@ void cover_woke(int src) {
 	if (src != WAKE_COVER) return;
 	if (cover_on()) { logm("cover: woken by the cover (Settings \xe2\x80\xba Display)"); return; }
 	logm("cover: a wake by the magnet sensor, and Settings \xe2\x80\xba Display says No cover: back to sleep");
-	player_sleep_kindle();
+	player_sleep_slate();
 }

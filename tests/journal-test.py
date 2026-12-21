@@ -2,7 +2,7 @@
 """
 tests/journal-test.py — Journal (cyberslate/pyapps/journal) by real touches on the Mac: + writes an entry (saved in the
 file, "Saved in Journal" said), it opens again with its text, the bin asks in a card (a second tap on the bin deletes
-nothing; the card's Delete does, via kit.Confirm), the list scrolls under the finger (rossini's scroll view: a row
+nothing; the card's Delete does, via kit.Confirm), the list scrolls under the finger (cyberslate's scroll view: a row
 tapped after the scroll is another entry), and an entry written by C code meanwhile (a player's bookmark appended)
 survives the app's own save.
 Usage: python3 -I tests/journal-test.py [BUILD_DIR/cyberslate-host]

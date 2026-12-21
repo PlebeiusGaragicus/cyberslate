@@ -1545,7 +1545,7 @@ void vault_ui_open(const char *action, const char *args_json, vault_cb cb, void 
 		} else {
 			snprintf(cf_cmd, sizeof(cf_cmd), "wipe_vault");
 			snprintf(cf_title, sizeof(cf_title), "Wipe Cashu Vault?");
-			snprintf(cf_body, sizeof(cf_body), "Erase the encrypted vault and all local coins from this Kindle. Recoverable only from your paper backup words.");
+			snprintf(cf_body, sizeof(cf_body), "Erase the encrypted vault and all local coins from this slate. Recoverable only from your paper backup words.");
 		}
 		push(&vault_confirm_screen);
 		return;

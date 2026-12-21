@@ -44,7 +44,7 @@ try:
         try: got = after_pause(gap)
         except Exception as e: got = ["%s: %s" % (type(e).__name__, e)]
         check("Listen paused %.1f s after its power tap: the next power tap opens the power menu" % gap,
-              any("open power_menu" in l for l in got) and not any("the Kindle sleeps" in l for l in got), got)
+              any("open power_menu" in l for l in got) and not any("the slate sleeps" in l for l in got), got)
 finally:
     shutil.rmtree(W.base, ignore_errors=True)
 print("all as expected" if all(ok) else "%d FAILED" % ok.count(False))

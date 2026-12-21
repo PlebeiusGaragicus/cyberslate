@@ -722,7 +722,7 @@ void icon_journal(double cx, double cy, double s, int g) {
 	static const double DUST[][3] = {{22, 40, 1.4}, {39, 47, 1.3}, {55, 41, 1.4}, {73, 41, 1.2}, {86, 40, 1.1},
 					 {37, 54, 1.2}, {52, 51, 1.5}, {70, 53, 1.2}, {45, 56, 1}, {60, 56, 1}};
 	for (size_t k = 0; k < sizeof(DUST) / sizeof(DUST[0]); k++) jD(DUST[k][0], DUST[k][1], DUST[k][2], g);
-	/* the slate: a Kindle, its screen dark; the dust settles on it as a few lines of writing */
+	/* the slate: an e-reader, its screen dark; the dust settles on it as a few lines of writing */
 	jRR(22, 60, 56, 40, 7, g);
 	jRR(28, 65, 44, 30, 2.5, ink);
 	jD(40, 69, 1.3, g), jD(51, 68, 1.5, g), jD(60, 70, 1.1, g);   /* (still falling in) */

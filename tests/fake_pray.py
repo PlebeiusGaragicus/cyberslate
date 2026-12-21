@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/fake_pray.py REQ.json — deterministic stand-in for `rossini llm-stream` (CYBERSLATE_LLM_STREAM_CMD)
+tests/fake_pray.py REQ.json — deterministic stand-in for `cyberslate llm-stream` (CYBERSLATE_LLM_STREAM_CMD)
 used by tests/pray-test.py. Verifies that every request includes Pray's immutable BASE_LAYER.
 """
 import json

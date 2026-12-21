@@ -6,7 +6,7 @@
  * screen on top of the stack. After each batch of input the screen is redrawn
  * if anything asked for it: draw everything into the framebuffer (a few ms in
  * C), then one refresh. A tapped button turns black at once (a fast DU
- * refresh of just its area) so the Kindle feels responsive even while the
+ * refresh of just its area) so the slate feels responsive even while the
  * slower full-screen refresh runs.
  */
 #include <errno.h>
@@ -492,7 +492,7 @@ static void draw_stack(void) {
 	drawing = NULL;
 	clear_clip();
 }
-void (*ui_after_draw)(void);   /* (app) drawn over every full redraw, after the screens: rossini's "Waking…" pill */
+void (*ui_after_draw)(void);   /* (app) drawn over every full redraw, after the screens: cyberslate's "Waking…" pill */
 void (*ui_on_frame)(void);     /* (app) called after a frame is refreshed to the panel (boot-once failsafe) */
 void (*ui_on_input)(void);     /* (app) called when a real user touch/key/button is handled (boot-once failsafe) */
 void (*ui_on_pagebtn)(int btn, int down);

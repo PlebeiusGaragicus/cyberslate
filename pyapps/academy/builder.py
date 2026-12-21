@@ -10,7 +10,7 @@ Two backends, one interface:
      bookmaker.CompilerJob asynchronously via app.llm_turn with full on-disk checkpointing under app.data/builds/.
 
 Screens:
-  AddScreen         Combined add menu (`academy:add`): Build from a Kindle book, Send from phone (LocalSend),
+  AddScreen         Combined add menu (`academy:add`): Build from a book, Send from phone (LocalSend),
                     or Ask Plato anything.
   BookPickScreen    Lists DRM-free .epub/.txt/.md files from app.device_books(); copies only the chosen file into
                     app.data/imports/ via app.import_book() without opening the mount jail.
@@ -339,7 +339,7 @@ class BuildManager:
                 slug, err = self.start_source(imp, title=title, style=style, short=title, ratio=ratio)
                 if slug and on_open: on_open(slug)
                 return slug, err
-        return "", "No source copy found for this book — pick it from your Kindle library via +"
+        return "", "No source copy found for this book — pick it from your library via +"
 
     # ---- ABVStudio remote sync, upload & artifact pulling ----
 
@@ -1256,10 +1256,10 @@ class BuildManager:
         step(first=True)
 
 
-# ---- UI: '+' Add Screen, Kindle Book Picker, and Live Build / Blueprint Approval Screen ----
+# ---- UI: '+' Add Screen, Book Picker, and Live Build / Blueprint Approval Screen ----
 
 class AddScreen(kit.KitScreen):
-    """Combined add menu (`academy:add`): build from a Kindle book, send from phone, or Ask Plato anything."""
+    """Combined add menu (`academy:add`): build from a book, send from phone, or Ask Plato anything."""
     name = "academy_add"
 
     def draw(self, d: Draw) -> None:
@@ -1272,7 +1272,7 @@ class AddScreen(kit.KitScreen):
             + "Talk out loud with Plato to align on your curiosity, then ground a tailored lesson in open academic sources."
         )
         cards = [
-            (HOT_PICK_BOOK, "Build from a Kindle book",
+            (HOT_PICK_BOOK, "Build from a book",
              "Pick any DRM-free EPUB, Markdown, or text file on your CyberSlate, then how much of it you want: thirty minutes, an eighth, or a quarter."),
             (HOT_LOCALSEND, "Send a book from your phone",
              "Send an EPUB over Wi-Fi with LocalSend. It is also added to your CyberSlate library for Books."),

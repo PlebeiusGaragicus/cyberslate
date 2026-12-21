@@ -1,8 +1,8 @@
 /*
  * cyberslate_tone.c — `cyberslate-tone`: the apps' instrument (slate.py's note_on, note,
  * loop). tone_synth.c's notes made as they play, then libaudioClient (audiomgrd → Bluetooth headphones), as
- * cyberslate-noise plays Pink Noise: a glibc program for the same reason. rossini (pyapp.c) starts it with pipes for the
- * app in front; it dies with rossini (PR_SET_PDEATHSIG, EOF on stdin).
+ * cyberslate-noise plays Pink Noise: a glibc program for the same reason. cyberslate (pyapp.c) starts it with pipes for the
+ * app in front; it dies with cyberslate (PR_SET_PDEATHSIG, EOF on stdin).
  * Lines in, on stdin:
  *   on V HZ VOL WAVE           held voice V (0–9) sounds; again while it sounds: it glides there (a finger moving)
  *   off V                      V let go
@@ -209,7 +209,7 @@ int main(void) {
 	term_init();   /* (SIGTERM, SIGINT: the command loop ends, the stream closed: audio_shared.h) */
 	debug = getenv("TONE_DEBUG") != NULL;
 	if (getenv("TONE_AHEAD_MS")) ahead_s = atoi(getenv("TONE_AHEAD_MS")) / 1000.0;
-	if (nice(-8) == -1) {}   /* (made in time while rossini draws: the notes come first) */
+	if (nice(-8) == -1) {}   /* (made in time while cyberslate draws: the notes come first) */
 	ts_init(&syn, (uint32_t)time(NULL) ^ (uint32_t)getpid() << 16);
 	if (load()) return 1;
 	pthread_t tp, to;

@@ -1,9 +1,9 @@
 """
 store.py — the To-do's list on disk:
-todo.jsonl in FOLDER (the app's data folder: /mnt/us/cyberslate/todo/ on the Kindle), one item a line, in the order they were made (a done one moves to the
+todo.jsonl in FOLDER (the app's data folder: CYBERSLATE_HOME/todo/), one item a line, in the order they were made (a done one moves to the
 end): {"title", "notes", "priority": asap|priority|soon, "due", "done", "created", "star", "uid", "href", "etag",
 "dirty"} (dates YYYY-MM-DD, empty ones left out; uid always; href and etag once the server has it; dirty, a number,
-while it's changed here and not yet on the server; star, this Kindle's alone, never synced). Clear appends the done
+while it's changed here and not yet on the server; star, this slate's alone, never synced). Clear appends the done
 items to done.jsonl. The sync's files are in caldav/ beside it: <uid>.ics (each item's object as last fetched or
 sent), tombstones.jsonl (deleted here, not yet on the server).
 

@@ -1,16 +1,14 @@
 /*
- * SSH — the on/off switch for the SSH server (dropbear, key login only, port
- * 2222). Starting and stopping is kapps/apps/ssh.sh (firewall, keys, the 2 h
- * auto-stop); this screen shows the address, the host key and time left.
- * Without a Wi-Fi address it offers "Turn Wi-Fi on" (airplane mode off,
- * Amazon's com.lab126.cmd wirelessEnable) or "Reconnect Wi-Fi", so SSH can be
- * brought up without leaving for the Wi-Fi screen.
+ * SSH — the on/off switch for the SSH server (key login only). ssh_ctl_script() starts and stops it: on the Kobo
+ * /opt/cyberslate/kobo-ssh.sh (kobo-startup.sh's `ssh`: the stock OpenSSH, its pid mirrored to /var/run/kssh.pid).
+ * This screen shows the address, the host key and time left. Without a Wi-Fi address it offers "Turn Wi-Fi on" or
+ * "Reconnect Wi-Fi", so SSH can be brought up without leaving for the Wi-Fi screen.
  *
- * ssh_script, ssh_keys_file, ssh_dropbear: set by cyberslate/src/main.c for its standalone sshd/ (sshd.sh, which also
- * turns Wi-Fi on when starting); NULL falls back to kapps' own.
+ * ssh_script, ssh_keys_file: set by shell.c (the Kobo's script, /.ssh/authorized_keys). ssh_dropbear, MAX_SECS's
+ * 2 h auto-stop and /var/run/kssh.idle are a Kindle's sshd.sh (dropbear): Kindle-only.
  * ssh_wake_file: enables the "Back on after sleep" switch above the button; when the file exists, sleepscreen.c starts
- * sshd.sh on every wake with KSSH_IDLE=600 so SSH stops after 10 minutes with no login (/var/run/kssh.idle holds the
- * timeout while running).
+ * the SSH script on every wake with KSSH_IDLE=600 so SSH stops after 10 minutes with no login (/var/run/kssh.idle
+ * holds the timeout while running).
  */
 #include <signal.h>
 #include <stdio.h>
@@ -24,16 +22,15 @@
 #include "os.h"
 #include "cyberslate.h"
 
-#define PORT 2222
-#define MAX_SECS 7200   /* ssh.sh's auto-stop */
+#define MAX_SECS 7200   /* a Kindle's sshd.sh auto-stop */
 const char *ssh_script, *ssh_keys_file, *ssh_dropbear;
 const char *ssh_wake_file;
 const char *ssh_stay_file;   /* (apps.h) */
-int ssh_switching;            /* (apps.h) guards against starting/stopping sshd.sh concurrently from two switches */
+int ssh_switching;            /* (apps.h) guards against starting/stopping SSH concurrently from two switches */
 int ssh_stay_on(void) { return ssh_stay_file && access(ssh_stay_file, F_OK) == 0; }
-const char *ssh_name;   /* set: the Mac finds it by this name too (the Kindle Basic 2024: cyberslate.local, sshd/kmdns) */
-/* Set by CyberSlate's prog_init (sshshare.c): adds "Add a computer" in the header to share a client key via QR code.
- * NULL on Bitchit, which never displays private keys. */
+const char *ssh_name;   /* set: the Mac finds it by this name too (NAME.local, kmdns) */
+/* Set by prog_init (sshshare.c): adds "Add a computer" in the header to share a client key via QR code. NULL: none
+ * (a program that holds money keys never displays private keys). */
 void (*ssh_share_open)(void);
 static void cs_path(char *p, size_t n, const char *set, const char *base, const char *rel) {
 	if (set) snprintf(p, n, "%s", set);

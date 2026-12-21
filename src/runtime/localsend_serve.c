@@ -2,11 +2,11 @@
  * localsend_serve.c — plain-HTTP LocalSend receiver helper child for the LocalSend overlay (localsend.c), which is
  * the only thing that starts it; nothing runs at boot.
  *
- *   rossini localsend-serve SPOOL [--kinds book,audio,image,text|any] [--max-files N] [--max-bytes B] [--pin NNNN]
+ *   cyberslate localsend-serve SPOOL [--kinds book,audio,image,text|any] [--max-files N] [--max-bytes B] [--pin NNNN]
  *           [--port 53317] [--alias NAME] [--if IF] [--idle S] [--beacon S] [--stamp] [--no-drop] [--accept-all]
  *
  * A phone's LocalSend sees NAME and sends to it; what comes is written under SPOOL/SESSION/ and nowhere else, and only
- * after the Kindle's own screen said yes: a send is told as an `ask` line and waits (its connection held, ASK_S at most)
+ * after the slate's own screen said yes: a send is told as an `ask` line and waits (its connection held, ASK_S at most)
  * for `allow SESSION` or `deny SESSION` on stdin. Only files of the KINDS asked for are taken (by their names; what
  * came is then looked at: an "epub" that isn't a zip is refused); the rest is left out of the answer, which LocalSend
  * reads as "not wanted". --accept-all: auto-accept without prompting (for tests and CLI use).
@@ -74,7 +74,7 @@
 #define FILE_MAX (2000LL * 1000 * 1000)
 #define KEEP_FREE (500LL * 1000 * 1000)
 #define SESSION_QUIET 30                /* a session with nothing coming for this long gives way to another sender */
-#define ASK_S 90                        /* the Kindle's card: no answer in this long is a no */
+#define ASK_S 90                        /* the slate's card: no answer in this long is a no */
 #define PIN_WRONG_MAX 5
 
 typedef struct { char id[80], name[256], token[33], sha[65]; long long size; int got, kind; } LsFile;
@@ -172,7 +172,7 @@ static int if_ip(const char *name, struct in_addr *a) {   /* 1: NAME has an IPv4
 static int our_ip(struct in_addr *a) {
 	if (ifname) return if_ip(ifname, a);
 #ifdef __linux__
-	return if_ip("wlan0", a) || if_ip("ap0", a);   /* (the Wi-Fi we joined, else the Kindle's own network) */
+	return if_ip("wlan0", a) || if_ip("ap0", a);   /* (the Wi-Fi we joined, else the slate's own network) */
 #else
 	return if_ip("en0", a);
 #endif
@@ -379,7 +379,7 @@ static void unique_name(int i) {   /* (two files of one send with one name: "nam
 	}
 }
 static int serve(int fd, int busy);
-/* the Kindle's answer to `ask`: 1 allow, 0 deny, -1 the sender left, no answer in ASK_S, or the screen is gone.
+/* the slate's answer to `ask`: 1 allow, 0 deny, -1 the sender left, no answer in ASK_S, or the screen is gone.
  * Meanwhile whoever else comes is told who we are, or 409 */
 static int answer(const char *sid, int fd) {
 	static char in[512];
@@ -430,7 +430,7 @@ static void prepare(int fd, const char *ip, const char *qs) {
 		if (strcmp(given, pin)) {
 			if (given[0]) say("pin-wrong %d", ++pin_wrong);
 			free(b);
-			reply_why(fd, 401, pin_wrong >= PIN_WRONG_MAX ? "too many wrong PINs" : "the PIN on the Kindle's screen");
+			reply_why(fd, 401, pin_wrong >= PIN_WRONG_MAX ? "too many wrong PINs" : "the PIN on the slate's screen");
 			return;
 		}
 	}
@@ -498,14 +498,14 @@ static void prepare(int fd, const char *ip, const char *qs) {
 	struct statvfs vs;
 	if (statvfs(spool, &vs) == 0 && (long long)vs.f_bavail * (long long)vs.f_frsize - KEEP_FREE < total) {
 		memset(&ses, 0, sizeof(ses));
-		reply_why(fd, 500, "the Kindle is nearly full (500 MB are kept free)");
+		reply_why(fd, 500, "the slate is nearly full (500 MB are kept free)");
 		goto out;
 	}
 	if (!random_token(ses.id)) { memset(&ses, 0, sizeof(ses)); reply_why(fd, 500, "no random numbers"); goto out; }
 	snprintf(ses.ip, sizeof(ses.ip), "%s", ip);
 	snprintf(ses.dir, sizeof(ses.dir), "%s/%s", spool, ses.id);
 	say("session %s %s %s %d %lld", ses.id, ip, who, ses.n, total);
-	if (!accept_all) {   /* the Kindle's card decides; the sender waits on this connection */
+	if (!accept_all) {   /* the slate's card decides; the sender waits on this connection */
 		size_t k = 0;
 		line[0] = 0;
 		for (int i = 0; i < ses.n && i < 3; i++) k += (size_t)snprintf(line + k, sizeof(line) - k, "\t%s", ses.f[i].name);
@@ -515,7 +515,7 @@ static void prepare(int fd, const char *ip, const char *qs) {
 		if (a <= 0) {
 			say("%s %s", a == 0 ? "denied" : "gone", ses.id);
 			memset(&ses, 0, sizeof(ses));
-			reply_json(fd, 403, "{\"message\":\"declined on the Kindle\"}");
+			reply_json(fd, 403, "{\"message\":\"declined on the slate\"}");
 			goto out;
 		}
 	}
@@ -595,7 +595,7 @@ static void upload(int fd, const HttpReq *q, const char *ip) {
 	if (ses.left == 0) say("done %s %d", ses.id, ses.n), memset(&ses, 0, sizeof(ses));
 }
 /* 1: a send's request (who-are-you questions don't keep us up: every announcement gets one). BUSY: a send waits for
- * the Kindle's answer: this one is told who we are, or 409 */
+ * the slate's answer: this one is told who we are, or 409 */
 static int serve(int fd, int busy) {
 	HttpReq q;
 	int send = 1;

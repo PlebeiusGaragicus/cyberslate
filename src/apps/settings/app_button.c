@@ -115,7 +115,7 @@ static void conf_load(void) {
 	conf_mt = mt;
 	v[0] = 0;
 	cfg_get(p, "tap", v, sizeof(v));
-	mode = hwkbd_has_pagekeys() ? BUTTON_KINDLE : BUTTON_MENU;
+	mode = hwkbd_has_pagekeys() ? BUTTON_SLEEP : BUTTON_MENU;
 	for (int i = 0; i < NM; i++)
 		if (!strcmp(v, MODES[i].id)) mode = i;
 	rev_pages = cfg_int(p, "reverse", 0) != 0;
@@ -526,7 +526,7 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->hot == HOT_PWR_SW) {
-		button_set(button_mode() == BUTTON_MENU ? BUTTON_KINDLE : BUTTON_MENU);
+		button_set(button_mode() == BUTTON_MENU ? BUTTON_SLEEP : BUTTON_MENU);
 		redraw(RD_FAST);
 		return;
 	}

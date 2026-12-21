@@ -1086,7 +1086,7 @@ static int off_sync(OffRec *o, MicStream *ms, Live *L, int end)
 }
 
 /* ---- record: the app's ------------------------------------------------------------------------------------------ */
-/* OUT is a path, or @N: a file the caller opened (rossini: in the app's folder, walked with no symlink followed) and
+/* OUT is a path, or @N: a file the caller opened (cyberslate: in the app's folder, walked with no symlink followed) and
  * left open as fd N. SIGTERM (the app gone, a deploy) or the headset going quiet end it as Stop does: what was
  * recorded is kept. Killed outright, the file has all but its last 2 s, and cyberslate-hfp.so closes the call audio
  * within 6 s (its sco_watch) */

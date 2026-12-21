@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tests/zygote-test.py — the warm Python (cyberslate/py/zygote.py, pyapp.c's zygote_*) by real taps on the Mac:
-it gets ready by itself after rossini starts; Quizme and Journal opened from Apps are forked from it ("from the warm
+it gets ready by itself after cyberslate starts; Quizme and Journal opened from Apps are forked from it ("from the warm
 Python" in their logs) and draw; a closed one's process goes; a change to py/ (a deploy) starts it anew, that open
 cold, and the next one warm again; Calendar, whose views.py has an SDK module's name, gets its own. In its own CYBERSLATE_DIR (py/ copied, so it can be changed), never the repo's.
 Usage: python3 -I tests/zygote-test.py [BUILD_DIR/cyberslate-host]

@@ -2,12 +2,12 @@
 """
 tests/sleepface-test.py — Python apps' sleep faces (pyapp.c's pyapp_sleep_*, slate's App(sleep=…, sleep_sync=…)) on
 the Mac, with the shots' world (tools/shots.sh --env: the seed, the fixed clock, faked tools):
-  1. `rossini sleepscreen blockclock --png`: Bitcoin's face drawn by Python, matching tools/shots.sh's
+  1. `cyberslate sleepscreen blockclock --png`: Bitcoin's face drawn by Python, matching tools/shots.sh's
      sleep-blockclock picture, its ops kept (pyapps/blockclock.face), what it offers kept
      (pyapps/blockclock.caps: a face and a sync).
   2. A face that crashes: the kept one is drawn instead (the same pixels), the log says so.
   3. A face that crashes with none kept: Today is drawn.
-  4. `rossini sleep-sync --force` with Bitcoin chosen: its sync runs (its own requests, through rossini, to a local
+  4. `cyberslate sleep-sync --force` with Bitcoin chosen: its sync runs (its own requests, through cyberslate, to a local
      server that answers like mempool.space: blockclock/settings.conf's api=), the new height and price are kept, the
      history too; the face drawn after shows them.
   5. An app with no face (Quizme) chosen: Today.
@@ -98,7 +98,7 @@ os.utime(FACE, (os.path.getmtime(FACE) + 4,) * 2)
 # 4. the sleep's wake: Bitcoin's sync (a fake curl as mempool.space), then the face with the new numbers
 h4 = home("blockclock")
 sleepscreen(h4, "blockclock", f"{TMP}/4a.png")   # (its caps known: a sync is offered)
-# (a local mempool: its settings.conf's api=, the app's own requests through rossini's https-once)
+# (a local mempool: its settings.conf's api=, the app's own requests through cyberslate's https-once)
 import http.server, threading
 hist = {"prices": [{"time": 1794508200 - 86400 * (400 - i), "USD": 50000 + 100 * i} for i in range(400)]}
 class Mempool(http.server.BaseHTTPRequestHandler):
@@ -130,7 +130,7 @@ check("5. an app with no face: Today", sleepscreen(h5, "quizme", f"{TMP}/5.png")
       read(f"{h5}/logs/sleep.txt")[-300:])
 
 # 6. an app given a face (Quizme, here only): it says so at its next start; Screensaver offers it (its card captured);
-#    chosen there, it is what `rossini sleepscreen` draws
+#    chosen there, it is what `cyberslate sleepscreen` draws
 QM = f"{KD}/vibe/quizme/main.py"
 q = open(QM).read()
 q = q.replace("    home = Decks\n", "    home = Decks\n    sleep = QFace\n")
@@ -155,7 +155,7 @@ check("6. … and drawn as the sleep screen", sleepscreen(h6, "quizme", f"{TMP}/
 
 # 7. an app made while the CyberSlate runs (the slate's own agent writes one; the check's start says what it offers):
 #    a long-lived process that scanned the folders earlier must find its face without Apps coming to the front (tested
-#    via the power menu's sleep-screen cards here; on the Kindle this covers the long-lived sleep watcher)
+#    via the power menu's sleep-screen cards here; on the slate this covers the long-lived sleep watcher)
 s = Slate("apps", host=host, env={k: e[k] for k in ("CYBERSLATE_DIR",)}, seed=h6, wait=2.5)
 os.makedirs(f"{KD}/vibe/newface")
 with open(f"{KD}/vibe/newface/main.py", "w") as f:

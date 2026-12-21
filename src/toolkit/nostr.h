@@ -1,5 +1,5 @@
 /*
- * nostr.h — a read-only Nostr client for the Kindle: fetch the long-form
+ * nostr.h — a read-only Nostr client for the slate: fetch the long-form
  * articles (kind 30023) and short notes (kind 1) of the people an npub follows,
  * check every signature, and keep them on disk for the Nostr app.
  * No keys on the device: nothing is ever signed or published.
@@ -24,7 +24,7 @@ void nostr_npub(const char hex[65], char *out, size_t n);   /* hex → npub1… 
 
 /* the cache directory: CYBERSLATE_HOME/cache/nostr */
 const char *nostr_dir(void);
-/* `rossini nostr-sync`: fetch, verify, merge, prune; progress on stdout. Exit status */
+/* `cyberslate nostr-sync`: fetch, verify, merge, prune; progress on stdout. Exit status */
 int nostr_sync_main(void);
 
 /* the stored events, newest first. Free with nostr_free */

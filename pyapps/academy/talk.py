@@ -359,7 +359,7 @@ def system_prompt(art: dict, step: dict, mode: str = "ask", rung: int = 1, sourc
               "paragraphs below." % (over.get("title", ""), int(over.get("words") or 0))) if over else ""
     book_src = ("\nTHE BOOK'S OWN WORDS for what the student just heard (path:N: paragraph):%s\n<source>\n%s\n</source>\n"
                 % (passed, source)) if source else ""
-    return """You are the teacher of a short spoken lesson on a Kindle, talking with one student who has raised their hand.
+    return """You are the teacher of a short spoken lesson on an e-reader, talking with one student who has raised their hand.
 
 THE LESSON: "%s" (%s)
 Its sources: %s

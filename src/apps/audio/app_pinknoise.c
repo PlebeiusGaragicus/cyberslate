@@ -1,5 +1,5 @@
 /*
- * app_pinknoise.c — Pink Noise (`rossini pinknoise`, a tile in Apps): ambient sound mixer with per-sound levels,
+ * app_pinknoise.c — Pink Noise (`cyberslate pinknoise`, a tile in Apps): ambient sound mixer with per-sound levels,
  * presets, saved mixes, a sleep timer, and the players' sleep screen.
  *
  * The sounds are noise_synth.c's, made as they play by cyberslate-noise (pinknoise_cmd, cyberslate_noise.c), a child with
@@ -13,14 +13,14 @@
  * The mix, its name, the volume and Dimming are kept in config/pinknoise.conf; saved mixes in config/pinknoise-mixes.txt
  * (NAME\tid:level,…).
  *
- * The sleep timer: Off · 15 · 30 · 45 min · 1 · 2 · 4 · 8 hours; the last 30 s fade out, then it pauses and the Kindle
+ * The sleep timer: Off · 15 · 30 · 45 min · 1 · 2 · 4 · 8 hours; the last 30 s fade out, then it pauses and the slate
  * sleeps (the sleep screen closed first, so the wake shows the mix). It counts in the program's tick (pinknoise_tick,
  * Apps' row): the control center over it doesn't stop it.
  *
  * The sleep screen, like the players': while it plays the power button is ours (pinknoise_powerkey; the LOCK tab over
  * the button) and a tap of it opens pn_doze_screen: three small buttons along the top (volume −, ⏯, volume +), the
  * mix's sounds drawn large, its name, the WAKE tab; the light off. Power there: back to the mix, playing or paused.
- * Paused outside it, the button is powerd's: the Kindle really sleeps.
+ * Paused outside it, the button is powerd's: the slate really sleeps.
  */
 #include <math.h>
 #include <stdarg.h>
@@ -36,7 +36,7 @@
 #include "player_ui.h"
 #include "cyberslate.h"
 
-const char *pinknoise_cmd;            /* cyberslate-noise (set by rossini); NULL: the screens draw, nothing plays */
+const char *pinknoise_cmd;            /* cyberslate-noise (set by cyberslate); NULL: the screens draw, nothing plays */
 void (*pinknoise_powerkey)(int on);   /* the power button taken from powerd (1) or given back (0); NULL: never */
 Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_doze_screen, pn_out_screen;
 
@@ -351,12 +351,12 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	if (on && out_state == 0) { out_want = 1, out_card(0); return; }   /* (nothing to hear it with) */
 	if (on) {
 		audio_claim("pinknoise", AUDIO_PINKNOISE);
-		if (!hp_spawn()) { set_note(pinknoise_cmd ? "The sound didn't start" : "No sound on this Kindle"); playing = 0; return; }
+		if (!hp_spawn()) { set_note(pinknoise_cmd ? "The sound didn't start" : "No sound on this slate"); playing = 0; return; }
 		if (pn_timer.fading) pn_timer.fading = 0;
 		say("gain %.4f", vol_gain());
 		say("play");
 		if (!playing) logm("pinknoise: playing %d sound%s", mx.n, mx.n == 1 ? "" : "s");
-		playing = 1, pn_sess.kindle_sleeping = 0;
+		playing = 1, pn_sess.slate_sleeping = 0;
 	} else if (playing) {
 		say("pause");
 		playing = 0;
@@ -401,16 +401,16 @@ static void mix_apply(const Mix *m, const char *name) {   /* a built-in or saved
 	logm("pinknoise: the mix %s", name ? name : "");
 	pn_play(1);
 }
-/* (cyberslate.h) the Kindle is about to sleep, whoever asked (awake.c's awake_sleep): the sleep screen closed, the button
+/* (cyberslate.h) the slate is about to sleep, whoever asked (awake.c's awake_sleep): the sleep screen closed, the button
  * given back first (the press that follows is powerd's) */
 void pinknoise_sleep_prep(void) {
 	if ((pn_open || pn_sess.pk_held) && !pn_sess.dozing)   /* (a card over the mix, the timer's or the mixes': closed, so the wake shows the mix) */
 		while (top() && top() != &pinknoise_screen && top()->overlay) pop();
 	player_session_sleep_prep(&pn_sess, pn_open, 0);
 }
-static void sleep_kindle(const char *why) { awake_sleep("pinknoise", why); }   /* (the timer's end, a press paused) */
+static void sleep_slate(const char *why) { awake_sleep("pinknoise", why); }   /* (the timer's end, a press paused) */
 static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause and Stop pause */
-	if (!cyberslate_awake()) { logm("pinknoise: headphone button %d: the Kindle sleeps: nothing", c); return; }
+	if (!cyberslate_awake()) { logm("pinknoise: headphone button %d: the slate sleeps: nothing", c); return; }
 	logm("pinknoise: headphone button %d", c);
 	if (c == 0) pn_toggle();
 	else if (c == 1 || c == 2) pn_play(0);
@@ -472,18 +472,18 @@ void pinknoise_tick(void) {
 		logm("pinknoise: sleep timer: over");
 		pn_play(0);
 		say("gain %.4f", vol_gain());   /* (the fade undone, for the next Play) */
-		sleep_kindle("the sleep timer");
+		sleep_slate("the sleep timer");
 		return;
 	} else if (r == 1) {
 		say("gain %.4f", vol_gain() * scale);
 	}
-	powerkey_sync_(0);   /* (playing holds the Kindle awake: awake.c reads pinknoise_playing) */
+	powerkey_sync_(0);   /* (playing holds the slate awake: awake.c reads pinknoise_playing) */
 	light_sync();
 }
 int pinknoise_hears_buttons(void) { return helper_running(&hp); }
 int pinknoise_dozing(void) { return pn_sess.dozing; }    /* (cyberslate.h: awake.c's Auto Sleep) */
 int pinknoise_playing(void) { return playing; }   /* (cyberslate.h: awake.c's "playing") */
-/* rossini's `powerkey` line while the button is ours */
+/* cyberslate's `powerkey` line while the button is ours */
 void pinknoise_power_key(void) {
 	player_session_power_key(&pn_sess, playing, 1, "the power button, paused");
 }
@@ -634,7 +634,7 @@ static void pn_event(const Ev *e) {
 static void pn_enter(void) {
 	load_conf();
 	mixes_load();
-	pn_open = 1, playing = 0, pn_sess.kindle_sleeping = 0, pn_sess.light_saved = -1;
+	pn_open = 1, playing = 0, pn_sess.slate_sleeping = 0, pn_sess.light_saved = -1;
 	player_timer_clear(&pn_timer);
 	note_until = 0;
 	logm("pinknoise: open (%d sound%s in the mix)", mx.n, mx.n == 1 ? "" : "s");
@@ -791,8 +791,8 @@ static void tc_sub(char *s, size_t n) {
 	if (pn_timer.at > 0) {
 		char l[40];
 		timer_label(l, sizeof(l));
-		snprintf(s, n, "%s. The last 30 s fade out, then the Kindle sleeps.", l);
-	} else snprintf(s, n, "The last 30 s fade out, then the Kindle sleeps.");
+		snprintf(s, n, "%s. The last 30 s fade out, then the slate sleeps.", l);
+	} else snprintf(s, n, "The last 30 s fade out, then the slate sleeps.");
 }
 static void tc_pick(int i, int m) {
 	int was_fading = pn_timer.fading;
@@ -813,8 +813,8 @@ static void tc_event(const Ev *e) { PlayerSleepCard c = tc_card(); player_sleep_
 Screen pn_timer_screen = {.name = "pn_timer", .draw = tc_draw, .event = tc_event, .overlay = 1, .area = tc_area, .blur = 1};
 
 /* ---- No headphones (Books' card) ----------------------------------------------------------------------------------- */
-static const OutCard OC = {.who = "pinknoise", .paused = "Paused. This Kindle plays only through Bluetooth headphones.",
-			  .waiting = "This Kindle plays only through Bluetooth headphones. The mix plays when they connect.",
+static const OutCard OC = {.who = "pinknoise", .paused = "Paused. This slate plays only through Bluetooth headphones.",
+			  .waiting = "This slate plays only through Bluetooth headphones. The mix plays when they connect.",
 			  .lost = &out_lost, .want = &out_want, .asked = &out_asked};
 static void out_card(int lost) {
 	out_lost = lost;

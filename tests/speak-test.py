@@ -2,13 +2,13 @@
 """
 tests/speak-test.py — a Python app's app.speak (pyapp.c's {"c":"speak"}) on the Mac by real taps, the voice
 program stood in for by tests/fake-tts.py (CYBERSLATE_TTS_CMD):
-  1. Say: Markdown reaches the voice as plain sentences, one `say` each, the first voice of the Kindle; "end" comes
+  1. Say: Markdown reaches the voice as plain sentences, one `say` each, the first voice of the slate; "end" comes
      once all of it was said.
   2. Say again while it talks: the first is stopped (`stop`), the new text is said; one "end".
   3. Stop: `stop` goes, no "end" or "err" comes for it.
   4. No headphones (the voice program says `out 0`): "err" with "No headphones connected", nothing kept waiting.
   5. No voice program: "err" at once.
-An app of its own in a CYBERSLATE_DIR made here (rossini's py/ and fonts linked), never the repo's.
+An app of its own in a CYBERSLATE_DIR made here (cyberslate's py/ and fonts linked), never the repo's.
 Usage: python3 -I tests/speak-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys, tempfile, time
@@ -120,7 +120,7 @@ s.close()
 # 5. no voice program at all
 s, tl = run({})
 s.tap(*SAY, 1.5)
-check("no voice program: \"err\" at once", "heard err No voice on this Kindle" in pylog(s), pylog(s)[-300:])
+check("no voice program: \"err\" at once", "heard err No voice on this slate" in pylog(s), pylog(s)[-300:])
 s.close()
 
 print("%d of %d" % (sum(ok), len(ok)))

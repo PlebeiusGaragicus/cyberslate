@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 tests/todo-sync-test.py — the To-do's CalDAV sync (cyberslate/pyapps/calendar/caldav.py)
-against a LOCAL Radicale, with urllib playing both the Kindle's requests and the iPhone (objects shaped like iOS
-Reminders': VTIMEZONE, VALARM, X-APPLE-*, a DUE with a time). Then once end to end on the Mac build: `rossini sleep-sync
---force` runs the app's sync with no screen, its requests through rossini (https-once), the login from the app's secret.
+against a LOCAL Radicale, with urllib playing both the slate's requests and the iPhone (objects shaped like iOS
+Reminders': VTIMEZONE, VALARM, X-APPLE-*, a DUE with a time). Then once end to end on the Mac build: `cyberslate sleep-sync
+--force` runs the app's sync with no screen, its requests through cyberslate (https-once), the login from the app's secret.
 
 Radicale: started here with uvx (its cache in .build/uv-cache), on a free port, a scratch folder, user kindle:testpw.
 Without uv: says so and passes (the sync's logic is then untested here).
@@ -162,7 +162,7 @@ check("notes survive the round trip", "DESCRIPTION:a\\, b\\; c \\\\ d\\nline 2 �
 st, n = sync()
 check("a second sync changes nothing", st == "ok" and n == (0, 0, 0, 0), (st, n))
 
-print("2. made on the Kindle → the server")
+print("2. made on the slate → the server")
 add("Kindle made", "priority", "2026-11-10", "Notes, with; specials \\ and\na second line 😀")
 sync()
 k = lines(kget("Kindle made"))
@@ -200,9 +200,9 @@ check("floating → its own date", g("Phone floating", "due") == "2026-11-08")
 check("notes unescaped (\\N too)", g("Phone notes", "notes") == "one, two; three \\ four\nfive\nsix 🎉", g("Phone notes", "notes"))
 check("created from CREATED (local date)", g("Phone !!!", "created") == "2026-11-03")
 
-print("4. the alarm and the 9am stay when the Kindle edits the title")
+print("4. the alarm and the 9am stay when the slate edits the title")
 before = pget("p-tz")
-change("Phone 9am", title="Phone 9am (edited on the Kindle)")
+change("Phone 9am", title="Phone 9am (edited on the slate)")
 st, n = sync()
 after = pget("p-tz")
 check("uploaded", st == "ok" and n == (0, 1, 0, 0), (st, n))
@@ -223,9 +223,9 @@ print("5. edits on each side")
 pput("p-low", PHONE["p-low"].replace("SUMMARY:Phone !\n", "SUMMARY:Phone ! renamed on the phone\n"))
 sync()
 check("a phone edit arrives", row("Phone ! renamed on the phone"))
-change("Kindle made", notes="changed on the Kindle", due="2026-11-20")
+change("Kindle made", notes="changed on the slate", due="2026-11-20")
 sync()
-check("a Kindle edit arrives (notes, due)", "DESCRIPTION:changed on the Kindle" in kget("Kindle made") and "DUE;VALUE=DATE:20261120" in kget("Kindle made"))
+check("a Kindle edit arrives (notes, due)", "DESCRIPTION:changed on the slate" in kget("Kindle made") and "DUE;VALUE=DATE:20261120" in kget("Kindle made"))
 change("Phone !!", due="2026-11-15")
 sync()
 check("a new date on an iPhone item: DUE as a date, its old DTSTART gone", "DUE;VALUE=DATE:20261115" in pget("p-pri") and "DTSTART;VALUE=DATE" not in pget("p-pri"))
@@ -290,19 +290,19 @@ pput("p-low", pget("p-low").replace("\r", "").replace("SUMMARY:Phone ! renamed o
 sync()
 check("the phone's title, logged", row("Phone version wins") and not row("Kindle's version") and any("copy wins" in l for l in LOG))
 delete("Phone version wins")
-pput("p-low", pget("p-low").replace("\r", "").replace("SUMMARY:Phone version wins", "SUMMARY:Edited on the phone after the Kindle deleted it"))
+pput("p-low", pget("p-low").replace("\r", "").replace("SUMMARY:Phone version wins", "SUMMARY:Edited on the phone after the slate deleted it"))
 sync()
-check("deleted here, edited there: it comes back", row("Edited on the phone after the Kindle deleted it") and
+check("deleted here, edited there: it comes back", row("Edited on the phone after the slate deleted it") and
       not any(b.get("uid") == "p-low" for b in ST.tombs()))
 
-print("10b. the server's copy changed, but nothing the Kindle shows: the Kindle's edit is kept")
+print("10b. the server's copy changed, but nothing the slate shows: the slate's edit is kept")
 phone("p-sort", "Phone sorted", "STATUS:NEEDS-ACTION")
 sync()
 change("Phone sorted", title="Kindle edit beside a re-sort")
 pput("p-sort", re.sub(r"X-APPLE-SORT-ORDER:\d+", "X-APPLE-SORT-ORDER:111", pget("p-sort").replace("\r", "")))
 LOG.clear()
 sync()
-check("iOS re-sorts it: the Kindle's title goes, the new order stays", "SUMMARY:Kindle edit beside a re-sort" in pget("p-sort") and
+check("iOS re-sorts it: the slate's title goes, the new order stays", "SUMMARY:Kindle edit beside a re-sort" in pget("p-sort") and
       "X-APPLE-SORT-ORDER:111" in pget("p-sort") and not g("Kindle edit beside a re-sort", "dirty") and not any("copy wins" in l for l in LOG))
 add("Made, then the app closed mid-sync")
 sync(stop_after_put=True)   # (the upload went; its answer was never applied)
@@ -339,7 +339,7 @@ change("Kindle made v3", notes="waiting for the password")
 st, n = sync(auth="Basic " + base64.b64encode(b"kindle:wrong").decode())
 check("status auth, the change kept", st == "auth" and g("Kindle made v3", "dirty"), (st, n))
 
-print("14. end to end on the Mac build: `rossini sleep-sync --force` runs the app's sync, no screen, its login rossini's")
+print("14. end to end on the Mac build: `cyberslate sleep-sync --force` runs the app's sync, no screen, its login cyberslate's")
 if os.path.exists(host):
     r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
                        env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))

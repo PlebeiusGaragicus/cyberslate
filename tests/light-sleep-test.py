@@ -75,7 +75,7 @@ with MockDaemons(f"{tmp}/s", light=5, warmth=0) as md:
     line("power 0 0 0 0", 1.0)
     check("power 0: light set 24 sent to powerd", "light set 24" in light_sets()[n0:] and md.light == 24)
 
-    # Phase 2 regression: tap_reset() must NEVER drop power 1 / power 0 / powerkey 1 even with stale cs timestamp!
+    # tap_reset() must NEVER drop power 1 / power 0 / powerkey 1 even with stale cs timestamp!
     n_wake_before = open(log).read().count("power 0: awake")
     out.write("1 power 1 0 0 0\n")
     out.flush()

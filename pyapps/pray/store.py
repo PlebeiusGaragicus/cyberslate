@@ -1,7 +1,7 @@
 """
 store.py — Local-only persistence for Pray sittings, custom guides, and DPO preference feedback.
 
-All data stays on the Kindle under app.data/:
+All data stays on the slate under app.data/:
   sessions/<sid>.json     saved sittings (messages, style, mode, theme, optional feedback rating)
   custom_personas.json    user-created guides (always wrapped in personas.BASE_LAYER at prompt time)
   feedback.jsonl          append-only thumbs up/down + 'say it like this' preference notes

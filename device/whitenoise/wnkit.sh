@@ -1,6 +1,6 @@
 #!/bin/sh
 # wnkit.sh — starts and stops wnkit (whitenoise/src/wnkit.c: White Noise through MDK's C interface, one client for
-# its whole life) for rossini's White Noise screen (cyberslate/src/apps/messages/app_whitenoise.c), and over SSH. Runs as root.
+# its whole life) for cyberslate's White Noise screen (cyberslate/src/apps/messages/app_whitenoise.c), and over SSH. Runs as root.
 #
 #   wnkit.sh start         start wnkit (detached) unless it runs, and its memory guard; wait ≤ 45 s for its status.
 #                          One that is "stopping" (sending what's left, ≤ 15 s) is waited for first, then a new one
@@ -13,9 +13,9 @@
 #   wnkit.sh status        the status line (starting | no-account | ready NPUB | busy … | error …)
 #   wnkit.sh cmd LINE…     one command line to its FIFO (open/close/send/read/accept; see wnkit.c)
 #
-# Binary: /mnt/us/whitenoise/bin/wnkit (tools/build-wn.sh). Data and the account's secret key:
-# /var/local/whitenoise-kit (ext4, root only). The screen's files: /var/run/wnkit (RAM). Log: /mnt/us/whitenoise/
-# wnkit.txt (wnkit's own: never a key) and log.txt (this script's).
+# Binary: /opt/cyberslate/bin/wnkit, else DIR/bin/wnkit (tools/build-wn.sh). Data and the account's secret key:
+# /var/local/whitenoise-kit (ext4, root only). The screen's files: RUN (RAM). Logs in LOG_DIR: wnkit.txt (wnkit's own:
+# never a key) and wnkit-ctl.txt (this script's).
 
 DIR=${WNKIT_DIR:-/opt/cyberslate/whitenoise}
 BIN=${WNKIT_BIN:-/opt/cyberslate/bin/wnkit}

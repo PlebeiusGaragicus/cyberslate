@@ -1,7 +1,7 @@
 /*
  * cab_web.c — read-only Markdown -> HTML viewer over CYBERSLATE_HOME/assistant/cabinet/.
  * Shared by Web Config (settings over home Wi-Fi or direct AP) and Piggyback (once the
- * browser's session is approved on the Kindle).
+ * browser's session is approved on the slate).
  *
  * Security boundaries:
  * - Strictly read-only; no writes, no dotfiles, no .git, no symlinks (open_beneath + S_ISREG).

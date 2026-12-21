@@ -5,7 +5,6 @@ tests/netd-test.py — comprehensive unit & integration tests for cyberslate-net
     SIGNAL_POLL, LIST_NETWORKS, SCAN, BSS FIRST/NEXT, ADD_NETWORK, SET_NETWORK, ENABLE_NETWORK,
     SELECT_NETWORK, REMOVE_NETWORK, SAVE_CONFIG, DISCONNECT, RECONNECT + unsolicited CTRL-EVENTs)
   - Mock /dev/wmtWifi, mock udhcpc calling real device/dhcp.sh (atomic resolv.conf + NTP + hwclock)
-  - Real device/netd-migrate.sh against mock lipc-hash-prop profileData + wifi-pending (0600, no leaked PSKs)
   - Boondocking / No emissions enforcement via config/radio.conf
   - AP mode pause/resume (ap-pause / ap-resume)
   - Live end-to-end integration: cyberslate-host (Settings › Wi-Fi + header icon) <-> cyberslate-netd-host
@@ -630,7 +629,7 @@ if os.path.exists(CYBERSLATE_HOST):
         d2.close()
         shutil.rmtree(app_tmp, ignore_errors=True)
 
-# ---- 10. Phase 2 Hotspot hardening: BLACKLIST clear, scan_ssid, duplicate removal, automatic WPA3->WPA2 fallback ----
+# ---- 10. Hotspot: BLACKLIST clear, scan_ssid, duplicate removal, automatic WPA3->WPA2 fallback ----
 d3 = MockNetd()
 try:
     d3.wait_event("state CONNECTED", secs=3.0)

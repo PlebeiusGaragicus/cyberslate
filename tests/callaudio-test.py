@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/callaudio-test.py — the headset's call audio coders on the Mac: cyberslate/src/helpers/cvsd.c and
+tests/callaudio-test.py — the headset's call audio coders on the Mac: cyberslate/src/audio/cvsd.c and
 msbc.c, built here with cc and run on made-up sound and on captures from the Basic (recon/bt-mic/).
   1. CVSD: a tone through the encoder and back; the encoder writes a byte's lowest bit first (Bluetooth's order: read
      that way its bits run on across a byte's edge nearly as they do inside one; read the other way they don't).
@@ -8,7 +8,7 @@ msbc.c, built here with cc and run on made-up sound and on captures from the Bas
      order smears it past).
   3. mSBC: a tone through the encoder and back; a wideband device capture decodes with few frames concealed; a stream
      that slips by some bytes is followed; a frame marked bad or broken is concealed, the length kept.
-mSBC needs BlueZ's libsbc in BUILD_DIR/sbc-2.0 (tools/build.sh fetches it with the Kindle's build); without it
+mSBC needs BlueZ's libsbc in BUILD_DIR/sbc-2.0 (tools/build.sh fetches it with the slate's build); without it
 those checks say so and pass.
 Usage: python3 -I tests/callaudio-test.py [BUILD_DIR/cyberslate-host]
 """
@@ -154,7 +154,7 @@ check("CVSD: the encoder writes the lowest bit first (a byte's edge read that wa
 c = v.get("cvsd_capture", [0, 0])
 check("CVSD: the 2026-11-28 capture decodes to sound that stops at 4 kHz (over 15 dB down)", c[0] > 100000 and c[1] > 15, c)
 if not have_sbc:
-    print(f"ok   mSBC: not checked (no {SBC}: the Kindle's build fetches libsbc)")
+    print(f"ok   mSBC: not checked (no {SBC}: the slate's build fetches libsbc)")
 else:
     t = v.get("msbc_trip", [0, 0, 9])
     check("mSBC: two tones through the encoder and back, over 30 dB, nothing concealed", t[0] == 15960 and t[1] > 30 and t[2] == 0, t)

@@ -313,7 +313,7 @@ s.type("holding a yellow umbrella")
 s.tap(508, 44, wait=0.6)
 s.tap(500, 710, wait=0.6)
 # Tap Queue button (bottom right ~x=608, y=960) -> the Sending card; this server has no /studio/submit, so Qwen4's
-# compile and the batch are asked from the Kindle (3 varieties, Auto model, asset note, 3×2=6), the card waiting
+# compile and the batch are asked from the slate (3 varieties, Auto model, asset note, 3×2=6), the card waiting
 s.tap(608, 960, wait=2.2)
 s.shot(f"{TMP}/sent.png")
 check("2a. the card: not closable while sending, then Close Images | See progress",
@@ -369,7 +369,7 @@ s.tap(48, 48, wait=0.6)      # pop Finish batch -> View
 s.tap(48, 48, wait=0.6)      # pop View -> BatchScreen b1
 s.tap(508, 44, wait=0.8)     # Edit -> CreateScreen pre-populated with sketch & draft!
 s.tap(618, 426, wait=0.5)    # Medium sketch adherence toggle inside Sketch card
-state["submit"] = True       # (now a server with /studio/submit: the Kindle hands it all over)
+state["submit"] = True       # (now a server with /studio/submit: the slate hands it all over)
 n_compile = sum(1 for m, p, _ in calls if p == "/photos/studio/compile")
 s.tap(608, 960, wait=1.8)    # Queue again with Medium sketch adherence!
 edit_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]

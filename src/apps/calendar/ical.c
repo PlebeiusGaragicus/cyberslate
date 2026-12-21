@@ -56,7 +56,7 @@ static long nth_wday(int y, int m, int n, int wd) {
 	return d >= first ? d : -1;
 }
 
-/* local wall time → epoch, with the env TZ (what the Kindle shows) */
+/* local wall time → epoch, with the env TZ (what the slate shows) */
 static int64_t local_epoch(long days, int secs) {
 	int y, m, d;
 	civil_from_days(days, &y, &m, &d);

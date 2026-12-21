@@ -9,7 +9,7 @@
  *     either a PIN or a pattern deletes the other.
  *
  * Going to sleep (power 1) pushes lock_screen on top while xfbink.c holds refreshes, so wake (power 0) shows the lock
- * immediately and starts LOCK_IDLE_MS (10 s) before sleeping again via player_sleep_kindle. Behind the lock sits a
+ * immediately and starts LOCK_IDLE_MS (10 s) before sleeping again via player_sleep_slate. Behind the lock sits a
  * blurred copy of the last sleep frame saved by shell_render_sleepscreen() at run_path("last-sleep.png"), or the time
  * and date when none is available. After FAILS_MAX wrong patterns/PINs, input locks out for LOCKOUT_MS. Disabling or
  * changing a pattern/PIN requires entering it first, and disabling deletes the stored hash (any leftover hash while
@@ -363,10 +363,10 @@ static void lk_tick(void) {   /* (each second) the wait over; not unlocked in ti
 	if (woke_at <= 0 || now_ms() - woke_at < LOCK_IDLE_MS) return;
 	woke_at = 0;
 	logm("lock: not unlocked in %.0f s: back to sleep", LOCK_IDLE_MS / 1000);
-	player_sleep_kindle();
+	player_sleep_slate();
 }
 
-void player_sleep_kindle(void) {
+void player_sleep_slate(void) {
 	const char *ov = getenv("CYBERSLATE_PAUSE_SLEEP_CMD");
 	if (ov && *ov) { run_bg(ov); return; }
 	if (powerd_active()) powerd_cmd("sleep", NULL, 0);

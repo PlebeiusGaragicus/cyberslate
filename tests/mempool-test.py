@@ -3,12 +3,12 @@
 tests/mempool-test.py — Mempool vibe app (`vibe/mempool`) interactive, sleep face, and cold-start sync test.
 
 1. Interactive `vibe/mempool` launch on `shots-seed` world: renders without crash, Refresh logs a fetch, ✕ closes.
-2. Sleep face `rossini sleepscreen mempool --png` renders edge-to-edge cleanly (> 1000 bytes PNG).
+2. Sleep face `cyberslate sleepscreen mempool --png` renders edge-to-edge cleanly (> 1000 bytes PNG).
 3. Cold-start manifest `.caps` + empty-cache `sleep-sync --force`:
    - On a fresh home with NO `pyapps/mempool.caps` and NO `mempool/cache/` (never opened once),
-     `rossini sleep-sync --force` with `mode=mempool` discovers `sleep_sync` from `app.json`,
+     `cyberslate sleep-sync --force` with `mode=mempool` discovers `sleep_sync` from `app.json`,
      fetches all 6 endpoints from a local mock mempool.space server (`settings.conf api=...`),
-     writes the atomic cache files, and `rossini sleepscreen mempool --png` renders the freshly synced data.
+     writes the atomic cache files, and `cyberslate sleepscreen mempool --png` renders the freshly synced data.
 
 Usage: python3 -I tests/mempool-test.py [BUILD_DIR/cyberslate-host]
 """

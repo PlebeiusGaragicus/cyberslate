@@ -3,8 +3,8 @@
  *
  *   Lists each hideable app with a switch (on = shown). A hidden app has no tile and its background work
  *   (app_apps.c rapps_tick, rapps_online) does not run; its data stays on disk and direct links (command line or
- *   another app) still open it. Kindle, Settings, Experiments, and Settings' own tiles cannot be hidden.
- *   Stored per Kindle in config/hidden.conf: "ID=1" hidden, "ID=0" shown (explicit "0" overrides HIDE_DEFAULT).
+ *   another app) still open it. Kobo, Settings, Experiments, and Settings' own tiles cannot be hidden.
+ *   Stored per slate in config/hidden.conf: "ID=1" hidden, "ID=0" shown (explicit "0" overrides HIDE_DEFAULT).
  *
  * Also defines icon_cashu_tile, the Cashu nut tile glyph drawn on Apps.
  */
@@ -23,7 +23,7 @@ static const char *const HIDE_DEFAULT[] = {"cashu"};   /* hidden until switched 
 static struct { char id[24]; signed char h; } memo[MEMO];
 static int nmemo;
 static void conf(char *p, size_t n) { cfg_path(p, n, "hidden.conf"); }
-int app_hideable(const char *id) {   /* hideable apps on Apps: excludes Kindle, Settings, Experiments, and all Settings
+int app_hideable(const char *id) {   /* hideable apps on Apps: excludes Kobo, Settings, Experiments, and all Settings
 				      * tiles (returning 0 also ensures any saved hidden entry is ignored) */
 	const RApp *r = rapp(id);
 	return strcmp(id, "kindle") && strcmp(id, "utilities") && strcmp(id, "experiments") && !(r && r->util == 1);
@@ -94,7 +94,7 @@ static void hidden_draw(void) {
 		hline(MARGIN, DW - MARGIN, y + ROW, 1.5, LIGHT);
 	}
 	text_wrap(SANS, 8.5, MARGIN, y + 14, DW - 2 * MARGIN, 3, 0, LEFT, GRAY,
-		  "A hidden app has no tile and does nothing in the background. What it keeps stays on this Kindle; switch it "
+		  "A hidden app has no tile and does nothing in the background. What it keeps stays on this slate; switch it "
 		  "on to have it back as it was.");
 	if (np > 1) pager(DH - 76, pg, np);
 }

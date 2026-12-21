@@ -334,7 +334,7 @@ static int pick_article(const Pick *k) {
 static void pick(int i) {
 	if (picks[i].kind == K_LISTEN) {   /* a recording: its transcript begun now (Send waits for it) */
 		char dir[800];
-		if (!audio_transcript_dir(picks[i].path, dir, sizeof(dir))) { snprintf(bmsg, sizeof(bmsg), "That recording isn't on the Kindle any more."); redraw(RD_FAST); return; }
+		if (!audio_transcript_dir(picks[i].path, dir, sizeof(dir))) { snprintf(bmsg, sizeof(bmsg), "That recording isn't on the slate any more."); redraw(RD_FAST); return; }
 		if (transcript_state(dir, NULL, NULL, 0) != TR_DONE && transcript_start(dir) == TR_START_NOKEY) {
 			snprintf(bmsg, sizeof(bmsg), "Transcripts need ABVStudio's key."), redraw(RD_FAST);
 			return;
@@ -395,7 +395,7 @@ static void books_draw(void) {
 				  : btab == K_PAPER ? "No papers yet. A paper you open in Papers shows here."
 				  : btab == K_ARTICLE ? "No articles yet. The articles an app keeps to read offline (a site's app from the Vibe store) show here, and any you asked about."
 				  : btab == K_LISTEN ? "Nothing to listen to yet. Podcasts' downloaded episodes and your audiobooks show here: one added is transcribed by your Studio."
-						      : "No books yet. Books you send to this Kindle (Send to Kindle, or DRM-free .epub, .azw3, .mobi files) show here.";
+						      : "No books yet. DRM-free .epub, .azw3 and .mobi files you put on this slate show here.";
 		text_wrap(SANS, 10, MARGIN + 30, y + 30, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK, why);
 	}
 	if (b_pages() > 1) pager(PAGER_Y, bpage, b_pages());

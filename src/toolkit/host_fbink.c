@@ -1,5 +1,5 @@
 /*
- * host_fbink.c — a stand-in for the few FBInk calls rossini makes, so the whole
+ * host_fbink.c — a stand-in for the few FBInk calls cyberslate makes, so the whole
  * UI builds and runs on the Mac for previews (tools/build.sh --host).
  * The "framebuffer" is memory; refreshes are counted, not shown.
  * CYBERSLATE_SCREEN=WxH@DPI picks the screen (default 758x1024@212, the design canvas).

@@ -417,7 +417,7 @@ static void draw_ready(void) {
 	y += 44;
 	y = text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,   /* (text_wrap returns the y under it) */
 		       "1. Stand up and face a spot you'll remember: a door, a window.\n"
-		       "2. Hold the Kindle flat in front of your chest, close to your body.\n"
+		       "2. Hold the slate flat in front of your chest, close to your body.\n"
 		       "3. Tap Go. After 3, 2, 1 the arrow points at your spot and starts turning. "
 		       "Turn to your right so it stays on the spot: a turn every 24 seconds, twice round.") + 30;
 	text_box(SEMI, 9, MARGIN, y, DW - 2 * MARGIN, 34, LEFT, DARK, "BASE STATIONS");

@@ -31,7 +31,7 @@ def _slug(s: str, n: int = 40) -> str:
 
 def source_file(app: Any, art: dict) -> str:
     """The path of the file ART was compiled from, in the app's imports/ ("" if it isn't on the slate). A book in
-    the Kindle's library under the same file name is copied in (app.import_book: the one way to it)."""
+    the slate's library under the same file name is copied in (app.import_book: the one way to it)."""
     name = os.path.basename(str((art.get("made") or {}).get("from") or ""))
     if not name: return ""
     p = os.path.join(app.data, "imports", name)

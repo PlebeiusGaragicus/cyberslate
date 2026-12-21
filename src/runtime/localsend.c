@@ -2,7 +2,7 @@
  * localsend.c — system LocalSend overlay and receiver app: any app can receive files over local Wi-Fi from a phone,
  * tablet, or computer running LocalSend. No cloud, no cable. Receiving only.
  *
- *   localsend_receive(&ask, done, ctx)   a card over the caller's screen: "Audiobooks wants audio files · this Kindle
+ *   localsend_receive(&ask, done, ctx)   a card over the caller's screen: "Audiobooks wants audio files · this slate
  *       is CyberSlate-022Q · open LocalSend on your phone and send to it". Wi-Fi comes on for as long as it is up
  *       (wifi_need) and the receiver runs only meanwhile (localsend_serve.c, a helper child that is nobody: it hears
  *       the network, this file never does). Each send asks on a second card, who and what, Accept | Decline: nothing
@@ -13,7 +13,7 @@
  *   A Python app: app.localsend(kinds=…) (pyapp.c), the files moved into its own inbox folder.
  *   The LocalSend app (Settings): the same card with every kind, and where each thing goes: a book to the Reader's
  *       folder, audio to Audiobooks (one book a send), a picture to Images (its inbox: it files them into its
- *       Received album), anything else to the Kindle's `received` folder; a text is
+ *       Received album), anything else to the slate's `received` folder; a text is
  *       kept and can go to Journal. Its list says what came and where it went. Nothing here deletes.
  *
  * The helper is not trusted: a path it names must be SESSION/NAME under the spool and a plain file (never a link)
@@ -264,7 +264,7 @@ static void sv_line(char *l) {
 			snprintf(L.note, sizeof(L.note), "Too many wrong PINs: here is a new one.");
 			sv_start();
 		} else if (strstr(l, "came in short")) L.receiving = 0, L.cur[0] = 0, snprintf(L.note, sizeof(L.note), "A file didn't arrive whole.");
-		else if (strstr(l, "nearly full")) snprintf(L.note, sizeof(L.note), "The Kindle is nearly full: not taken.");
+		else if (strstr(l, "nearly full")) snprintf(L.note, sizeof(L.note), "The slate is nearly full: not taken.");
 		else if (strstr(l, "port ") || strstr(l, "can't write") || strstr(l, "udp")) snprintf(L.note, sizeof(L.note), "LocalSend couldn't start here.");
 		else return;
 	} else return;   /* (its notes for a reader: udp, req, info, offer, session) */
@@ -656,7 +656,7 @@ static void app_draw(void) {
 		line(MARGIN, y + 72, DW - MARGIN, y + 72, 1, GRAY);
 	}
 	text_wrap(SANS, 9, MARGIN, DH - 96, w, 2, 0, CENTRE, GRAY,
-		  "Books go to Books, audio to Audiobooks, pictures to Images, everything else to the Kindle's \xe2\x80\x9creceived\xe2\x80\x9d folder.");
+		  "Books go to Books, audio to Audiobooks, pictures to Images, everything else to the slate's \xe2\x80\x9creceived\xe2\x80\x9d folder.");
 }
 static void app_event(const Ev *e) {
 	if (e->type != EV_TAP) return;

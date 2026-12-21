@@ -28,9 +28,9 @@ void vault_shutdown(void);
  * Calls `cb(ok, result_json, ctx)` once when the user finishes or cancels (never returning raw secrets). */
 void vault_ui_open(const char *action, const char *args_json, vault_cb cb, void *ctx);
 
-/* Nobody-privileged HTTP receive service (`rossini cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]`). */
+/* Nobody-privileged HTTP receive service (`cyberslate cashu-receive-serve PORT MINT AMOUNT PUBKEY [CREQ]`). */
 int cashu_receive_serve_main(int argc, char **argv);
-/* Nobody-privileged LAN watch-only xpub upload page (`rossini seeds-serve PORT TOKEN`). */
+/* Nobody-privileged LAN watch-only xpub upload page (`cyberslate seeds-serve PORT TOKEN`). */
 int seeds_serve_main(int argc, char **argv);
 
 /* Draw a QR code in design units (x, y, size) with optional invert, snapped to whole device pixels.

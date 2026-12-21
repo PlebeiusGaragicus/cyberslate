@@ -5,7 +5,7 @@ To-do's sync (the CalDAV server and login) and the calendars: a name and a secre
 Settings › the calendar › "Secret address in iCal format"), shown or hidden, eight at most. Nothing here opens another
 settings screen: a row opens only the line it is typed on, and a calendar opens its own name, address and Remove.
 
-An address is typed here once and handed to rossini (app.secret_url_set): after that the app, and this screen, know
+An address is typed here once and handed to cyberslate (app.secret_url_set): after that the app, and this screen, know
 only its host.
 """
 import os

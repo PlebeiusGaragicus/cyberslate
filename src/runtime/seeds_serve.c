@@ -1,7 +1,7 @@
 /*
  * seeds_serve.c — nobody-privileged LAN upload page for watch-only Bitcoin xpubs:
  *
- *   rossini seeds-serve PORT TOKEN
+ *   cyberslate seeds-serve PORT TOKEN
  *
  * Runs as a child while WatchXpubScreen is open. A phone on the same Wi-Fi scans the QR containing
  * the per-session 128-bit TOKEN, pastes an xpub/zpub/tpub/vpub and a custom label, and POSTs to
