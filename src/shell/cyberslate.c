@@ -558,6 +558,7 @@ int prog_is_apps(Screen *t) { return t == &apps_screen || t == &settings_screen 
 void prog_tick(void) {
 	calsync_tick();      /* (the header's sync arrows, where an app asks for them) */
 	face_boot_tick();    /* (selected sleep face with empty cache waiting for Wi-Fi) */
+	standby_tick();
 	nightshift_tick();   /* (the daemon told the night's hours: app_nightshift.c) */
 	srow_sync_tick();    /* (Apps' sync: on while an app is in front of it) */
 	wifi_need_tick();    /* (Wi-Fi off when nothing needs it: wifi_need.c) */

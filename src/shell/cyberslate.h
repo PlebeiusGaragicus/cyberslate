@@ -183,6 +183,7 @@ void standby_began(const char *why);     /* (watchers.c) the daemon: `standby WH
 void standby_ended(const char *why);     /* (watchers.c) the daemon: `awake WHY` */
 void standby_sleeping(void);             /* (power_state.c) a sleep is coming: the face goes before the sleep face is drawn */
 void standby_lower(void), standby_raise(void);   /* around opening a screen in standby: it goes under the face */
+void standby_tick(void);                 /* (prog_tick) the face back when a voice session shown in standby has closed */
 void standby_init(void);                 /* as the shell starts: a slate already in standby shows its face */
 void display_conf_apply(void);           /* (app_display.c) config/display.conf's tap and flash settings, to the toolkit */
 extern Screen standby_screen;

@@ -11,12 +11,13 @@
  * came from, blurred, with the time and what keeps the slate from sleeping. Under either, the system's foot: a label
  * over each front button that does something. With something in a player, the left button pauses and the right one
  * plays (media_session.c's, as the headset's buttons are). With nothing playing the left button starts a recording
- * (Journal's voice memo, as the headset's hold does), and while one runs it mutes and unmutes it. A recording begun in
- * standby stays in standby: Journal's screen is opened under the face (standby_lower, standby_raise), and the face
- * says it is recording.
+ * (Journal's voice memo, as the headset's hold does). A voice session begun in standby stays in standby and is shown
+ * as it is, in place of a face (session_top): the live words, the answer, the whole exchange, with nothing on it
+ * answering a finger. Left and right are then the session's own keys (ask for a turn; end my turn), and right held
+ * hangs up.
  *
- * Not here yet: the live words on the face, the right button (save; again within 5 s, send to an agent), the pen's
- * quick note.
+ * Not here yet: the session drawn without its buttons, right's press as save and its double press as send (it is the
+ * session's Send today), the pen's quick note.
  */
 #include <math.h>
 #include <stdio.h>
@@ -174,14 +175,63 @@ static void sb_event(const Ev *e) { (void)e; }   /* (nothing reaches it: ui_inpu
 Screen standby_screen = {.name = "standby", .enter = sb_enter, .draw = sb_draw, .event = sb_event, .tick = sb_tick,
 			 .leave = sb_leave, .no_home = 1};
 
-/* a front button pressed in standby (ui.c's ui_on_pagebtn_off), as the foot's labels say */
-static void sb_button(int which) {
+/* A voice session is on top: Journal's voice notebook, or a conversation with the Assistant or Blank Slate. In standby
+ * it is shown as it is, in place of a face: the words as they are transcribed, the answer, the whole exchange. Nothing
+ * on it answers a finger (ui_input_off); the front buttons are its own keys, as they are awake. */
+static int session_top(void) {
+	Screen *t = top_base();   /* (under the hold's bar, if that is up) */
+	return t && t != &standby_screen && pyapp_has(t) &&
+	       (pyapp_screen_is("journal", "journal_voice") || pyapp_screen_is("assistant", "assistant_session") ||
+		pyapp_screen_is("blankslate", "blankslate_session"));
+}
+/* A front button in standby (ui.c's ui_on_pagebtn_off): acted on when it is let go, a hold being HOLD_MS or more.
+ *   a session on top: left is its "pageup" (ask for a turn: record, mute, interrupt the answer), right its "pagedown"
+ *     (end my turn: send); right held hangs up: the session closed (it saves what it has), standby's face again
+ *   the face: with something in a player, left pauses and right plays; otherwise left starts a recording */
+#define SB_HOLD_MS 600.0
+/* While a button is down a bar over it fills, full when the press has become a hold: what is being held, and when it
+ * counts, is seen (a small overlay of its own, drawn every 60 ms, over the face or the session alike). */
+static int hold_which;
+static double hold_from;
+#define HB_W 220.0
+#define HB_H 26.0
+static double hold_x(void) { return hold_which ? DW / 2 + 14 : DW / 2 - 14 - HB_W; }
+static Rect hold_area(void) { return drect(hold_x() - 4, DH - HB_H - 12, HB_W + 8, HB_H + 10); }
+static void hold_draw(void) {
+	double x = hold_x(), y = DH - HB_H - 8, f = (now_ms() - hold_from) / SB_HOLD_MS;
+	if (f > 1) f = 1;
+	round_rect(x, y, HB_W, HB_H, HB_H / 2, WHITE);
+	round_frame(x, y, HB_W, HB_H, HB_H / 2, 2.5, BLACK);
+	if (f * (HB_W - 8) > HB_H - 8) round_rect(x + 4, y + 4, f * (HB_W - 8), HB_H - 8, (HB_H - 8) / 2, BLACK);
+}
+static void hold_tick(void) { redraw_overlay(); }
+static void hold_event(const Ev *e) { (void)e; }
+static Screen hold_screen = {.name = "standby_hold", .draw = hold_draw, .event = hold_event, .tick = hold_tick, .tick_ms = 60,
+			     .overlay = 1, .area = hold_area, .no_home = 1};
+static void sb_button(int which, int down) {
+	static double down_at[2];
 	if (!on) return;
-	if (recording() || memo_open()) {
-		if (which) return;
-		logm("standby: the left button: %s", recording() ? "muted" : "unmuted");
-		journal_voice_press();
-	} else if (has_audio()) {
+	if (down) {
+		down_at[which] = now_ms();
+		hold_which = which, hold_from = down_at[which];
+		if (top() != &hold_screen) push(&hold_screen);
+		return;
+	}
+	if (top() == &hold_screen) pop();
+	int held = down_at[which] > 0 && now_ms() - down_at[which] >= SB_HOLD_MS;
+	down_at[which] = 0;
+	if (session_top()) {
+		if (which && held) {
+			logm("standby: the right button held: hung up");
+			pop();
+			standby_raise();
+			return;
+		}
+		logm("standby: the %s button: the session's", which ? "right" : "left");
+		ui_send_key(which ? "pagedown" : "pageup");
+		return;
+	}
+	if (has_audio()) {
 		logm("standby: the %s button: %s", which ? "right" : "left", which ? "play" : "pause");
 		os_media_route_button(which ? OS_MEDIA_PLAY : OS_MEDIA_PAUSE);
 	} else if (!which) {
@@ -203,13 +253,17 @@ void standby_lower(void) {
 	relaying = 1;
 	pop();
 }
-void standby_raise(void) {
-	if (on && !stack_has(&standby_screen)) push(&standby_screen);
+void standby_raise(void) {   /* (not over a voice session: that is shown as it is) */
+	if (on && !stack_has(&standby_screen) && !session_top()) push(&standby_screen);
 	relaying = 0;
+}
+void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again */
+	if (on && !stack_has(&standby_screen) && !session_top()) push(&standby_screen);
 }
 
 static void face_down(void) {
 	on = 0;
+	if (top() == &hold_screen) pop();
 	ui_input_set_off(0);
 	if (top() == &standby_screen) pop();
 	else if (stack_has(&standby_screen)) logm("standby: its face is under %s: left there", top()->name ? top()->name : "a screen");
