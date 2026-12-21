@@ -43,14 +43,14 @@ void vglyph_wave(VGlyph *g, const char *l) {
 		}
 	}
 }
-void vglyph_draw(VGlyph *g) {
+static void vglyph_paint(VGlyph *g, const unsigned char *vals) {
 	Rect was = current_clip();
 	int nr = nrows(g);
 	double cy = g->y + (nr + 0.5) * VG_P;
 	set_clip(vglyph_rect(g));
 	fill_rect(g->x - 4, g->y - 4, vglyph_w(g) + 8, vglyph_h(g) + 8, WHITE);
 	for (int c = 0; c < ncols(g); c++) {
-		double cx = g->x + (c + 0.5) * VG_P, a = g->lv[c] / 2.0;
+		double cx = g->x + (c + 0.5) * VG_P, a = vals[c] / 2.0;
 		for (int r = 0; r <= 2 * nr; r++)
 			if (r != nr) fill_rect(cx - 0.7, g->y + (r + 0.5) * VG_P - 0.7, 1.4, 1.4, BLACK);
 		for (int j = 0; j <= nr && j <= (int)a + 1; j++) {
@@ -61,7 +61,13 @@ void vglyph_draw(VGlyph *g) {
 		}
 	}
 	set_clip(was);
+}
+void vglyph_draw(VGlyph *g) {
+	vglyph_paint(g, g->lv);
 	memcpy(g->shown, g->lv, sizeof(g->shown));
+}
+void vglyph_draw_shown(VGlyph *g) {
+	vglyph_paint(g, g->shown);
 }
 int vglyph_frame(VGlyph *g, int ink) {
 	if (redraw_pending() || now_ms() < g->next) return 0;

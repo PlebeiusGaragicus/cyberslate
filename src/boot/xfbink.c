@@ -67,7 +67,7 @@ double rb_last_refresh_at;
 
 static unsigned char *mem;
 static int w, h;
-static int fb32, hw_stride, soft_dark, kobo_mtk;
+static int fb32, hw_stride, soft_dark, kobo_mtk, hw_synced;
 static uint32_t hwtcon_marker;
 static unsigned char *hw_fb;
 static unsigned r_off = 0, g_off = 8, b_off = 16, a_off = 24;
@@ -111,49 +111,121 @@ static int fb32_setup(int fd, const FBInkConfig *c) {
 		}
 	}
 	fb32 = 1;
+	hw_synced = 0;
 	logm("fb32: %dx%d 32bpp shadow (stride %d, RGBA=%u/%u/%u/%u, color=%d, mtk=%d)",
 	     w, h, hw_stride, r_off, g_off, b_off, a_off, fb_rgb != NULL, kobo_mtk);
 	return 0;
 }
 
-/* Blit dirty rect into 32-bpp hardware framebuffer; returns 1 if any pixel in the rect carries chromatic RGB. */
-static int fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
-	if (!fb32 || !hw_fb || !mem) return 0;
+#define MAX_DIRTY_BANDS 4
+#define DIRTY_BAND_GAP  32u
+
+typedef struct {
+	uint32_t top, left, width, height;
+	int color;         /* 1 if any changed pixel (new or old) in this band was chromatic */
+} DirtyBand;
+
+typedef struct {
+	int any_color;     /* 1 if any pixel in (left,top,ww,hh) carries chromatic RGB */
+	int nbands;        /* 0..MAX_DIRTY_BANDS pixel-dirty horizontal bands vs hw_fb */
+	DirtyBand bands[MAX_DIRTY_BANDS];
+} BlitInfo;
+
+/* Blit dirty rect into 32-bpp hardware framebuffer and compute up to 4 disjoint pixel-dirty bands against hw_fb. */
+static BlitInfo fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
+	BlitInfo bi;
+	memset(&bi, 0, sizeof(bi));
+	if (!fb32 || !hw_fb || !mem) return bi;
 	if (ww == 0) ww = (uint32_t)w;
 	if (hh == 0) hh = (uint32_t)h;
 	uint32_t x0 = left < (uint32_t)w ? left : (uint32_t)w;
 	uint32_t y0 = top < (uint32_t)h ? top : (uint32_t)h;
 	uint32_t x1 = left + ww < (uint32_t)w ? left + ww : (uint32_t)w;
 	uint32_t y1 = top + hh < (uint32_t)h ? top + hh : (uint32_t)h;
+	uint32_t bx0[MAX_DIRTY_BANDS], bx1[MAX_DIRTY_BANDS], by0[MAX_DIRTY_BANDS], by1[MAX_DIRTY_BANDS];
+	int bcol[MAX_DIRTY_BANDS];
+	int nb = 0;
 	uint32_t amask = 0xFFu << a_off;
 	int has_rgb = fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
-	int saw_color = 0;
 	for (uint32_t y = y0; y < y1; y++) {
 		size_t row_off = (size_t)y * (size_t)w + x0;
 		const unsigned char *src = mem + row_off;
 		uint32_t *dst = (uint32_t *)(hw_fb + (size_t)y * (size_t)hw_stride) + x0;
+		uint32_t rx0 = x1, rx1 = 0;
+		int rdirty = 0, rcolor = 0;
 		if (!has_rgb) {
 			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
 				uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
-				dst[x] = amask | (g << r_off) | (g << g_off) | (g << b_off);
+				uint32_t pix = amask | (g << r_off) | (g << g_off) | (g << b_off);
+				uint32_t old = dst[x];
+				if (old != pix) {
+					dst[x] = pix;
+					uint32_t ax = x0 + x;
+					if (ax < rx0) rx0 = ax;
+					if (ax > rx1) rx1 = ax;
+					rdirty = 1;
+					if (!rcolor) {
+						uint32_t or_ = (old >> r_off) & 0xFFu, og_ = (old >> g_off) & 0xFFu, ob_ = (old >> b_off) & 0xFFu;
+						if (or_ != og_ || og_ != ob_) rcolor = 1;
+					}
+				}
 			}
 		} else {
 			const unsigned char *tag = fb_rgb_tag + row_off;
 			const unsigned char *lum = fb_rgb_luma + row_off;
 			const unsigned char *rgb = fb_rgb + row_off * 3u;
 			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
+				uint32_t pix;
+				int is_chr = 0;
 				if (tag[x] && src[x] == lum[x]) {
 					const unsigned char *c = rgb + (size_t)x * 3u;
-					if (c[0] != c[1] || c[1] != c[2]) saw_color = 1;
-					dst[x] = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
+					if (c[0] != c[1] || c[1] != c[2]) { is_chr = 1; bi.any_color = 1; }
+					pix = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
 				} else {
 					uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
-					dst[x] = amask | (g << r_off) | (g << g_off) | (g << b_off);
+					pix = amask | (g << r_off) | (g << g_off) | (g << b_off);
+				}
+				uint32_t old = dst[x];
+				if (old != pix) {
+					dst[x] = pix;
+					uint32_t ax = x0 + x;
+					if (ax < rx0) rx0 = ax;
+					if (ax > rx1) rx1 = ax;
+					rdirty = 1;
+					if (is_chr) rcolor = 1;
+					else if (!rcolor) {
+						uint32_t or_ = (old >> r_off) & 0xFFu, og_ = (old >> g_off) & 0xFFu, ob_ = (old >> b_off) & 0xFFu;
+						if (or_ != og_ || og_ != ob_) rcolor = 1;
+					}
 				}
 			}
 		}
+		if (rdirty) {
+			if (nb == 0 || (nb < MAX_DIRTY_BANDS && y > by1[nb - 1] + DIRTY_BAND_GAP)) {
+				bx0[nb] = rx0, bx1[nb] = rx1, by0[nb] = y, by1[nb] = y, bcol[nb] = rcolor;
+				nb++;
+			} else {
+				int k = nb - 1;
+				if (rx0 < bx0[k]) bx0[k] = rx0;
+				if (rx1 > bx1[k]) bx1[k] = rx1;
+				by1[k] = y;
+				bcol[k] |= rcolor;
+			}
+		}
 	}
-	return saw_color;
+	bi.nbands = nb;
+	for (int i = 0; i < nb; i++) {
+		uint32_t px0 = bx0[i] > x0 + 2 ? bx0[i] - 2 : x0;
+		uint32_t py0 = by0[i] > y0 + 2 ? by0[i] - 2 : y0;
+		uint32_t px1 = bx1[i] + 3 < x1 ? bx1[i] + 3 : x1;
+		uint32_t py1 = by1[i] + 3 < y1 ? by1[i] + 3 : y1;
+		bi.bands[i].left = px0;
+		bi.bands[i].top = py0;
+		bi.bands[i].width = px1 - px0;
+		bi.bands[i].height = py1 - py0;
+		bi.bands[i].color = bcol[i];
+	}
+	return bi;
 }
 
 int rb_fbink_open(void) { return fbink_open(); }
@@ -214,6 +286,7 @@ int rb_dark_get(void) {
 int rb_dark_set(int on) {
 	if (fb32) {
 		soft_dark = on ? 1 : 0;
+		hw_synced = 0;
 		logm("fb32: software dark mode %s", soft_dark ? "on" : "off");
 		redraw(RD_FULL);
 		return 0;
@@ -307,19 +380,39 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
 	static int first = 1;
 	if (rb_hold_refresh) {
+		hw_synced = 0;
+		ui_actual_nrects = 0;
 		if (!rb_held++) logm("asleep: a refresh held back (%u,%u %ux%u), and any more till the wake", left, top, ww, hh);
 		return 0;
 	}
 	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - cyberslate_t0);
-	int has_color = fb32 ? fb32_blit(top, left, ww, hh) : 0;
+	BlitInfo bi = fb32 ? fb32_blit(top, left, ww, hh) : (BlitInfo){0};
 #ifdef __linux__
 	if (fb32 && kobo_mtk) {
-		int r = kobo_hwtcon_refresh(fd, top, left, ww, hh, c, has_color);
+		int full_clean = !hw_synced || c->is_flashing || c->wfm_mode == WFM_GC16 ||
+				 c->wfm_mode == WFM_REAGL || c->wfm_mode == WFM_INIT;
+		if (full_clean) {
+			if (top == 0 && left == 0 && (ww == 0 || (int)ww >= w) && (hh == 0 || (int)hh >= h))
+				hw_synced = 1;
+			ui_actual_nrects = -1;
+			int r = kobo_hwtcon_refresh(fd, top, left, ww, hh, c, bi.any_color);
+			rb_last_refresh_at = now_ms();
+			return r;
+		}
+		ui_actual_nrects = bi.nbands;
+		if (bi.nbands == 0) return 0;
+		int r = 0;
+		for (int i = 0; i < bi.nbands; i++) {
+			const DirtyBand *b = &bi.bands[i];
+			ui_actual_rects[i] = (Rect){(int)b->left, (int)b->top, (int)b->width, (int)b->height};
+			if (kobo_hwtcon_refresh(fd, b->top, b->left, b->width, b->height, c, b->color) < 0)
+				r = -1;
+		}
 		rb_last_refresh_at = now_ms();
 		return r;
 	}
 #else
-	(void)has_color;
+	(void)bi;
 #endif
 	int dk = fb32 ? (soft_dark && !fb_rgb_on) : fb_dark(fd);
 	int r;

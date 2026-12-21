@@ -8,6 +8,7 @@
 
 PyApp *pa_sc_app;
 int pa_kb_quiet;
+static int pa_was_vg;
 
 /* ---- Markdown layout cache for Python apps (slate's d.rich, app.rich_cuts): caches rich.c layouts by text hash,
  * width, font size, and style so repeated draws reuse the same layout. */
@@ -272,13 +273,16 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		break;
 	case 'v':   /* ["vglyph", x, y, rows, cols]: the call's glyph (its frames from the call's `wave` lines, here) */
 		if (!strcmp(op, "vglyph")) {
+			double gx = N(1), gy = N(2);
 			int rows = (int)N(3), cols = (int)N(4);
 			if (rows < 1) rows = 3;
 			if (rows > 24) rows = 24;
 			if (cols < 0) cols = 0;
 			if (cols > VG_COLS) cols = VG_COLS;
-			pa_vg.x = N(1), pa_vg.y = N(2), pa_vg.rows = rows, pa_vg.cols = cols;
-			vglyph_draw(&pa_vg);
+			int same = pa_was_vg && pa_vg.x == gx && pa_vg.y == gy && pa_vg.rows == rows && pa_vg.cols == cols;
+			pa_vg.x = gx, pa_vg.y = gy, pa_vg.rows = rows, pa_vg.cols = cols;
+			if (same) vglyph_draw_shown(&pa_vg);
+			else vglyph_draw(&pa_vg);
 			pa_vg_app = a, pa_vg_on = 1;
 		}
 		break;
@@ -661,6 +665,7 @@ void pa_draw(PyApp *a) {
 		return;
 	}
 	int layered = 0;
+	pa_was_vg = (pa_vg_app == a && pa_vg_on);
 	if (pa_vg_app == a) pa_vg_on = 0;   /* (on again if this frame draws the glyph) */
 	for (int i = 0; i < a->nframe; i++)
 		if (pa_is_layer(a->frame[i])) layered = 1;

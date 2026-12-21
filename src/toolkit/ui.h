@@ -162,6 +162,8 @@ void ui_track_ink(void);
 /* wait_ink() uses cell time estimates (≤ 2 s) instead of driver markers, whose store overflows on the Kindle Basic
  * 2024 and can stall 5 s (ui.c). Set before the first update; leave 0 on panels without that overflow. */
 extern int ink_wait_estimated;
+extern Rect ui_actual_rects[4];
+extern int ui_actual_nrects;
 int update_free(Rect r, int wf);
 int ink_busy(Rect r);   /* some of R is still inking, by those estimates: a frame sent now would be held behind it */
 

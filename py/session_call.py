@@ -277,18 +277,24 @@ class _SessionCallMixin:
                 self.a.redraw(RD_FAST)
             return
         elif what == "holding":
+            was_can = self._can_send_voice()
             try:
                 self.pieces_out = int(v)
             except (ValueError, TypeError):
                 pass
+            if self._can_send_voice() == was_can:
+                return
         elif what == "partial":
             self._clear_placeholder()
             s = str(v)
             if "\t" in s:
                 lk, tl = kit.split_live_partial(s)
-                self.live_partial = f"{lk}\t{tl}" if tl else lk
+                nv = f"{lk}\t{tl}" if tl else lk
             else:
-                self.live_partial = s.strip()
+                nv = s.strip()
+            if nv == self.live_partial:
+                return
+            self.live_partial = nv
             self.follow = True
         elif what == "wav_done":
             if self.playing_audio:

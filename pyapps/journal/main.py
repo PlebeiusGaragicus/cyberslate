@@ -2323,6 +2323,8 @@ class JournalApp(kit.App):
         elif what == "partial":
             vo["stream_had"] = True
             lk, tl = kit.split_live_partial(str(v))
+            if lk == vo.get("partial_locked") and tl == vo.get("partial_tail"):
+                return
             vo["partial_locked"] = lk
             vo["partial_tail"] = tl
             vo["partial"] = " ".join(p for p in (lk, tl) if p)

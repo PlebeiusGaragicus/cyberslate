@@ -23,6 +23,7 @@ Rect vglyph_rect(const VGlyph *g);                 /* the box (a frame refreshes
 void vglyph_reset(VGlyph *g, double hold_ms);      /* at rest (a line of small dots); no frame for HOLD_MS (the screen's own refresh) */
 void vglyph_wave(VGlyph *g, const char *line);     /* a `wave` line's numbers, "L B0 … B19" (mic_wave.h): the columns' heights */
 void vglyph_draw(VGlyph *g);                       /* in a screen's draw: the box whole (white, the faint grid, the dots) */
+void vglyph_draw_shown(VGlyph *g);                 /* restore currently inked dots into fb without advancing shown = lv */
 /* A `wave` line came: the box drawn and refreshed alone, in A2, if a dot changed and a frame is due (none sooner than
  * 170 ms after the last, none with a redraw on its way; INK: none onto ink still wet in the box, for a screen that is
  * drawn again while it listens). 1: a frame went. Everything under the box must be white: a two-level frame turns a

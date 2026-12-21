@@ -204,21 +204,29 @@ static void cells_mark(Rect r, int wf, double now) {   /* an update went out ove
 		}
 }
 
+Rect ui_actual_rects[4];
+int ui_actual_nrects = -1;
+
 void update(Rect r, int wf, int flash) {
 	r = rect_clamp(r);
 	if (rect_empty(r)) return;
 	cfg.wfm_mode = wfm_of(wf);
 	cfg.is_flashing = flash;
 	double t0 = tlog_on || track_ink ? now_ms() : 0;
+	ui_actual_nrects = -1;
 	fbink_refresh(fbfd, (uint32_t)r.y, (uint32_t)r.x, (uint32_t)r.w, (uint32_t)r.h, &cfg);
-	if (tlog_on) {
+	if (tlog_on && ui_actual_nrects != 0) {
 		tlog("upd #%u %s%s %d,%d %dx%d %.1f ms", fbink_get_last_marker(), wf_name(wf), flash ? " flash" : "", r.x, r.y, r.w, r.h, now_ms() - t0);
 		ink_track(wf, t0, r);
 	}
 	if (ink_wait_estimated && !track_ink) ui_track_ink();   /* (wait_ink's estimates: from the first update on) */
-	if (track_ink) cells_mark(r, wf, t0 ? t0 : now_ms());
+	if (track_ink) {
+		double ts = t0 ? t0 : now_ms();
+		if (ui_actual_nrects < 0) cells_mark(r, wf, ts);
+		else for (int i = 0; i < ui_actual_nrects; i++) cells_mark(ui_actual_rects[i], wf, ts);
+	}
 	cfg.is_flashing = false;
-	nupdates++;
+	if (ui_actual_nrects != 0) nupdates++;
 }
 void update_all(int wf, int flash) { update(full_screen(), wf, flash); }
 
@@ -317,13 +325,18 @@ void wait_ink(void) {
 }
 
 /* Partial (non-flashing) full-screen refreshes leave faint ghosts behind;
- * every few screen changes one flashes to clean them. */
+ * every few screen changes one flashes to clean them (never on in-place
+ * same-screen updates such as live transcription or streaming text). */
 #define FLASH_EVERY 7
 static int since_flash;
+static Screen *last_presented;
 void present(int how) {
 	if (how == RD_NONE) return;
-	int every = fb_color ? 5 : FLASH_EVERY;
-	if (how != RD_FLASH && ++since_flash >= every) how = RD_FLASH;
+	Screen *t = top_base();
+	int screen_changed = (t != last_presented);
+	last_presented = t;
+	int every = fb_color ? 6 : FLASH_EVERY;
+	if (how != RD_FLASH && screen_changed && ++since_flash >= every) how = RD_FLASH;
 	if (how == RD_FLASH) since_flash = 0;
 	update_all(how == RD_FAST ? WF_GL16 : WF_GC16, how == RD_FLASH);
 }
