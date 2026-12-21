@@ -17,9 +17,9 @@ Use this skill when a user asks you to install or deploy CyberSlate onto their j
    - Run `tools/init-ssh.sh` (creates gitignored `ssh/cyberslate_ed25519` + `ssh/authorized_keys`).
    - Run `tools/build-sshd.sh .build/sshd` (compiles key-only Dropbear, `kmdns`, and `pwrkey` into `bin/sshd/`).
 4. **Bring up SSH on the user's jailbroken Kindle:**
-   Read `agent-skills/kindle-ssh/SKILL.md` and guide the user to copy `device/sshd/sshd.sh`, `bin/sshd/{dropbearmulti,kmdns,pwrkey}`, `ssh/authorized_keys` to `/mnt/us/sshd/` and `device/scriptlets/ssh.sh` to `/mnt/us/documents/`. Ask them to tap **SSH** in the Kindle Library, then verify `tools/kssh <host> uname -a`. Save the reachable host in `ssh/host`.
+   Read `docs/kindle/agent-skills/kindle-ssh/SKILL.md` and guide the user to copy `device/sshd/sshd.sh`, `bin/sshd/{dropbearmulti,kmdns,pwrkey}`, `ssh/authorized_keys` to `/mnt/us/sshd/` and `device/scriptlets/ssh.sh` to `/mnt/us/documents/`. Ask them to tap **SSH** in the Kindle Library, then verify `tools/kssh <host> uname -a`. Save the reachable host in `ssh/host`.
 5. **Confirm OTA updates are disabled** and **run the read-only hardware probe** from `INSTALL.md` Step 4.
-   - If not a Kindle Basic 2024 (`G6G3` / `MT8110`), load `agent-skills/cyberslate-porting/SKILL.md` and adapt hardware detection before deploying.
+   - If not a Kindle Basic 2024 (`G6G3` / `MT8110`), load `docs/kindle/agent-skills/cyberslate-porting/SKILL.md` and adapt hardware detection before deploying.
 6. **Cross-compile and deploy:**
    - `tools/build.sh .build/cyberslate`
    - `tools/build-hostapd.sh .build/hostapd`

@@ -18,7 +18,9 @@ Each daemon is a static musl binary with a line-oriented UNIX socket (`/var/run/
 mode 0660; `BINARY --cmd …` is a one-shot client) and logs under `/mnt/onboard/cyberslate/logs/`. `cyberslate` polls
 all three subscriber sockets plus evdev touch and `gpio-keys`/keyboard fds directly inside `ui_loop()`
 (`src/shell/watchers.c`, zero forked watcher children and zero runtime input FIFO). Applications under `src/apps/`
-talk only to typed OS services in `src/shell/os.h`.
+talk only to typed OS services in `src/shell/os.h`. One owner each: `src/boot/light.c` decides brightness and warmth,
+`src/boot/awake.c` holds named wake leases (`awake_lease_acquire`/`release`), and `src/shell/media_session.c` decides
+which audio plays, AVRCP and Now Playing.
 
 Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvram_daemon`, `wmt_loader`/`wmt_launcher`
 (MT8113T/CONSYS_8512 wireless firmware), `dbus-daemon`, and OpenSSH `/usr/sbin/sshd` (toggled via `kobo-ssh.sh`).
@@ -53,6 +55,8 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   in the background, re-renders the sleep face on `rtc_wake`, and releases `unhold sleep-sync`.
 - **Battery watch:** `powerd` wakes silently on its own RTC schedule (6 h; 2 h ≤20%; 30 min ≤10%) to check battery;
   two consecutive readings ≤2% or ≤3460 mV while discharging trigger `sync` + `poweroff`.
+- **Bezel LED:** `powerd`'s `led off|on|blink`; it blinks (350 ms, the kernel's `timer` trigger) while the
+  microphone is hot.
 - **Deep-sleep wake gating:** `powerd` always sets `{PageUp,PageDown}.deepslp_wake_en=0` (so bag bumps never wake the
   Kobo) and mirrors `cover=on|off` to `Hall.deepslp_wake_en` (updated live via `cover-sync`).
 
@@ -82,4 +86,4 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
 
 Host tests (`tools/check.sh`): `os-layer-test.py`, `powerd-test.py`, `netd-test.py`, `btd-test.py`,
 `btd-profiles-test.py`, `startup-test.py`, `evdev-test.py`, `pagebtn-test.py`, `light-sleep-test.py`,
-`color-ref-test.py`, `awake-test.py`, and the full app tap/screenshot suite (156 screens via `tests/mock_daemons.py`).
+`color-ref-test.py`, `awake-test.py`, and the full app tap/screenshot suite (`tests/mock_daemons.py`).

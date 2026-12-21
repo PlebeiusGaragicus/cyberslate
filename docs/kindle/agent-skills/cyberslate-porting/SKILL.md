@@ -8,7 +8,7 @@ description: Guide for adapting CyberSlate to a jailbroken Kindle model other th
 CyberSlate targets the **Kindle Basic 2024 (`rossini`)** out of the box and discovers most hardware traits at runtime rather than hardcoding model checks. When a user brings another jailbroken ARMv7 Kindle (Oasis 3, Paperwhite 4/5, Scribe, Colorsoft, etc.), follow this checklist:
 
 ## 1. Read the Hardware Differences Reference
-Read `docs/porting-other-kindles.md` first — it documents every verified difference found across Basic 2024 (`MT8110`), Oasis 3 (`i.MX7`), Paperwhite 4 (`i.MX6`), and Paperwhite 2.
+Read `docs/kindle/porting-other-kindles.md` first — it documents every verified difference found across Basic 2024 (`MT8110`), Oasis 3 (`i.MX7`), Paperwhite 4 (`i.MX6`), and Paperwhite 2.
 
 ## 2. Collect the Read-Only Hardware Probe
 Over `tools/kssh`, inspect:
