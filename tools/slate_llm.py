@@ -1,5 +1,5 @@
 """
-tools/kindle_llm.py — a request to a model from the Mac, sent by the Kindle with its own keys (tools/llm-via-kindle.sh:
+tools/slate_llm.py — a request to a model from the Mac, sent by the slate with its own keys (tools/llm-via-slate.sh:
 no key leaves it), for the tools that try the slate's models from here (academy-book.py, academy-judge.py).
 """
 import json, os, subprocess, tempfile, time
@@ -17,7 +17,7 @@ def turn(model: str, system: str, messages: list, max_tokens: int, effort: str =
         json.dump(req, f, ensure_ascii=False)
         path = f.name
     t0, r = time.time(), {"text": ""}
-    try: p = subprocess.run([os.path.join(TOOLS, "llm-via-kindle.sh"), path], capture_output=True, text=True, timeout=5400)
+    try: p = subprocess.run([os.path.join(TOOLS, "llm-via-slate.sh"), path], capture_output=True, text=True, timeout=5400)
     except subprocess.TimeoutExpired: p = None
     finally: os.unlink(path)
     for line in (p.stdout if p else "").splitlines():

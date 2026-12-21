@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 tools/math-ask-try.py OUT_DIR MODEL "question" [APP] — Math's Ask (or APP's: logic), by a real model, on the Mac: pyapps/APP/ask.py's prompt
-sent by the Kindle with its own keys (tools/llm-via-kindle.sh; VIBE_HOST: the Kindle), the scene run here
+sent by the slate with its own keys (tools/llm-via-slate.sh; VIBE_HOST: the slate), the scene run here
 (cyberslate-texd), its errors sent back once as the app does. OUT_DIR gets explainer.py (what would be kept), and the
 errors left. Render it with lab/scene/try.py.
 """
@@ -20,7 +20,7 @@ def turn():
     req = {"model": model, "system": ask.system(), "messages": conv, "max_tokens": 8000, "effort": "none"}
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f: json.dump(req, f); path = f.name
     t = time.monotonic()
-    p = subprocess.run([f"{ROOT}/tools/llm-via-kindle.sh", path], capture_output=True, text=True, timeout=900)
+    p = subprocess.run([f"{ROOT}/tools/llm-via-slate.sh", path], capture_output=True, text=True, timeout=900)
     os.remove(path)
     text, msg, kinds = "", None, {}
     for line in p.stdout.splitlines():

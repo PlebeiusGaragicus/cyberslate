@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/academy-book.py — the Academy's compilers, driven from the Mac through the Kindle's model bridge.
+tools/academy-book.py — the Academy's compilers, driven from the Mac through the slate's model bridge.
 
 Turns any DRM-free book or document (.epub, .txt, .md) of any length into one of:
   - `--style lesson --ratio 0|8|4` (the default; lesson-v1, pyapps/academy/lessonmaker.py). 8 and 4: a course of
@@ -28,7 +28,7 @@ Turns any DRM-free book or document (.epub, .txt, .md) of any length into one of
                                      [--model ID] [--effort E] [--jobs N] [--only 0,1,3]
                                      [--rounds R] [--reviews V] [--max-chunk-words W]
 
-MODEL: an id from the Kindle's cache/models.txt ("default": the Studio's local model; claude-opus-5-5 ...).
+MODEL: an id from the slate's cache/models.txt ("default": the Studio's local model; claude-opus-5-5 ...).
 EFFORT: medium unless said (every pass is scoped to 4k–10k tokens).
 """
 import json
@@ -42,7 +42,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [TOOLS, os.path.join(TOOLS, "..", "pyapps", "academy")]
 import bookmaker as bm   # noqa: E402
 import lessonmaker as lm # noqa: E402
-import kindle_llm        # noqa: E402
+import slate_llm        # noqa: E402
 
 a = sys.argv[1:]
 
@@ -107,11 +107,11 @@ def save_stage(key: str, val) -> None:
 
 
 def drive(gen):
-    """Run a CompilerJob generator to completion, answering each Ask via kindle_llm."""
+    """Run a CompilerJob generator to completion, answering each Ask via slate_llm."""
     try:
         q = next(gen)
         while True:
-            ans = kindle_llm.ask(
+            ans = slate_llm.ask(
                 model, q["system"], q["messages"], q["max_tokens"], q.get("effort") or effort,
                 say=say, label=q["label"],
             )

@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [TOOLS, os.path.join(TOOLS, "..", "pyapps", "academy")]
 import bookmaker as bm   # noqa: E402
-import kindle_llm   # noqa: E402
+import slate_llm   # noqa: E402
 
 a = sys.argv[1:]
 def opt(name, default):
@@ -57,7 +57,7 @@ except (OSError, ValueError): pass
 def judge(path: str) -> None:
     art = json.load(open(path))
     lesson = {k: art[k] for k in ("title", "question", "why_it_matters", "enduring_understanding", "objectives", "misconceptions", "parts", "socrates") if k in art}
-    r = kindle_llm.ask(model, system, [{"role": "user", "content": ASK % json.dumps(lesson, ensure_ascii=False, indent=1)}], 32000, "medium", label=path)
+    r = slate_llm.ask(model, system, [{"role": "user", "content": ASK % json.dumps(lesson, ensure_ascii=False, indent=1)}], 32000, "medium", label=path)
     try: j = bm.parse_json(r.get("text", ""))
     except ValueError as e: j = {"err": "not JSON: %s" % e, "text": r.get("text", "")[-500:]}
     with lock:

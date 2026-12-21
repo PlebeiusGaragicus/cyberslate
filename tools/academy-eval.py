@@ -23,7 +23,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(TOOLS, "..", ".."))
 sys.path[:0] = [TOOLS, os.path.join(TOOLS, "..", "py"), os.path.join(TOOLS, "..", "pyapps", "academy")]
 
-import kindle_llm  # noqa: E402
+import slate_llm  # noqa: E402
 import talk        # noqa: E402
 
 MARKDOWN_RE = re.compile(r"(?:^\s*[-*•]\s|\*\*|__|^\s*#+\s|^\s*\d+\.\s)", re.M)
@@ -196,10 +196,10 @@ def main() -> None:
         if oa_url:
             r = call_openai(oa_url, oa_key, model, sys_p, msgs, 900)
         else:
-            r = kindle_llm.turn(model, sys_p, msgs, 900, effort=effort, think=think)
+            r = slate_llm.turn(model, sys_p, msgs, 900, effort=effort, think=think)
             if "err" in r:
                 time.sleep(3)
-                r = kindle_llm.turn(model, sys_p, msgs, 900, effort=effort, think=think)
+                r = slate_llm.turn(model, sys_p, msgs, 900, effort=effort, think=think)
 
         if "err" in r:
             res = {"id": sc["id"], "name": sc["name"], "pass": False, "faults": ["LLM error: " + r["err"]], "s": r.get("s", 0)}

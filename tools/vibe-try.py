@@ -8,9 +8,9 @@ tokens, and timing.
 
 The Mac build's Vibe code app is driven by taps as a user would (New app, the name, the description, Build), in a
 home and a CYBERSLATE_DIR of its own (a copy of cyberslate/vibe: nothing is written into the repo). Each of the agent's
-requests is sent by the Kindle with its own keys (tools/llm-via-kindle.sh over SSH: the keys never leave it; what its web tools fetch, the Mac
-fetches itself, and a web search has no key here: Wikipedia and the picture catalogues), to MODEL
-(an id of the Kindle's cache/models.txt: "default" is the endpoint's, "claude-opus-5-5" …). Kept in OUT_DIR:
+requests is sent by the slate with its own keys (tools/llm-via-slate.sh over SSH: the keys never leave it; what its web
+tools fetch, the Mac fetches itself, and a web search has no key here: Wikipedia and the picture catalogues), to MODEL
+(an id of the slate's cache/models.txt: "default" is the endpoint's, "claude-opus-5-5" …). Kept in OUT_DIR:
     app/                 the app as written (main.py, app.json, icon.svg)
     build.json           the build's state: its steps, rounds, tokens, time, how it ended
     chat.jsonl           the whole conversation (every tool call and result)
@@ -31,11 +31,8 @@ effort = "auto"
 if "--effort" in a: i = a.index("--effort"); effort = a[i + 1]; del a[i:i + 2]
 if len(a) < 4: sys.exit(__doc__)
 out, model, name, about, icon = os.path.abspath(a[0]), a[1], a[2], a[3], a[4] if len(a) > 4 else ""
-def _host():   # VIBE_HOST, else the Kindle tools/kssh would reach (ssh/host: cyberslate-XXXX.local), else cyberslate.local
-    try: h = open(f"{ROOT}/ssh/host").read().strip()
-    except OSError: h = ""
-    return os.environ.get("VIBE_HOST") or h or "cyberslate.local"
-kindle = _host()
+slate = os.environ.get("VIBE_HOST", "")   # (else tools/kssh's host)
+slate_home = os.environ.get("SLATE_HOME", "/mnt/onboard/cyberslate")   # (the slate's CYBERSLATE_HOME: tools/llm-via-slate.sh)
 
 work = tempfile.mkdtemp(prefix="vibetry-")
 KD, seed = f"{work}/kd", f"{work}/seed"
@@ -45,8 +42,8 @@ for d in ("fonts", "dict", "skills", "icons", "py", "pyapps", "examples"):
     if os.path.exists(p): os.symlink(p, f"{KD}/{d}")
 shutil.copytree(f"{ROOT}/vibe", f"{KD}/vibe", ignore=shutil.ignore_patterns("__pycache__", "cache"))
 shutil.copytree(f"{ROOT}/tools/shots-seed", seed)
-r = subprocess.run([f"{ROOT}/tools/kssh", kindle, "cat /mnt/us/cyberslate/cache/models.txt"], capture_output=True, text=True, timeout=40)
-if r.returncode or model not in [l.split("\t")[0] for l in r.stdout.splitlines()]: sys.exit(f"vibe-try: {kindle} lists no model {model!r}:\n{r.stdout}{r.stderr}")
+r = subprocess.run([f"{ROOT}/tools/kssh", *([slate] if slate else []), f"cat {slate_home}/cache/models.txt"], capture_output=True, text=True, timeout=40)
+if r.returncode or model not in [l.split("\t")[0] for l in r.stdout.splitlines()]: sys.exit(f"vibe-try: {slate or 'the slate'} lists no model {model!r}:\n{r.stdout}{r.stderr}")
 os.makedirs(f"{seed}/cache", exist_ok=True)
 open(f"{seed}/cache/models.txt", "w").write(r.stdout)
 os.makedirs(f"{seed}/vibecoder", exist_ok=True)   # (the app's data folder, marked as the system marks it; its setting: the model)
@@ -54,7 +51,7 @@ open(f"{seed}/vibecoder/.pyapp", "w").close()
 open(f"{seed}/vibecoder/settings.conf", "w").write(f"model={model}\neffort={effort}\n")
 
 CA = next((p for p in ("/etc/ssl/cert.pem", "/opt/homebrew/etc/ca-certificates/cert.pem") if os.path.exists(p)), "")   # (the Mac's certificates, for the agent's own web tools)
-s = Slate("vibecoder", host=host, seed=seed, wait=2.5, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_LLM_STREAM_CMD": f"{ROOT}/tools/llm-via-kindle.sh", "VIBE_HOST": kindle, "VIBE_WIFI_WAIT": "0",
+s = Slate("vibecoder", host=host, seed=seed, wait=2.5, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_LLM_STREAM_CMD": f"{ROOT}/tools/llm-via-slate.sh", "VIBE_HOST": slate, "VIBE_WIFI_WAIT": "0",
                                                            **({"CYBERSLATE_CA_FILE": CA} if CA and "CYBERSLATE_CA_FILE" not in os.environ else {})})
 os.makedirs(out, exist_ok=True)
 t0 = time.time()

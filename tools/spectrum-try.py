@@ -2,7 +2,7 @@
 """
 tools/spectrum-try.py OUT_DIR SCENARIO "claim" [--model default] [--budget 24] [--line "Agree"] [--cast CAST.json] — a whole game of the
 Debate's Spectrum Street Epistemology (pyapps/debate/spectrum.py) played by real models, on the Mac: every call sent by
-the Kindle with its own keys (tools/llm-via-kindle.sh; VIBE_HOST: the Kindle). The user's seat is played by a scripted
+the slate with its own keys (tools/llm-via-slate.sh; VIBE_HOST: the slate). The user's seat is played by a scripted
 user, a model told how to play (its prompts are here, not in the app):
 
     agent-fac   the facilitator agent runs it; the user stands on --line (Slightly agree) honestly, as most people would
@@ -37,7 +37,7 @@ def ask(who: str, system: str, user: str, max_tokens: int = 500) -> str:
     for attempt in range(3):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f: json.dump(req, f); path = f.name
         t = time.monotonic()
-        p = subprocess.run([f"{ROOT}/tools/llm-via-kindle.sh", path], capture_output=True, text=True, timeout=600)
+        p = subprocess.run([f"{ROOT}/tools/llm-via-slate.sh", path], capture_output=True, text=True, timeout=600)
         os.remove(path)
         text, use, err = "", {}, ""
         for ln in p.stdout.splitlines():
