@@ -333,6 +333,7 @@ void icon_unlock(double cx, double cy, double s, int g);
 /* app_nightshift.c: Settings › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
 extern Screen nightshift_screen;
 void nightshift_tick(void), nightshift_tick_now(void), icon_nightshift(double cx, double cy, double s, int g);
+int nightshift_now(void);   /* 1 in the night's hours, as the daemon was last told */
 /* app_tickets.c: Tickets, notes for the agent that builds the CyberSlate (tools/vibecode.sh) */
 extern Screen tickets_screen, ticket_screen, ticket_more_screen, tickets_new_screen, tickets_filed_screen;
 /* status.c's control center, as the program wants it; its Sync row: statusrow.c's (srow_status_sync, cyberslate.c),

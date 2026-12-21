@@ -14,6 +14,7 @@
  *
  * Not here yet: the recording's face and its buttons, the pen's quick note.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,12 +128,27 @@ static void sb_draw(void) {
 	text_wrap(SANS, 10.5, cx + 36, cy + 226, cw - 72, 2, 0, CENTRE, BLACK, line);
 	foot_draw();
 }
+/* At night a standby that has gone dark is lit at 1 when the slate is moved (the daemon's `nudge`; it knows whether it is
+ * dark). Looked at once a second, in the night's hours only: the tilt sensor read, a change of over MOVED_G on an axis. */
+#define MOVED_G 0.12
+static void moved_look(void) {
+	static double at, lx, ly, lz;
+	static int have;
+	if (!nightshift_now()) { have = 0; return; }
+	if (now_ms() - at < 1000) return;
+	at = now_ms();
+	double x, y, z;
+	if (os_accel_read(&x, &y, &z) != 0) return;
+	if (have && (fabs(x - lx) > MOVED_G || fabs(y - ly) > MOVED_G || fabs(z - lz) > MOVED_G)) powerd_cmd("nudge", NULL, 0);
+	have = 1, lx = x, ly = y, lz = z;
+}
 /* The app under the face goes on: its screen's tick runs as if it were on top (a player's sleep timer, the voice's next
  * sentence), as often as it asks. The face is drawn again only when what it shows changed. */
 static void sb_tick(void) {
 	Screen *u = screen_under(&standby_screen);
 	if (u && u->tick) u->tick();
 	standby_screen.tick_ms = u ? u->tick_ms : 0;
+	moved_look();
 	char now[200];
 	look_now(now, sizeof(now));
 	if (strcmp(now, shown)) redraw(RD_FAST);

@@ -1,14 +1,16 @@
 /*
- * app_nightshift.c — Settings › Night Shift: automatically toggles Amazon's dark mode at night.
+ * app_nightshift.c — Settings › Night Shift: the night's hours, and what the slate does in them.
  *
- *   Off · Sunset to sunrise (sunrise/sunset for a tapped world-map location or typed lat/lon; NOAA sunrise equation,
- *   solar centre 0.833° below the horizon) · Custom (dark from / light from in 30-minute steps).
+ *   The hours: Off · Sunset to sunrise (for a tapped world-map location or typed lat/lon; NOAA sunrise equation, solar
+ *   centre 0.833° below the horizon) · Custom (from / to in 30-minute steps; 21:00 to 06:00 unless set, and Custom
+ *   unless a mode is set).
+ *   In them (docs/device-contract.md): the light awake is never under 1, the warmth is the night's own if one is set,
+ *   and a dark standby that is moved is lit at 1. All three are cyberslate-powerd's to do: this file tells it
+ *   `night on [WARMTH]` or `night off` (nightshift_tick, once a minute; told again every 5 so a daemon started since
+ *   knows). Dark mode is switched at the night's start and end only if its own switch here is on; then a manual
+ *   toggle in between holds until the next boundary (`applied`).
  *   config/nightshift.conf: mode=off|sun|time, from=MIN, to=MIN (minutes after midnight, local), loc=LAT,LON,
- *   applied=0|1 (last state Night Shift applied).
- *
- * Acts only when the target state differs from `applied` (nightshift_tick, once a minute at night start/end), so
- * manual dark-mode toggles in between hold until the next boundary. Runs while cyberslate is alive; waking past a
- * boundary catches up immediately.
+ *   warmth=0..10 (absent: the day's), dark=0|1, applied=0|1.
  */
 #include <math.h>
 #include <stdio.h>
@@ -18,13 +20,14 @@
 
 #include "cfg.h"
 #include "cyberslate.h"
+#include "settings.h"
 
 enum { NS_OFF, NS_SUN, NS_TIME };
 static const char *NS_ID[] = {"off", "sun", "time"};
 static const struct { const char *name, *what; } NS_MODES[] = {
-	{"Off", "Dark mode only when you switch it."},
-	{"Sunset to sunrise", "Dark from sunset to sunrise where you are."},
-	{"Custom", "Dark between two times you choose."},
+	{"Off", "No night hours."},
+	{"Sunset to sunrise", "Night from sunset to sunrise where you are."},
+	{"Custom", "Night between two times you choose."},
 };
 
 /* ---- the settings ------------------------------------------------------------------------------------------------- */
@@ -32,7 +35,19 @@ static void conf(char *p, size_t n) { cfg_path(p, n, "nightshift.conf"); }
 static int ns_mode(void) {
 	char p[600], v[16] = "";
 	conf(p, sizeof(p)), cfg_get(p, "mode", v, sizeof(v));
-	return !strcmp(v, "sun") ? NS_SUN : !strcmp(v, "time") ? NS_TIME : NS_OFF;
+	return !strcmp(v, "sun") ? NS_SUN : !strcmp(v, "off") ? NS_OFF : NS_TIME;
+}
+static int ns_warmth(void) {   /* the night's warmth 0..10, or -1: the day's */
+	char p[600], v[16] = "";
+	conf(p, sizeof(p));
+	if (!cfg_get(p, "warmth", v, sizeof(v)) || !v[0]) return -1;
+	int w = atoi(v);
+	return w >= 0 && w <= 10 ? w : -1;
+}
+static int ns_dark(void) {
+	char p[600];
+	conf(p, sizeof(p));
+	return cfg_int(p, "dark", 0) != 0;
 }
 static int ns_min(const char *k, int def) {
 	char p[600], v[16] = "";
@@ -72,8 +87,8 @@ static time_t local_noon(time_t t) {
 	tm.tm_hour = 12, tm.tm_min = 0, tm.tm_sec = 0, tm.tm_isdst = -1;
 	return mktime(&tm);
 }
-/* dark wanted now? -1: can't tell (Sunset without a location) */
-static int want_dark(time_t now) {
+/* the night's hours now? -1: there are none (Off; Sunset without a location) */
+static int want_night(time_t now) {
 	int mode = ns_mode();
 	if (mode == NS_OFF) return -1;
 	if (mode == NS_SUN) {
@@ -88,18 +103,29 @@ static int want_dark(time_t now) {
 	}
 	struct tm tm;
 	localtime_r(&now, &tm);
-	int m = tm.tm_hour * 60 + tm.tm_min, from = ns_min("from", 21 * 60), to = ns_min("to", 7 * 60);
+	int m = tm.tm_hour * 60 + tm.tm_min, from = ns_min("from", 21 * 60), to = ns_min("to", 6 * 60);
 	return from < to ? m >= from && m < to : m >= from || m < to;
 }
 
-/* once a minute (main.c's tick): a start or an end of the night switches dark mode */
-void nightshift_tick(void) {
-	static long last_min = -1;
+/* The daemon told whether it is night, and with what warmth; dark mode switched at a boundary, if its switch is on.
+ * FORCE: a setting changed. Otherwise at a change, and every 5 minutes. */
+static int night_told = -1, warm_told = -2;
+static long told_min;
+int nightshift_now(void) { return night_told == 1; }   /* (cyberslate.h) */
+static void night_tell(int force) {
 	time_t now = time(NULL);
-	if (now / 60 == last_min) return;
-	last_min = now / 60;
-	int w = want_dark(now);
-	if (w < 0) return;
+	int w = want_night(now), on = w == 1, warm = on ? ns_warmth() : -1;
+	if (force || on != night_told || warm != warm_told || now / 60 - told_min >= 5) {
+		if (powerd_active()) {
+			char c[32];
+			if (on && warm >= 0) snprintf(c, sizeof(c), "night on %d", warm);
+			else snprintf(c, sizeof(c), on ? "night on" : "night off");
+			powerd_cmd(c, NULL, 0);
+		}
+		if (on != night_told) logm("night shift: the night's hours %s", on ? "now" : "over, or none");
+		night_told = on, warm_told = warm, told_min = now / 60;
+	}
+	if (w < 0 || !ns_dark()) return;
 	char p[600], v[8] = "";
 	conf(p, sizeof(p)), cfg_get(p, "applied", v, sizeof(v));
 	if (v[0] && atoi(v) == w) return;
@@ -108,9 +134,16 @@ void nightshift_tick(void) {
 	logm("night shift: dark mode %s", w ? "on" : "off");
 	ui_dark_set(w);
 }
+void nightshift_tick(void) {   /* (prog_tick) once a minute */
+	static long last_min = -1;
+	time_t now = time(NULL);
+	if (now / 60 == last_min) return;
+	last_min = now / 60;
+	night_tell(0);
+}
 
 /* ---- Settings › Night Shift ----------------------------------------------------------------------------------------- */
-enum { HOT_NS0 = 10, HOT_LOC = 20, HOT_FROM_DN, HOT_FROM_UP, HOT_TO_DN, HOT_TO_UP, HOT_MAP };
+enum { HOT_NS0 = 10, HOT_LOC = 20, HOT_FROM_DN, HOT_FROM_UP, HOT_TO_DN, HOT_TO_UP, HOT_MAP, HOT_W_DN = 40, HOT_W_UP, HOT_DARK };
 #define NS_CARD_Y (HEADER_H + 90)
 #define NS_CARD_H 104.0
 #define NS_GAP 16.0
@@ -209,7 +242,7 @@ static void ns_draw(void) {
 	clear_screen(WHITE);
 	header("Night Shift", NULL, 0);
 	int cur = ns_mode(), wide = DW > 900;
-	text_box(SANS, 10.5, MARGIN, HEADER_H + 10, DW - 2 * MARGIN, 42, LEFT, DARK, "Dark mode by itself at night");
+	text_box(SANS, 10.5, MARGIN, HEADER_H + 10, DW - 2 * MARGIN, 42, LEFT, DARK, "At night the light is never under 1, and the warmth can be its own");
 	double cy0 = wide ? (HEADER_H + 56) : NS_CARD_Y, ch = wide ? 136.0 : NS_CARD_H;
 	double cw = wide ? (DW - 2 * MARGIN - 2 * NS_GAP) / 3.0 : (DW - 2 * MARGIN);
 	for (int i = 0; i < 3; i++) {
@@ -247,14 +280,18 @@ static void ns_draw(void) {
 		else snprintf(t, sizeof(t), "No sunset or sunrise there today.");
 		text_wrap(SANS, 9.8, rx, y, rw, 4, 0, LEFT, DARK, t);
 	} else if (cur == NS_TIME) {
-		y = stepper(y, "Dark from", ns_min("from", 21 * 60), HOT_FROM_DN);
-		y = stepper(y, "Light from", ns_min("to", 7 * 60), HOT_TO_DN);
-		y += 16;
+		y = stepper(y, "Night from", ns_min("from", 21 * 60), HOT_FROM_DN);
+		y = stepper(y, "Day from", ns_min("to", 6 * 60), HOT_TO_DN);
+		y += 8;
 	}
-	if (cur == NS_TIME)
-		text_wrap(SANS, 9.5, MARGIN, DH - (DH < 900 ? 96 : 150), DW - 2 * MARGIN, 3, 0, CENTRE, GRAY,
-			  "It switches at the start and the end of the night. Dark mode switched by hand in between stays "
-			  "until the next one.");
+	if (cur == NS_OFF) return;
+	if (cur == NS_SUN) y = map_y() + map_h() + 14;   /* (under the map, the screen's width) */
+	char wv[24];
+	int w = ns_warmth();
+	if (w < 0) snprintf(wv, sizeof(wv), "Day's");
+	else snprintf(wv, sizeof(wv), "%d", w);
+	y = setting_stepper(y, HOT_W_DN, HOT_W_UP, "Warmth at night", wv);
+	setting_switch(y, HOT_DARK, "Dark mode at night", "White on black in those hours; switched by hand, it stays to the next", ns_dark());
 }
 static void loc_done(const char *v) {
 	double lat, lon;
@@ -265,6 +302,16 @@ static void loc_done(const char *v) {
 	ns_set("loc", b);
 	ns_set("applied", "");   /* (the night's state again, from the new place) */
 	nightshift_tick_now();
+}
+static void warm_step(int d) {   /* "As by day" (-1), then 0..10 */
+	char b[16] = "";
+	int w = ns_warmth() + d;
+	if (w > 10) w = 10;
+	if (w >= 0) snprintf(b, sizeof(b), "%d", w);
+	ns_set("warmth", b);
+	logm("night shift: warmth at night %s", w >= 0 ? b : "as by day");
+	nightshift_tick_now();
+	redraw(RD_FAST);
 }
 static void step(const char *k, int def, int d) {
 	char b[16];
@@ -298,18 +345,20 @@ static void ns_event(const Ev *e) {
 		apps_field("Location", "Latitude, then longitude, in degrees (south and west negative): 51.5, -0.13 is London. "
 			   "A city's is close enough for the sun's times.", cur, loc_done);
 	} else if (e->hot == HOT_FROM_DN || e->hot == HOT_FROM_UP) step("from", 21 * 60, e->hot == HOT_FROM_UP ? 30 : -30);
-	else if (e->hot == HOT_TO_DN || e->hot == HOT_TO_UP) step("to", 7 * 60, e->hot == HOT_TO_UP ? 30 : -30);
+	else if (e->hot == HOT_TO_DN || e->hot == HOT_TO_UP) step("to", 6 * 60, e->hot == HOT_TO_UP ? 30 : -30);
+	else if (e->hot == HOT_W_DN || e->hot == HOT_W_UP) warm_step(e->hot == HOT_W_UP ? 1 : -1);
+	else if (e->hot == HOT_DARK) {
+		ns_set("dark", ns_dark() ? "0" : "1");
+		ns_set("applied", "");
+		logm("night shift: dark mode at night %s", ns_dark() ? "on" : "off");
+		nightshift_tick_now();
+		redraw(RD_FAST);
+	}
 }
 static void ns_resume(void) { redraw(RD_FAST); }   /* (back from the location's field) */
 static void ns_leave(void) { gray_free(&world); }   /* (360 KB) */
 Screen nightshift_screen = {.name = "nightshift", .draw = ns_draw, .event = ns_event, .resume = ns_resume, .leave = ns_leave};
-void nightshift_tick_now(void) {   /* (a setting changed: decide now, not at the next minute) */
-	time_t now = time(NULL);
-	int w = want_dark(now);
-	if (w < 0) return;
-	ns_set("applied", w ? "1" : "0");
-	if (ui_dark_get() != w) logm("night shift: dark mode %s", w ? "on" : "off"), ui_dark_set(w);
-}
+void nightshift_tick_now(void) { night_tell(1); }   /* (a setting changed: said now, not at the next minute) */
 
 /* the tile: the sun setting, half of it over the horizon, its rays (not Screensaver's moon) */
 void icon_nightshift(double cx, double cy, double s, int g) {

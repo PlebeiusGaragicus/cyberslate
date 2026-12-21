@@ -853,6 +853,8 @@ wfile(os.path.join(wtmp, "color"), "3\n")
 wfile(os.path.join(wtmp, "max_color"), "10\n")
 dl = MockPowerd(extra_env={"CYBERSLATE_POWERD_FADE_MS": "400", "CYBERSLATE_POWERD_SLEEP_PREP_MS": "0",
                            "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000",
+                           "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "900", "CYBERSLATE_POWERD_STANDBY_FADE_MS": "100",
+                           "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000",
                            "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wtmp, "color"), "CYBERSLATE_POWERD_WARM_INV": "0"})
 try:
     def raw():
@@ -885,6 +887,28 @@ try:
     sh.close()
     check("13f. the shell gone while an app showed colour: the user's warmth again",
           wait_for(lambda: wraw() == "6", 1.5) and dl.cmd("warmth get") == "ok 6 10 0", f"raw={wraw()} get={dl.cmd('warmth get')}")
+
+    # 13g-i. the night's hours: the light awake never under 1, the night's own warmth, a dark standby lit when moved
+    sh = dl._connect()
+    assert dl.cmd_on(sh, "subscribe shell") == "ok subscribed"
+    dl.cmd("light set 0")
+    wait_for(lambda: raw() == 0, 1.5)
+    dl.cmd("night on 3")
+    check("13g. night: a light set to 0 is lit at 1 and still told as 0; the warmth is the night's",
+          wait_for(lambda: raw() == 7, 1.5) and dl.cmd("light get").startswith("ok 0 24") and wraw() == "3" and dl.cmd("warmth get") == "ok 6 10 0",
+          f"raw={raw()} get={dl.cmd('light get')} warm={wraw()}")
+    dl.cmd("stay headset")
+    dl.cmd("standby tap")
+    dark = wait_for(lambda: raw() == 0, 2.5)
+    dl.cmd("nudge")
+    lit = wait_for(lambda: raw() == 7, 1.5)
+    check("13h. night: a dark standby that is moved is lit at 1, and goes dark again after its time",
+          dark and lit and wait_for(lambda: raw() == 0, 2.5), f"dark={dark} lit={lit} raw={raw()}")
+    dl.cmd("wake")
+    dl.cmd("night off")
+    check("13i. the night over: the light at the user's 0 and the day's warmth",
+          wait_for(lambda: raw() == 0, 1.5) and wraw() == "6", f"raw={raw()} warm={wraw()}")
+    sh.close()
 finally:
     dl.close()
     shutil.rmtree(wtmp, ignore_errors=True)

@@ -52,7 +52,7 @@ static const RApp C_APPS[] = {
 	{"battery", "Battery", "Track use over time", icon_battery_tile, 1, &battery_screen, 0},
 	{"keyboard", "Keyboard", "Key style, swipe typing", icon_keyboard_tile, 1, &keyboard_screen, 0},
 	{"unlock", "Unlock", "Pattern, PIN or none", icon_unlock, 1, &unlock_screen, 0},
-	{"nightshift", "Night Shift", "Dark mode at night", icon_nightshift, 1, &nightshift_screen, 0},
+	{"nightshift", "Night Shift", "The light and warmth at night", icon_nightshift, 1, &nightshift_screen, 0},
 	{"webconfig", "Web Config", "direct-connect to config", icon_webconfig, 1, &webconfig_screen, 0},
 	{"providers", "Providers", "Your AI server", icon_providers, 1, &providers_screen, 0},
 	{"localsend", "LocalSend", "Files from your phone, no cable", icon_localsend, 1, &localsend_app_screen, 0},

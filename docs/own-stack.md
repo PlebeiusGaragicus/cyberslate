@@ -68,6 +68,11 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
 - **The power button held** (1.2 s): `powerhold`, and `powerup` when it is let go; asleep, a hold is the wake. The
   shell's power pop-up (`src/shell/powermenu.c`: Sleep, Restart, Power off, Return to Kobo) says the button is still
   down and counts, since kept down the hardware restarts the slate by force.
+- **The night's hours** are the shell's clock (`src/apps/settings/app_nightshift.c`: Off, sunset to sunrise, or two
+  times; 21:00 to 06:00 unless set) and the daemon's doing: `night on [WARMTH]` | `night off`. In them the light awake
+  is never under 1 (the level told stays the user's), the warmth is the night's if one is set, and `nudge` (the shell
+  saw the slate move: `standby.c`) lights a dark standby at 1 for its 2 minutes. Dark mode switches with the hours only
+  if Night Shift's own switch is on.
 - **Standby's faces** (`src/shell/standby.c`, `StandbyFace` in `src/shell/os.h`): the app in front gives its own (the
   players: what plays and its artwork); the screen under the face keeps its tick; with something in a player the
   front buttons pause and play.

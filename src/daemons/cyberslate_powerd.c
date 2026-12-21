@@ -4,7 +4,8 @@
  *   - The light is this daemon's alone: the level the user set (kept in light.conf), every change of it faded and
  *     never snapped (a set, a sleep, a wake, standby's dark), a set made while it is dark held for the wake; the
  *     warmth beside it, and none of it lit while an app shows colour (`warmth ref on|off`, the shell's to ask and
- *     dropped when the shell goes).
+ *     dropped when the shell goes). In the night's hours (`night on [WARMTH]` | `night off`, the shell's clock) the
+ *     light awake is never under 1 and the warmth is the night's; a dark standby moved then (`nudge`) is lit at 1.
  *   - Frontlight control via /dev/frontlight ioctls (FL_IOCTL_SET_INTENSITY / GET_INTENSITY / GET_RANGE_MAX,
  *     25-entry perceptual LUTs 0..24 -> 0..100 on the Kobo, 0..2047 on an e-reader) with sysfs fallback and non-blocking smooth fades.
  *   - Power button via BD71828 PMIC uevents (bd7182x_short_push KOBJ_ONLINE, bd7182x_mid_push KOBJ_OFFLINE)
@@ -177,6 +178,8 @@ static int g_warm_level = -1;
 static int g_warm_max = 0;
 static int g_warm_inv = 0;
 static int g_warm_ref = 0;          /* an app shows colour: no warmth lit, the user's level kept (the shell's to ask) */
+static int g_night = 0;             /* the night's hours (the shell's to say): awake, the light never under 1 */
+static int g_night_warm = -1;       /* … and this warmth in them (-1: the user's) */
 
 /* Power button state */
 static int g_key_down = 0;
@@ -634,7 +637,8 @@ static void fl_init(void) {
 /* what is lit: the user's warmth, or none while an app shows colour */
 static int warm_apply(void) {
 	if (g_warm_max <= 0 || !cfg_warm_sysfs[0] || g_warm_level < 0) return -1;
-	int level = g_warm_ref ? 0 : g_warm_level;
+	int level = g_warm_ref ? 0 : g_night && g_night_warm >= 0 ? g_night_warm : g_warm_level;
+	if (level > g_warm_max) level = g_warm_max;
 	int raw = g_warm_inv ? (g_warm_max - level) : level;
 	char b[24];
 	snprintf(b, sizeof(b), "%d\n", raw);
@@ -655,6 +659,9 @@ static int warm_set_level(int level) {
 	return 0;
 }
 
+/* what is lit for LEVEL while the light is on: at night never under 1 */
+static int fl_lit_raw(int level) { return fl_level_to_raw(g_night && level < 1 ? 1 : level); }
+
 /* the light answers a set: awake, and in standby until its light has gone to 0 */
 static int light_live(void) { return g_state == ST_ACTIVE || (g_state == ST_STANDBY && !g_standby_dark); }
 
@@ -670,7 +677,7 @@ static void fl_set_level(int level, int allow_while_asleep) {
 		return;
 	}
 	g_fl_level = level;
-	fl_write_raw(fl_level_to_raw(level));
+	fl_write_raw(fl_lit_raw(level));
 	light_conf_save();
 }
 
@@ -685,7 +692,7 @@ static void fl_start_fade(int level, int ms) {
 		logf("light fade %d deferred until wake", level);
 		return;
 	}
-	int target_raw = fl_level_to_raw(level);
+	int target_raw = fl_lit_raw(level);
 	if (ms <= 0 || target_raw == g_fl_raw) {
 		fl_set_level(level, 0);
 		return;
@@ -881,7 +888,7 @@ static void enter_standby(const char *reason) {
 
 static void leave_standby(const char *reason) {
 	g_state = ST_ACTIVE;
-	if (g_standby_dark) fl_fade_raw(fl_level_to_raw(g_fl_level), cfg_standby_fade_ms);
+	fl_fade_raw(fl_lit_raw(g_fl_level), cfg_standby_fade_ms);   /* (dark, or a nudge's 1: the level again) */
 	g_standby_dark = 0;
 	logf("awake (%s) from standby; light=%d", reason, g_fl_level);
 	broadcast("awake %s", reason);
@@ -906,7 +913,7 @@ static void enter_wake(const char *reason) {
 	if (g_state == ST_PREPARING) {
 		g_state = ST_ACTIVE;
 		g_prep_deadline = 0;
-		if (g_standby_dark) fl_fade_raw(fl_level_to_raw(g_fl_level), cfg_standby_fade_ms);   /* (it was a standby's sleep) */
+		if (g_standby_dark) fl_fade_raw(fl_lit_raw(g_fl_level), cfg_standby_fade_ms);   /* (it was a standby's sleep) */
 		g_standby_dark = 0;
 		logf("wake (%s) cancelled sleep_prepare", reason);
 		broadcast("wake %s", reason);
@@ -919,7 +926,7 @@ static void enter_wake(const char *reason) {
 	int restore = g_fl_saved >= 0 ? g_fl_saved : g_fl_level;
 	g_fl_saved = -1;
 	g_fl_level = restore;
-	int rraw = fl_level_to_raw(restore);
+	int rraw = fl_lit_raw(restore);
 	fl_fade_raw(rraw, cfg_fade_ms);
 	logf("wake (%s); restored light=%d (raw=%d)", reason, restore, rraw);
 	broadcast("wake %s", reason);
@@ -1386,6 +1393,23 @@ static void handle_cmd(Client *c, char *line) {
 	} else if (!strcmp(line, "warmth get")) {
 		snprintf(out, sizeof(out), "ok %d %d %d\n", g_warm_level, g_warm_max, g_warm_ref);
 		send_all(c->fd, out);
+	} else if (!strncmp(line, "night ", 6)) {   /* `night on [WARMTH]` | `night off`: the shell's clock says */
+		int on = !strncmp(line + 6, "on", 2), w = -1;
+		if (on && line[8] == ' ') w = atoi(line + 9);
+		if (on != g_night || w != g_night_warm) {
+			g_night = on, g_night_warm = on ? w : -1;
+			logf("night %s%s", on ? "on" : "off", on && w >= 0 ? ", its own warmth" : "");
+			warm_apply();
+			if (g_state == ST_ACTIVE || (g_state == ST_STANDBY && !g_standby_dark)) fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);
+		}
+		send_all(c->fd, "ok\n");
+	} else if (!strcmp(line, "nudge")) {   /* the slate was moved: in a dark standby at night, the light to 1 for a while */
+		if (g_state == ST_STANDBY && g_standby_dark && g_night) {
+			g_standby_dark = 0, g_standby_at = now_ms();
+			fl_fade_raw(fl_level_to_raw(1), cfg_fade_ms);
+			logf("standby: moved at night: the light at 1");
+		}
+		send_all(c->fd, "ok\n");
 	} else if (!strcmp(line, "warmth ref on") || !strcmp(line, "warmth ref off")) {
 		g_warm_ref = !strcmp(line + 11, "on");
 		send_all(c->fd, warm_apply() == 0 ? "ok\n" : "err unsupported\n");
@@ -1493,7 +1517,10 @@ static void client_close(Client *c) {
 	c->len = 0;
 	hold_drop_owner(fd);
 	if (was_shell && g_led_blinking && !has_shell_subscriber()) led_set("off");
-	if (was_shell && g_warm_ref && !has_shell_subscriber()) g_warm_ref = 0, warm_apply();   /* (its app's colour is gone with it) */
+	if (was_shell && (g_warm_ref || g_night) && !has_shell_subscriber()) {   /* (its app's colour, its clock: gone with it) */
+		g_warm_ref = 0, g_night = 0, g_night_warm = -1;
+		warm_apply();
+	}
 	if (was_shell && g_nstays && !has_shell_subscriber()) {
 		logf("the shell stopped listening: its %d stay%s dropped", g_nstays, g_nstays == 1 ? "" : "s");
 		g_nstays = 0;
