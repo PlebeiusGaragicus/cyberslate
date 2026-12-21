@@ -119,6 +119,7 @@ void on_power(const char *what, int value) {
 	if (!strcmp(what, "sleep_prepare")) {
 		/* Lock Cashu vault & close any .secure screen BEFORE screensaver grab/render so secrets never appear. */
 		Screen *before = top();
+		standby_sleeping();
 		prog_closing();
 		if (top() != before) ui_draw_now();
 		if (!getenv("CYBERSLATE_NO_SLEEPSCREEN")) shell_render_sleepscreen("sleep_prepare");
@@ -137,6 +138,7 @@ void on_power(const char *what, int value) {
 	}
 	if (!strcmp(what, "power")) {
 		if (value == 1) {
+			standby_sleeping();   /* (a sleep with no sleep_prepare before it) */
 			slept = 1;
 			rb_hold_refresh = 1, rb_held = 0;
 			int afd = open(run_path("asleep"), O_WRONLY | O_CREAT | O_TRUNC, 0644);

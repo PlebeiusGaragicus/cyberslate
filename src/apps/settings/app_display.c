@@ -17,8 +17,8 @@
 #include "settings.h"
 
 enum { HOT_SLEEP0 = SETTING_HOT0, HOT_AUTO = SETTING_HOT0 + 10, HOT_COVER };
-static const int MINS[] = {2, 5, 10, 30};
-static const char *const MIN_L[] = {"2 min", "5 min", "10 min", "30 min"};
+static const int MINS[] = {5, 10, 15, 30};
+static const char *const MIN_L[] = {"5 min", "10 min", "15 min", "30 min"};
 static long shown = -1;
 
 /* Display tile icon: a slate bezel with a lit screen corner/sun */
@@ -52,7 +52,7 @@ static void dp_draw(void) {
 	y = setting_section(y, "SLEEP");
 	int cur = 2, m = awake_sleep_min();
 	for (int i = 0; i < 4; i++) cur = MINS[i] == m ? i : cur;
-	y = setting_choice(y, "Sleep after, untouched", MIN_L, 4, cur, HOT_SLEEP0);
+	y = setting_choice(y, "Standby after, untouched", MIN_L, 4, cur, HOT_SLEEP0);
 	y = setting_switch(y, HOT_AUTO, "Auto Sleep while listening",
 			   "Playing untouched that long: the sleep screen", awake_listen_doze());
 	y = setting_section(y, "COVER");
@@ -66,8 +66,8 @@ static void dp_draw(void) {
 	if (!n) {
 		char sub[120];
 		double left = awake_idle_left();
-		snprintf(sub, sizeof(sub), left > 60 ? "Nothing: it sleeps in %.0f min untouched"
-						     : "Nothing: it sleeps in a minute untouched",
+		snprintf(sub, sizeof(sub), left > 60 ? "Nothing: standby in %.0f min untouched"
+						     : "Nothing: standby in a minute untouched",
 			 ceil(left / 60));
 		text_wrap(SANS, 10, MARGIN, y + 6, DW - 2 * MARGIN, 2, 0, LEFT, DARK, sub);
 	}

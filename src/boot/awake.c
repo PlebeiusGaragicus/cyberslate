@@ -1,19 +1,21 @@
 /*
- * awake.c — idle sleep owner and awake-hold logger.
+ * awake.c — the time untouched, what keeps the slate up, and the awake-hold logger.
  *
- * Decides when the slate sleeps automatically: once untouched for config/power.conf `sleep_min` (2|5|10|30, default
- * 10; re-read on change), with nothing playing and no active hold. The idle timer counts from the last input (touch,
- * key, power button, wake) or when audio last stopped, whichever is later, across all screens and both Button modes
- * (powermenu.c holds the power button in both modes so powerd's own idle timer never runs while our app is up).
- *   Sound playing: never a real sleep (Auto Sleep enters the player's pseudo-sleep screen instead).
- *   Job: holds awake for at most JOB_CAP_MS untouched.
- *   SSH: holds awake while sshd runs (it stops itself after 2 h, or 10 min idle if started by a wake). Under Stay on,
- *     it holds awake only while a login is live or was within LOGIN_RECENT_S, and Stay on turns itself off after
- *     STAY_OFF_S without a login (here, and in a Kindle's sshd.sh watchdog).
+ * The slate's state is cyberslate-powerd's (docs/device-contract.md). This file asks for standby once the slate has
+ * been untouched for config/power.conf `sleep_min` (5|10|15|30, default 15; re-read on change), counted from the last
+ * input (touch, key, power button, wake), across all screens. It never asks for a sleep by itself: from standby the
+ * sleep is the daemon's, 2 minutes after the last thing staying it has gone, and what stays it is told from here
+ * (stays_tell: audio, a job, SSH, a connected headset).
+ *   A player playing (Podcasts, Audiobooks, Books' Listen, Pink Noise): not standby yet but the player's own sleep
+ *     screen, by Auto Sleep, the slate awake under it.
+ *   Job: something asked keep_awake with no touch to explain it. One an app only asks by staying open is given up
+ *     after JOB_CAP_MS untouched; a lease (awake_lease_acquire) or Podcasts fetching holds for as long as it runs.
+ *   SSH: the developer's mode. While sshd runs (it stops itself after 2 h, or 10 min idle if started by a wake) there
+ *     is no standby by itself. Under Stay on, it counts only while a login is live or was within LOGIN_RECENT_S, and
+ *     Stay on turns itself off after STAY_OFF_S without a login.
  *   Lock: keeps its own 10 s timeout (lockscreen.c).
- *   Every sleep request goes through awake_sleep (WHO: WHY: the slate sleeps), which closes menus and player sleep
- *   screens, releases the power button, and presses it once. Automatic requests are suppressed for ASK_AGAIN_MS after
- *   any request so two timers firing close together cannot press twice and wake the device back up.
+ *   Every sleep that is asked for (the lock's 10 s, Sleep in a menu, a player's timer) goes through awake_sleep
+ *   (WHO: WHY: the slate sleeps), which closes menus and player sleep screens and asks the daemon.
  *   Nothing here wakes the slate or switches a radio.
  *
  * HOLDS: what keeps the slate awake, or a radio on, besides touch input. Each has a name and the first five have a
@@ -163,7 +165,7 @@ static double job_cap_ms(void) {   /* a job holds this long untouched at most (C
 #define WAKE_LOOK_MS 1200.0   /* the syslog read this long after `power 0`: powerd's reason is in it by then */
 #define STILL_MS 4000.0       /* out of a suspend and no `power 0` in this long: the sleep screen stayed up */
 #define SYSLOG_TAIL (384L * 1024)
-#define ASK_AGAIN_MS 15000.0          /* an automatic ask not this soon after any ask (a press after the sleep took is a wake) */
+#define ASK_AGAIN_MS 15000.0          /* standby not asked for again this soon after it, or a sleep, was asked for */
 #define LOGIN_RECENT_S (30 * 60)      /* Stay on holds while a login was this recent */
 #define STAY_OFF_S (24 * 3600L)       /* Stay on off by itself after this long with no login */
 
@@ -177,9 +179,9 @@ static int looked;   /* the first look is over: from here a hold found on has st
 void (*awake_charger_hook)(int plugged);   /* (cyberslate.h) the charger came or went (seen awake; not as the app starts) */
 
 /* ---- the one setting (cyberslate.h): config/power.conf, read again when its time changes ------------------------------- */
-static const int SLEEP_MINS[] = {2, 5, 10, 30};
+static const int SLEEP_MINS[] = {5, 10, 15, 30};
 static long conf_mt = -2;
-static int conf_sleep_min = 10, conf_listen_doze = 1;
+static int conf_sleep_min = 15, conf_listen_doze = 1;
 static void conf_file(char *p, size_t n) { cfg_path(p, n, "power.conf"); }
 static void conf_read(void) {
 	char p[600];
@@ -188,8 +190,8 @@ static void conf_read(void) {
 	long mt = stat(p, &st) == 0 ? (long)st.st_mtime : -1;
 	if (mt == conf_mt) return;
 	conf_mt = mt;
-	long m = cfg_int(p, "sleep_min", 10);
-	conf_sleep_min = 10;
+	long m = cfg_int(p, "sleep_min", 15);
+	conf_sleep_min = 15;
 	conf_listen_doze = cfg_int(p, "listen_doze", 1) != 0;
 	for (size_t i = 0; i < sizeof(SLEEP_MINS) / sizeof(*SLEEP_MINS); i++)
 		if (m == SLEEP_MINS[i]) conf_sleep_min = (int)m;
@@ -200,7 +202,7 @@ void awake_set_sleep_min(int m) {
 	conf_file(p, sizeof(p));
 	cfg_seti(p, "sleep_min", m);
 	conf_mt = -2;
-	logm("power: sleep after %d min untouched", awake_sleep_min());
+	logm("power: standby after %d min untouched", awake_sleep_min());
 }
 int awake_listen_doze(void) { conf_read(); return conf_listen_doze; }   /* (apps.h) Auto Sleep: the players' toggle */
 void awake_set_listen_doze(int on) {
@@ -424,21 +426,14 @@ void awake_woke(void) {
 }
 
 /* ---- the sleep: every one the CyberSlate asks for (cyberslate.h) ---------------------------------------------------------- */
-static int sleep_ask(const char *who, const char *why, int automatic) {
-	double now = now_ms();
-	if (automatic && now - asked_at < ASK_AGAIN_MS) {   /* manual requests always go through (power button, Sleep) */
-		logm("%s: %s: a sleep was asked %.0f s ago: not again", who, why, (now - asked_at) / 1000);
-		return 0;
-	}
-	asked_at = now;
+void awake_sleep(const char *who, const char *why) {
+	asked_at = now_ms();
 	light_sleep_coming();   /* (light.c: the sleep screens' light back up waits for the wake, no fade racing powerd's off) */
 	power_menu_close();
 	media_sleep_prep();   /* (their sleep screens closed, the button given back) */
 	logm("%s: %s: the slate sleeps", who, why);
 	player_sleep_slate();
-	return 1;
 }
-void awake_sleep(const char *who, const char *why) { sleep_ask(who, why, 0); }
 static double last_touch(void) {   /* the last touch, key, button or wake (or our start) */
 	double t = start_ms;
 	if (ui_last_input() > t) t = ui_last_input();
@@ -448,9 +443,10 @@ static double last_touch(void) {   /* the last touch, key, button or wake (or ou
 
 /* ---- the watch: every 10 min untouched, awake and nothing playing ---------------------------------------------------- */
 static double played_at = -1e9;   /* when something was last seen playing (now_ms) */
-double awake_idle_left(void) {   /* (cyberslate.h) seconds until the sleep by the setting alone; 0 or less: due */
-	double from = last_touch() > played_at ? last_touch() : played_at;
-	return awake_limit_s() - (now_ms() - from) / 1000;
+/* what the setting's time counts from: the last touch; while a player plays (its own sleep screen, by Auto Sleep), that */
+static double idle_from(double touch) { return power_player_wants() && played_at > touch ? played_at : touch; }
+double awake_idle_left(void) {   /* (cyberslate.h) seconds until standby by the setting alone; 0 or less: due */
+	return awake_limit_s() - (now_ms() - idle_from(last_touch())) / 1000;
 }
 static void watch(int playing) {
 	static int every;
@@ -493,9 +489,10 @@ int awake_holds_text(char (*o)[120], int max) {
 /* ---- the decision, once a second ----------------------------------------------------------------------------------------- */
 static void decide(int playing, double touch) {
 	if (sleeping || !cyberslate_awake() || lock_showing()) return;   /* (the lock: its own 10 s) */
-	if (playing) {   /* never do a real sleep while audio plays: after the idle timeout, enter the player's
-		pseudo-sleep screen instead (Auto Sleep) */
-		if (awake_listen_doze() && power_player_wants() && !player_dozing() && now_ms() - touch >= awake_limit_s() * 1000.0) {
+	if (slate_standby()) return;   /* (from there the sleep is the daemon's: 2 minutes with nothing staying it) */
+	if (playing && power_player_wants()) {   /* a player playing: after the time untouched, its own sleep screen (Auto
+		Sleep), the slate awake under it */
+		if (awake_listen_doze() && !player_dozing() && now_ms() - touch >= awake_limit_s() * 1000.0) {
 			char d[32];
 			dur(d, sizeof(d), (long)((now_ms() - touch) / 1000));
 			logm("awake: playing, untouched %s: the player's sleep screen (Auto Sleep)", d);
@@ -503,17 +500,49 @@ static void decide(int playing, double touch) {
 		}
 		return;
 	}
-	if (hd[H_SSH].on) return;
-	double from = touch > played_at ? touch : played_at;
-	if (hd[H_JOB].on && job_at > from) from = job_at;   /* (a job counts as a touch while it asks, to its cap) */
+	if (hd[H_SSH].on) return;   /* (the developer's mode: awake) */
+	double from = idle_from(touch);
 	int limit = awake_limit_s();
 	if (now_ms() - from < limit * 1000.0) return;
+	if (now_ms() - asked_at < ASK_AGAIN_MS) return;
+	asked_at = now_ms();
 	char why[64], d[32];
 	dur(d, sizeof(d), (long)((now_ms() - from) / 1000));
-	snprintf(why, sizeof(why), "untouched %s, nothing holding it", d);
-	sleep_ask("awake", why, 1);
+	snprintf(why, sizeof(why), "untouched %s", d);
+	logm("awake: %s: standby", why);
+	standby_ask(why);
 }
-
+/* ---- what keeps a standby from a sleep (docs/device-contract.md): told to the daemon, whose 2 minutes they stop --- */
+#define STAYS_AGAIN_MS 30000.0   /* told again this often, so that a daemon started since has them */
+static void stays_tell(void) {
+	static char said[96] = "?";
+	static double said_at = -1e9;
+	char now_s[96] = "";
+	if (hd[H_PLAY].on) strcat(now_s, " audio");
+	if (hd[H_JOB].on) strcat(now_s, " job");
+	if (hd[H_SSH].on) strcat(now_s, " ssh");
+	if (bt_now() == 2) strcat(now_s, " headset");
+	double t = now_ms();
+	if (!powerd_active() || (!strcmp(now_s, said) && t - said_at < STAYS_AGAIN_MS)) return;
+	char cmd[128];
+	snprintf(cmd, sizeof(cmd), "stay-set%s", now_s);
+	int ok = powerd_cmd(cmd, NULL, 0) == 0;
+	if (ok && strcmp(now_s, said)) logm("standby: stayed by%s", now_s[0] ? now_s : " nothing");
+	snprintf(said, sizeof(said), "%s", ok ? now_s : "?");
+	said_at = t;
+}
+int awake_stays_text(char (*o)[120], int max) {   /* (cyberslate.h) for standby's face */
+	int n = 0;
+	const char *snd = sounding();
+	if (snd && n < max) snprintf(o[n++], 120, "%s is playing", snd);
+	if (bt_now() == 2 && n < max) snprintf(o[n++], 120, "%s is connected", bt_name()[0] ? bt_name() : "The headset");
+	if (hd[H_JOB].on && n < max) {
+		int only = !n;   /* (a job alone: the face says what comes after it) */
+		snprintf(o[n++], 120, only ? "Working: %s. Then it sleeps" : "Working: %s", job_why);
+	}
+	if (hd[H_SSH].on && n < max) snprintf(o[n++], 120, "A developer is logged in over SSH");
+	return n;
+}
 /* ---- once a second (prog_tick), asleep under the sleep screen too ---------------------------------------------------- */
 void awake_tick(void) {
 	static int n;
@@ -542,7 +571,9 @@ void awake_tick(void) {
 	if (!job) job_since = 0, capped = 0;
 	else if (!job_since) job_since = now;
 	if (capped && touch > capped_at) capped = 0, job_since = now;
-	if (job && !capped && now - (job_since > touch ? job_since : touch) >= job_cap_ms()) {
+	int declared = lease_on || podcasts_net_busy();   /* (a job that says when it is done: never given up on) */
+	if (declared) capped = 0;
+	if (job && !declared && !capped && now - (job_since > touch ? job_since : touch) >= job_cap_ms()) {
 		capped = 1, capped_at = now;
 		logm("hold: job capped (%s: %.0f min untouched): it holds nothing now", job_why, job_cap_ms() / 60000);
 	}
@@ -571,6 +602,7 @@ void awake_tick(void) {
 		hold(H_CHARGER, plugged, why, 0);
 	}
 	looked = 1;
+	stays_tell();
 	publish();
 	wake_tick();
 	watch(snd != NULL);

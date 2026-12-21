@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""
+tests/standby-test.py — standby end to end (docs/device-contract.md, "The three states"): cyberslate-host against the
+real cyberslate-powerd-host, the power button pressed on the daemon's key device, a finger on the shell's touchscreen.
+
+Usage: python3 -I tests/standby-test.py [BUILD_DIR/cyberslate-host]
+"""
+import os, shutil, struct, subprocess, sys, tempfile, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
+sys.argv = [sys.argv[0], HOST]
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import drive
+
+# the daemon's stand-in device (MockPowerd) is powerd-test.py's: taken from it without running its tests
+src = open(os.path.join(ROOT, "tests/powerd-test.py")).read()
+ns = {"__name__": "powerd_fixture", "__file__": os.path.join(ROOT, "tests/powerd-test.py")}
+exec(compile(src[:src.index("# ---- Run all tests ----")], "powerd-test.py", "exec"), ns)
+MockPowerd, check, ok, rfile, wfile = ns["MockPowerd"], ns["check"], ns["ok"], ns["rfile"], ns["wfile"]
+
+W, H = 1680, 1264   # the panel, landscape; the design is 1024 x 758
+
+
+def run(extra_powerd, idle_s=None):
+    d = MockPowerd(extra_env=dict({"CYBERSLATE_POWERD_SLEEP_PREP_MS": "600"}, **extra_powerd))
+    d.cmd("light set 12")
+    tmp = tempfile.mkdtemp(prefix="standby-app-")
+    home = os.path.join(tmp, "home")
+    shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), home)
+    for sub in ("logs", "config"):
+        os.makedirs(os.path.join(home, sub), exist_ok=True)
+    os.makedirs(os.path.join(tmp, "run"), exist_ok=True)
+    wfile(os.path.join(home, "config/startup.conf"), "start=apps\n")
+    fifo = os.path.join(tmp, "touch.ev")
+    os.mkfifo(fifo)
+    log = os.path.join(home, "logs/cyberslate.txt")
+    env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=drive.cs_dir(ROOT),
+               CYBERSLATE_SECRETS=os.path.join(tmp, "sec"), CYBERSLATE_RUN_DIR=os.path.join(tmp, "run"),
+               CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=log, CYBERSLATE_SCREEN=f"{W}x{H}@300",
+               CYBERSLATE_EVDEV="1", CYBERSLATE_TOUCH=fifo, CYBERSLATE_POWERD_SOCK=d.sock_path,
+               CYBERSLATE_SSH_PID=os.path.join(tmp, "no-sshd.pid"))
+    if idle_s:
+        env["CYBERSLATE_IDLE_SLEEP_S"] = str(idle_s)
+    ap = subprocess.Popen([HOST, "apps"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tfd = os.open(fifo, os.O_WRONLY)
+
+    class T:
+        pass
+    t = T()
+    t.d, t.tmp, t.ap, t.tfd, t.log = d, tmp, ap, tfd, log
+    return t
+
+
+def logtext(t):
+    return open(t.log, errors="replace").read() if os.path.exists(t.log) else ""
+
+
+def wait_log(t, needle, secs=4.0, start=0):
+    end = time.time() + secs
+    while time.time() < end:
+        if needle in logtext(t)[start:]:
+            return True
+        time.sleep(0.05)
+    return needle in logtext(t)[start:]
+
+
+def wait_state(t, name, secs=3.0):
+    end = time.time() + secs
+    while time.time() < end:
+        if f"state={name} " in t.d.cmd("status"):
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def tap(t, dx, dy, wait_s=0.5):
+    px, py = round(dx * W / 1024.0), round(dy * H / 758.0)
+    SLOT, X, Y, TID = 0x2F, 0x35, 0x36, 0x39
+    down = [(3, SLOT, 0), (3, TID, 77), (3, X, px), (3, Y, py), (0, 0, 0)]
+    os.write(t.tfd, b"".join(struct.pack("<IIHHi", 20, 0, a, c, v) for a, c, v in down))
+    time.sleep(0.06)
+    up = [(3, SLOT, 0), (3, TID, -1), (0, 0, 0)]
+    os.write(t.tfd, b"".join(struct.pack("<IIHHi", 20, 60000, a, c, v) for a, c, v in up))
+    time.sleep(wait_s)
+
+
+def press(t):
+    t.d.send_key(1); time.sleep(0.05); t.d.send_key(0)
+
+
+def stop(t):
+    try:
+        os.close(t.tfd)
+        t.ap.terminate()
+        t.ap.wait(timeout=4.0)
+    except Exception:
+        t.ap.kill()
+    t.d.close()
+    shutil.rmtree(t.tmp, ignore_errors=True)
+
+
+if not os.path.exists(HOST):
+    print("no cyberslate-host: not run")
+    sys.exit(0)
+
+# ---- 1. a tap of the power button: standby and back; a finger does nothing in between ----
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
+try:
+    up = wait_log(t, "power button: ours", secs=6.0)
+    check("1a. the shell is up and listening to the daemon", up, logtext(t)[-300:])
+    n = len(logtext(t))
+    press(t)
+    check("1b. a tap of the power button: the daemon in standby, the shell's face up",
+          wait_state(t, "standby") and wait_log(t, "standby: the power button", start=n), t.d.cmd("status") + logtext(t)[n:][-300:])
+    n = len(logtext(t))
+    tap(t, 150, 250)   # (Home's first tile: awake, it opens an app)
+    tap(t, 512, 500)
+    check("1c. a finger in standby opens nothing", "open" not in logtext(t)[n:] and wait_state(t, "standby"), logtext(t)[n:][-300:])
+    n = len(logtext(t))
+    press(t)
+    check("1d. a tap of the power button in standby: awake, told once, no lock",
+          wait_state(t, "active") and wait_log(t, "standby: awake again", start=n) and "lock:" not in logtext(t)[n:],
+          t.d.cmd("status") + logtext(t)[n:][-300:])
+    n = len(logtext(t))
+    tap(t, 150, 250, wait_s=0.2)
+    check("1e. awake again, the same tap opens the app", wait_log(t, "apps: open", secs=3.0, start=n), logtext(t)[n:][-400:])
+finally:
+    stop(t)
+
+# ---- 2. untouched for the setting's time: standby; nothing staying it: the daemon sleeps it; the press wakes it ----
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "700", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "300",
+         "CYBERSLATE_POWERD_STANDBY_FADE_MS": "100", "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000"}, idle_s=2)
+try:
+    wait_log(t, "power button: ours", secs=6.0)
+    n = len(logtext(t))
+    check("2a. untouched for the time: the shell asks for standby (not a sleep)",
+          wait_log(t, ": standby", secs=6.0, start=n) and wait_state(t, "standby", secs=2.0)
+          and "the slate sleeps" not in logtext(t)[n:], logtext(t)[n:][-300:])
+    check("2b. nothing stays it: the daemon sleeps the slate, the shell draws its sleep face",
+          wait_log(t, "standby: the slate sleeps", secs=4.0, start=n) and wait_log(t, "power 1: sleeping", secs=4.0, start=n)
+          and rfile(t.d.fl_file) == "0", t.d.cmd("status") + logtext(t)[n:][-400:])
+    n = len(logtext(t))
+    press(t)
+    check("2c. the power button wakes it from that sleep: awake, the light back",
+          wait_log(t, "power 0: awake", secs=4.0, start=n) and wait_state(t, "active") and rfile(t.d.fl_file) == "170",
+          t.d.cmd("status") + logtext(t)[n:][-300:])
+finally:
+    stop(t)
+
+# ---- 3. a stay told by the shell keeps standby: SSH (the developer's mode) ----
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
+try:
+    wait_log(t, "power button: ours", secs=6.0)
+    check("3a. with nothing on, the shell tells the daemon nothing stays it", "stays=0" in t.d.cmd("status"), t.d.cmd("status"))
+    t.d.cmd("stay-set headset")   # (as the shell would, with a headset connected)
+    press(t)
+    time.sleep(1.5)
+    check("3b. stayed: standby is kept past its time", wait_state(t, "standby", secs=0.5), t.d.cmd("status"))
+finally:
+    stop(t)
+
+print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)

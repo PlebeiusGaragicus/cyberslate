@@ -390,6 +390,7 @@ int main(int argc, char **argv) {
 		if (lock_wanted()) push(&lock_screen), lock_woke(), logm("lock: started locked (a wake)");
 	}
 	logm("loaded %.0f ms after start", now_ms() - cyberslate_t0);
+	standby_init();
 	watchers_start_input(live_bus);
 	ui_loop();
 	startup_leave();

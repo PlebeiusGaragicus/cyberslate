@@ -535,7 +535,7 @@ if os.path.exists(CYBERSLATE_HOST):
             CYBERSLATE_RUN_DIR=run_dir,
             CYBERSLATE_STORAGE_TEST="1",
             CYBERSLATE_LOG=log,
-            CYBERSLATE_SCREEN="1072x1448@300",
+            CYBERSLATE_SCREEN="1680x1264@300",
             CYBERSLATE_EVDEV="1",
             CYBERSLATE_TOUCH=touch_fifo,
             CYBERSLATE_POWERD_SOCK=d2.sock_path,
@@ -555,7 +555,7 @@ if os.path.exists(CYBERSLATE_HOST):
             return needle in logtext()[start:]
 
         def ev_tap(dx, dy, wait_s=0.6):
-            px, py = round(dx * 1072 / 758.0), round(dy * 1448 / 1024.0)
+            px, py = round(dx * 1680 / 1024.0), round(dy * 1264 / 758.0)   # (design units, landscape)
             EV_SYN, SYN_REPORT, EV_ABS = 0, 0, 3
             SLOT, X, Y, TID = 0x2F, 0x35, 0x36, 0x39
             evs = [(EV_ABS, SLOT, 0), (EV_ABS, TID, 77), (EV_ABS, X, px), (EV_ABS, Y, py), (EV_SYN, SYN_REPORT, 0)]
@@ -569,28 +569,32 @@ if os.path.exists(CYBERSLATE_HOST):
         check("9a. Live cyberslate-host connects to cyberslate-powerd and acquires hold powerkey",
               ready and "powerkey" in d2.cmd("holds"), f"holds={d2.cmd('holds')} log={logtext()[-300:]}")
 
-        # Open Control Center and tap Sun (full brightness) button (right side of light row: x=698, y=64)
-        ev_tap(680, 44, wait_s=0.7)
-        ev_tap(698, 64, wait_s=0.6)
+        # Open Control Center (the header's status pill) and tap Sun (full brightness: the right end of the light's row)
+        ev_tap(923, 49, wait_s=0.7)
+        ev_tap(390, 56, wait_s=0.6)
         check("9b. Control Center Sun button writes max brightness level 24 (raw 2047) directly via cyberslate-powerd",
               rfile(d2.fl_file) == "2047", f"fl={rfile(d2.fl_file)} st={d2.cmd('status')}")
-        ev_tap(379, 800, wait_s=0.5)  # close Control Center
+        ev_tap(512, 500, wait_s=0.5)  # close Control Center
 
-        # Hardware power button press via cyberslate-powerd opens CyberSlate Power Menu!
+        # A tap of the hardware power button: standby, and back (docs/device-contract.md; more in standby-test.py)
         n0 = len(logtext())
         d2.send_key(1); time.sleep(0.05); d2.send_key(0)
-        check("9c. Hardware KEY_POWER on cyberslate-powerd opens cyberslate-host Power Menu",
-              wait_log("power button: the menu", secs=3.0, start=n0), logtext()[n0:][-300:])
+        in_sb = wait_log("power button: standby", secs=3.0, start=n0) and "state=standby" in d2.cmd("status")
+        d2.send_key(1); time.sleep(0.05); d2.send_key(0)
+        check("9c. Hardware KEY_POWER on cyberslate-powerd: cyberslate-host asks for standby, and a second press is awake",
+              in_sb and wait_log("standby: awake again", secs=3.0, start=n0) and "state=active" in d2.cmd("status"),
+              logtext()[n0:][-300:])
 
-        # Tap Sleep in Power Menu (386, 912) -> cyberslate-powerd enters screenSaver + light 0, then cover open wakes back!
+        # A sleep -> light 0, the shell told -> cover open wakes cyberslate-host & restores the light
         n1 = len(logtext())
-        ev_tap(386, 912, wait_s=0.8)
-        slept_ok = "state=screenSaver" in d2.cmd("status") and rfile(d2.fl_file) == "0" and wait_log("power 1: sleeping", secs=2.5, start=n1)
+        fl_was = rfile(d2.fl_file)
+        d2.cmd("sleep")
+        slept_ok = wait_log("power 1: sleeping", secs=3.5, start=n1) and "state=screenSaver" in d2.cmd("status") and rfile(d2.fl_file) == "0"
         wfile(d2.hall_file, "1\n"); d2.send_uevent("HALLSENSOR=closed"); time.sleep(0.1)
         wfile(d2.hall_file, "0\n"); d2.send_uevent("HALLSENSOR=opened")
-        woke_ok = wait_log("power 0: awake", secs=3.0, start=n1) and "state=active" in d2.cmd("status") and rfile(d2.fl_file) == "2047"
-        check("9d. Power Menu Sleep -> cyberslate-powerd sleep (light 0) -> cover open wakes cyberslate-host & restores light 2047",
-              slept_ok and woke_ok, f"slept={slept_ok} woke={woke_ok} st={d2.cmd('status')} fl={rfile(d2.fl_file)}")
+        woke_ok = wait_log("power 0: awake", secs=3.0, start=n1) and "state=active" in d2.cmd("status") and rfile(d2.fl_file) == fl_was
+        check("9d. cyberslate-powerd sleep (light 0) -> cover open wakes cyberslate-host & restores the light",
+              slept_ok and woke_ok, f"slept={slept_ok} woke={woke_ok} st={d2.cmd('status')} fl={rfile(d2.fl_file)} was={fl_was}")
 
         os.close(tfd)
         ap.terminate()

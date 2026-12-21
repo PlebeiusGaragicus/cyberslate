@@ -3,7 +3,8 @@
  * zero shared input FIFO on Kobo).
  *
  * Watches:
- *   - cyberslate-powerd UNIX subscriber socket (sleep_prepare, sleep, wake, readyToSuspend, powerkey, resumed)
+ *   - cyberslate-powerd UNIX subscriber socket (standby, awake, sleep_prepare, sleep, wake, readyToSuspend, powerkey,
+ *     resumed)
  *   - cyberslate-netd UNIX subscriber socket (radio, signal, state, auth_fail)
  *   - cyberslate-btd UNIX subscriber socket (state, slot, headset, sco, button, media AVRCP)
  *   - Direct evdev touchscreen (evdev_input.c)
@@ -58,6 +59,10 @@ static void powerd_line(const char *l) {
 	if (!strcmp(l, "event powerkey")) {
 		if (ui_on_input) ui_on_input();
 		on_power("powerkey", 1);
+	} else if (!strncmp(l, "event standby", 13) && (l[13] == 0 || l[13] == ' ')) {
+		standby_began(l[13] ? l + 14 : "");
+	} else if (!strncmp(l, "event awake", 11) && (l[11] == 0 || l[11] == ' ')) {
+		standby_ended(l[11] ? l + 12 : "");
 	} else if (!strncmp(l, "event resumed ", 14)) {
 		on_power("resumed", atoi(l + 14));
 	} else if (!strncmp(l, "event readyToSuspend", 20)) {

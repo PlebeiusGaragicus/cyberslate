@@ -1,24 +1,19 @@
 /*
- * powermenu.c — CyberSlate power-button handler and Shortcuts overlay. Press behavior follows Settings › Button
- * (app_button.c, button_mode):
- *   Power button sleeps      a press sleeps the slate
- *   Power button shortcuts   one press opens Shortcuts (below); two within TAP2_MS sleep the slate
+ * powermenu.c — what a press of the power button means, and the Shortcuts overlay.
  *
- * The power button is captured in both modes whenever our app is up and awake via powerd's preventScreenSaver
- * (shell.c powerkey_take), so awake.c owns the sole idle-sleep timer while HAL powerButtonPressed events still arrive
- * as `powerkey` lines to power_tap. A press while Shortcuts or Screenshot is open closes it. A long hold still opens
- * Amazon's restart menu (distinguished by shell.c).
- * While audio is playing (Podcasts/Audiobooks/Storytime, Listen, Pink Noise) or a player's sleep screen is up, a press
- * toggles the player's pseudo-sleep (LOCK) in both modes; when paused, Shortcuts applies.
- * The press that wakes the slate (arriving before `power 0`, plus WOKE_MS margin) is ignored.
- * On sleep, the hold is released (player_sleep_slate) and re-acquired on wake (powerkey_rehold). Idle sleep is
- * handled by awake.c.
+ * A tap (docs/device-contract.md): awake → standby, standby → awake. Asked of cyberslate-powerd, whose state it is
+ * (standby.c). Before that, a tap ends what is being recorded or dictated and does nothing more. While a player
+ * plays, the tap is still the player's: its own sleep screen, the slate awake under it (the players' face is not yet
+ * a standby face). Over the lock a tap sleeps the slate again.
  *
- * Shortcuts overlay: a card anchored near the bottom over a blurred screen with Home (returns to Apps), Screenshot
- * (captures the underlying screen into screenshot.c), ⏻ (popover for Restart and Turn off, each requiring confirmation),
- * Sleep (showing the active sleep screen name), and ▾ (expands sleep-screen picker cards above the rows). Over the
- * lock screen, a press sleeps immediately rather than opening Shortcuts (the card also hides Home/Screenshot if shown
- * over lock). Dismissed by tapping above the card, swiping down, pressing the power button, or MENU_IDLE_MS idle.
+ * The daemon tells every press (`powerkey` → power_tap) and decides nothing while this shell holds `powerkey`
+ * (shell.c powerkey_take), which it does whenever it is up and awake; asleep, the press is the daemon's (the wake), and
+ * the press that woke it (arriving before `power 0`, plus WOKE_MS) is nothing here.
+ *
+ * Shortcuts overlay (the page buttons' gestures open it): a card near the foot over a blurred screen with Home,
+ * Screenshot, ⏻ (Restart and Turn off, each confirmed), Sleep (with the sleep screen's name) and ▾ (the sleep
+ * screens' cards). Over the lock it has no Home or Screenshot. Closed by a tap above it, a swipe down, the power
+ * button, or MENU_IDLE_MS.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,10 +24,9 @@
 #include "cyberslate.h"
 #include "shell.h"
 
-#define TAP2_MS 600.0
 #define WOKE_MS 800.0   /* (the wake's own press comes before power 0: asleep; this is a margin) */
 #define MENU_IDLE_MS 30000.0
-static double tap_at = -1e9, woke_at = -1e9, menu_at;
+static double woke_at = -1e9, menu_at;
 static int asleep;   /* from power 1 (power_sleeping) to power 0 (power_woke): a press then is powerd's (the wake) */
 static int going, going_off;   /* 1 once Restart or Turn off is confirmed; full-screen shutdown screen stays up */
 Screen power_menu_screen, power_opts_screen, power_going_screen;
@@ -46,7 +40,6 @@ static void menu_close(void) {
 	while (menu_up()) pop();
 	screenshot_discard();
 }
-static int held_mode(void) { return button_mode() != BUTTON_SLEEP; }   /* (control-center mode) */
 void power_menu_close(void) {
 	while (top() == &power_menu_screen || top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen)
 		pop();
@@ -113,32 +106,27 @@ void power_tap(void) {
 	double t = now_ms();
 	if (going) return;
 	if (asleep || t - woke_at < WOKE_MS) { logm("power button: the press that woke it: nothing"); return; }
+	if (slate_standby()) { logm("power button: awake"); standby_wake("the power button"); return; }
 	/* Stop active voice capture (PTT hold or Continuous recording) first so the power button acts as a
-	 * universal stop without opening Shortcuts or sleeping, and without discarding recorded speech. */
+	 * universal stop, without discarding recorded speech. */
 	dictate_cancel("the power button");
 	if (pyapp_capture_active()) {
 		logm("power button: active capture stopped");
-		tap_at = -1e9;
 		pyapp_power_stop();
 		return;
 	}
-	/* While audio is playing on the player (or its sleep screen is up), the power button toggles player pseudo-sleep
-	 * regardless of the Button setting; over Control Center or the synced transcript, Shortcuts opens so a
-	 * screenshot can be taken without yanking the user to the sleep screen. */
+	/* While audio is playing on the player (or its sleep screen is up), the tap is the player's; over Control Center
+	 * or the synced transcript it is the slate's. */
 	Screen *t_now = top();
 	int bypass_player = t_now == &status_screen || (t_now && !strcmp(t_now->name, "audiobook_transcript")) || menu_up();
-	if (power_player_wants() && !bypass_player) { tap_at = -1e9; power_player_tap(); return; }
-	if (lock_showing() && !menu_up()) { tap_at = -1e9; power_sleep("a press over the lock"); return; }
-	if (!held_mode()) { tap_at = -1e9; power_sleep("the power button"); return; }   /* (Power button sleeps: as the slate) */
-	int two = t - tap_at < TAP2_MS;
-	tap_at = two ? -1e9 : t;
-	if (two) { power_sleep("two taps"); return; }
-	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); return; }
-	logm("power button: control center");
-	status_open();
+	if (power_player_wants() && !bypass_player) { power_player_tap(); return; }
+	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }
+	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); }
+	logm("power button: standby");
+	standby_ask("the power button");
 }
 
-void power_sleeping(void) { asleep = 1, tap_at = -1e9; pagebtn_reset(); screenshot_discard(); }   /* (prog_sleeping, power 1) */
+void power_sleeping(void) { asleep = 1; pagebtn_reset(); screenshot_discard(); }   /* (prog_sleeping, power 1) */
 void power_woke(void) {   /* (prog_woke, power 0) */
 	asleep = 0, woke_at = now_ms();
 	pagebtn_reset();
@@ -191,8 +179,7 @@ static void pm_draw(void) {
 	round_rect(PM_X, y0, PM_W, h, 24, WHITE);
 	round_frame(PM_X, y0, PM_W, h, 24, 4, BLACK);
 	text_box(BOLD, 14, IN_X, title_y(), IN_W, 52, LEFT, BLACK, "Shortcuts");
-	text_box(SANS, 9, IN_X, title_y(), IN_W, 52, RIGHT, DARK,
-		 hwkbd_has_pagekeys() && !held_mode() ? "Tap above to close" : "Press again to close");
+	text_box(SANS, 9, IN_X, title_y(), IN_W, 52, RIGHT, DARK, "Tap above to close");
 	if (picking) screensaver_cards_draw();
 	if (row1()) {
 		if (stack_has_secure()) {

@@ -1,6 +1,7 @@
 /*
- * app_button.c — Apps › Settings › Buttons: configures power button behavior and the stateless physical
- * Left / Right bottom-bezel buttons (on devices detected by hwkbd_has_pagekeys).
+ * app_button.c — Apps › Settings › Buttons: configures the stateless physical Left / Right bottom-bezel buttons
+ * (on devices detected by hwkbd_has_pagekeys). The power button has nothing to set: a tap is standby and back
+ * (powermenu.c).
  *
  * Stateless button design:
  *   - System hold (consistent across every app): Left press-hold -> Shortcuts, Right press-hold -> Voice memo
@@ -22,12 +23,6 @@
 #include "pyapp.h"
 #include "settings.h"
 
-/* ---- power button mode ------------------------------------------------------------------------------------------- */
-static const struct { const char *id, *name, *what; } MODES[] = {
-	{"kindle", "Power button sleeps", "A press puts the slate to sleep and wakes it."},
-	{"menu", "Power button control center", "A press opens Control Center (Light, Radios, Screenshot, Ticket, Sleep, Power). Two presses sleep."},
-};
-#define NM 2
 
 /* ---- double-click speed presets ---------------------------------------------------------------------------------- */
 static const struct { int ms; const char *label; } SPEEDS[] = {
@@ -92,7 +87,7 @@ static const GestSpec GESTS[NGEST] = {
 			   ACT_FWD,       1, 8, {ACT_FWD, ACT_BACK, ACT_PLAY_ONLY, ACT_PAUSE, ACT_SHORTCUTS, ACT_VOICE, ACT_HOME, ACT_NONE}},
 };
 
-static int mode = -1;
+static int conf_read = 0;
 static int gest[NGEST];
 static int rev_pages;
 static int hold_dclick;   /* 0 = direct press & hold (~0.48 s), 1 = click-release, click-hold */
@@ -111,13 +106,8 @@ static void conf_load(void) {
 	struct stat st;
 	conf(p, sizeof(p));
 	long mt = stat(p, &st) == 0 ? (long)st.st_mtime : 0;
-	if (mode >= 0 && mt == conf_mt) return;
-	conf_mt = mt;
-	v[0] = 0;
-	cfg_get(p, "tap", v, sizeof(v));
-	mode = hwkbd_has_pagekeys() ? BUTTON_SLEEP : BUTTON_MENU;
-	for (int i = 0; i < NM; i++)
-		if (!strcmp(v, MODES[i].id)) mode = i;
+	if (conf_read && mt == conf_mt) return;
+	conf_mt = mt, conf_read = 1;
 	rev_pages = cfg_int(p, "reverse", 0) != 0;
 	v[0] = 0;
 	cfg_get(p, "hold_style", v, sizeof(v));
@@ -137,16 +127,7 @@ static void conf_save_str(const char *k, const char *v) {
 	snprintf(p, sizeof(p), "%s/config", cs_home), mkdir(p, 0755);
 	conf(p, sizeof(p));
 	cfg_set(p, k, v);
-	mode = -1, conf_load();
-}
-int button_mode(void) {
-	conf_load();
-	return mode;
-}
-static void button_set(int m) {
-	conf_save_str("tap", MODES[m].id);
-	logm("button: a press is %s", MODES[m].id);
-	power_hold_sync();
+	conf_read = 0, conf_load();
 }
 static int rev_get(void) { conf_load(); return rev_pages; }
 static void rev_set(int on) {
@@ -460,27 +441,13 @@ static double col_switch(double x, double w, double y, int hot_id, const char *n
 	return y + rh + 2;
 }
 
-enum { HOT_MODE0 = 10, HOT_PWR_SW = 20, HOT_REV_SW, HOT_HOLD_SW, HOT_SPEED, HOT_GEST0 = 30 };
-#define CARD_Y (HEADER_H + 80)
-static double card_h(int i) { return 84 + text_lines(SANS, 9.5, DW - 2 * MARGIN - 110, MODES[i].what) * line_h(SANS, 9.5) + 22; }
+enum { HOT_REV_SW = 21, HOT_HOLD_SW, HOT_SPEED, HOT_GEST0 = 30 };
 static void bt_draw(void) {
 	clear_screen(WHITE);
 	header("Buttons", NULL, 0);
 	if (!hwkbd_has_pagekeys()) {
-		text_box(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 48, LEFT, DARK, "What a press of the power button does");
-		int cur = button_mode();
-		double y = CARD_Y;
-		for (int i = 0; i < NM; i++) {
-			double x = MARGIN, w = DW - 2 * MARGIN, h = card_h(i);
-			int on = cur == i;
-			round_frame(x, y, w, h, 20, on ? 4 : 2, on ? BLACK : LIGHT);
-			ring(x + 46, y + 48, 16, 3, BLACK);
-			if (on) disc(x + 46, y + 48, 9, BLACK);
-			text_box(SEMI, 13, x + 84, y + 18, w - 110, 60, LEFT, BLACK, MODES[i].name);
-			text_wrap(SANS, 9.5, x + 84, y + 76, w - 110, 0, 0, LEFT, DARK, MODES[i].what);
-			hot(HOT_MODE0 + i, x, y, w, h, 20);
-			y += h + 16;
-		}
+		text_wrap(SANS, 10.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 0, 0, LEFT, DARK,
+			  "A press of the power button puts the slate in standby, and brings it back. This slate has no page buttons to set.");
 		return;
 	}
 	int two = DW > 900;
@@ -489,9 +456,6 @@ static void bt_draw(void) {
 	double ly = HEADER_H + 8;
 
 	ly = col_section(lx, cw, ly, "GENERAL");
-	ly = col_switch(lx, cw, ly, HOT_PWR_SW, "Power button control center",
-			button_mode() == BUTTON_MENU ? "Opens Control Center; two presses sleep" : "A press sleeps directly",
-			button_mode() == BUTTON_MENU);
 	int dh = hold_dclick_get();
 	ly = col_switch(lx, cw, ly, HOT_HOLD_SW, "Double-click hold",
 			dh ? "Click, release, then hold (~0.5 s)" : "Off: plain press & hold (~0.5 s)",
@@ -521,15 +485,7 @@ static void bt_draw(void) {
 static void bt_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (!hwkbd_has_pagekeys()) {
-		if (e->hot >= HOT_MODE0 && e->hot < HOT_MODE0 + NM) button_set(e->hot - HOT_MODE0), redraw(RD_FAST);
-		return;
-	}
-	if (e->hot == HOT_PWR_SW) {
-		button_set(button_mode() == BUTTON_MENU ? BUTTON_SLEEP : BUTTON_MENU);
-		redraw(RD_FAST);
-		return;
-	}
+	if (!hwkbd_has_pagekeys()) return;
 	if (e->hot == HOT_HOLD_SW) {
 		hold_dclick_set(!hold_dclick_get());
 		redraw(RD_FAST);

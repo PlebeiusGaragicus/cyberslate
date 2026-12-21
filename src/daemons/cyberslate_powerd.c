@@ -14,7 +14,8 @@
  *     readyToSuspend, suspended: a sleep's own steps). Standby is asked for (`standby`) and left by `wake` or, with
  *     no shell listening, by the power button. In standby nothing suspends and the radios are nobody's to switch
  *     here; the light fades to 0 after 2 minutes and comes back at the wake; and once nothing has stayed it
- *     (`stay NAME` / `unstay NAME`: a headset, audio, a recording, a job, SSH) for 2 minutes, the slate sleeps.
+ *     (`stay NAME` / `unstay NAME`, or the whole list by `stay-set NAMES`: a headset, audio, a recording, a job,
+ *     SSH) for 2 minutes, the slate sleeps.
  *     The stays are the shell's to report: they go when the last shell stops listening.
  *   - Named wake holds (hold / hold-conn / unhold: what keeps a sleep from suspending), RTC wakealarm
  *     (/sys/class/rtc/rtc0/wakealarm), and kernel RAM suspend (/sys/power/state "mem").
@@ -1400,6 +1401,12 @@ static void handle_cmd(Client *c, char *line) {
 		for (int i = 0; i < g_nholds && k < (int)sizeof(out) - 64; i++)
 			k += snprintf(out + k, sizeof(out) - (size_t)k, " %s", g_holds[i].name);
 		snprintf(out + k, sizeof(out) - (size_t)k, "\n");
+		send_all(c->fd, out);
+	} else if (!strncmp(line, "stay-set", 8) && (line[8] == 0 || line[8] == ' ')) {   /* the whole list, as the shell sees it now */
+		g_nstays = 0;
+		char *save = NULL;
+		for (char *tok = strtok_r(line + 8, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) stay_add(tok);
+		snprintf(out, sizeof(out), "ok %d\n", g_nstays);
 		send_all(c->fd, out);
 	} else if (!strncmp(line, "stay ", 5)) {
 		if (stay_add(line + 5) == 0) send_all(c->fd, "ok stayed\n");

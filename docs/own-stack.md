@@ -48,8 +48,12 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   the level kept, and fades back at the wake. `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
   none has for 2 minutes, `powerd` sleeps the slate (`sleep standby`). The stays are the shell's to report and are
   dropped when the last `subscribe shell` connection closes. A press of the power button in standby is only told
-  (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself. The shell does not ask for
-  standby yet.
+  (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself.
+- **The shell's part** (`src/shell/standby.c`, `powermenu.c`, `src/boot/awake.c`): a tap of the power button asks
+  `standby`, and `wake` from it; so does the time untouched (`config/power.conf` `sleep_min`, 15 minutes unless set),
+  except while SSH is in or a player plays (its own sleep screen, still). `awake.c` tells what stays it with
+  `stay-set` (`audio`, `job`, `ssh`, `headset`) at each change and every 30 s. In standby the shell's face is on top
+  and a finger, the pen, the front buttons and a keyboard do nothing (`ui_input_off`, one gate in `src/toolkit/ui.c`).
 - `cyberslate` subscribes with `subscribe shell`. On `sleep_prepare`, Shell locks the Cashu vault, pops `.secure`
   screens, renders the chosen sleep face in-shell (`shell_render_sleepscreen`), saves `last-sleep.png` for wake lock
   blur, holds panel refreshes, and sends `sleep_ready`; `powerd` then cuts frontlight to `0` and enters `screenSaver`.

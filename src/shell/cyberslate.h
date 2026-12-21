@@ -154,9 +154,7 @@ void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (
 extern Screen screensaver_screen;
 /* the power button, the CyberSlate's all the time (powermenu.c) */
 extern Screen power_menu_screen, power_opts_screen, power_going_screen;
-/* Apps › Settings › Button (app_button.c): power button & hardware page-turn button gestures */
-enum { BUTTON_SLEEP, BUTTON_MENU };
-int button_mode(void);
+/* Apps › Settings › Button (app_button.c): the hardware page-turn buttons' gestures */
 void pagebtn_event(int btn, int down);   /* btn: 0=top, 1=lower; down: 1=press, 0=release */
 int pagebtn_timeout(void);
 void pagebtn_tick(void);
@@ -168,7 +166,7 @@ void screenshot_stage(void);
 void screenshot_discard(void);
 int screenshot_take(void);
 extern Screen screenshot_screen, markup_screen;
-void power_tap(void);            /* a tap (prog_powerkey): the menu; two: sleep */
+void power_tap(void);            /* a tap (prog_powerkey): awake to standby, standby to awake (docs/device-contract.md) */
 void power_menu_toggle(void);    /* open or close Shortcuts overlay directly (page-turn gesture) */
 void power_go_home(void);        /* return straight to Apps Home (page-turn gesture) */
 void power_take_screenshot(void);/* take a screenshot directly (page-turn gesture) */
@@ -180,10 +178,20 @@ void power_hold_sync(void);      /* held while awake and our window is seen, or 
 int power_player_wants(void);    /* (cyberslate.c) a player, Listen or Pink Noise wants the button: its sleep screen */
 void power_player_tap(void);     /* (cyberslate.c) the tap theirs */
 void power_menu_close(void);     /* (powermenu.c) the shortcuts and the screenshot closed */
+/* standby.c: standby as the shell sees it. The state is cyberslate-powerd's: these ask it and hear from it. */
+int slate_standby(void);                 /* 1 from the daemon's `standby` to its `awake` or its sleep */
+void standby_ask(const char *why);       /* awake → standby (a tap of the power button; the time untouched) */
+void standby_wake(const char *why);      /* standby → awake, done by the time it returns */
+void standby_began(const char *why);     /* (watchers.c) the daemon: `standby WHY` */
+void standby_ended(const char *why);     /* (watchers.c) the daemon: `awake WHY` */
+void standby_sleeping(void);             /* (power_state.c) a sleep is coming: the face goes before the sleep face is drawn */
+void standby_init(void);                 /* as the shell starts: a slate already in standby shows its face */
+extern Screen standby_screen;
+int awake_stays_text(char (*o)[120], int max);   /* (awake.c) what keeps a standby from sleeping, a line each */
 /* awake.c: who keeps the slate awake, and the one owner of its sleeping by itself.
  * apps.txt: "hold: NAME on/off (why)", "awake: N min untouched, nothing playing: held by …/sleeps in M min",
  * "wake: by WHAT (raw)"; battery.tsv's BT LIGHT IDLE_s HOLD (battlog_more) through /tmp/cyberslate/awake */
-int awake_sleep_min(void);         /* the one setting: minutes untouched before it sleeps (2, 5, 10, 30) */
+int awake_sleep_min(void);         /* the one setting: minutes untouched before standby (5, 10, 15, 30) */
 void awake_set_sleep_min(int m);
 int awake_limit_s(void);           /* … in seconds (CYBERSLATE_IDLE_SLEEP_S in tests) */
 int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a line each (Settings › Display) */

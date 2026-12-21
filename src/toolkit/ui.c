@@ -1268,6 +1268,16 @@ void ui_inject_wake(void) {
 	deliver(&e);
 }
 
+int ui_input_off;   /* (ui.h) */
+void ui_input_set_off(int off) {
+	off = off != 0;
+	if (off == ui_input_off) return;
+	ui_input_off = off;
+	touching = 0;   /* (a finger down across the change: its up is not waited for) */
+	if (press.active) { press.active = 0; free_saved(&press.saved); }
+	if (!off) last_input_ms = now_ms();
+}
+
 void ui_inject_kbd(int present) {
 	int on = present > 0 ? 1 : 0;
 	if (hw_keyboard == on) return;
@@ -1279,6 +1289,7 @@ void ui_inject_kbd(int present) {
 void ui_inject_pagebtn(int which, int down) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pagebtn %s %d", cs, which == 0 ? "top" : "bot", down ? 1 : 0);
+	if (ui_input_off) return;
 	if (down) {
 		last_input_ms = now_ms();
 		keep_awake();
@@ -1289,7 +1300,7 @@ void ui_inject_pagebtn(int which, int down) {
 
 void ui_inject_type(const char *key) {
 	long cs = boot_cs();
-	if (cs < accept_cs) return;
+	if (cs < accept_cs || ui_input_off) return;
 	last_input_ms = now_ms();
 	keep_awake();
 	if (ui_on_input) ui_on_input();
@@ -1298,7 +1309,7 @@ void ui_inject_type(const char *key) {
 
 void ui_inject_key(const char *key) {
 	long cs = boot_cs();
-	if (cs < accept_cs) return;
+	if (cs < accept_cs || ui_input_off) return;
 	last_input_ms = now_ms();
 	Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
 	snprintf(e.key, sizeof(e.key), "%s", key);
@@ -1310,7 +1321,7 @@ void ui_inject_key(const char *key) {
 void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld %s %d %d %d %d", cs, what, devx, devy, rawx, rawy);
-	if (cs < accept_cs) return;
+	if (cs < accept_cs || ui_input_off) return;
 	last_input_ms = now_ms();
 	dispatch_touch(cs, what, devx, devy, rawx, rawy);
 }
@@ -1320,7 +1331,7 @@ static int pen_as_ui;
 void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pen_%s %d %d p=%d b=%d", cs, what, devx, devy, pressure, btns);
-	if (cs < accept_cs) return;
+	if (cs < accept_cs || ui_input_off) return;
 	last_input_ms = now_ms();
 	int ty = !strcmp(what, "down") ? EV_PEN_DOWN : !strcmp(what, "move") ? EV_PEN_MOVE : !strcmp(what, "up") ? EV_PEN_UP : 0;
 	if (!ty) return;
@@ -1397,6 +1408,7 @@ static void handle_line(char *line) {
 		on_power(what, atoi(a));
 		return;
 	}
+	if (ui_input_off) return;
 	if (!strcmp(what, "pagebtn")) {
 		if (b) {
 			last_input_ms = now_ms();
