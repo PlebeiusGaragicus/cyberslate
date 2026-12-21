@@ -196,6 +196,27 @@ class App(_AppNetMixin, _AppAudioMixin):
         else:
             self._inks.append((key, [(round(float(x), 1), round(float(y), 1)) for x, y in pts]))
 
+    def paper(self, rect: "tuple[float, float, float, float] | None", tool: str = "fountain", size: float = 4.0,
+              color: "tuple[int, int, int]" = (0, 0, 0), min_p: float = 0.30, gamma: float = 1.15,
+              btn1: str = "highlighter", btn2: str = "erase_stroke") -> None:
+        """Configure the native C fast-ink stylus paper region (rect=(x,y,w,h) in design units, or None to disable).
+        Stylus contact inside RECT inks directly to /dev/fb0 in A2 with zero Python round-trip and emits 'pen_stroke'
+        on pen-up (and 'pen_erase' during stroke-eraser drags). Stylus touches outside RECT are ignored."""
+        if rect is None:
+            self._send({"c": "paper"})
+            return
+        self._send({
+            "c": "paper",
+            "rect": [round(float(v), 2) for v in rect],
+            "tool": tool,
+            "size": round(float(size), 2),
+            "color": [int(color[0]), int(color[1]), int(color[2])],
+            "min_p": round(float(min_p), 3),
+            "gamma": round(float(gamma), 3),
+            "btn1": btn1,
+            "btn2": btn2,
+        })
+
     def update(self, x, y, w, h, wf="GC16", flash=False):
         """Refresh that part of the panel (design units), after the ink before it is done: wf "GC16" (clean),
         "GL16", "DU", "A2"; flash: through black. With redraw(RD_QUIET) for what was drawn without a refresh."""
@@ -549,7 +570,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         self._send({"f": "begin"})
         sys.stdout.write("\n".join(d.ops) + ("\n" if d.ops else ""))
         self._send({"f": "end", "redraw": how, "depth": len(self.stack), "screen": s.name, "moves": 1 if s.moves else 0,
-                    "fingers": 1 if s.fingers else 0, "sync": 1 if s.sync_arrows else 0})
+                    "fingers": 1 if s.fingers else 0, "stylus": 1 if s.stylus else 0, "sync": 1 if s.sync_arrows else 0})
         if _trace: log("frame %s: %d ops, %.1f ms" % (s.name, len(d.ops), (time.monotonic() - t) * 1000))
 
     def _dispatch(self, d):
@@ -735,8 +756,8 @@ class App(_AppNetMixin, _AppAudioMixin):
             if fn: fn(ok, d.get("out", ""))
             if self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
         elif ev in ("tap", "swipe", "hold", "key", "type", "kb", "down", "move", "up", "layer", "scroll", "date", "time",
-                    "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "localsend",
-                    "stop_capture", "headset_press"):
+                    "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "pen_down", "pen_stroke", "pen_erase",
+                    "localsend", "stop_capture", "headset_press"):
             if ev == "localsend":   # (names → paths, in the app's own folder)
                 d["files"] = [os.path.join(self.inbox_dir(), "localsend", n) for n in d.get("files", []) if "/" not in n]
             e = Ev(d)

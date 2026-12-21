@@ -93,8 +93,10 @@ void blur_rect(Rect r, int rad, int fade);   /* soften what is there (device px 
 /* color tint mode (no-op when !fb_color): maps logical grey 0..255 between two RGB endpoints into the RGB overlay */
 void draw_tint_begin(int r, int g, int b);                        /* 0 (BLACK) -> (r,g,b), 255 (WHITE) -> white */
 void draw_ink_begin(int r, int g, int b);                         /* 0 (BLACK) -> black, 255 (WHITE) -> (r,g,b) */
+void draw_hl_begin(int r, int g, int b);                          /* translucent multiply highlighter (keeps dark ink underneath) */
 void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1);
 void draw_tint_end(void);
+void stroke_seg(double x0, double y0, double r0, double x1, double y1, double r1, int g); /* tapered round-capped segment */
 void draw_tint_reset(void);                                            /* clear tint stack between screen draws */
 int draw_tint_active(void);
 int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1);
@@ -183,6 +185,9 @@ enum {
 	EV_FDOWN,     /* each finger apart (screens with fingers on): one came down, moved, lifted. finger = which (the */
 	EV_FMOVE,     /* panel's slot: the same from its down to its up; the Kindle Basic tells two at most), x, y; read */
 	EV_FUP,       /* from the panel beside X, which goes on giving the first finger's tap, hold and swipe as ever */
+	EV_PEN_DOWN,  /* active stylus (MT_TOOL_PEN): only delivered to screens with .stylus=1, never triggers finger UI */
+	EV_PEN_MOVE,
+	EV_PEN_UP,
 };
 typedef struct {
 	int type;
@@ -194,6 +199,9 @@ typedef struct {
 	int dir;
 	char key[16];
 	int finger;      /* EV_FDOWN, EV_FMOVE, EV_FUP: which finger */
+	double pressure; /* EV_PEN_*: normalized tip pressure 0.0..1.0 */
+	int pen_btns;    /* EV_PEN_*: bit 0 = BTN_STYLUS (highlight/side), bit 1 = BTN_STYLUS2 (eraser) */
+	int tilt_x, tilt_y; /* EV_PEN_*: tilt degrees (-60..60) */
 } Ev;
 
 /* hotspots: registered while drawing; feedback = invert while pressed */
@@ -227,6 +235,7 @@ struct Screen {
 	int deghost;                /* leaving flashes the screen black, then white (A2/GL16 frames leave ghosts) */
 	int blur;                   /* an overlay: the screen below blurred behind it (with ui_blur set) */
 	int fingers;                /* wants EV_FDOWN/EV_FMOVE/EV_FUP: each finger apart, two at once (set_fingers) */
+	int stylus;                 /* wants EV_PEN_DOWN/EV_PEN_MOVE/EV_PEN_UP (stylus input is ignored elsewhere) */
 	int no_home;                /* a swipe down from the top edge is its own, not Home (the lock, player sleep, a canvas): ui_home */
 	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
 	void *ctx;                  /* optional per-instance owner (read via ui_active_screen()->ctx inside callbacks) */
@@ -462,6 +471,7 @@ void ui_tick_hook(void);
 int ui_poll_watch(int fd, void (*fn)(int fd, void *ud), void *ud);
 void ui_poll_unwatch(int fd);
 void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy);
+void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y);
 void ui_inject_pagebtn(int which, int down);
 void ui_inject_type(const char *key);
 void ui_inject_key(const char *key);

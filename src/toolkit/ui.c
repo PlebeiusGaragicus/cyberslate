@@ -1315,6 +1315,31 @@ void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy) {
 	dispatch_touch(cs, what, devx, devy, rawx, rawy);
 }
 
+void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y) {
+	long cs = boot_cs();
+	if (tlog_on) tlog("in %ld pen_%s %d %d p=%d b=%d", cs, what, devx, devy, pressure, btns);
+	if (cs < accept_cs) return;
+	last_input_ms = now_ms();
+	int ty = !strcmp(what, "down") ? EV_PEN_DOWN : !strcmp(what, "move") ? EV_PEN_MOVE : !strcmp(what, "up") ? EV_PEN_UP : 0;
+	if (!ty) return;
+	if (ty == EV_PEN_DOWN || ty == EV_PEN_UP) {
+		keep_awake();
+		if (ui_on_input) ui_on_input();
+	}
+	Screen *t = top();
+	if (!t || !t->stylus) return;   /* Stylus never drives non-paper UI screens or buttons. */
+	Ev e = {
+		.type = ty,
+		.x = ux(devx), .y = uy(devy),
+		.devx = devx, .devy = devy,
+		.cs = cs, .hot = -1,
+		.pressure = pressure <= 0 ? 0.0 : pressure >= 4095 ? 1.0 : pressure / 4095.0,
+		.pen_btns = btns,
+		.tilt_x = tilt_x, .tilt_y = tilt_y,
+	};
+	deliver(&e);
+}
+
 static void handle_line(char *line) {
 	/* `CS shot PATH` (when CYBERSLATE_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
 	 * framebuffer as a PNG. */
@@ -1380,6 +1405,12 @@ static void handle_line(char *line) {
 		int ty = !strcmp(a, "down") ? EV_FDOWN : !strcmp(a, "move") ? EV_FMOVE : !strcmp(a, "up") ? EV_FUP : 0;
 		if (ty == EV_FUP && ui_on_input) ui_on_input();
 		if (ty) finger_ev(ty, b, c, d, cs);
+		return;
+	}
+	if (!strcmp(what, "pen")) {   /* synthetic host test line: "CS pen down|move|up DEVX DEVY [P [BTNS]]" */
+		int px_ = 0, py_ = 0, pp_ = 2048, pb_ = 0;
+		if (sscanf(line, "%*ld %*15s %23s %d %d %d %d", a, &px_, &py_, &pp_, &pb_) >= 3)
+			ui_inject_pen(a, px_, py_, pp_, pb_, 0, 0);
 		return;
 	}
 	if (k < 4) return;

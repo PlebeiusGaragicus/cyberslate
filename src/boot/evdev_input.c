@@ -48,13 +48,50 @@ typedef struct {
 #define SYN_REPORT         0x00
 #define EV_KEY             0x01
 #define BTN_TOUCH          0x14a
+#define BTN_STYLUS         0x14b
+#define BTN_STYLUS2        0x14c
 #define EV_ABS             0x03
 #define ABS_X              0x00
 #define ABS_Y              0x01
+#define ABS_TILT_X         0x1a
+#define ABS_TILT_Y         0x1b
 #define ABS_MT_SLOT        0x2f
 #define ABS_MT_POSITION_X  0x35
 #define ABS_MT_POSITION_Y  0x36
+#define ABS_MT_TOOL_TYPE   0x37
 #define ABS_MT_TRACKING_ID 0x39
+#define ABS_MT_PRESSURE    0x3a
+#define ABS_MT_DISTANCE    0x3b
+#define MT_TOOL_FINGER     0
+#define MT_TOOL_PEN        1
+#endif
+
+#ifndef ABS_MT_TOOL_TYPE
+#define ABS_MT_TOOL_TYPE   0x37
+#endif
+#ifndef ABS_MT_PRESSURE
+#define ABS_MT_PRESSURE    0x3a
+#endif
+#ifndef ABS_MT_DISTANCE
+#define ABS_MT_DISTANCE    0x3b
+#endif
+#ifndef ABS_TILT_X
+#define ABS_TILT_X         0x1a
+#endif
+#ifndef ABS_TILT_Y
+#define ABS_TILT_Y         0x1b
+#endif
+#ifndef BTN_STYLUS
+#define BTN_STYLUS         0x14b
+#endif
+#ifndef BTN_STYLUS2
+#define BTN_STYLUS2        0x14c
+#endif
+#ifndef MT_TOOL_FINGER
+#define MT_TOOL_FINGER     0
+#endif
+#ifndef MT_TOOL_PEN
+#define MT_TOOL_PEN        1
 #endif
 
 /* Toolkit helpers (cannot include ui.h alongside linux/input.h's EV_KEY macro) */
@@ -62,7 +99,9 @@ void logm(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 const char *env_or(const char *name, const char *def);
 const char *dev_input(const char *env, const char *words, const char *def);
 long boot_cs(void);
+double now_ms(void);
 void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy);
+void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y);
 
 int evdev_touch_open(int scr_w, int scr_h);
 int evdev_touch_fd(void);
@@ -219,8 +258,8 @@ void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_
 	map_init(&tm, dev_fd, scr_w, scr_h);
 
 	int cur = 0;
-	int id[MAX_SLOTS], rx[MAX_SLOTS], ry[MAX_SLOTS];
-	for (int i = 0; i < MAX_SLOTS; i++) id[i] = -1, rx[i] = ry[i] = 0;
+	int id[MAX_SLOTS], rx[MAX_SLOTS], ry[MAX_SLOTS], tool[MAX_SLOTS];
+	for (int i = 0; i < MAX_SLOTS; i++) id[i] = -1, rx[i] = ry[i] = tool[i] = 0;
 
 	/* Single-touch fallback state */
 	int saw_mt = 0;
@@ -273,6 +312,9 @@ void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_
 				} else if (ev.code == ABS_MT_POSITION_Y) {
 					saw_mt = 1;
 					ry[cur] = ev.value;
+				} else if (ev.code == ABS_MT_TOOL_TYPE) {
+					saw_mt = 1;
+					tool[cur] = ev.value;
 				} else if (!saw_mt && ev.code == ABS_X) {
 					st_x = ev.value;
 				} else if (!saw_mt && ev.code == ABS_Y) {
@@ -300,7 +342,7 @@ void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_
 
 			int down = 0, first = -1;
 			for (int i = 0; i < MAX_SLOTS; i++) {
-				if (id[i] >= 0) {
+				if (id[i] >= 0 && tool[i] != MT_TOOL_PEN) {
 					if (first < 0) first = i;
 					down++;
 				}
@@ -349,14 +391,24 @@ void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_
 	}
 }
 
-/* ---- Direct non-blocking in-process touch reader (polled inside ui_loop()) -------------------------------------- */
+/* ---- Direct non-blocking in-process touch & stylus reader (polled inside ui_loop()) ----------------------------
+ * Strictly separates finger slots (MT_TOOL_FINGER -> ui_inject_touch) from active stylus slots (MT_TOOL_PEN ->
+ * ui_inject_pen). On Kobo's Elan HID-I2C driver (elants_i2c.c), stylus hover reports MT_TRACKING_ID>=0 and BTN_TOUCH=1
+ * with ABS_MT_PRESSURE=0 and ABS_MT_DISTANCE=15; tip contact is gated strictly on pressure > 0 && distance == 0.
+ * While the stylus is in proximity (hovering or drawing, plus a short palm-rejection tail), new finger touches are
+ * suppressed so a resting palm never activates buttons or gestures. Stylus move samples are never coalesced. */
+#define PALM_TAIL_MS 300.0
 static struct {
 	int fd, is_chr, want_grab, eof_exit;
 	TouchMap tm;
 	int cur, saw_mt, st_down, st_x, st_y;
-	int id[MAX_SLOTS], rx[MAX_SLOTS], ry[MAX_SLOTS];
+	int id[MAX_SLOTS], rx[MAX_SLOTS], ry[MAX_SLOTS], tool[MAX_SLOTS], press[MAX_SLOTS], dist[MAX_SLOTS];
 	int active, wait_clear;
 	int last_sx, last_sy, last_rx, last_ry;
+	/* Active stylus state (MT_TOOL_PEN, never routed to ui_inject_touch) */
+	int pen_down, pen_prox, pen_btns, tilt_x, tilt_y;
+	int pen_sx, pen_sy, pen_p;
+	double pen_prox_ms;
 	unsigned char buf[sizeof(EvRaw) * 64];
 	size_t carry;
 } g_touch = {.fd = -1, .active = -1};
@@ -399,11 +451,14 @@ int evdev_touch_open(int scr_w, int scr_h) {
 #endif
 	map_init(&g_touch.tm, fd, scr_w, scr_h);
 	g_touch.cur = g_touch.saw_mt = g_touch.st_down = g_touch.st_x = g_touch.st_y = 0;
-	for (int i = 0; i < MAX_SLOTS; i++) g_touch.id[i] = -1, g_touch.rx[i] = g_touch.ry[i] = 0;
+	for (int i = 0; i < MAX_SLOTS; i++)
+		g_touch.id[i] = -1, g_touch.rx[i] = g_touch.ry[i] = g_touch.tool[i] = g_touch.press[i] = g_touch.dist[i] = 0;
 	g_touch.active = -1;
 	g_touch.wait_clear = 0;
 	g_touch.last_sx = g_touch.last_sy = -1;
 	g_touch.last_rx = g_touch.last_ry = 0;
+	g_touch.pen_down = g_touch.pen_prox = g_touch.pen_btns = g_touch.tilt_x = g_touch.tilt_y = 0;
+	g_touch.pen_sx = g_touch.pen_sy = -1, g_touch.pen_p = 0, g_touch.pen_prox_ms = 0;
 	g_touch.carry = 0;
 	logm("evdev: reading %s (%dx%d%s)", dev, scr_w, scr_h, g_touch.want_grab && g_touch.is_chr ? ", grabbed" : "");
 	return fd;
@@ -440,12 +495,29 @@ int evdev_touch_step(void) {
 				} else if (ev.code == ABS_MT_TRACKING_ID) {
 					g_touch.saw_mt = 1;
 					g_touch.id[g_touch.cur] = ev.value;
+					if (ev.value < 0) {
+						g_touch.press[g_touch.cur] = 0;
+						g_touch.dist[g_touch.cur] = 0;
+					}
 				} else if (ev.code == ABS_MT_POSITION_X) {
 					g_touch.saw_mt = 1;
 					g_touch.rx[g_touch.cur] = ev.value;
 				} else if (ev.code == ABS_MT_POSITION_Y) {
 					g_touch.saw_mt = 1;
 					g_touch.ry[g_touch.cur] = ev.value;
+				} else if (ev.code == ABS_MT_TOOL_TYPE) {
+					g_touch.saw_mt = 1;
+					g_touch.tool[g_touch.cur] = ev.value;
+				} else if (ev.code == ABS_MT_PRESSURE) {
+					g_touch.saw_mt = 1;
+					g_touch.press[g_touch.cur] = ev.value;
+				} else if (ev.code == ABS_MT_DISTANCE) {
+					g_touch.saw_mt = 1;
+					g_touch.dist[g_touch.cur] = ev.value;
+				} else if (ev.code == ABS_TILT_X) {
+					g_touch.tilt_x = ev.value;
+				} else if (ev.code == ABS_TILT_Y) {
+					g_touch.tilt_y = ev.value;
 				} else if (!g_touch.saw_mt && ev.code == ABS_X) {
 					g_touch.st_x = ev.value;
 				} else if (!g_touch.saw_mt && ev.code == ABS_Y) {
@@ -453,8 +525,16 @@ int evdev_touch_step(void) {
 				}
 				continue;
 			}
-			if (ev.type == EV_KEY && ev.code == BTN_TOUCH && !g_touch.saw_mt) {
-				g_touch.st_down = ev.value ? 1 : 0;
+			if (ev.type == EV_KEY) {
+				if (ev.code == BTN_STYLUS) {
+					if (ev.value) g_touch.pen_btns |= 1;
+					else g_touch.pen_btns &= ~1;
+				} else if (ev.code == BTN_STYLUS2) {
+					if (ev.value) g_touch.pen_btns |= 2;
+					else g_touch.pen_btns &= ~2;
+				} else if (ev.code == BTN_TOUCH && !g_touch.saw_mt) {
+					g_touch.st_down = ev.value ? 1 : 0;
+				}
 				continue;
 			}
 			if (ev.type != EV_SYN || ev.code != SYN_REPORT) continue;
@@ -463,14 +543,62 @@ int evdev_touch_step(void) {
 				g_touch.id[0] = g_touch.st_down ? 1 : -1;
 				g_touch.rx[0] = g_touch.st_x;
 				g_touch.ry[0] = g_touch.st_y;
+				g_touch.tool[0] = MT_TOOL_FINGER;
 			}
+
+			/* Separate active stylus (MT_TOOL_PEN) from capacitive fingers (MT_TOOL_FINGER). */
+			int pen_slot = -1;
 			int down = 0, first = -1;
 			for (int i = 0; i < MAX_SLOTS; i++) {
-				if (g_touch.id[i] >= 0) {
+				if (g_touch.id[i] < 0) continue;
+				if (g_touch.tool[i] == MT_TOOL_PEN) {
+					if (pen_slot < 0) pen_slot = i;
+				} else {
 					if (first < 0) first = i;
 					down++;
 				}
 			}
+
+			if (pen_slot >= 0) {
+				g_touch.pen_prox = 1;
+				g_touch.pen_prox_ms = now_ms();
+				int p = g_touch.press[pen_slot];
+				int d = g_touch.dist[pen_slot];
+				int contact = (p > 0 && d == 0);
+				if (contact) {
+					if (!g_touch.pen_down) {
+						map_turn_now(&g_touch.tm);
+						int sx, sy;
+						map_point(&g_touch.tm, g_touch.rx[pen_slot], g_touch.ry[pen_slot], &sx, &sy);
+						g_touch.pen_down = 1;
+						g_touch.pen_sx = sx, g_touch.pen_sy = sy, g_touch.pen_p = p;
+						ui_inject_pen("down", sx, sy, p, g_touch.pen_btns, g_touch.tilt_x, g_touch.tilt_y);
+					} else {
+						int sx, sy;
+						map_point(&g_touch.tm, g_touch.rx[pen_slot], g_touch.ry[pen_slot], &sx, &sy);
+						if (sx != g_touch.pen_sx || sy != g_touch.pen_sy || p != g_touch.pen_p) {
+							g_touch.pen_sx = sx, g_touch.pen_sy = sy, g_touch.pen_p = p;
+							ui_inject_pen("move", sx, sy, p, g_touch.pen_btns, g_touch.tilt_x, g_touch.tilt_y);
+						}
+					}
+				} else if (g_touch.pen_down) {
+					g_touch.pen_down = 0;
+					ui_inject_pen("up", g_touch.pen_sx, g_touch.pen_sy, 0, g_touch.pen_btns, g_touch.tilt_x, g_touch.tilt_y);
+				}
+			} else {
+				if (g_touch.pen_down) {
+					g_touch.pen_down = 0;
+					ui_inject_pen("up", g_touch.pen_sx, g_touch.pen_sy, 0, g_touch.pen_btns, g_touch.tilt_x, g_touch.tilt_y);
+				}
+				if (g_touch.pen_prox) {
+					g_touch.pen_prox = 0;
+					g_touch.pen_prox_ms = now_ms();
+				}
+			}
+
+			/* Palm rejection: suppress new finger contacts while the stylus is hovering/writing or just lifted. */
+			int palm_reject = g_touch.pen_prox || (g_touch.pen_prox_ms > 0 && (now_ms() - g_touch.pen_prox_ms) < PALM_TAIL_MS);
+
 			if (down == 0) {
 				if (g_touch.active >= 0) {
 					if (pend_move) { ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry); pend_move = 0; }
@@ -480,7 +608,7 @@ int evdev_touch_step(void) {
 				g_touch.wait_clear = 0;
 				continue;
 			}
-			if (g_touch.active >= 0 && g_touch.id[g_touch.active] < 0) {
+			if (g_touch.active >= 0 && (g_touch.id[g_touch.active] < 0 || g_touch.tool[g_touch.active] == MT_TOOL_PEN)) {
 				if (pend_move) { ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry); pend_move = 0; }
 				ui_inject_touch("up", g_touch.last_sx, g_touch.last_sy, g_touch.last_rx, g_touch.last_ry);
 				g_touch.active = -1;
@@ -489,6 +617,7 @@ int evdev_touch_step(void) {
 			}
 			if (g_touch.wait_clear) continue;
 			if (g_touch.active < 0) {
+				if (palm_reject) continue;
 				if (pend_move) { ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry); pend_move = 0; }
 				g_touch.active = first;
 				map_turn_now(&g_touch.tm);

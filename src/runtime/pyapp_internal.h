@@ -116,6 +116,21 @@ typedef struct {
 	int ed_texted;            /* …it held words when last drawn: empty/text d.when ops shown (a change: drawn again); -1 none */
 	int moves;                /* the frame's screen wants the finger's down, moves and up (a drag) */
 	int fingers;              /* …each finger's down, moves and up, apart (slate's Screen.fingers: two at once) */
+	int stylus;               /* …active stylus input (slate's Screen.stylus; pen never drives finger UI) */
+	int paper_on;             /* native C fast-ink paper rect configured by {"c":"paper", ...} */
+	double paper_x, paper_y, paper_w, paper_h;
+	char pen_tool[20], pen_btn1[20], pen_btn2[20];
+	double pen_size, pen_min_p, pen_gamma;
+	int pen_r, pen_g, pen_b;
+	int pen_active, pen_eff_btns, pen_eff_r, pen_eff_g, pen_eff_b;
+	char pen_eff_tool[20];
+	double pen_eff_size;
+	double *pen_pts;          /* triples: x, y, width (design units) */
+	int pen_npts, pen_cap, pen_sent_erase;
+	double pen_last_x, pen_last_y, pen_last_w;
+	double pen_minx, pen_miny, pen_maxx, pen_maxy;
+	Rect pen_dirty;
+	double pen_last_flush, pen_last_erase_ms;
 	int capturing;            /* active voice capture (PTT held or Continuous): power button sends stop_capture */
 	char screen_name[48];     /* the app's current top screen's name (from {"f":"end","screen":…}) */
 	char ed_id[64];
@@ -207,6 +222,9 @@ int pa_is_row(const char *l);
 void pa_draw_op(PyApp *a, const char *l);
 void pa_frame_editor(PyApp *a);
 void pa_layer_update(PyApp *a, long cs, int nowait);
+void pa_paper_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_pen_reset(PyApp *a);
+void pa_pen_flush(PyApp *a, int force);
 void pa_sc_take(PyApp *a, const char *l);
 void pa_draw(PyApp *a);
 void pa_event(PyApp *a, const Ev *e);

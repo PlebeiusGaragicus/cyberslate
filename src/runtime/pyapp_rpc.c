@@ -442,8 +442,11 @@ void pa_on_line(PyApp *a, char *l) {
 				if (!strncmp(a->frame[i], "[\"scroll\",", 10)) { pa_sc_take(a, a->frame[i]); break; }
 			if (!a->sc_on && pa_sc_app == a) pa_sc_app = NULL;
 			int mv = json_get(l, t, 0, "moves"), sy = json_get(l, t, 0, "sync"), fg = json_get(l, t, 0, "fingers");
+			int st = json_get(l, t, 0, "stylus");
 			a->moves = mv >= 0 && json_int(l, t, mv);
 			a->fingers = a->screen->fingers = fg >= 0 && json_int(l, t, fg);
+			a->stylus = a->screen->stylus = st >= 0 && json_int(l, t, st);
+			if (!a->stylus) a->paper_on = 0, pa_pen_reset(a);
 			if (a->visible && top() == a->screen) set_fingers(a->fingers);
 			a->sync_slot = sy >= 0 && json_int(l, t, sy);
 			if (a->visible && top_base() == a->screen) pa_frame_editor(a);
@@ -564,6 +567,8 @@ void pa_on_line(PyApp *a, char *l) {
 		int rx1 = (r.x + r.w) < (cl.x + cl.w) ? (r.x + r.w) : (cl.x + cl.w);
 		int ry1 = (r.y + r.h) < (cl.y + cl.h) ? (r.y + r.h) : (cl.y + cl.h);
 		if (rx1 > rx0 && ry1 > ry0) update_free((Rect){rx0, ry0, rx1 - rx0, ry1 - ry0}, WF_A2);
+	} else if (json_eq(l, t, c, "paper")) {
+		pa_paper_cmd(a, l, t);
 	} else if (json_eq(l, t, c, "kb")) {
 		int on = json_get(l, t, 0, "on");
 		if (a->ed_on && on >= 0) pa_kb_quiet = 1, ed_set_kb((int)json_int(l, t, on)), pa_kb_quiet = 0;

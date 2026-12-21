@@ -17,23 +17,23 @@
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), Experiments folder (util 2), and tileless routes
  * (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in apps_build below,
- * giving the first-party order on page 1: Assistant · Calendar · Journal · Audio · Books /
- * Storytime · Podcasts · Audiobooks · Papers / Debate · Academy · Logic · Math / Images · Messages · Experiments ·
- * Settings (Experiments holds Cashu, Talk, Pray, Music; the Kobo tile is tucked inside Settings). First-party apps fill the
- * first page(s); Vibe code and vibe-coded apps always start on a new page (apps_slots). */
+ * giving the first-party order on page 1: Assistant · Calendar · Journal · Scratch · Books · Audio /
+ * Storytime · Papers · Debate · Academy · Logic · Images · Messages · Experiments · Settings (Experiments holds
+ * Cashu, Talk, Pray, Music, Math; the Kobo tile is tucked inside Settings). First-party apps fill the first page(s);
+ * Vibe code and vibe-coded apps always start on a new page (apps_slots). */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
 	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, .settings = agent_settings, .settings_tap = agent_settings_tap},
-	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap},
 	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
+	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap},
 	{"books", "Books", NULL, NULL, -1, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 0, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
-	{"experiments", "Experiments", "Cashu, Talk, Pray, Music", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
+	{"experiments", "Experiments", "Cashu, Talk, Pray, Music, Math", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
 	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},

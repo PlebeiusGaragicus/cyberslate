@@ -75,6 +75,7 @@ class Screen:
     ticks: bool = False           # True: tick() is called about once a second while this screen is on top
     moves: bool = False           # True: the finger's "down", "move" and "up" come as events too (a drag); see App.layer
     fingers: bool = False         # True: each finger's "finger_down", "finger_move", "finger_up" come too, two at once (an instrument)
+    stylus: bool = False          # True: active stylus strokes on app.paper() are inked in C and delivered as "pen_stroke"/"pen_erase"
     sync_arrows: bool = False     # the header shows the sync arrows for this app's own sync (App(sync=)): a tap runs it
     app: "App"
 
@@ -152,6 +153,13 @@ class Draw:
     def line(self, x0: float, y0: float, x1: float, y1: float, t: float, g: int) -> None:
         """A straight line from (x0, y0) to (x1, y1), t thick, round ends."""
         self._op("line", x0, y0, x1, y1, t, g)
+
+    def stroke(self, pts: "list[float]", r: int = 0, g: int = 0, b: int = 0, mode: int = 0) -> None:
+        """A variable-width antialiased stylus stroke: PTS is flat [x0, y0, w0, x1, y1, w1, ...] in design units.
+        mode=0: opaque ink in RGB (or grey if r==g==b); mode=1: translucent multiply highlighter preserving dark ink."""
+        if len(pts) < 3:
+            return
+        self._op("stroke", int(mode), int(r), int(g), int(b), pts)
 
     def dashed_line(self, x0: float, y0: float, x1: float, y1: float, t: float, dash: float, g: int) -> None:
         """A dashed line: dashes and gaps `dash` long."""
