@@ -571,9 +571,9 @@ class List(kit.ListScreen):
             d.text(SANS, 8, MARGIN, ty + lh + 4, GRAY, "#%d" % j.num)
 
     def draw_empty(self, d):
-        d.text_box(SEMI, 15, MARGIN, 330, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No entries yet")
-        d.text_wrap(SANS, 11, MARGIN + 40, 410, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
-                    "Tap + to write or record one, or Dream catcher in the control center from anywhere.")
+        d.text_box(SEMI, 15, MARGIN, 240, DW - 2 * MARGIN, 56, CENTRE, BLACK, "No entries yet")
+        d.text_wrap(SANS, 11, MARGIN + 40, 310, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
+                    "Tap + to write or record one, or hold the Right button from anywhere for a voice memo.")
 
     def draw_over(self, d):
         if self.msg:   # (a black band at the foot)
@@ -592,10 +592,10 @@ class List(kit.ListScreen):
 
 
 # ---- an entry: its day and time, its text; at its foot Share with Agent and the bin ----------------------------------
-DATE_H, PIC_W, PIC_H = 70.0, 200.0, 270.0
+DATE_H, PIC_W, PIC_H = 60.0, 200.0, 250.0
 VOICE_H = kit.Player.H   # a voice memo's player (the audio players' controls: kit.Player), over its words
 HOT_DATE, HOT_DEL, HOT_VOICE, HOT_SHARE, HOT_TRANS, HOT_WORDS, HOT_PIC = 2, 3, 4, 5, 6, 7, 20
-FOOT_Y = DH - 96.0       # an open entry's foot: Share with Agent at its left, the bin at its right
+FOOT_Y = DH - 84.0       # an open entry's foot: Share with Agent at its left, the bin at its right
 SHARE_W = 310.0
 WORDS_LINES = 6          # a voice memo's words on its own screen: this many lines (a tap: all of them)
 _eds = [0]
@@ -757,6 +757,13 @@ class EntryScreen(Screen):
             return
         if e.type == "date": self.date = e.data.get("ymd") or self.date; a.redraw(RD_FAST); return
         if e.type == "tap" and e.hot == HOT_PIC and self.image(): self.pic_view = True; a.redraw(RD_FAST); return
+        if e.type == "key" and e.key in ("pageup", "pagedown"):
+            if e.key == "pageup":
+                self.player.pause_only()
+            else:
+                self.player.play_only()
+            a.redraw(RD_FAST)
+            return
         if e.type != "tap": return
         if e.hot == HOT_BACK: self.close(); return
         if e.hot == HOT_DATE: a.datepick(self.date); return
@@ -840,7 +847,7 @@ def underline(d, m, k, x, top, y0, y1):
 
 
 # the memo's screen: its words in a box of BOX_LINES lines that reads along; the brief under it
-BOX_PT, BOX_LINES, BRIEF_PT = 10.0, 4, 9.5
+BOX_PT, BOX_LINES, BRIEF_PT = 10.0, 3, 9.5
 TAIL_H = 16.0            # (the words' bubble's tail, under it: d.bubble, the chats')
 HOT_BRIEF, HOT_MORE, HOT_CONT, HOT_MAKE, HOT_READ = 8, 9, 10, 11, 12
 
@@ -1005,6 +1012,13 @@ class VoiceEntryScreen(Screen):
             lst = a.stack[0] if a.stack and isinstance(a.stack[0], List) else None
             if lst: lst.reveal = self.e
             a.redraw(RD_FAST); return
+        if e.type == "key" and e.key in ("pageup", "pagedown"):
+            if e.key == "pageup":
+                self.player.pause_only()
+            else:
+                self.player.play_only()
+            a.redraw(RD_FAST)
+            return
         if e.type != "tap": return
         if e.hot == HOT_BACK: a.pop(); return
         if e.hot == HOT_DATE: a.datepick(self.e.date); return
@@ -1062,7 +1076,7 @@ class ChatsCard(Screen):
     """Popup card listing all Agent chats forked from a voice memo + New chat button."""
     name = "journal_chats"
     HOT_OUT, HOT_CARD, HOT_NEW, HOT_PREV, HOT_NEXT, HOT_ROW0 = 1, 2, 3, 4, 5, 100
-    PER = 5
+    PER = 4
 
     def __init__(self, app, entry, chats):
         Screen.__init__(self, app)
@@ -1113,6 +1127,13 @@ class ChatsCard(Screen):
 
     def event(self, e):
         a = self.app
+        if e.type == "key" and e.key in ("pageup", "pagedown"):
+            if e.key == "pageup":
+                self.player.pause_only()
+            else:
+                self.player.play_only()
+            a.redraw(RD_FAST)
+            return
         if e.type != "tap": return
         if e.hot in (HOT_BACK, self.HOT_OUT): a.pop(); return
         if e.hot == self.HOT_CARD: return
@@ -1396,8 +1417,7 @@ class NotebookScreen(Screen):
             on_hold_start=self._on_hold_start,
             on_hold_end=self._on_hold_end,
             on_continuous_change=self._on_continuous_change,
-            on_action=self.send_to_assistant,
-            on_done=self._on_done_continuous,
+            on_action=self._on_right_action,
         )
         self.scroll_off = 0.0
         self.scroll_max = 0.0
@@ -1504,6 +1524,13 @@ class NotebookScreen(Screen):
         a = self.app
         a.voice_pause()
         a.redraw(RD_FAST)
+
+    def _on_right_action(self):
+        online = True if (self.app.preview or self.preview_state) else bool(can_hear(self.app))
+        if online:
+            self.send_to_assistant()
+        elif self.dock.elapsed() >= 1.0 or bool(self._current_text()):
+            self.save_and_close()
 
     def pause_capture(self):
         """Transition State B or State C cleanly into State A (Paused) without closing."""
@@ -1875,8 +1902,8 @@ class NotebookScreen(Screen):
         else:
             status = "Paused" if online else "Currently offline"
 
-        action_label = "Send to\nAssistant" if online else "Currently\noffline"
-        action_enabled = online and has_words and st != "saving"
+        action_label = "Send to Assistant" if online else "Save note"
+        action_enabled = (has_words if online else (self.dock.elapsed() >= 1.0 or has_words)) and st != "saving"
         dock_en = self._dock_enabled()
         self.dock.draw(
             d,
@@ -1885,14 +1912,14 @@ class NotebookScreen(Screen):
             action_label=action_label,
             action_enabled=action_enabled,
             action_primary=True,
-            done_label="Done",
-            ptt_sub="" if has_words else "Hold anywhere",
+            done_label="",
+            ptt_sub="" if has_words else "Hold anywhere or press Left",
         )
         if self.play_ms >= 0:
             ps = max(0, int(self.play_ms) // 1000)
             plbl = "Stop  %d:%02d" % (ps // 60, ps % 60)
             pw = max(140.0, a.text_w(SEMI, 8.5, plbl) + 52.0)
-            px, py, ph = DW - MARGIN - pw, kit.DOCK_R1_Y + 2.0, 42.0
+            px, py, ph = DW - MARGIN - pw, kit.DOCK_R1_Y + 2.0, 38.0
             d.round_rect(px, py, pw, ph, ph / 2, BLACK)
             d.fill_rect(px + 16.0, py + (ph - 11.0) / 2.0, 11.0, 11.0, WHITE)
             d.text_box(SEMI, 8.5, px + 36.0, py, pw - 48.0, ph, LEFT, WHITE, plbl)

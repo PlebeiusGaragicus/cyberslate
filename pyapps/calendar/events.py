@@ -23,7 +23,7 @@ import slate
 from feeds import EXTRA_CAL, day_start
 from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, MARGIN, RD_FAST, SANS, SEMI, WHITE, Screen, log)
 
-ROW_H = 66.0
+ROW_H = 58.0
 F_TITLE, F_NOTES = kit.F_TITLE, kit.F_NOTES
 HOT_SAVE, HOT_DATE, HOT_ALLDAY, HOT_START, HOT_END, HOT_DELETE = 1, 2, 3, 4, 5, 6
 KEY_FILE = "add-event.env"
@@ -110,42 +110,44 @@ class Edit(kit.FormScreen):
                 if isinstance(m, int) and 5 <= m <= 24 * 60: self.end_min = (self.start_min + m) % 1440
         self.open_field(F_TITLE, kb=not e and not self.pre)
 
-    def rows_h(self): return (2 if self.allday else 4) * ROW_H   # (the date, All day; the times)
-    def notes_limit(self): return DH - 260 if self.e else DH - 150   # (Edit: Delete below)
+    def rows_h(self): return (1 if self.allday else 2) * ROW_H   # (Date + All day on row 1; Starts + Ends on row 2)
+    def notes_limit(self): return DH - 104
 
-    def row(self, d, y, k, v, id):
-        d.text_box(SEMI, 10, MARGIN, y, 160, ROW_H, LEFT, DARK, k)
-        if v is not None: d.text_box(SEMI, 11, MARGIN + 170, y, DW - 2 * MARGIN - 170, ROW_H, LEFT, BLACK, v)
-        d.hot(id, MARGIN, y + 4, DW - 2 * MARGIN, ROW_H - 8, 14)
-        d.hline(MARGIN, DW - MARGIN, y + ROW_H, 1.5, LIGHT)
+    def cell(self, d, x, w, y, k, v, id):
+        d.text_box(SEMI, 9.8, x, y, 120, ROW_H, LEFT, DARK, k)
+        if v is not None: d.text_box(SEMI, 10.5, x + 124, y, w - 128, ROW_H, LEFT, BLACK, v)
+        d.hot(id, x - 4, y + 4, w + 8, ROW_H - 8, 12)
 
     def draw_header(self, d):
         d.header("Edit event" if self.e else "New event", ("Deleting…" if self.deleting else "Saving…") if self.saving else "Save", HOT_SAVE)
 
-    def draw_rows(self, d, y):   # when
+    def draw_rows(self, d, y):   # when (two columns across landscape canvas)
         a = self.app
+        gap = 36.0
+        cw = (DW - 2 * MARGIN - gap) / 2.0
+        lx, rx = MARGIN, MARGIN + cw + gap
         d.hline(MARGIN, DW - MARGIN, y - 4, 1.5, LIGHT)
         dl = a.date_label(self.date)
-        self.row(d, y, "Date", "%s · %d days" % (dl, self.days) if self.allday and self.days > 1 else dl, HOT_DATE)
-        y += ROW_H
-        self.row(d, y, "All day", None, HOT_ALLDAY)
-        tw, th = 92.0, 48.0   # a switch
-        tx, ty = DW - MARGIN - tw, y + (ROW_H - th) / 2
+        self.cell(d, lx, cw, y, "Date", "%s · %d days" % (dl, self.days) if self.allday and self.days > 1 else dl, HOT_DATE)
+        self.cell(d, rx, cw, y, "All day", None, HOT_ALLDAY)
+        tw, th = 88.0, 44.0
+        tx, ty = rx + cw - tw, y + (ROW_H - th) / 2
         if self.allday: d.round_rect(tx, ty, tw, th, th / 2, BLACK)
         else: d.round_frame(tx, ty, tw, th, th / 2, 3, BLACK)
-        d.disc(tx + tw - th / 2 if self.allday else tx + th / 2, ty + th / 2, th / 2 - 8, WHITE if self.allday else BLACK)
-        y += ROW_H
+        d.disc(tx + tw - th / 2 if self.allday else tx + th / 2, ty + th / 2, th / 2 - 7, WHITE if self.allday else BLACK)
+        d.hline(MARGIN, DW - MARGIN, y + ROW_H, 1.5, LIGHT)
         if not self.allday:
-            self.row(d, y, "Starts", time_label(self.start_min), HOT_START)
             y += ROW_H
-            self.row(d, y, "Ends", time_label(self.end_min) + (", next day" if self.end_min <= self.start_min else ""), HOT_END)
+            self.cell(d, lx, cw, y, "Starts", time_label(self.start_min), HOT_START)
+            self.cell(d, rx, cw, y, "Ends", time_label(self.end_min) + (", next day" if self.end_min <= self.start_min else ""), HOT_END)
+            d.hline(MARGIN, DW - MARGIN, y + ROW_H, 1.5, LIGHT)
         with d.when("kb_off"):
             where = a.F.conf().get("calendar") or "Google"
             s = ("Save changes it in your Google calendar “%s”." if self.e else "Save adds it to your Google calendar “%s”.") % where
-            cy = DH - 240 if self.e else DH - 130
-            d.text_wrap(SEMI if self.msg else SANS, 10, MARGIN, cy, DW - 2 * MARGIN, 3, 0, LEFT, BLACK if self.msg else DARK, self.msg or s)
+            nw = DW - 2 * MARGIN - (kit.TRASH_W + 24.0 if self.e else 0.0)
+            d.text_wrap(SEMI if self.msg else SANS, 9.2, MARGIN, DH - 78, nw, 2, 0, LEFT, BLACK if self.msg else DARK, self.msg or s)
             if self.e:
-                d.button(-1 if self.saving else HOT_DELETE, MARGIN, DH - 124, DW - 2 * MARGIN, 90, "Delete this event", 0)
+                kit.trash_button(d, -1 if self.saving else HOT_DELETE, DW - MARGIN - kit.TRASH_W, DH - 84)
 
     # ---- sending ----
     def send(self, body, sv):

@@ -373,10 +373,10 @@ class DocScreen(Screen):
     def draw(self, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
         if self.session_id:
-            d.header(self.title[:26])
+            d.header(self.title[:42])
             sub = f"Archived session · {self.session_id} · Read-only"
         else:
-            d.header(self.title[:22], "Talk", HOT_TALK_DOC)
+            d.header(self.title[:36], "Talk", HOT_TALK_DOC)
             sub = f"{self.rel_path} · Read-only"
         w = DW - 2 * MARGIN
         y = HEADER_H + 12.0
@@ -448,7 +448,7 @@ class FilesScreen(Screen):
             self.page = pages - 1
 
     def _per(self) -> int:
-        return 7
+        return 5
 
     def draw(self, d: Draw) -> None:
         d.fill_rect(0, 0, DW, DH, WHITE)
@@ -470,7 +470,7 @@ class FilesScreen(Screen):
 
         per = self._per()
         first = self.page * per
-        row_h = 104.0
+        row_h = 100.0
         for k, r in enumerate(cur[first:first + per]):
             ry = y + k * row_h
             if self.tab == 1:
@@ -486,14 +486,14 @@ class FilesScreen(Screen):
                 folder = r["folder"] or "Core"
                 when = time.strftime("%b %d, %Y", time.localtime(r["mtime"]))
                 sub = f"{folder} · {r['path']} · {when}"
-            d.text_box(SEMI, 11.5, MARGIN, ry + 10, w, 42, LEFT, BLACK, r["title"])
-            d.text_box(SANS, 9.0, MARGIN, ry + 54, w, 34, LEFT, DARK, sub)
+            d.text_box(SEMI, 11.0, MARGIN, ry + 8, w, 40, LEFT, BLACK, r["title"])
+            d.text_box(SANS, 8.8, MARGIN, ry + 50, w, 32, LEFT, DARK, sub)
             d.hline(MARGIN, DW - MARGIN, ry + row_h - 2, 1.5, LIGHT)
             d.hot(HOT_FILE_ROW0 + k, MARGIN - 12, ry + 2, w + 24, row_h - 6, 14)
 
         pages = max(1, (len(cur) + per - 1) // per)
         if pages > 1:
-            d.pager(DH - 74, self.page, pages)
+            d.pager(DH - 68, self.page, pages)
 
     def event(self, e: Ev) -> None:
         per = self._per()

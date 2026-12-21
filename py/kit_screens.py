@@ -101,8 +101,9 @@ class KitScreen(Screen):
 
 
 # ---- a sheet: a card over what was in front ---------------------------------------------------------------------------
-SHEET_X, SHEET_Y = 28.0, 150.0
-SHEET_W, SHEET_H = DW - 2 * SHEET_X, DH - 2 * SHEET_Y + 40
+SHEET_W = min(720.0, DW - 56.0)
+SHEET_X, SHEET_Y = (DW - SHEET_W) / 2.0, 64.0
+SHEET_H = DH - 2 * SHEET_Y
 
 
 # ---- a delete: a small bin to tap, a card that asks ------------------------------------------------------------------
@@ -148,7 +149,7 @@ def clear_x(d: Draw, cx: float, cy: float, id: int = HOT_CLEAR) -> None:
     d.hot_shape(id, cx - 34, cy - 34, 68, 68, cx - r, cy - r, 2 * r, 2 * r, r)
 
 
-CONFIRM_W, CONFIRM_H = 600.0, 330.0
+CONFIRM_W, CONFIRM_H = 600.0, 296.0
 HOT_CONFIRM_YES, HOT_CONFIRM_NO = 9300, 9301
 
 
@@ -175,23 +176,24 @@ class Confirm(Screen):
     def __init__(self, app, title, note, on_yes, yes, at_y, on_no=None):
         Screen.__init__(self, app)
         self.title, self.note, self.on_yes, self.yes, self.on_no = title, note, on_yes, yes, on_no
-        self.y = 250.0 if at_y >= DH / 2 else 560.0   # (the tap in the lower half: the card in the upper, and the other way)
+        self.y = 76.0 if at_y >= DH / 2 else DH - CONFIRM_H - 36.0   # (the tap in the lower half: the card in the upper, and the other way)
 
     def draw(self, d):
         x, y, w, h = (DW - CONFIRM_W) / 2, self.y, CONFIRM_W, CONFIRM_H
         d.backdrop()
-        d.round_rect(x, y, w, h, 34, WHITE)
-        d.round_frame(x, y, w, h, 34, 3, BLACK)
-        d.text_box(BOLD, 14, x + 30, y + 26, w - 60, 60, CENTRE, BLACK, self.title)
-        d.text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, self.note)
+        d.round_rect(x, y, w, h, 30, WHITE)
+        d.round_frame(x, y, w, h, 30, 3, BLACK)
+        d.text_box(BOLD, 14, x + 30, y + 22, w - 60, 52, CENTRE, BLACK, self.title)
+        d.text_wrap(SANS, 10, x + 40, y + 84, w - 80, 2, 0, CENTRE, DARK, self.note)
         bw = (w - 60 - 20) / 2
-        d.button(HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Cancel", 0)
+        by, bh = y + h - 28 - 80, 80.0
+        d.button(HOT_CONFIRM_NO, x + 30, by, bw, bh, "Cancel", 0)
         low = (self.yes or "").lower()
         if low.startswith(("delete", "remove", "wipe", "reset", "discard")):
             with d.tint(176, 26, 30):
-                d.button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, self.yes, 1)
+                d.button(HOT_CONFIRM_YES, x + 30 + bw + 20, by, bw, bh, self.yes, 1)
         else:
-            d.button(HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, self.yes, 1)
+            d.button(HOT_CONFIRM_YES, x + 30 + bw + 20, by, bw, bh, self.yes, 1)
 
     def event(self, e):
         if e.type != "tap": return
@@ -456,7 +458,7 @@ class FormScreen(Screen):
     def rows_h(self): return 0.0
     def draw_rows(self, d, y): pass
     def draw_foot(self, d): pass
-    def notes_limit(self): return DH - 150
+    def notes_limit(self): return DH - 124
     def notes_edit_limit(self): return self.notes_limit()
     def back(self): self.app.pop()
     def tap(self, hot, e): pass

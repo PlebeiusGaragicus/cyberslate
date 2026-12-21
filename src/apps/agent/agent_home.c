@@ -21,13 +21,8 @@
 #include "settings.h"
 #include "ui.h"
 
-#define H_ROW_H 104.0
-#define HM_Y1 (HEADER_H + 22)
-#define HM_H1 142.0
-#define HM_Y2 (HM_Y1 + HM_H1 + 16)
-#define HM_H2 132.0
+#define H_ROW_H 106.0
 #define HM_ROWS 5
-#define HM_LIST_Y (DH - 14 - HM_ROWS * H_ROW_H - 62)   /* "Recent chats ›": its HM_ROWS rows end at the screen's foot */
 enum { HOT_HM_ALL = 2, HOT_HM_SLATE, HOT_HM_ASSIST, HOT_HM_FILES, HOT_HM_F0 = 20, HOT_HM_ROW0 = 100 };
 #define HM_SCAN 200
 static char hm_note[160];
@@ -77,64 +72,78 @@ static void draw_filters(double x, double y, double w, double h, int n_pend, int
 		double sw = w * fr[i];
 		if (i == hm_filter) round_rect(sx + 2, y + 2, sw - 4, h - 4, (h - 4) / 2, BLACK);
 		else if (i > 0 && i - 1 != hm_filter) line(sx, y + 8, sx, y + h - 8, 1.0, LIGHT);
-		text_box(SEMI, 8.0, sx + 4, y, sw - 8, h, CENTRE, i == hm_filter ? WHITE : BLACK, lbl[i]);
+		text_box(SEMI, 7.8, sx + 3, y, sw - 6, h, CENTRE, i == hm_filter ? WHITE : BLACK, lbl[i]);
 		hot_shape(HOT_HM_F0 + i, sx, y - 8, sw, h + 16, sx + 2, y + 2, sw - 4, h - 4, (h - 4) / 2);
 		sx += sw;
 	}
 }
-static void hm_row(int id, double y, const ChatRef *c) {
+static void hm_row(int id, double rx, double rw, double y, const ChatRef *c) {
 	char sub[300];
 	int about = c->about[0] != 0;
-	double tx = MARGIN + (about ? 44 : 0);
+	double tx = rx + (about ? 42 : 0);
 	if (c->live) snprintf(sub, sizeof(sub), "Answering\xe2\x80\xa6");
-	else if (c->pending) snprintf(sub, sizeof(sub), "%s", wifi_online() ? "Pending \xc2\xb7 ready when it is opened" : "Pending \xc2\xb7 waiting for Wi-Fi");
+	else if (c->pending) snprintf(sub, sizeof(sub), "%s", wifi_online() ? "Pending \xc2\xb7 ready when opened" : "Pending \xc2\xb7 waiting for Wi-Fi");
 	else past_when((time_t)c->when, sub, sizeof(sub));
 	if (about) snprintf(sub + strlen(sub), sizeof(sub) - strlen(sub), " \xc2\xb7 %s", c->about);
-	if (about) icon_kindle(MARGIN + 16, y + H_ROW_H / 2 - 2, 52, DARK);
-	text_box(SEMI, 11.5, tx, y + 10, DW - MARGIN - tx, 44, LEFT, BLACK, c->title[0] ? c->title : "(no question yet)");
-	text_box(SANS, 9.5, tx, y + 54, DW - MARGIN - tx, 36, LEFT, DARK, sub);
-	hline(MARGIN, DW - MARGIN, y + H_ROW_H - 2, 1.5, LIGHT);
-	hot(id, MARGIN - 14, y + 2, DW - 2 * MARGIN + 28, H_ROW_H - 6, 14);
+	if (about) icon_kindle(rx + 16, y + H_ROW_H / 2 - 2, 48, DARK);
+	text_box(SEMI, 10.8, tx, y + 10, rx + rw - tx, 42, LEFT, BLACK, c->title[0] ? c->title : "(no question yet)");
+	text_box(SANS, 8.8, tx, y + 54, rx + rw - tx, 34, LEFT, DARK, sub);
+	hline(rx, rx + rw, y + H_ROW_H - 2, 1.5, LIGHT);
+	hot(id, rx - 10, y + 2, rw + 20, H_ROW_H - 6, 14);
 }
 static void home_draw(void) {
 	clear_screen(WHITE);
 	header("Assistant", NULL, 0);
-	double full_w = DW - 2 * MARGIN, gap = 16;
-	double fw = 162, aw = full_w - fw - gap;
 	char ast[160];
 	assistant_status(ast, sizeof(ast));
-	round_rect(MARGIN, HM_Y1, aw, HM_H1, 22, BLACK);
-	icon_agent(MARGIN + 60, HM_Y1 + HM_H1 / 2, 68, WHITE);
-	text_box(SEMI, 14.5, MARGIN + 112, HM_Y1 + 26, aw - 126, 46, LEFT, WHITE, "Personal Assistant");
-	text_box(SANS, 9.0, MARGIN + 112, HM_Y1 + 76, aw - 126, 42, LEFT, LIGHT,
-		 ast[0] ? ast : "Knows you \xc2\xb7 Local \xc2\xb7 Voice-first");
-	hot(HOT_HM_ASSIST, MARGIN, HM_Y1, aw, HM_H1, 22);
-	double fx = MARGIN + aw + gap;
-	round_rect(fx, HM_Y1, fw, HM_H1, 22, WHITE);
-	round_frame(fx, HM_Y1, fw, HM_H1, 22, 3, BLACK);
-	icon_folder(fx + fw / 2, HM_Y1 + 50, 50, BLACK);
-	text_box(SEMI, 10.5, fx + 8, HM_Y1 + 90, fw - 16, 36, CENTRE, BLACK, "Files \xe2\x80\xba");
-	hot(HOT_HM_FILES, fx, HM_Y1, fw, HM_H1, 22);
-	round_rect(MARGIN, HM_Y2, full_w, HM_H2, 22, WHITE);
-	round_frame(MARGIN, HM_Y2, full_w, HM_H2, 22, 3, BLACK);
-	icon_voice_bars(MARGIN + 60, HM_Y2 + HM_H2 / 2, 50, BLACK);
-	text_box(SEMI, 14.5, MARGIN + 112, HM_Y2 + 22, full_w - 126, 46, LEFT, BLACK, "Blank Slate");
-	text_box(SANS, 9.0, MARGIN + 112, HM_Y2 + 72, full_w - 126, 40, LEFT, DARK, "Fresh \xc2\xb7 No personal memory");
-	hot(HOT_HM_SLATE, MARGIN, HM_Y2, full_w, HM_H2, 22);
-	double y = HM_LIST_Y > HM_Y2 + HM_H2 + 20 ? HM_LIST_Y : HM_Y2 + HM_H2 + 20;
-	if (hm_note[0]) text_wrap(SANS, 9, MARGIN, y + 2, DW - 2 * MARGIN, 2, 0, LEFT, BLACK, hm_note);
-	else {
+
+	double lx = MARGIN, lw = 434.0;
+	double rx = lx + lw + 40.0, rw = DW - MARGIN - rx;
+	double y1 = HEADER_H + 20.0, h1 = 196.0;
+	double yf = y1 + h1 + 16.0, hf = 114.0;
+	double y2 = yf + hf + 16.0, h2 = 196.0;
+
+	/* Left column: Personal Assistant, Assistant Files, and Blank Slate */
+	round_rect(lx, y1, lw, h1, 22, BLACK);
+	icon_agent(lx + 50, y1 + 64, 62, WHITE);
+	text_box(SEMI, 12.6, lx + 96, y1 + 26, lw - 110, 44, LEFT, WHITE, "Personal Assistant");
+	text_wrap(SANS, 8.9, lx + 96, y1 + 78, lw - 110, 3, 0, LEFT, LIGHT,
+		  ast[0] ? ast : "Knows you \xc2\xb7 Local Studio only \xc2\xb7 Schedule, notes & voice");
+	hot(HOT_HM_ASSIST, lx, y1, lw, h1, 22);
+
+	round_rect(lx, yf, lw, hf, 20, WHITE);
+	round_frame(lx, yf, lw, hf, 20, 2.5, BLACK);
+	icon_folder(lx + 50, yf + hf / 2, 46, BLACK);
+	text_box(SEMI, 11.5, lx + 96, yf + 18, lw - 110, 38, LEFT, BLACK, "Assistant Files \xe2\x80\xba");
+	text_box(SANS, 8.5, lx + 96, yf + 58, lw - 110, 34, LEFT, DARK, "Cabinet notes & archived sessions");
+	hot(HOT_HM_FILES, lx, yf, lw, hf, 20);
+
+	round_rect(lx, y2, lw, h2, 22, WHITE);
+	round_frame(lx, y2, lw, h2, 22, 3.0, BLACK);
+	icon_voice_bars(lx + 50, y2 + 64, 48, BLACK);
+	text_box(SEMI, 13.0, lx + 96, y2 + 26, lw - 110, 44, LEFT, BLACK, "Blank Slate");
+	text_wrap(SANS, 8.9, lx + 96, y2 + 78, lw - 110, 3, 0, LEFT, DARK,
+		  "Fresh chat \xc2\xb7 No personal memory \xc2\xb7 Books, papers & web");
+	hot(HOT_HM_SLATE, lx, y2, lw, h2, 22);
+
+	fill_rect(lx + lw + 19.5, HEADER_H + 18, 1.5, DH - HEADER_H - 36, LIGHT);
+
+	/* Right column: Blank Slate Recent chats + filter */
+	double ry = HEADER_H + 16.0;
+	if (hm_note[0]) {
+		text_wrap(SANS, 9.0, rx, ry + 4, rw, 2, 0, LEFT, BLACK, hm_note);
+	} else {
 		int n_pend = 0, n_work = 0;
 		for (int i = 0; i < hm_nall; i++) n_pend += hm_all[i].pending > 0, n_work += hm_all[i].live;
-		text_box(SEMI, 12.5, MARGIN, y, 330, 54, LEFT, BLACK, "Recent chats \xe2\x80\xba");
-		hot(HOT_HM_ALL, MARGIN - 10, y - 4, 300, 60, 12);
-		double fw = 414.0;
-		draw_filters(DW - MARGIN - fw, y + 6, fw, 42, n_pend, n_work);
+		double fw = 248.0;
+		text_box(SEMI, 10.6, rx, ry, rw - fw - 6, 48, LEFT, BLACK, "Recent chats \xe2\x80\xba");
+		hot(HOT_HM_ALL, rx - 8, ry - 2, rw - fw, 52, 12);
+		draw_filters(rx + rw - fw, ry + 4, fw, 40, n_pend, n_work);
 	}
-	y += 58;
-	hline(MARGIN, DW - MARGIN, y - 2, 2, BLACK);
-	for (int i = 0; i < hm_n; i++, y += H_ROW_H) hm_row(HOT_HM_ROW0 + i, y, &hm_chat[i]);
-	if (!hm_n) text_wrap(SANS, 10.5, MARGIN + 40, y + 60, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
+	ry += 56.0;
+	hline(rx, rx + rw, ry - 2, 2.0, BLACK);
+	for (int i = 0; i < hm_n; i++, ry += H_ROW_H) hm_row(HOT_HM_ROW0 + i, rx, rw, ry, &hm_chat[i]);
+	if (!hm_n) text_wrap(SANS, 10.0, rx + 20, ry + 70, rw - 40, 0, 0, CENTRE, DARK,
 			     hm_filter == 1 ? "Nothing pending right now." : hm_filter == 2 ? "Nothing running right now." : "No chats yet. Every Blank Slate chat is kept here.");
 }
 static void scan(void) {

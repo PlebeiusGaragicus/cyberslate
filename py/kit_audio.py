@@ -15,13 +15,13 @@ from slate import (
 from kit_screens import App, CallButton, Confirm, KitScreen, trash_button, trash_icon
 
 # ---- a recording's player, on a screen ----------------------------------------------------------------------------------
-HOT_PLAY, HOT_SCRUB, HOT_PPREV, HOT_PBACK, HOT_PFWD, HOT_PNEXT, HOT_PSLOWER, HOT_PFASTER = 9120, 9121, 9122, 9123, 9124, 9125, 9126, 9127
+HOT_PLAY, HOT_SCRUB, HOT_PPREV, HOT_PBACK, HOT_PFWD, HOT_PNEXT, HOT_PSLOWER, HOT_PFASTER, HOT_PPAUSE = 9120, 9121, 9122, 9123, 9124, 9125, 9126, 9127, 9128
 TRACK_X0, TRACK_X1 = MARGIN + 10, DW - MARGIN - 10
 
 
 class Player:
     """The audio players' controls for one file, as a part of a screen: the scrubbing bar (a tap moves there), where
-    it is and what is left, ⏮ 15 ⏯ 15, and the speed.
+    it is and what is left, stateless [ « 15s | ⏸ Pause ] and [ ▶ Play | 15s » ] transport controls, and the speed.
 
         self.player = kit.Player(self.app, path, secs)        # in enter()
         self.player.draw(d, y)                                # in draw(): H high; beside its speed (at
@@ -33,15 +33,15 @@ class Player:
     on: a memo's words read while it is heard): it keeps its place and draws nothing; True again at the resume.
     `on_pos(ms)`: called with each position (once a second) while it plays, shown or not (a transcript that follows
     along), and with -1 when it stops.
-    COMPACT: two rows, H_COMPACT high: the scrubbing bar over the left two thirds with ⟲15 ⏯ 15⟳ beside it on the
-    same row, and under the bar its times at its ends with the speed pill between them; no ⏮ ⏭ (one recording)."""
-    H = 330.0
+    COMPACT: H_COMPACT high: the scrubbing bar + speed pill on the left with stateless [ « 15s | ⏸ ] · [ ▶ | 15s » ]
+    split pills on the right."""
+    H = 250.0
     SIDE_Y = H - 46
-    H_COMPACT = 142.0
+    H_COMPACT = 118.0
 
     def __init__(self, app, path, secs, busy=None, compact=False):
         self.app, self.path, self.secs, self.busy, self.compact = app, path, secs, busy, compact
-        self.tx0, self.tx1 = (TRACK_X0, MARGIN + (DW - 2 * MARGIN) * 0.62 - 16) if compact else (TRACK_X0, TRACK_X1)
+        self.tx0, self.tx1 = (TRACK_X0, MARGIN + (DW - 2 * MARGIN) * 0.48 - 8) if compact else (TRACK_X0, TRACK_X1)
         self.playing, self.paused, self.ms, self.y = False, False, 0.0, 0.0
         self.shown = True
         self.on_pos: "Callable[[float], None] | None" = None
@@ -57,6 +57,23 @@ class Player:
         except (OSError, ValueError, AttributeError): r = 2
         return max(0, min(len(slate.PLAYER_RATES) - 1, r))
 
+    def pause_only(self):
+        if self.playing and not self.paused:
+            self.app.play_pause()
+            self.paused = True
+            return True
+        return False
+
+    def play_only(self):
+        if self.playing and self.paused:
+            self.app.play_resume()
+            self.paused = False
+            return True
+        if not self.playing:
+            self.play(self.ms if self.ms < self.secs * 1000 - 1000 else 0)
+            return True
+        return False
+
     def on_play(self, what, v):
         a = self.app
         if what == "len":
@@ -64,9 +81,14 @@ class Player:
             return
         if what == "button":
             b = int(v) if isinstance(v, (int, float)) else -1
-            if b in (0, 1):
+            if b == 0:
                 if self.playing and not self.paused: a.play_pause(); self.paused = True
                 elif self.playing: a.play_resume(); self.paused = False
+                else: self.play_only()
+            elif b == 1:
+                self.pause_only()
+            elif b == 5:
+                self.play_only()
             elif b == 2: self.stop()
             elif b in (3, 4) and self.playing: self.play(self.ms + (15000 if b == 3 else -15000))
             if self.shown or self.on_pos: a.redraw(RD_FAST)
@@ -76,8 +98,8 @@ class Player:
             if self.on_pos: self.on_pos(self.ms)
             if not self.shown: return
             a.redraw(slate.RD_QUIET)   # (the bar and its times alone)
-            if self.compact: a.update(MARGIN - 4, self.y, self.tx1 - MARGIN + 30, 110, "GL16")
-            else: a.update(MARGIN - 4, self.y, DW - 2 * MARGIN + 8, 110, "GL16")
+            if self.compact: a.update(MARGIN - 4, self.y, self.tx1 - MARGIN + 24, 104, "GL16")
+            else: a.update(MARGIN - 4, self.y, DW - 2 * MARGIN + 8, 104, "GL16")
             return
         if what not in ("end", "err"): return
         if what == "end": self.ms = 0.0
@@ -103,34 +125,76 @@ class Player:
             self.app.play_stop()
             self.playing = self.paused = False
 
+    def _draw_spatial_pills(self, d, x0, x1, cy, h):
+        is_play = self.playing and not self.paused
+        is_pause = not is_play
+        gap = 12.0
+        pw = (x1 - x0 - gap) / 2.0
+        r = h / 2.0
+        y = cy - r
+        # Left pill: [ « 15s | ⏸ Pause ]
+        sw = pw * 0.39
+        mw = pw - sw
+        d.round_rect(x0, y, pw, h, r, WHITE)
+        if is_pause:
+            d.round_rect(x0 + sw, y, mw, h, r, BLACK)
+            d.fill_rect(x0 + sw, y, r, h, BLACK)
+        else:
+            d.line(x0 + sw, y + 12, x0 + sw, y + h - 12, 1.5, LIGHT)
+        d.round_frame(x0, y, pw, h, r, 2.5, BLACK)
+        d.text_box(SEMI, 8.4, x0 + 4, y, sw - 6, h, CENTRE, BLACK, "« 15s")
+        fg_p = WHITE if is_pause else BLACK
+        px = x0 + sw + 20.0
+        d.fill_rect(px - 5.5, cy - 7.5, 4.2, 15.0, fg_p)
+        d.fill_rect(px + 2.0, cy - 7.5, 4.2, 15.0, fg_p)
+        d.text_box(BOLD, 8.8, px + 11.0, y, mw - 35.0, h, LEFT, fg_p, "Pause")
+        d.hot(HOT_PBACK, x0, y, sw, h, r)
+        d.hot(HOT_PPAUSE, x0 + sw, y, mw, h, r)
+
+        # Right pill: [ ▶ Play | 15s » ]
+        rx = x0 + pw + gap
+        d.round_rect(rx, y, pw, h, r, WHITE)
+        if is_play:
+            d.round_rect(rx, y, mw, h, r, BLACK)
+            d.fill_rect(rx + mw - r, y, r, h, BLACK)
+        else:
+            d.line(rx + mw, y + 12, rx + mw, y + h - 12, 1.5, LIGHT)
+        d.round_frame(rx, y, pw, h, r, 2.5, BLACK)
+        fg_r = WHITE if is_play else BLACK
+        tx = rx + 24.0
+        d.polygon([tx - 5.0, cy - 8.0, tx + 8.5, cy, tx - 5.0, cy + 8.0], fg_r)
+        d.text_box(BOLD, 8.8, tx + 13.0, y, mw - 40.0, h, LEFT, fg_r, "Play")
+        d.text_box(SEMI, 8.4, rx + mw + 2, y, sw - 6, h, CENTRE, BLACK, "15s »")
+        d.hot(HOT_PLAY, rx, y, mw, h, r)
+        d.hot(HOT_PFWD, rx + mw, y, sw, h, r)
+
     def draw(self, d, y):
         self.y = y
-        ty = y + 36 if self.compact else y + 34
+        ty = y + 26 if self.compact else y + 30
         x0, x1 = self.tx0, self.tx1
         f = min(1.0, self.ms / 1000 / self.secs) if self.secs > 0 else 0
         kx = x0 + (x1 - x0) * f
         d.line(x0, ty, x1, ty, 6, LIGHT)
         d.line(x0, ty, kx, ty, 8, BLACK)
-        d.disc(kx, ty, 13, BLACK)
-        d.hot_plain(HOT_SCRUB, MARGIN - 10, ty - 34, x1 - MARGIN + 20, 54 if self.compact else 68)
-        tty = ty + 32 if self.compact else ty + 18   # (compact: the times level with the speed pill between them)
-        d.text_box(SANS, 9, MARGIN, tty, 200, 40, LEFT, DARK, clock(self.ms / 1000))
-        d.text_box(SANS, 9, x1 - 200, tty, 200, 40, slate.RIGHT, DARK, "-" + clock(max(0, self.secs - self.ms / 1000)))
+        d.disc(kx, ty, 12, BLACK)
+        d.hot_plain(HOT_SCRUB, MARGIN - 10, ty - 28, x1 - MARGIN + 20, 50 if self.compact else 64)
+        tty = ty + 24 if self.compact else ty + 18
+        d.text_box(SANS, 8.8, MARGIN, tty, 150, 36, LEFT, DARK, clock(self.ms / 1000))
+        d.text_box(SANS, 8.8, x1 - 150, tty, 150, 36, slate.RIGHT, DARK, "-" + clock(max(0, self.secs - self.ms / 1000)))
         if self.compact:
-            # (⟲15 ⏯ 15⟳ vertically centred in the player's height)
-            d.ptransport_small(x1 + 14, DW - MARGIN, y + self.H_COMPACT / 2 - 6, self.playing and not self.paused, HOT_PBACK, HOT_PLAY, HOT_PFWD)
-            d.pspeed((x0 + x1) / 2 - 95, tty + 20, self.rate, HOT_PSLOWER, HOT_PFASTER)
+            self._draw_spatial_pills(d, x1 + 20, DW - MARGIN, y + self.H_COMPACT / 2 - 4, 62.0)
+            d.pspeed((x0 + x1) / 2 - 95, tty + 18, self.rate, HOT_PSLOWER, HOT_PFASTER)
             return
-        d.ptransport(y + 170, self.playing and not self.paused, HOT_PPREV, HOT_PBACK, HOT_PLAY, HOT_PFWD, HOT_PNEXT, 15, 15)
+        self._draw_spatial_pills(d, MARGIN + 48, DW - MARGIN - 48, y + 132, 68.0)
         d.pspeed(MARGIN, y + self.SIDE_Y, self.rate, HOT_PSLOWER, HOT_PFASTER)
 
     def tap(self, e):
         """A tap on one of its controls: done, True (draw again); not its: False."""
         h, a = e.hot, self.app
-        if h == HOT_PLAY:
-            if self.playing and not self.paused: a.play_pause(); self.paused = True
-            elif self.playing: a.play_resume(); self.paused = False
-            else: self.play(self.ms if self.ms < self.secs * 1000 - 1000 else 0)
+        if h == HOT_PPAUSE:
+            self.pause_only()
+        elif h == HOT_PLAY:
+            self.play_only()
         elif h == HOT_SCRUB: self.play((min(max(e.x, self.tx0), self.tx1) - self.tx0) / (self.tx1 - self.tx0) * self.secs * 1000)
         elif h == HOT_PPREV: self.play(0)
         elif h in (HOT_PBACK, HOT_PFWD): self.play(self.ms + (15000 if h == HOT_PFWD else -15000))
@@ -568,17 +632,18 @@ def last_lines(a, font, pt, text, w, n):
 
 
 # ---- unified 3-state voice capture dock (Journal, the session apps) ---------------------------------------------
-DOCK_BOT = DH - 18.0                     # 1006.0: dock bottom edge
-DOCK_R2_H = 112.0                        # action / living glyph row height (identical across all 3 states)
-DOCK_R2_Y = DOCK_BOT - DOCK_R2_H         # 894.0
-DOCK_GAP = 10.0
-DOCK_R1_H = 46.0                         # slim status & Continuous pill row height
-DOCK_R1_Y = DOCK_R2_Y - DOCK_GAP - DOCK_R1_H  # 838.0
-DOCK_TOP = DOCK_R1_Y - 8.0               # 830.0: transcript footer_top (zero layout jump)
-DOCK_W = DW - 2 * MARGIN                 # 698.0
-DOCK_BGAP = 16.0
-DOCK_A_L, DOCK_A_R = 464.0, 218.0        # State A: Push to talk (464) + 16 + Action (218) = 698
-DOCK_C_L, DOCK_C_R = 524.0, 158.0        # State C: 41-col glyph (524) + 16 + Done/Send (158) = 698
+DOCK_BOT = DH - 14.0                     # dock bottom edge
+DOCK_R2_H = 84.0                         # action / living glyph row height (identical across all 3 states)
+DOCK_R2_Y = DOCK_BOT - DOCK_R2_H
+DOCK_GAP = 8.0
+DOCK_R1_H = 42.0                         # slim status & Continuous pill row height
+DOCK_R1_Y = DOCK_R2_Y - DOCK_GAP - DOCK_R1_H
+DOCK_TOP = DOCK_R1_Y - 8.0               # transcript footer_top (zero layout jump)
+DOCK_W = DW - 2 * MARGIN                 # 952.0 on 1024x758
+DOCK_BGAP = 24.0
+DOCK_A_L = (DOCK_W - DOCK_BGAP) / 2.0    # Left zone aligned directly above Left physical button
+DOCK_A_R = DOCK_W - DOCK_BGAP - DOCK_A_L # Right zone aligned directly above Right physical button
+DOCK_C_L, DOCK_C_R = DOCK_A_L, DOCK_A_R  # Zero horizontal shift between State A (PTT) and State C (Continuous)
 HOT_DOCK_CONT = 9580
 HOT_DOCK_ACTION = 9581
 HOT_DOCK_INTERRUPT = 9582
@@ -733,15 +798,15 @@ class VoiceDock:
                 ty += lh
 
     def _draw_interrupt_button(self, d: Draw, x: float, y: float, w: float, h: float, sub: str) -> None:
-        d.round_rect(x, y, w, h, 22, WHITE)
-        d.round_frame(x, y, w, h, 22, 3.5, BLACK)
-        tw = self.app.text_w(BOLD, 13.0, "Interrupt")
-        sq, gap = 15.0, 12.0
+        d.round_rect(x, y, w, h, 20, WHITE)
+        d.round_frame(x, y, w, h, 20, 3.5, BLACK)
+        tw = self.app.text_w(BOLD, 12.5, "Interrupt")
+        sq, gap = 14.0, 12.0
         ix = x + (w - (sq + gap + tw)) / 2.0
-        d.round_rect(ix, y + 18.0 + (42.0 - sq) / 2.0, sq, sq, 3.0, BLACK)
-        d.text_box(BOLD, 13.0, ix + sq + gap, y + 18.0, tw + 8.0, 42.0, LEFT, BLACK, "Interrupt")
-        d.text_box(SANS, 8.5, x + 12.0, y + 62.0, w - 24.0, 30.0, CENTRE, GRAY, sub)
-        d.hot(self.hot_interrupt, x, y, w, h, 22)
+        d.round_rect(ix, y + 10.0 + (36.0 - sq) / 2.0, sq, sq, 3.0, BLACK)
+        d.text_box(BOLD, 12.5, ix + sq + gap, y + 10.0, tw + 8.0, 36.0, LEFT, BLACK, "Interrupt")
+        d.text_box(SANS, 8.5, x + 12.0, y + 48.0, w - 24.0, 26.0, CENTRE, GRAY, sub)
+        d.hot(self.hot_interrupt, x, y, w, h, 20)
 
     def draw(
         self,
@@ -765,7 +830,7 @@ class VoiceDock:
         # Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status
         pl = "Continuous: On" if self.continuous else "Continuous: Off"
         pw = self.app.text_w(SEMI, 8.5, pl) + 34.0
-        ph = 42.0
+        ph = 38.0
         px = MARGIN
         py = DOCK_R1_Y + 2.0
         if self.continuous:
@@ -791,25 +856,27 @@ class VoiceDock:
             muted_st = status in ("Paused", "Currently offline")
             d.text_box(SEMI, 9.5, DW / 2 + 76.0, DOCK_R1_Y, DW - MARGIN - (DW / 2 + 76.0), DOCK_R1_H, RIGHT, GRAY if muted_st else BLACK, status)
 
-        # Row 2: State A (PTT / Interrupt + Action) | State B (full-width 52-col glyph) | State C (41-col glyph / Interrupt + Done/Send)
+        # Row 2: State A (PTT / Interrupt + Action) | State B (full-width glyph) | State C (left glyph / Interrupt + Action)
         by, bh = DOCK_R2_Y, DOCK_R2_H
         if state_b:
             self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
-            d.round_rect(MARGIN, by, DOCK_W, bh, 22, WHITE)
-            d.round_frame(MARGIN, by, DOCK_W, bh, 22, 5.5, BLACK)
-            gx = MARGIN + (DOCK_W - 52 * 12.0) / 2.0
-            gy = by + (bh - 84.0) / 2.0
-            d.vglyph(gx, gy, rows=3, cols=52)
+            cols_b = max(24, int((DOCK_W - 40.0) // 12))
+            d.round_rect(MARGIN, by, DOCK_W, bh, 20, WHITE)
+            d.round_frame(MARGIN, by, DOCK_W, bh, 20, 5.0, BLACK)
+            gx = MARGIN + (DOCK_W - cols_b * 12.0) / 2.0
+            gy = by + (bh - 60.0) / 2.0
+            d.vglyph(gx, gy, rows=2, cols=cols_b)
         elif state_c:
             self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
             if interrupting:
-                self._draw_interrupt_button(d, MARGIN, by, DOCK_C_L, bh, "Tap to speak")
+                self._draw_interrupt_button(d, MARGIN, by, DOCK_C_L, bh, "Tap or press Left to speak")
             else:
-                d.round_rect(MARGIN, by, DOCK_C_L, bh, 22, WHITE)
-                d.round_frame(MARGIN, by, DOCK_C_L, bh, 22, 3.5, BLACK)
-                gx = MARGIN + (DOCK_C_L - 41 * 12.0) / 2.0
-                gy = by + (bh - 84.0) / 2.0
-                d.vglyph(gx, gy, rows=3, cols=41)
+                cols_c = max(18, int((DOCK_C_L - 40.0) // 12))
+                d.round_rect(MARGIN, by, DOCK_C_L, bh, 20, WHITE)
+                d.round_frame(MARGIN, by, DOCK_C_L, bh, 20, 3.5, BLACK)
+                gx = MARGIN + (DOCK_C_L - cols_c * 12.0) / 2.0
+                gy = by + (bh - 60.0) / 2.0
+                d.vglyph(gx, gy, rows=2, cols=cols_c)
             sx = MARGIN + DOCK_C_L + DOCK_BGAP
             if done_label:
                 self._draw_label_button(d, self.hot_action, sx, by, DOCK_C_R, bh, done_label, True, False)
@@ -821,14 +888,14 @@ class VoiceDock:
                 self._draw_interrupt_button(d, MARGIN, by, DOCK_A_L, bh, "Tap to stop")
             else:
                 self.ptt_rect = (MARGIN, by, DOCK_A_L, bh) if enabled else (0.0, 0.0, 0.0, 0.0)
-                d.round_rect(MARGIN, by, DOCK_A_L, bh, 22, WHITE)
-                d.round_frame(MARGIN, by, DOCK_A_L, bh, 22, 3.0 if enabled else 2.0, BLACK if enabled else LIGHT)
+                d.round_rect(MARGIN, by, DOCK_A_L, bh, 20, WHITE)
+                d.round_frame(MARGIN, by, DOCK_A_L, bh, 20, 3.0 if enabled else 2.0, BLACK if enabled else LIGHT)
                 fg = BLACK if enabled else GRAY
                 if ptt_sub:
-                    d.text_box(BOLD, 13.0, MARGIN + 12, by + 18, DOCK_A_L - 24, 42, CENTRE, fg, "Push to talk")
-                    d.text_box(SANS, 8.5, MARGIN + 12, by + 62, DOCK_A_L - 24, 30, CENTRE, GRAY, ptt_sub)
+                    d.text_box(BOLD, 12.5, MARGIN + 12, by + 10, DOCK_A_L - 24, 38, CENTRE, fg, "Push to talk")
+                    d.text_box(SANS, 8.3, MARGIN + 12, by + 48, DOCK_A_L - 24, 26, CENTRE, GRAY, ptt_sub)
                 else:
-                    d.text_box(BOLD, 13.0, MARGIN + 12, by, DOCK_A_L - 24, bh, CENTRE, fg, "Push to talk")
+                    d.text_box(BOLD, 12.5, MARGIN + 12, by, DOCK_A_L - 24, bh, CENTRE, fg, "Push to talk")
             sx = MARGIN + DOCK_A_L + DOCK_BGAP
             self._draw_label_button(d, self.hot_action, sx, by, DOCK_A_R, bh, action_label, enabled and action_enabled, action_primary)
 
@@ -907,6 +974,29 @@ class VoiceDock:
                     self._finish_hold(enabled)
                     return False
                 return True
+            return True
+
+        # Stateless physical Left / Right buttons: Left = Continuous toggle, Right = Send / Action
+        if e.type == "key" and e.key in ("pageup", "pagedown"):
+            if self.holding:
+                self._finish_hold(enabled)
+            if e.key == "pageup":
+                self.continuous = not self.continuous
+                if self.continuous:
+                    self.timer_start()
+                else:
+                    self.timer_pause()
+                self.sync_capturing(enabled)
+                if self.on_continuous_change:
+                    self.on_continuous_change(self.continuous)
+                return True
+            if self.on_action:
+                self.on_action()
+            elif self.continuous and self.on_done:
+                self.continuous = False
+                self.timer_pause()
+                self.sync_capturing(enabled)
+                self.on_done()
             return True
 
         if e.type != "tap":

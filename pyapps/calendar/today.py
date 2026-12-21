@@ -22,19 +22,19 @@ from slate import BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, LEFT, LIGHT, MONO, MO
 
 FR, FR_T = 8.0, 3.0
 L, R = 24.0, DW - 24.0
-TOP_Y, TOP_H = 18.0, 70.0
+TOP_Y, TOP_H = 14.0, 58.0
 RULE_Y = TOP_Y + TOP_H + 2
-COLS_Y, HEAD_H = RULE_Y + 16, 34.0
+COLS_Y, HEAD_H = RULE_Y + 12, 30.0
 GAP = 24.0
-CAL_W = (R - L - GAP) * 0.6
+CAL_W = (R - L - GAP) * 0.56
 TD_X = L + CAL_W + GAP
 TD_W = R - TD_X
-BOTTOM = DH - 30
+BOTTOM = DH - 26
 GUTTER, HOUR_PT = 50.0, 8.5
 SLEEP_FROM, SLEEP_TO, SLEEP_W = 22, 7, 0.2
-ALLDAY_H, EV_PT = 40.0, 9.0
-CARD_H, CARD_GAP = 40.0, 6.0
-TITLE_PT, ITEM_GAP, ITEM_LINES, TD_IND = 10.5, 12.0, 3, 36.0
+ALLDAY_H, EV_PT = 34.0, 8.3
+CARD_H, CARD_GAP = 36.0, 5.0
+TITLE_PT, ITEM_GAP, ITEM_LINES, TD_IND = 10.2, 10.0, 3, 34.0
 
 
 def hm(t): return time.strftime("%H:%M", time.localtime(t))
@@ -157,11 +157,13 @@ class Today:
         d.fill_rect(x, cy - 6, 2, 12, BLACK); d.fill_rect(x + w - 2, cy - 6, 2, 12, BLACK)
         d.fill_rect(a - 4, cy - 2, 4, 4, BLACK); d.fill_rect(b, cy - 2, 4, 4, BLACK)
 
-    def event_box(self, d, e, x, w, now):
+    def event_box(self, d, e, x, w, now, next_y=None):
         a = self.a
-        lh = a.line_h(SEMI, EV_PT) * 0.92
+        lh = a.line_h(SEMI, EV_PT) * 0.90
         y0 = self.y_of(e.start)
-        h = max(self.y_of(e.end) - y0, lh + 8)
+        h = max(self.y_of(e.end) - y0, lh + 6)
+        if next_y is not None and y0 + h > next_y:
+            h = max(lh + 2, next_y - y0)
         if y0 + h > self.hy[24]: y0 = self.hy[24] - h
         past = e.end <= now
         g = GRAY if past else BLACK
@@ -179,6 +181,10 @@ class Today:
             d.text(MONO, EV_PT * 0.85, tx, yb, GRAY if past else DARK, a.fit_text("%s–%s" % (ta, tb), MONO, EV_PT * 0.85, tw))
             return
         aw = a.text_w(MONO_BOLD, EV_PT * 0.85, ta) + 8   # one line: "16:30" in mono, then the title
+        if lines == 1:
+            d.text_box(MONO_BOLD, EV_PT * 0.85, tx, y0, aw, h, LEFT, g, ta)
+            d.text_box(SEMI, EV_PT, tx + aw, y0, max(12.0, tw - aw), h, LEFT, g, a.fit_text(e.title, SEMI, EV_PT, max(12.0, tw - aw)))
+            return
         n = min(a.text_lines(SEMI, EV_PT, tw - aw, e.title), lines)
         ty = y0 + (h - n * lh) / 2
         d.text_box(MONO_BOLD, EV_PT * 0.85, tx, ty, aw, lh, LEFT, g, ta)
@@ -284,7 +290,13 @@ class Today:
                 colend[c], col[b] = e.end, c
                 if e.end > cend: cend = e.end
                 b += 1
-            for m in range(k, b): self.event_box(d, idx[m], bx + col[m] * bw / ncol, bw / ncol - 4, now)
+            for m in range(k, b):
+                nxt_y = None
+                for m2 in range(b, len(idx)):
+                    if idx[m2].start >= idx[m].end:
+                        nxt_y = self.y_of(idx[m2].start)
+                        break
+                self.event_box(d, idx[m], bx + col[m] * bw / ncol, bw / ncol - 4, now, nxt_y)
             k = b
         if not idx: d.text_box(MONO, 8.5, bx + 8, self.y_of(now) + 6, bw - 8, 32, LEFT, GRAY, "NO EVENTS")   # (under now)
         ny, px = self.y_of(now), x + GUTTER - 4   # now: a pointer at the gutter's end, a line, and a NOW tab on its right end

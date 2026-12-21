@@ -33,7 +33,7 @@ from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, 
 PRI_NAME = ("ASAP", "Priority", "Soon")
 P_DEFAULT = 2
 
-TAB_Y, TAB_H, FOOT_H = HEADER_H + 12, 50.0, 58.0
+TAB_Y, TAB_H, FOOT_H = HEADER_H + 8, 44.0, 52.0
 HOT_NEW, HOT_CLEAR, HOT_TAB0, HOT_CHECK0, HOT_ROW0, HOT_STAR0 = 1, 2, 10, 100, 700, 2000
 LIST_Y = TAB_Y + TAB_H + 6
 HEAD_H, ITEM1_H, ITEM2_H, CLEAR_H = 44.0, 64.0, 84.0, 92.0
@@ -178,8 +178,8 @@ class List(kit.ListScreen):
         d.hot_plain(HOT_CLEAR, x, y + 14, w, h - 22)
 
     def draw_empty(self, d):
-        d.text_box(SEMI, 15, MARGIN, 330, DW - 2 * MARGIN, 60, CENTRE, BLACK, "Nothing to do")
-        d.text_wrap(SANS, 11, MARGIN + 40, 410, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
+        d.text_box(SEMI, 15, MARGIN, 240, DW - 2 * MARGIN, 56, CENTRE, BLACK, "Nothing to do")
+        d.text_wrap(SANS, 11, MARGIN + 40, 310, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
                     "Tap + to add one. The list sorts itself: by priority, then by due date. Tap an item's circle when it's done.")
 
     def draw_over(self, d):
@@ -249,7 +249,7 @@ class List(kit.ListScreen):
 
 # ---- an item: title, priority, due date, notes ------------------------------------------------------------------------
 F_TITLE, F_NOTES = kit.F_TITLE, kit.F_NOTES
-PRI_H, DUE_H = 72.0, 70.0
+PRI_H, DUE_H = 60.0, 58.0
 HOT_DONE, HOT_DUE, HOT_NODUE, HOT_DEL, HOT_PRI0 = 1, 2, 3, 4, 10
 _eds = [0]
 
@@ -274,21 +274,21 @@ class Item(kit.FormScreen):
     def rows_h(self): return PRI_H + DUE_H   # (the priority, the due date)
     def pri_top(self): return self.rows_top()
     def due_top(self): return self.pri_top() + PRI_H
-    def notes_limit(self): return DH - (150 if self.t else 30)
-    def notes_edit_limit(self): return DH - 150
+    def notes_limit(self): return DH - (104 if self.t else 24)
+    def notes_edit_limit(self): return DH - 104
 
     def draw_priority(self, d, y):   # three buttons in a row, each as wide as its name needs plus an equal share of the rest
         a = self.app
-        gap, pt = 10.0, 10.0
+        gap, pt = 10.0, 9.8
         w = DW - 2 * MARGIN - (len(PRI_NAME) - 1) * gap
         need = sum(a.text_w(SEMI, pt, n) for n in PRI_NAME)
-        extra, x, h = (w - need) / len(PRI_NAME), MARGIN, PRI_H - 20
+        extra, x, h = (w - need) / len(PRI_NAME), MARGIN, PRI_H - 16
         for p, n in enumerate(PRI_NAME):
             bw = a.text_w(SEMI, pt, n) + extra
-            if p == self.pri: d.round_rect(x, y + 10, bw, h, h / 2, BLACK)
-            else: d.round_frame(x, y + 10, bw, h, h / 2, 2.5, BLACK)
-            d.text_box(SEMI, pt, x, y + 10, bw, h, CENTRE, WHITE if p == self.pri else BLACK, n)
-            d.hot(HOT_PRI0 + p, x, y + 6, bw, h + 8, h / 2)
+            if p == self.pri: d.round_rect(x, y + 8, bw, h, h / 2, BLACK)
+            else: d.round_frame(x, y + 8, bw, h, h / 2, 2.5, BLACK)
+            d.text_box(SEMI, pt, x, y + 8, bw, h, CENTRE, WHITE if p == self.pri else BLACK, n)
+            d.hot(HOT_PRI0 + p, x, y + 4, bw, h + 8, h / 2)
             x += bw + gap
 
     def draw_header(self, d): d.header("New to-do" if not self.t else "To-do", "Done", HOT_DONE)
@@ -299,18 +299,18 @@ class Item(kit.FormScreen):
         self.draw_priority(d, self.pri_top())
         y = self.due_top()   # the due date: tap for the month
         d.hline(MARGIN, DW - MARGIN, y - 4, 1.5, LIGHT)
-        d.text_box(SEMI, 10, MARGIN, y, 200, DUE_H, LEFT, DARK, "Due date")
+        d.text_box(SEMI, 9.8, MARGIN, y, 200, DUE_H, LEFT, DARK, "Due date")
         cw = 120.0 if self.due else 0.0
-        d.text_box(SEMI if self.due else SANS, 11, MARGIN + 170, y, DW - 2 * MARGIN - 170 - cw - 10, DUE_H, LEFT,
+        d.text_box(SEMI if self.due else SANS, 10.5, MARGIN + 170, y, DW - 2 * MARGIN - 170 - cw - 10, DUE_H, LEFT,
                    BLACK if self.due else GRAY, (a.date_label(self.due) + (" · " + time12(self.remind) if self.remind else "")) if self.due else "None")
         d.hot(HOT_DUE, MARGIN, y + 4, DW - 2 * MARGIN - cw - 10, DUE_H - 8, 14)
-        if self.due: d.small_button(HOT_NODUE, DW - MARGIN - cw, y + 12, cw, DUE_H - 24, "Clear", 0)
+        if self.due: d.small_button(HOT_NODUE, DW - MARGIN - cw, y + 9, cw, DUE_H - 18, "Clear", 0)
         d.hline(MARGIN, DW - MARGIN, y + DUE_H + 4, 1.5, LIGHT)
 
     def draw_foot(self, d):
         if self.t:
             with d.when("kb_off"):
-                d.button(HOT_DEL, MARGIN, DH - 124, DW - 2 * MARGIN, 90, "Delete this to-do", 0)
+                kit.trash_button(d, HOT_DEL, DW - MARGIN - kit.TRASH_W, DH - 84)
 
     def commit(self):
         """What was typed, kept: a new item made (or nothing, if empty), an item emptied deleted."""

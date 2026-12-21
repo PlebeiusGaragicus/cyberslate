@@ -32,8 +32,8 @@ ART_X, ART_W = 44.0, DW - 88.0                     # the text's column at Normal
 ART_BAR_Y = HEADER_H + 7.0                          # how far in: a thin bar just under the header (as Read Along's), its % at the right
 ART_TITLE_Y = HEADER_H + 14.0                       # the faint title's band (34 high), the % at its right
 ART_TOP, ART_FOOT = HEADER_H + 56.0, DH - 78.0      # the text's band on a page
-ART_SHEET_ROW = 84.0                                # Aa's sheet: a row's height (six rows)
-ART_SHEET_Y = DH - 6 * ART_SHEET_ROW - 40.0         # … its top edge
+ART_SHEET_ROW = 74.0                                # Aa's sheet: a row's height (six rows)
+ART_SHEET_Y = DH - 6 * ART_SHEET_ROW - 24.0         # … its top edge
 _READER_FILE = ".reader.json"                       # in app.data: the type chosen, and each article's place
 
 
@@ -451,7 +451,7 @@ class ArticleScreen(KitScreen):
         d.hot_plain(HOT_ART_SHEET, 0, y0 - 24, DW, DH - y0 + 24)   # (taps between the controls stay in the sheet)
         d.hot_plain(HOT_ART_CARD, 0, HEADER_H, DW, y0 - 24 - HEADER_H)   # (a tap above it closes it)
         lx, cx = MARGIN + 6, MARGIN + 170.0
-        cw, h, t = DW - MARGIN - cx, 60.0, self.ty
+        cw, h, t = DW - MARGIN - cx, 54.0, self.ty
         f = slate.SERIF if t["serif"] else SANS
         sizes = ART_SIZES
         i = min(range(len(sizes)), key=lambda k: abs(sizes[k] - t["pt"]))

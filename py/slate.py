@@ -564,8 +564,11 @@ class App(_AppNetMixin, _AppAudioMixin):
         if _trace and ev not in (None, "tick"): log("ev", json.dumps(d)[:200])
         if ev == "hello":
             self.hello = d
-            global KB_TOP, KB_KEYS
-            KB_TOP, KB_KEYS = d.get("kb_top", KB_TOP), d.get("kb_keys", KB_KEYS)
+            global DW, DH, KB_TOP, KB_KEYS
+            DW, DH = float(d.get("dw", DW)), float(d.get("dh", DH))
+            KB_TOP, KB_KEYS = float(d.get("kb_top", KB_TOP)), float(d.get("kb_keys", KB_KEYS))
+            import slate_types as _st
+            _st.DW, _st.DH, _st.KB_TOP, _st.KB_KEYS = DW, DH, KB_TOP, KB_KEYS
             self.preview = bool(d.get("preview"))
             self.color = bool(d.get("color"))
             self.touchlog = bool(d.get("touchlog"))

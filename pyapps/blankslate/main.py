@@ -615,51 +615,55 @@ class ModelScreen(Screen):
         d.fill_rect(0, 0, DW, DH, WHITE)
         d.header("Model & thinking")
         w, cs = DW - 2 * MARGIN, self.scr.chat_set
-        y = HEADER_H + 16.0
+        y = HEADER_H + 10.0
 
         # Fixed-height Thinking section at top so tapping different models never shifts the list below
         mod = self._cur_model()
         effs = efforts_for(mod)
-        d.text_box(SEMI, 9, MARGIN, y, w, 32, LEFT, DARK, "THINKING")
-        ty = y + 38.0
+        d.text_box(SEMI, 8.8, MARGIN, y, w, 28, LEFT, DARK, "THINKING")
+        ty = y + 32.0
         if effs:
             cur_ef = resolve_effort(mod, str(cs.get("thinking") or ""))
             labels = [effort_label(e, effs) for e in effs]
             sel = effs.index(cur_ef) if cur_ef in effs else 0
-            d.segmented_pill(HOT_M_THINK0, MARGIN, ty, w, 64, labels, sel)
+            d.segmented_pill(HOT_M_THINK0, MARGIN, ty, w, 54, labels, sel)
         else:
-            d.round_rect(MARGIN, ty, w, 64, 14, PALE)
-            d.round_frame(MARGIN, ty, w, 64, 14, 1.5, LIGHT)
-            d.text_box(SANS, 9.5, MARGIN + 16, ty, w - 32, 64, CENTRE, DARK, "This model doesn't use separate thinking levels.")
-        y = ty + 82.0
+            d.round_rect(MARGIN, ty, w, 54, 14, PALE)
+            d.round_frame(MARGIN, ty, w, 54, 14, 1.5, LIGHT)
+            d.text_box(SANS, 9.2, MARGIN + 16, ty, w - 32, 54, CENTRE, DARK, "This model doesn't use separate thinking levels.")
+        y = ty + 68.0
 
-        d.text_box(SEMI, 9, MARGIN, y, w, 32, LEFT, DARK, "MODEL")
-        y += 38.0
+        d.text_box(SEMI, 8.8, MARGIN, y, w, 28, LEFT, DARK, "MODEL")
+        y += 32.0
         rows = self._rows()
         pages = self._pages(rows)
         self.page = max(0, min(self.page, pages - 1))
         cur = str(cs.get("model") or "default")
         page_rows = rows[self.page * MODELS_PER:(self.page + 1) * MODELS_PER]
+        two_col = len(rows) > 4
+        col_gap = 32.0
+        col_w = (w - col_gap) / 2.0 if two_col else w
+        row_h = 72.0 if two_col else 68.0
         for k, m in enumerate(page_rows):
-            if y + 64 > DH - 140: break
+            cx = MARGIN + ((k % 2) * (col_w + col_gap) if two_col else 0.0)
+            ry = y + ((k // 2) if two_col else k) * row_h
             on = m.get("id") == cur
-            d.ring(MARGIN + 22, y + 30, 16, 3, BLACK)
-            if on: d.disc(MARGIN + 22, y + 30, 9, BLACK)
+            d.ring(cx + 18, ry + 34, 15, 3, BLACK)
+            if on: d.disc(cx + 18, ry + 34, 8.5, BLACK)
             meta_parts = []
             ctx = fmt_ctx(int(m.get("context") or 0))
             if ctx: meta_parts.append(ctx)
             if m.get("efforts") == []: meta_parts.append("no thinking")
             meta = " · ".join(meta_parts)
-            mw = (self.a.text_w(SANS, 8.0, meta) + 12.0) if meta else 0.0
-            d.text_box(SEMI if on else SANS, 10.5, MARGIN + 56, y, max(100.0, w - 56 - mw), 60, LEFT, BLACK, str(m.get("name") or m.get("id")))
+            mw = (self.a.text_w(SANS, 7.8, meta) + 10.0) if meta else 0.0
+            d.text_box(SEMI if on else SANS, 9.8, cx + 48, ry + 4, max(80.0, col_w - 52 - mw), 60, LEFT, BLACK, str(m.get("name") or m.get("id")))
             if meta:
-                d.text_box(SANS, 8.0, DW - MARGIN - mw, y, mw, 60, RIGHT, GRAY, meta)
-            d.hline(MARGIN, DW - MARGIN, y + 62, 1.0, LIGHT)
-            d.hot_plain(HOT_M_MODEL0 + k, MARGIN, y, w, 62)
-            y += 64.0
+                d.text_box(SANS, 7.8, cx + col_w - mw, ry + 4, mw, 60, RIGHT, GRAY, meta)
+            d.hline(cx, cx + col_w, ry + row_h - 4, 1.0, LIGHT)
+            d.hot_plain(HOT_M_MODEL0 + k, cx, ry, col_w, row_h - 2)
         if pages > 1:
-            d.pager(DH - 156, self.page, pages)
-        d.small_button(HOT_M_DEFAULTS, MARGIN, DH - 92, 300, 62, "For new chats")
+            d.pager(DH - 72, self.page, pages)
+        d.small_button(HOT_M_DEFAULTS, MARGIN, DH - 72, 260, 56, "For new chats")
 
     def event(self, e: Ev) -> None:
         rows = self._rows()

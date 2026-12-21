@@ -230,14 +230,14 @@ TurnHandler = Callable[[str, Any], None]   # on(what, v): v a str ("text", "thin
 SANS, SEMI, BOLD, MONO, MONO_BOLD, SANS_I, SERIF, SERIF_I, SERIF_B, MARKER, CYBER, CLOCK, SCRIPT = range(13)
 LEFT, CENTRE, RIGHT = 0, 1, 2
 BLACK, DARK, GRAY, LIGHT, PALE, WHITE = 0x00, 0x44, 0x88, 0xC4, 0xE8, 0xFF
-DW, DH, MARGIN, HEADER_H = 758.0, 1024.0, 30.0, 88.0
-PAGE_TOP = HEADER_H + 180   # an app's page in Apps: its rows begin here, under the top row (d.app_head)
-STATUS_W = 150.0   # (cyberslate.h: the header's status slot)
+DW, DH, MARGIN, HEADER_H = 1024.0, 758.0, 36.0, 88.0
+PAGE_TOP = HEADER_H + 118.0   # an app's page in Apps: its rows begin here, under the top row (d.app_head)
+STATUS_W = 154.0   # (cyberslate.h: the header's status slot)
 HOT_BACK, HOT_PREV, HOT_NEXT = 9000, 9001, 9002
 RD_NONE, RD_FAST, RD_FULL, RD_FLASH = 0, 1, 2, 3
 RD_QUIET = -1   # drawn into the framebuffer, not refreshed: the app's own update() refreshes what it wants
-KB_TOP = 600.0   # (the keyboard's top: the hello's)
-KB_KEYS = 626.0  # (its keys' top: the keyboard's top with no suggestion strip, editor(suggest=False) or keys="number")
+KB_TOP = 424.0   # (the keyboard's top: the hello's)
+KB_KEYS = 474.0  # (its keys' top: the keyboard's top with no suggestion strip, editor(suggest=False) or keys="number")
 PG_WRAP, PG_POP, PG_POP1, PG_FULL, PG_TAPS = 1, 2, 4, 8, 16
 RICH_SERIF, RICH_JUSTIFY, RICH_TIGHT, RICH_LOOSE = 1, 2, 4, 8   # d.rich's STYLE (or'd; and + 16 × a bold level 1–4): the type
                                                                 # kit.ArticleScreen's Aa sets, matching the Reader's

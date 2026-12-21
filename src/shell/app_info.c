@@ -50,7 +50,8 @@ static int genie_target_idx(void) {
 		       : (!strcmp(front, "podcasts") || !strcmp(front, "audiobooks")) ? (apps_find_idx("audio") >= 0 ? "audio" : front)
 		       : (!strcmp(front, "todo") || !strcmp(front, "day") || !strcmp(front, "tomorrow") || !strcmp(front, "today")) ? "calendar"
 		       : front;
-	if (pyapp_screen_is(id, "settings") || pyapp_screen_is(id, "calendar_settings") || pyapp_screen_is(id, "todosettings"))
+	if (pyapp_screen_is(id, "settings") || pyapp_screen_is(id, "calendar_settings") || pyapp_screen_is(id, "todosettings") ||
+	    pyapp_screen_is("blankslate", "blankslate_settings"))
 		return -1;
 	int idx = apps_find_idx(id);
 	if (idx < 0) return -1;

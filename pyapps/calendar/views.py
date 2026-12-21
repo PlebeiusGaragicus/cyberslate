@@ -21,17 +21,17 @@ TAB_VIEW = (V_TODO, V_DAY, V_WEEK, V_MONTH)   # the tabs, left to right
 TAB_NAME = ("To-do", "Day", "Week", "Month")
 WINDOW_DAYS, ROLL_ROWS, WEEK_DAYS = 28, 5, 5
 
-TAB_Y, TAB_H = HEADER_H + 12, 50.0
-PERIOD_Y, PERIOD_H = TAB_Y + TAB_H + 10, 56.0
+TAB_Y, TAB_H = HEADER_H + 8, 44.0
+PERIOD_Y, PERIOD_H = TAB_Y + TAB_H + 8, 48.0
 HOT_ADD, HOT_TAB0, HOT_PERIOD_PREV, HOT_PERIOD_NEXT, HOT_TODAY, HOT_EV0, HOT_DAY0, HOT_MORE0 = 2, 10, 20, 21, 22, 100, 9100, 9200
 MONTH_GX, MONTH_CW = MARGIN, (DW - 2 * MARGIN) / 7
-WDAY_Y, WDAY_H = PERIOD_Y + PERIOD_H + 4, 34.0
+WDAY_Y, WDAY_H = PERIOD_Y + PERIOD_H + 2, 28.0
 MONTH_Y = WDAY_Y + WDAY_H
-CAL_B = DH - 14
-CHIP_PT, LANE_H = 8.0, 27.0
+CAL_B = DH - 12
+CHIP_PT, LANE_H = 8.0, 24.0
 GUTTER = 54.0
 WEEK_GX = MARGIN + GUTTER
-WHEAD_H, WLANE_H, WLANES, DLANES = 62.0, 30.0, 3, 8
+WHEAD_H, WLANE_H, WLANES, DLANES = 54.0, 26.0, 3, 5
 WD = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 
 
@@ -271,7 +271,7 @@ class Cal(Screen):
         gy, gb = y + 6, CAL_B
         ph = (gb - gy) / (h1 - h0)
         self.wk = {"nd": nd, "ds": ds, "hy": hy, "gy": gy, "gb": gb, "h0": h0, "ph": ph, "cw": cw}
-        step = 1 if ph >= 30 else 2   # hour lines and labels
+        step = 1 if ph >= 25 else 2   # hour lines and labels
         for h in range(int(h0), int(h1) + 1):
             ly = gy + (h - h0) * ph
             d.hline(WEEK_GX, DW - MARGIN, ly, 1, LIGHT)
@@ -297,29 +297,40 @@ class Cal(Screen):
                     k += 1
                 for m in range(start, k): idx[m]["ncol"] = ncol
                 start = k
-        lh = a.line_h(SEMI, CHIP_PT) * 0.92
-        for s in sg:
+        lh = a.line_h(SEMI, 7.6) * 0.90
+        for idx_s, s in enumerate(sg):
             e = evs[s["ev"]]
             c = day_col(ds, nd, s["s"])
             sw = cw / s["ncol"]
             x, w = WEEK_GX + c * cw + s["col"] * sw + 2, sw - 4
             y0, y1 = gy + ((s["s"] - ds[c]) / 3600.0 - h0) * ph, gy + ((s["e"] - ds[c]) / 3600.0 - h0) * ph
-            if y1 - y0 < 26: y1 = y0 + 26
+            if y1 - y0 < 22:
+                nxt_y = gb
+                for s2 in sg:
+                    if s2 is not s and day_col(ds, nd, s2["s"]) == c and s2["col"] == s["col"] and s2["s"] >= s["e"]:
+                        ny2 = gy + ((s2["s"] - ds[c]) / 3600.0 - h0) * ph
+                        if ny2 < nxt_y: nxt_y = ny2
+                y1 = min(y0 + 22, max(y0 + 18, nxt_y - 1.0))
             if s["cut0"]: y0 -= 12   # continues from the day before: the edge runs off the grid
             if s["cut1"]: y1 += 12
             vy0, vy1 = max(y0, gy), min(y1, gb)
             if vy1 <= gy or vy0 >= gb: continue
             with d.clip(WEEK_GX, gy, DW - MARGIN - WEEK_GX, gb - gy):
-                d.round_rect(x, y0, w, y1 - y0, 7, WHITE)
-                d.round_frame(x, y0, w, y1 - y0, 7, 2.5, BLACK)
-                d.fill_rect(x, y0 + 3, 5, y1 - y0 - 6, BLACK)
-            ti, ty = one_line(e.title), vy0 + 3
-            lines = max(int((vy1 - ty - 2) / lh), 1)
+                d.round_rect(x, y0, w, y1 - y0, 6, WHITE)
+                d.round_frame(x, y0, w, y1 - y0, 6, 2.2, BLACK)
+                d.fill_rect(x, y0 + 3, 4.5, max(4.0, y1 - y0 - 6), BLACK)
+            ti = one_line(e.title)
+            bh = vy1 - vy0
+            lines = max(int((bh - 4) / lh), 1)
             show_time = not s["cut0"] and lines >= 3
             if day and not s["cut0"] and not show_time: ti = "%s %s" % (short_time(e.start), ti)   # Day: wide enough for "2p Massage"
-            ty = d.text_wrap(SEMI, CHIP_PT, x + 9, ty, w - 12, lines - 1 if show_time else lines, lh, LEFT, BLACK, ti)
-            if show_time: d.text_box(SANS, CHIP_PT, x + 9, ty, w - 12, lh, LEFT, DARK, short_time(e.start))
-            d.hot(HOT_EV0 + s["ev"], x, vy0, w, vy1 - vy0, 7)
+            if lines == 1:
+                d.text_box(SEMI, 7.4, x + 8, vy0, max(12.0, w - 11), bh, LEFT, BLACK, ti)
+            else:
+                ty = vy0 + 3.0
+                ty = d.text_wrap(SEMI, 7.6, x + 8, ty, max(12.0, w - 11), lines - 1 if show_time else lines, lh, LEFT, BLACK, ti)
+                if show_time: d.text_box(SANS, 7.5, x + 8, ty, max(12.0, w - 11), lh, LEFT, DARK, short_time(e.start))
+            d.hot(HOT_EV0 + s["ev"], x, vy0, w, vy1 - vy0, 6)
         if ds[0] <= now < ds[nd]:   # now
             c = day_col(ds, nd, now)
             ny = gy + ((now - ds[c]) / 3600.0 - h0) * ph
@@ -339,8 +350,8 @@ class Cal(Screen):
         ready = F.have_cache() or not F.cals
         d.header_n("Calendar", [("+", HOT_ADD)] if ready else [])
         if F.cals and not F.have_cache():
-            d.text_box(SEMI, 15, MARGIN, 300, DW - 2 * MARGIN, 60, CENTRE, BLACK, "Downloading…" if F.syncing else "No data yet")
-            d.text_wrap(SANS, 11, MARGIN + 40, 380, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
+            d.text_box(SEMI, 15, MARGIN, 230, DW - 2 * MARGIN, 56, CENTRE, BLACK, "Downloading…" if F.syncing else "No data yet")
+            d.text_wrap(SANS, 11, MARGIN + 40, 300, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
                         "Fetching your calendars." if F.syncing else "Tap the sync arrows to download your calendars (needs Wi-Fi).")
             return
         draw_tabs(d, a, TAB_VIEW.index(a.view), HOT_TAB0)

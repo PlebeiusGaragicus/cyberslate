@@ -656,11 +656,31 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
             self.a.redraw(RD_FAST)
             return
 
-        # Unified Voice Capture Dock (screen-wide PTT latch, Continuous pill, Send, Power stop)
+        # Unified Voice Capture Dock (screen-wide PTT latch, Continuous pill, Send, Power stop, Left/Right buttons)
         if self.mode == "voice" and not self.voice_card_open and self.call_state != "off":
             dock_en = self.call_state not in ("starting", "ending")
+            if dock_en and e.type == "key" and e.key == "pageup" and self.call_state in ("speaking", "thinking"):
+                self.dock.continuous = True
+                self.dock.timer_start()
+                self.dock.sync_capturing(True)
+                _continuous_set(self.a.data, True)
+                self.a.call_continuous(True)
+                self._save_held()
+                self._on_interrupt()
+                return
             if self.dock.event(e, enabled=dock_en):
                 return
+
+        if e.type == "key" and e.key in ("pageup", "pagedown") and self.mode == "text":
+            if e.key == "pagedown" and self.draft_text.strip() and not self.active_turn:
+                self._send_text(self.draft_text)
+                return
+            if self.scroll_max > 4:
+                step = (self.tx_bot - self.tx_top) * 0.82
+                self.scroll_off = max(0.0, min(self.scroll_max, self.scroll_off + (-step if e.key == "pageup" else step)))
+                self.follow = self.scroll_off >= self.scroll_max - 4
+                self.a.redraw(RD_FAST)
+            return
 
         if e.type == "headset_press":   # (the headset's Play in a call: Talk, then Send)
             if self.mode == "voice" and self.call_state not in ("off", "starting", "ending"):
@@ -884,13 +904,14 @@ class QuestionCard(kit.Confirm):
     def draw(self, d: Draw) -> None:
         x, y, w, h = (DW - kit.CONFIRM_W) / 2, self.y, kit.CONFIRM_W, kit.CONFIRM_H
         d.backdrop()
-        d.round_rect(x, y, w, h, 34, WHITE)
-        d.round_frame(x, y, w, h, 34, 3, BLACK)
-        d.text_box(BOLD, 14, x + 30, y + 26, w - 60, 60, CENTRE, BLACK, self.title)
-        d.text_wrap(SANS, 10, x + 40, y + 94, w - 80, 2, 0, CENTRE, DARK, self.note)
+        d.round_rect(x, y, w, h, 30, WHITE)
+        d.round_frame(x, y, w, h, 30, 3, BLACK)
+        d.text_box(BOLD, 14, x + 30, y + 22, w - 60, 52, CENTRE, BLACK, self.title)
+        d.text_wrap(SANS, 10, x + 40, y + 84, w - 80, 2, 0, CENTRE, DARK, self.note)
         bw = (w - 60 - 20) / 2
-        d.button(kit.HOT_CONFIRM_NO, x + 30, y + h - 34 - 88, bw, 88, "Delete", 0)
-        d.button(kit.HOT_CONFIRM_YES, x + 30 + bw + 20, y + h - 34 - 88, bw, 88, "Edit", 1)
+        by, bh = y + h - 28 - 80, 80.0
+        d.button(kit.HOT_CONFIRM_NO, x + 30, by, bw, bh, "Delete", 0)
+        d.button(kit.HOT_CONFIRM_YES, x + 30 + bw + 20, by, bw, bh, "Edit", 1)
 
     def event(self, e: Ev) -> None:
         if e.type != "tap": return
@@ -910,8 +931,8 @@ HOT_KEPT_ROW0 = 100
 HOT_KEPT_DEL0 = 140
 HOT_KEPT_NEW = 160
 HOT_KEPT_F0 = 170
-KEPT_PER = 7
-KEPT_ROW_H = 104.0
+KEPT_PER = 5
+KEPT_ROW_H = 98.0
 
 
 class KeptScreen(Screen):
@@ -945,15 +966,15 @@ class KeptScreen(Screen):
         if self.item is not None: d.header("Chats", "New chat", HOT_KEPT_NEW)
         else: d.header("Recent chats")
         w = DW - 2 * MARGIN
-        y = HEADER_H + 14.0
+        y = HEADER_H + 10.0
         if not self.key:
-            d.segmented_pill(HOT_KEPT_F0, MARGIN, y, w, 60, ["All", "Chats", "Reading"], self.filter)
-            y += 76.0
+            d.segmented_pill(HOT_KEPT_F0, MARGIN, y, w, 52, ["All", "Chats", "Reading"], self.filter)
+            y += 64.0
         if self.item is not None and self.item.get("title"):
-            d.text_box(SANS, 9.0, MARGIN, y, w, 30, LEFT, DARK, "About · " + str(self.item["title"]))
-            y += 40.0
+            d.text_box(SANS, 9.0, MARGIN, y, w, 28, LEFT, DARK, "About · " + str(self.item["title"]))
+            y += 34.0
         if not self.rows:
-            d.text_wrap(SANS, 10.5, MARGIN + 30, y + 90, w - 60, 0, 0, CENTRE, DARK, "No chats yet. Every chat is kept here.")
+            d.text_wrap(SANS, 10.5, MARGIN + 30, y + 70, w - 60, 0, 0, CENTRE, DARK, "No chats yet. Every chat is kept here.")
             return
         tw = w - kit.TRASH_W - 22.0
         for k, r in enumerate(self.rows[self.page * KEPT_PER:(self.page + 1) * KEPT_PER]):
@@ -963,13 +984,13 @@ class KeptScreen(Screen):
             sub = ("Answering…" if r.get("live") else "Open now" if held else time.strftime("%b %d, %Y", time.localtime(r["when"])) + " · " + _fmt_time(r["when"])) + f" · {nt} turn{'s' if nt != 1 else ''}"
             if r.get("pending"): sub += " · Pending"
             if r.get("about") and not self.key: sub += " · " + r["about"]
-            d.text_box(SEMI, 11.5, MARGIN, ry + 10, tw, 42, LEFT, BLACK, r["title"])
-            d.text_box(SANS, 9.0, MARGIN, ry + 54, tw, 34, LEFT, DARK, sub)
+            d.text_box(SEMI, 11.0, MARGIN, ry + 8, tw, 40, LEFT, BLACK, r["title"])
+            d.text_box(SANS, 8.8, MARGIN, ry + 50, tw, 32, LEFT, DARK, sub)
             d.hline(MARGIN, DW - MARGIN, ry + KEPT_ROW_H - 2, 1.5, LIGHT)
             d.hot(HOT_KEPT_ROW0 + k, MARGIN - 12, ry + 2, tw + 16, KEPT_ROW_H - 6, 14)
             if not held: kit.trash_button(d, HOT_KEPT_DEL0 + k, DW - MARGIN - kit.TRASH_W, ry + (KEPT_ROW_H - kit.TRASH_H) / 2 - 2)
         if self._pages() > 1:
-            d.pager(DH - 74, self.page, self._pages())
+            d.pager(DH - 68, self.page, self._pages())
 
     def _delete(self, sid: str) -> None:
         sessionlog.delete_session(self.a.data, sid)

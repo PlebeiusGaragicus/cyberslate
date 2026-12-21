@@ -19,21 +19,21 @@ from slate import (BLACK, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, LIGHT, M
 
 HOT_OPEN, HOT_ADD, HOT_SRV, HOT_USER, HOT_PASS, HOT_CAL0, HOT_SHOW0 = 1, 2, 3, 4, 5, 10, 30
 HOT_NAME, HOT_LINK, HOT_REMOVE = 1, 2, 3
-ROW_H = 78.0
+ROW_H = 68.0
 TODO, CALS = "TO-DO'S SYNC WITH REMINDERS (CALDAV)", "CALENDARS (SECRET ICAL LINKS)"
 ADD_HINT = ("A name, a space, then the calendar's secret iCal address (Google: Settings › the calendar › Secret address in iCal "
             "format). The address shows while you type it; after that only its host.")
 
 
 def setting_row(d, a, y, hot, k, v, plain=False):   # (toolkit/settings.c's: a name, a value, ›; PLAIN: in a list's row)
-    d.text_box(SEMI, 10.5, MARGIN, y, 220, 76, LEFT, BLACK, k)
-    d.text_box(SANS, 10, MARGIN + 220, y, DW - 2 * MARGIN - 250, 76, RIGHT, DARK if v and v != "Not set" else GRAY,
-               a.fit_text(v[:199], SANS, 10, DW - 2 * MARGIN - 260))
-    d.text_box(SEMI, 12, DW - MARGIN - 26, y, 26, 76, RIGHT, BLACK, "›")
-    if plain: d.hot_plain(hot, MARGIN - 12, y + 4, DW - 2 * MARGIN + 24, 68)
-    else: d.hot(hot, MARGIN - 12, y + 4, DW - 2 * MARGIN + 24, 68, 14)
-    d.hline(MARGIN, DW - MARGIN, y + 76, 1.5, LIGHT)
-    return y + 78
+    d.text_box(SEMI, 10.2, MARGIN, y, 220, ROW_H - 2, LEFT, BLACK, k)
+    d.text_box(SANS, 9.8, MARGIN + 220, y, DW - 2 * MARGIN - 250, ROW_H - 2, RIGHT, DARK if v and v != "Not set" else GRAY,
+               a.fit_text(v[:199], SANS, 9.8, DW - 2 * MARGIN - 260))
+    d.text_box(SEMI, 12, DW - MARGIN - 26, y, 26, ROW_H - 2, RIGHT, BLACK, "›")
+    if plain: d.hot_plain(hot, MARGIN - 12, y + 3, DW - 2 * MARGIN + 24, ROW_H - 8)
+    else: d.hot(hot, MARGIN - 12, y + 3, DW - 2 * MARGIN + 24, ROW_H - 8, 14)
+    d.hline(MARGIN, DW - MARGIN, y + ROW_H - 2, 1.5, LIGHT)
+    return y + ROW_H
 
 
 def host(a, c): return a.secret_info("cal-" + c["id"]).get("url_host", "")
@@ -65,7 +65,7 @@ class Settings(kit.ListScreen):
     name = "calendar_settings"
     title = "Calendar"
     list_y = PAGE_TOP
-    head_h = 64.0
+    head_h = 52.0
     row_hot = False   # (a calendar's row has two touch areas: its name, its switch)
 
     def enter(self):
@@ -91,8 +91,8 @@ class Settings(kit.ListScreen):
     def row_h(self, it): return ROW_H
 
     def draw_head(self, d, label, y, h):   # (toolkit/settings.c's section: grey capitals at the left, a rule)
-        d.text_box(SEMI, 9, MARGIN, y + 20, DW - 2 * MARGIN, 40, LEFT, DARK, label)
-        d.hline(MARGIN, DW - MARGIN, y + 62, 1.5, LIGHT)
+        d.text_box(SEMI, 8.8, MARGIN, y + 12, DW - 2 * MARGIN, 36, LEFT, DARK, label)
+        d.hline(MARGIN, DW - MARGIN, y + 50, 1.5, LIGHT)
 
     def draw_row(self, d, it, y, h):
         a = self.app
@@ -102,17 +102,17 @@ class Settings(kit.ListScreen):
 
     def cal_row(self, d, y, i, c):   # its name over its address's host (a tap edits it), and a switch: knob right = shown
         a, shown = self.app, not c.get("hidden")
-        sw, sh = 96.0, 52.0
-        sx, sy, r = DW - MARGIN - sw, y + 12, sh / 2
-        d.text_box(SEMI, 10.5, MARGIN, y + 4, sx - MARGIN - 20, 40, LEFT, BLACK if shown else GRAY, c["name"])
+        sw, sh = 92.0, 48.0
+        sx, sy, r = DW - MARGIN - sw, y + (ROW_H - sh) / 2, sh / 2
+        d.text_box(SEMI, 10.2, MARGIN, y + 2, sx - MARGIN - 20, 36, LEFT, BLACK if shown else GRAY, c["name"])
         hh = ("" if shown else "Hidden · ") + (host(a, c) or "No link")
-        d.text_box(SANS, 9, MARGIN, y + 40, sx - MARGIN - 20, 32, LEFT, GRAY, a.fit_text(hh, SANS, 9, sx - MARGIN - 20))
-        d.hot_plain(HOT_CAL0 + i, MARGIN - 12, y + 4, sx - MARGIN - 4, 68)
+        d.text_box(SANS, 8.8, MARGIN, y + 34, sx - MARGIN - 20, 30, LEFT, GRAY, a.fit_text(hh, SANS, 8.8, sx - MARGIN - 20))
+        d.hot_plain(HOT_CAL0 + i, MARGIN - 12, y + 3, sx - MARGIN - 4, ROW_H - 8)
         if shown: d.round_rect(sx, sy, sw, sh, r, BLACK)
         else: d.round_frame(sx, sy, sw, sh, r, 3, BLACK)
-        d.disc(sx + sw - r if shown else sx + r, sy + r, r - 8, WHITE if shown else BLACK)
-        d.hot_plain(HOT_SHOW0 + i, sx - 16, y + 4, sw + 28, 68)
-        d.hline(MARGIN, DW - MARGIN, y + 76, 1.5, LIGHT)
+        d.disc(sx + sw - r if shown else sx + r, sy + r, r - 7, WHITE if shown else BLACK)
+        d.hot_plain(HOT_SHOW0 + i, sx - 16, y + 3, sw + 28, ROW_H - 8)
+        d.hline(MARGIN, DW - MARGIN, y + ROW_H - 2, 1.5, LIGHT)
 
     def tail(self): return [("note", 150.0)]
 
@@ -179,7 +179,7 @@ class CalEdit(Screen):
         y = setting_row(d, a, y, HOT_LINK, "Secret address", host(a, c) or "")
         d.text_wrap(SANS, 9, MARGIN, y + 16, DW - 2 * MARGIN, 0, 0, LEFT, GRAY,
                     "The address is kept by the system, readable by root only. Only its host is shown; type a new one to change it.")
-        d.button(HOT_REMOVE, MARGIN, DH - 124, DW - 2 * MARGIN, 90, "Remove this calendar", 0)
+        kit.trash_button(d, HOT_REMOVE, DW - MARGIN - kit.TRASH_W, DH - 84)
 
     def _do_remove(self):
         a, c = self.app, self.cal()

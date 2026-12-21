@@ -197,9 +197,17 @@ static struct {
 
 void pagebtn_reset(void) { memset(pb, 0, sizeof(pb)); }
 
+static int voice_dock_active(void) {
+	Screen *t = top();
+	if (!t || t->overlay || !pyapp_has(t) || pyapp_play_hears_buttons()) return 0;
+	return pyapp_screen_is("assistant", "assistant_session") ||
+	       pyapp_screen_is("blankslate", "blankslate_session") ||
+	       pyapp_screen_is("journal", "journal_voice");
+}
 static int audio_active(void) {
 	Screen *t = top();
 	if (t && t->overlay) return 0;
+	if (voice_dock_active()) return 0;
 	if (os_media_is_playing()) return 1;
 	if (t && (!strcmp(t->name, "audio") || t == &audiobook_screen || t == &ab_doze_screen)) return 1;
 	if (t == &pinknoise_screen || t == &pn_doze_screen) return pinknoise_hears_buttons();
@@ -221,7 +229,7 @@ static void exec_act(int btn, const char *how, int act) {
 	logm("pagebtn: %s %s -> %s", btn == 0 ? "left" : "right", how, ACTS[act].id);
 	switch (act) {
 	case ACT_NONE:       return;
-	case ACT_PAGE:       ui_send_key(((btn == 0) ^ rev_get()) ? "pageup" : "pagedown"); return;
+	case ACT_PAGE:       ui_send_key(((btn == 0) ^ (voice_dock_active() ? 0 : rev_get())) ? "pageup" : "pagedown"); return;
 	case ACT_SHORTCUTS:  power_menu_toggle(); return;
 	case ACT_VOICE:      if (headset_voice) headset_voice(); else journal_voice_press(); return;
 	case ACT_HOME:       power_go_home(); return;
