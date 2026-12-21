@@ -10,8 +10,14 @@
  *   - Battery & charger monitoring via /sys/class/power_supply/bd71827_bat + bd71827_ac/online, with
  *     critical-battery safety shutdown (discharging AND (capacity <= 2% OR voltage_now <= 3460 mV)
  *     for 2 consecutive readings -> crit hook, sync(), poweroff).
- *   - Named wake holds (hold / hold-conn / unhold), RTC wakealarm (/sys/class/rtc/rtc0/wakealarm),
- *     and kernel RAM suspend (/sys/power/state "mem").
+ *   - The slate's state (docs/device-contract.md): awake ("active"), standby, and sleep (preparing, screenSaver,
+ *     readyToSuspend, suspended: a sleep's own steps). Standby is asked for (`standby`) and left by `wake` or, with
+ *     no shell listening, by the power button. In standby nothing suspends and the radios are nobody's to switch
+ *     here; the light fades to 0 after 2 minutes and comes back at the wake; and once nothing has stayed it
+ *     (`stay NAME` / `unstay NAME`: a headset, audio, a recording, a job, SSH) for 2 minutes, the slate sleeps.
+ *     The stays are the shell's to report: they go when the last shell stops listening.
+ *   - Named wake holds (hold / hold-conn / unhold: what keeps a sleep from suspending), RTC wakealarm
+ *     (/sys/class/rtc/rtc0/wakealarm), and kernel RAM suspend (/sys/power/state "mem").
  *   - A battery watch: every suspend on the battery arms the RTC (6 h, 2 h at 20% or less, 30 min at 10% or less;
  *     sooner if a client asked) so the critical-battery check also runs in a long sleep. Such a wake tells nobody,
  *     lights nothing and suspends again once the gauge has been read twice.
@@ -73,8 +79,8 @@ static const int KOBO_FL_LUT[25] = {
 };
 #define FL_MAX_LEVEL 24
 
-enum { ST_ACTIVE = 0, ST_SCREENSAVER = 1, ST_READY_TO_SUSPEND = 2, ST_SUSPENDED = 3, ST_PREPARING = 4 };
-static const char *const STATE_NAMES[] = {"active", "screenSaver", "readyToSuspend", "suspended", "preparing"};
+enum { ST_ACTIVE = 0, ST_SCREENSAVER = 1, ST_READY_TO_SUSPEND = 2, ST_SUSPENDED = 3, ST_PREPARING = 4, ST_STANDBY = 5 };
+static const char *const STATE_NAMES[] = {"active", "screenSaver", "readyToSuspend", "suspended", "preparing", "standby"};
 
 #define MAX_CLIENTS 16
 #define MAX_HOLDS   32
@@ -126,6 +132,9 @@ static int cfg_batt_watch_s = -1;   /* the battery watch's interval; -1: by the 
 static int cfg_wake_press_ms = 1000;   /* a press this soon after a resume is the one that woke it */
 static int cfg_warm_inv = -1;          /* 1 if raw 0 is warmest (Kobo lm3630a_led/color); -1 = auto */
 static int cfg_battlog_s = 60;
+static int cfg_standby_sleep_ms = 120000;   /* standby with nothing staying it this long: the slate sleeps */
+static int cfg_standby_light_ms = 120000;   /* standby this long: the light fades to 0 */
+static int cfg_standby_fade_ms = 1500;      /* that fade, and the one back up at the wake */
 
 /* ---- Runtime state ----------------------------------------------------------------------------------------------- */
 static volatile sig_atomic_t g_stop = 0;
@@ -141,6 +150,8 @@ static int g_fl_is_chr = 0;
 static Client g_clients[MAX_CLIENTS];
 static Hold g_holds[MAX_HOLDS];
 static int g_nholds = 0;
+static Hold g_stays[MAX_HOLDS];   /* what stays a standby (never a sleep's suspend: that is g_holds) */
+static int g_nstays = 0;
 
 /* Frontlight state */
 static int g_fl_max_raw = 2047;
@@ -194,6 +205,9 @@ static long long g_rtc_target = 0;     /* a client's wake (wall epoch; 0: none):
 static long long g_rtc_armed = 0;      /* what the RTC's alarm holds for this suspend (the RTC's own epoch; 0: none) */
 static int g_batt_watch = 0;           /* the suspend's resume was the battery watch: asleep again after one more reading */
 static double g_wake_press_until = 0;  /* a power press before this is the resume's own */
+static double g_standby_at = 0;        /* when standby began (its light's 2 minutes) */
+static double g_unstayed_at = 0;       /* since when nothing has stayed the standby (0: something does) */
+static int g_standby_dark = 0;         /* standby's light has gone to 0: the level is kept, a set waits for the wake */
 static double g_prep_deadline = 0;     /* ST_PREPARING timeout */
 static char g_prep_reason[32] = "";
 static double g_last_battlog_ms = -1e9;
@@ -355,6 +369,32 @@ static void hold_drop_owner(int fd) {
 			i++;
 		}
 	}
+}
+
+/* ---- Standby's stays --------------------------------------------------------------------------------------------- */
+static int stay_find(const char *name) {
+	for (int i = 0; i < g_nstays; i++)
+		if (!strcmp(g_stays[i].name, name)) return i;
+	return -1;
+}
+
+static int stay_add(const char *name) {
+	if (!name || !*name) return -1;
+	if (stay_find(name) >= 0) return 0;
+	if (g_nstays >= MAX_HOLDS) return -1;
+	snprintf(g_stays[g_nstays].name, sizeof(g_stays[g_nstays].name), "%s", name);
+	g_stays[g_nstays].owner_fd = -1;
+	g_nstays++;
+	g_unstayed_at = 0;
+	return 0;
+}
+
+static int stay_del(const char *name) {
+	int idx = stay_find(name);
+	if (idx < 0) return -1;
+	memmove(&g_stays[idx], &g_stays[idx + 1], (size_t)(g_nstays - idx - 1) * sizeof(Hold));
+	g_nstays--;
+	return 0;
 }
 
 static int suspend_holds_count(void) {
@@ -605,11 +645,14 @@ static int warm_set_level(int level) {
 	return 0;
 }
 
+/* the light answers a set: awake, and in standby until its light has gone to 0 */
+static int light_live(void) { return g_state == ST_ACTIVE || (g_state == ST_STANDBY && !g_standby_dark); }
+
 static void fl_set_level(int level, int allow_while_asleep) {
 	if (level < 0) level = 0;
 	if (level > FL_MAX_LEVEL) level = FL_MAX_LEVEL;
 	g_fade_active = 0;
-	if (g_state != ST_ACTIVE && !allow_while_asleep) {
+	if (!light_live() && !allow_while_asleep) {
 		g_fl_saved = level;
 		g_fl_level = level;
 		light_conf_save();
@@ -624,7 +667,7 @@ static void fl_set_level(int level, int allow_while_asleep) {
 static void fl_start_fade(int level, int ms) {
 	if (level < 0) level = 0;
 	if (level > FL_MAX_LEVEL) level = FL_MAX_LEVEL;
-	if (g_state != ST_ACTIVE) {
+	if (!light_live()) {
 		g_fade_active = 0;
 		g_fl_saved = level;
 		g_fl_level = level;
@@ -645,6 +688,21 @@ static void fl_start_fade(int level, int ms) {
 	g_fade_dur = (double)ms;
 	g_fl_level = level;
 	light_conf_save();
+}
+
+/* the light itself to RAW over MS, the level (what the user set, what `light get` answers) left as it is */
+static void fl_fade_raw(int target_raw, int ms) {
+	if (ms <= 0 || target_raw == g_fl_raw) {
+		g_fade_active = 0;
+		fl_write_raw(target_raw);
+		return;
+	}
+	g_fade_active = 1;
+	g_fade_from_raw = g_fl_raw;
+	g_fade_to_raw = target_raw;
+	g_fade_to_level = g_fl_level;
+	g_fade_t0 = now_ms();
+	g_fade_dur = (double)ms;
 }
 
 static void fl_tick_fade(void) {
@@ -751,7 +809,7 @@ static void write_battlog(void) {
 		if (idle < 0) idle = 0;
 	}
 	int ch_c = (!strcmp(g_bat_status, "Charging")) ? 'C' : (!strcmp(g_bat_status, "Full")) ? 'F' : 'D';
-	int asleep = (g_state != ST_ACTIVE) ? 1 : 0;
+	int asleep = (g_state != ST_ACTIVE && g_state != ST_STANDBY) ? 1 : 0;
 	fprintf(f, "%lld %d %d %d %c %s 0 0 %d %d %d %ld %s\n",
 	        wall_s(), g_bat_pct, g_bat_charge_uah / 1000, g_bat_ua / 1000,
 	        ch_c, front, asleep, bt, g_fl_raw > 0 ? g_fl_level : 0, idle, holds);
@@ -772,6 +830,7 @@ static void finish_enter_sleep(const char *reason) {
 	/* Save target level (if mid-fade, restore where fade was heading) and cut frontlight immediately */
 	g_fl_saved = g_fade_active ? g_fade_to_level : g_fl_level;
 	g_fade_active = 0;
+	g_standby_dark = 0;
 	if (g_led_blinking) led_set("off");
 	fl_write_raw(0);
 
@@ -787,7 +846,7 @@ static void finish_enter_sleep(const char *reason) {
 }
 
 static void enter_sleep(const char *reason) {
-	if (g_state != ST_ACTIVE) return;
+	if (g_state != ST_ACTIVE && g_state != ST_STANDBY) return;
 	if (has_shell_subscriber() && cfg_sleep_prep_ms > 0) {
 		g_state = ST_PREPARING;
 		snprintf(g_prep_reason, sizeof(g_prep_reason), "%s", reason && *reason ? reason : "cmd");
@@ -799,11 +858,46 @@ static void enter_sleep(const char *reason) {
 	finish_enter_sleep(reason);
 }
 
+/* ---- Standby ------------------------------------------------------------------------------------------------- */
+static void enter_standby(const char *reason) {
+	if (g_state != ST_ACTIVE) return;
+	g_state = ST_STANDBY;
+	g_standby_at = now_ms();
+	g_standby_dark = 0;
+	g_unstayed_at = g_nstays ? 0 : g_standby_at;
+	logf("standby (%s); stays=%d", reason, g_nstays);
+	broadcast("standby %s", reason);
+}
+
+static void leave_standby(const char *reason) {
+	g_state = ST_ACTIVE;
+	if (g_standby_dark) fl_fade_raw(fl_level_to_raw(g_fl_level), cfg_standby_fade_ms);
+	g_standby_dark = 0;
+	logf("awake (%s) from standby; light=%d", reason, g_fl_level);
+	broadcast("awake %s", reason);
+}
+
+static void tick_standby(void) {
+	if (g_state != ST_STANDBY) return;
+	double t = now_ms();
+	if (!g_standby_dark && t - g_standby_at >= (double)cfg_standby_light_ms) {
+		g_standby_dark = 1;
+		logf("standby: the light fades to 0 (level %d kept)", g_fl_level);
+		fl_fade_raw(0, cfg_standby_fade_ms);
+	}
+	if (g_nstays) { g_unstayed_at = 0; return; }
+	if (g_unstayed_at <= 0) g_unstayed_at = t;
+	if (t - g_unstayed_at >= (double)cfg_standby_sleep_ms) enter_sleep("standby");
+}
+
 static void enter_wake(const char *reason) {
 	if (g_state == ST_ACTIVE) return;
+	if (g_state == ST_STANDBY) { leave_standby(reason); return; }
 	if (g_state == ST_PREPARING) {
 		g_state = ST_ACTIVE;
 		g_prep_deadline = 0;
+		if (g_standby_dark) fl_fade_raw(fl_level_to_raw(g_fl_level), cfg_standby_fade_ms);   /* (it was a standby's sleep) */
+		g_standby_dark = 0;
 		logf("wake (%s) cancelled sleep_prepare", reason);
 		broadcast("wake %s", reason);
 		return;
@@ -1049,7 +1143,9 @@ static void handle_powerkey_short(const char *src) {
 	}
 	logf("powerkey short (%s, state=%s)", src, STATE_NAMES[g_state]);
 	broadcast("powerkey");
-	if (g_state != ST_ACTIVE) {
+	if (g_state == ST_STANDBY) {   /* (what a tap means there is the shell's; alone, it is the way back to awake) */
+		if (!has_shell_subscriber()) enter_wake("powerkey");
+	} else if (g_state != ST_ACTIVE) {
 		enter_wake("powerkey");
 	} else if (hold_find("powerkey") < 0) {
 		enter_sleep("powerkey");
@@ -1067,8 +1163,8 @@ static void handle_cover(int closed) {
 	logf("cover %s (enabled=%d)", closed ? "closed" : "opened", cover_enabled());
 	broadcast("cover %s", closed ? "closed" : "opened");
 	if (!cover_enabled()) return;
-	if (closed && g_state == ST_ACTIVE) enter_sleep("cover");
-	else if (!closed && g_state != ST_ACTIVE) enter_wake("cover");
+	if (closed && (g_state == ST_ACTIVE || g_state == ST_STANDBY)) enter_sleep("cover");
+	else if (!closed && g_state != ST_ACTIVE && g_state != ST_STANDBY) enter_wake("cover");
 }
 
 /* ---- Power key evdev reader -------------------------------------------------------------------------------------- */
@@ -1246,10 +1342,10 @@ static void handle_cmd(Client *c, char *line) {
 		send_all(c->fd, out);
 	} else if (!strcmp(line, "status")) {
 		snprintf(out, sizeof(out),
-		         "ok state=%s light=%d raw=%d max=%d bat=%d mv=%d ma=%d chg=%d status=%s cover=%s holds=%d rtc=%lld\n",
+		         "ok state=%s light=%d raw=%d max=%d bat=%d mv=%d ma=%d chg=%d status=%s cover=%s holds=%d rtc=%lld stays=%d\n",
 		         STATE_NAMES[g_state], g_fl_level, g_fl_raw, FL_MAX_LEVEL,
 		         g_bat_pct, g_bat_uv / 1000, g_bat_ua / 1000, g_chg_online < 0 ? 0 : g_chg_online,
-		         g_bat_status, g_cover_closed ? "closed" : "open", g_nholds, g_rtc_target);
+		         g_bat_status, g_cover_closed ? "closed" : "open", g_nholds, g_rtc_target, g_nstays);
 		send_all(c->fd, out);
 	} else if (!strcmp(line, "light get")) {
 		snprintf(out, sizeof(out), "ok %d %d %d\n", g_fl_level, FL_MAX_LEVEL, g_fl_raw);
@@ -1305,6 +1401,25 @@ static void handle_cmd(Client *c, char *line) {
 			k += snprintf(out + k, sizeof(out) - (size_t)k, " %s", g_holds[i].name);
 		snprintf(out + k, sizeof(out) - (size_t)k, "\n");
 		send_all(c->fd, out);
+	} else if (!strncmp(line, "stay ", 5)) {
+		if (stay_add(line + 5) == 0) send_all(c->fd, "ok stayed\n");
+		else send_all(c->fd, "err stays full\n");
+	} else if (!strncmp(line, "unstay ", 7)) {
+		send_all(c->fd, stay_del(line + 7) == 0 ? "ok unstayed\n" : "ok not-stayed\n");
+	} else if (!strcmp(line, "stays")) {
+		int k = snprintf(out, sizeof(out), "ok");
+		for (int i = 0; i < g_nstays && k < (int)sizeof(out) - 64; i++)
+			k += snprintf(out + k, sizeof(out) - (size_t)k, " %s", g_stays[i].name);
+		snprintf(out + k, sizeof(out) - (size_t)k, "\n");
+		send_all(c->fd, out);
+	} else if (!strncmp(line, "standby", 7) && (line[7] == 0 || line[7] == ' ')) {
+		if (g_state == ST_ACTIVE) {
+			enter_standby(line[7] == ' ' && line[8] ? line + 8 : "cmd");
+			send_all(c->fd, "ok standby\n");
+		} else {
+			snprintf(out, sizeof(out), "err %s\n", STATE_NAMES[g_state]);
+			send_all(c->fd, out);
+		}
 	} else if (!strncmp(line, "rtc ", 4)) {
 		const char *arg = line + 4;
 		if (*arg == '+') g_rtc_target = wall_s() + atoll(arg + 1);
@@ -1356,6 +1471,10 @@ static void client_close(Client *c) {
 	c->len = 0;
 	hold_drop_owner(fd);
 	if (was_shell && g_led_blinking && !has_shell_subscriber()) led_set("off");
+	if (was_shell && g_nstays && !has_shell_subscriber()) {
+		logf("the shell stopped listening: its %d stay%s dropped", g_nstays, g_nstays == 1 ? "" : "s");
+		g_nstays = 0;
+	}
 	if (g_state == ST_PREPARING && !has_shell_subscriber())
 		finish_enter_sleep(g_prep_reason);
 	if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at <= 0)
@@ -1495,6 +1614,11 @@ static void load_config(void) {
 	cfg_no_netlink = env_int("CYBERSLATE_POWERD_NO_NETLINK", 0);
 	cfg_batt_watch_s = env_int("CYBERSLATE_POWERD_BATT_WATCH_S", -1);
 	cfg_wake_press_ms = env_int("CYBERSLATE_POWERD_WAKE_PRESS_MS", 1000);
+	cfg_standby_sleep_ms = env_int("CYBERSLATE_POWERD_STANDBY_SLEEP_MS", 120000);
+	if (cfg_standby_sleep_ms < 50) cfg_standby_sleep_ms = 50;
+	cfg_standby_light_ms = env_int("CYBERSLATE_POWERD_STANDBY_LIGHT_MS", 120000);
+	if (cfg_standby_light_ms < 50) cfg_standby_light_ms = 50;
+	cfg_standby_fade_ms = env_int("CYBERSLATE_POWERD_STANDBY_FADE_MS", 1500);
 }
 
 static int run_client_cmd(int argc, char **argv) {
@@ -1645,6 +1769,16 @@ int main(int argc, char **argv) {
 			double sl = g_suspend_at - t;
 			if (sl < (double)wait_ms) wait_ms = (int)sl;
 		}
+		if (g_state == ST_STANDBY) {
+			if (!g_standby_dark) {
+				double ll = g_standby_at + (double)cfg_standby_light_ms - t;
+				if (ll < (double)wait_ms) wait_ms = (int)ll;
+			}
+			if (!g_nstays && g_unstayed_at > 0) {
+				double sl = g_unstayed_at + (double)cfg_standby_sleep_ms - t;
+				if (sl < (double)wait_ms) wait_ms = (int)sl;
+			}
+		}
 		if (wait_ms < 10) wait_ms = 10;
 
 		struct timeval tv = {wait_ms / 1000, (wait_ms % 1000) * 1000};
@@ -1689,6 +1823,7 @@ int main(int argc, char **argv) {
 
 		fl_tick_fade();
 		tick_key_hold();
+		tick_standby();
 		if (now_ms() - g_last_bat_ms >= (double)cfg_poll_ms) poll_battery();
 		if (cfg_battlog_path[0] && now_ms() - g_last_battlog_ms >= (double)cfg_battlog_s * 1000.0) write_battlog();
 		if (g_state == ST_PREPARING && (now_ms() >= g_prep_deadline || !has_shell_subscriber()))

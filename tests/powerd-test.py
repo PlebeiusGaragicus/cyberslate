@@ -724,5 +724,120 @@ try:
 finally:
     shutil.rmtree(k2_tmp, ignore_errors=True)
 
+# ---- 12. Standby (docs/device-contract.md, "The three states") ----
+SB = {
+    "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "500",
+    "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "300",
+    "CYBERSLATE_POWERD_STANDBY_FADE_MS": "120",
+    "CYBERSLATE_POWERD_SLEEP_PREP_MS": "0",
+}
+
+
+FL8 = 72   # level 8 on the stand-in's 0..2047 light
+
+
+def wait_for(fn, secs=2.5):
+    end = time.time() + secs
+    while time.time() < end:
+        if fn():
+            return True
+        time.sleep(0.03)
+    return fn()
+
+
+ds = MockPowerd(extra_env=SB)
+try:
+    # 12a. asked for from awake only; told to whoever listens; a stay keeps it there
+    ds.cmd("stay headset")
+    e0 = len(ds.events)
+    r = ds.cmd("standby tap")
+    ev = ds.wait_event("standby", start=e0)
+    st = ds.cmd("status")
+    check("12a. standby from awake: state=standby, event 'standby tap', the light as it was, stays=1",
+          r == "ok standby" and ev == "standby tap" and "state=standby" in st and "raw=170" in st and "stays=1" in st,
+          f"r={r!r} ev={ev!r} st={st}")
+    check("12b. standby asked again is refused with the state it is in", ds.cmd("standby") == "err standby")
+
+    # 12c. the light fades to 0 after its time; the level the user set is kept
+    dark = wait_for(lambda: rfile(ds.fl_file) == "0")
+    check("12c. standby's light fades to 0 and `light get` still answers the level",
+          dark and ds.cmd("light get").startswith("ok 12 24 0"), f"fl={rfile(ds.fl_file)} get={ds.cmd('light get')}")
+
+    # 12d. a set while dark waits for the wake
+    ds.cmd("light set 8")
+    check("12d. a light set while standby is dark waits (raw stays 0, level 8)",
+          rfile(ds.fl_file) == "0" and ds.cmd("light get").startswith("ok 8 24 0"), ds.cmd("light get"))
+
+    # 12e. stayed: no sleep and no suspend, well past both times
+    time.sleep(0.9)
+    check("12e. a stayed standby neither sleeps nor suspends",
+          "state=standby" in ds.cmd("status") and not os.path.exists(ds.state_file), ds.cmd("status"))
+
+    # 12f. `wake`: awake again, told as 'awake' (not a sleep's 'wake'), the light back up to the level
+    e1 = len(ds.events)
+    ds.cmd("wake tap")
+    ev_a = ds.wait_event("awake", start=e1)
+    ds.drain_events(0.1)
+    lit = wait_for(lambda: rfile(ds.fl_file) == str(FL8))
+    check("12f. wake from standby: event 'awake tap', none of a sleep's 'wake', state=active, the light at level 8",
+          ev_a == "awake tap" and not [e for e in ds.events[e1:] if e.startswith("wake")]
+          and "state=active" in ds.cmd("status") and lit, f"ev={ev_a!r} fl={rfile(ds.fl_file)} st={ds.cmd('status')}")
+
+    # 12g. the last stay gone: it sleeps after its time, as any sleep is told
+    ds.cmd("standby idle")
+    e2 = len(ds.events)
+    ds.cmd("unstay headset")
+    time.sleep(0.25)
+    still = "state=standby" in ds.cmd("status")
+    ev_s = ds.wait_event("sleep", start=e2, secs=2.0)
+    check("12g. unstayed, standby holds for its time and then sleeps (event 'sleep standby', light 0)",
+          still and ev_s == "sleep standby" and "state=active" not in ds.cmd("status") and rfile(ds.fl_file) == "0",
+          f"still={still} ev={ev_s!r} st={ds.cmd('status')}")
+    e3 = len(ds.events)
+    ds.cmd("wake")
+    check("12h. the wake from that sleep is a sleep's 'wake', to awake, the light back",
+          ds.wait_event("wake", start=e3) == "wake cmd" and "state=active" in ds.cmd("status")
+          and rfile(ds.fl_file) == str(FL8), f"st={ds.cmd('status')} fl={rfile(ds.fl_file)}")
+
+    # 12i. a stay given while unstayed starts the time over
+    ds.cmd("standby tap")
+    time.sleep(0.3)
+    ds.cmd("stay audio")
+    time.sleep(0.5)
+    check("12i. a stay given in time keeps standby", "state=standby" in ds.cmd("status"), ds.cmd("status"))
+
+    # 12j. Sleep asked for in standby sleeps at once, stays or not
+    e4 = len(ds.events)
+    ds.cmd("sleep")
+    check("12j. `sleep` in a stayed standby sleeps", ds.wait_event("sleep", start=e4) == "sleep cmd", ds.cmd("status"))
+    ds.cmd("wake")
+    ds.cmd("unstay audio")
+
+    # 12k. the power button in standby with no shell listening: the daemon's own way back to awake
+    ds.cmd("stay headset")
+    ds.cmd("standby tap")
+    e5 = len(ds.events)
+    ds.send_key(1); time.sleep(0.05); ds.send_key(0)
+    check("12k. no shell listening: a press in standby goes awake",
+          ds.wait_event("awake", start=e5) == "awake powerkey" and "state=active" in ds.cmd("status"), ds.cmd("status"))
+
+    # 12l. with a shell listening the press is only told; the shell's going drops the stays
+    sh = ds._connect()
+    assert ds.cmd_on(sh, "subscribe shell") == "ok subscribed"
+    ds.cmd("standby tap")
+    e6 = len(ds.events)
+    ds.send_key(1); time.sleep(0.05); ds.send_key(0)
+    told = ds.wait_event("powerkey", start=e6)
+    time.sleep(0.15)
+    check("12l. a shell listening: a press in standby is told and decides nothing",
+          told == "powerkey" and "state=standby" in ds.cmd("status"), ds.cmd("status"))
+    e7 = len(ds.events)
+    sh.close()
+    gone = wait_for(lambda: "stays=0" in ds.cmd("status"))
+    check("12m. the shell gone: its stays are dropped and the standby sleeps after its time",
+          gone and ds.wait_event("sleep", start=e7, secs=2.0) == "sleep standby", ds.cmd("status"))
+finally:
+    ds.close()
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

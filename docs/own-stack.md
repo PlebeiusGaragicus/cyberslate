@@ -43,6 +43,13 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
 
 - States `active → preparing → screenSaver → readyToSuspend → suspended`, broadcast as `sleep_prepare`, `sleep`,
   `readyToSuspend`, `suspending mem`, `resumed N`, `wake WHY`, `rtc_wake`, `charger_wake`.
+- **Standby** (`docs/device-contract.md`): `standby WHY` from `active` (told as `standby WHY`), left by `wake WHY`
+  (told as `awake WHY`, never a sleep's `wake`). Nothing suspends in it. Its light fades to `0` after 2 minutes with
+  the level kept, and fades back at the wake. `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
+  none has for 2 minutes, `powerd` sleeps the slate (`sleep standby`). The stays are the shell's to report and are
+  dropped when the last `subscribe shell` connection closes. A press of the power button in standby is only told
+  (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself. The shell does not ask for
+  standby yet.
 - `cyberslate` subscribes with `subscribe shell`. On `sleep_prepare`, Shell locks the Cashu vault, pops `.secure`
   screens, renders the chosen sleep face in-shell (`shell_render_sleepscreen`), saves `last-sleep.png` for wake lock
   blur, holds panel refreshes, and sends `sleep_ready`; `powerd` then cuts frontlight to `0` and enters `screenSaver`.
