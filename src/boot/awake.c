@@ -430,12 +430,11 @@ static void wake_tick(void) {
 }
 static void resumed(int secs) { res_pending = 1, res_secs = secs, res_at = now_ms(); }
 static long watch_said;
-static int sleeping;
 static double asked_at = -1e9, start_ms, wake_ms;
-void awake_sleeping(void) { watch_said = 0, sleeping = 1; }
+void awake_sleeping(void) { watch_said = 0; }
 void awake_woke(void) {
 	out_pending = 1, out_src = shell_wake_src, shell_wake_src = -1, out_at = now_ms();
-	sleeping = 0, wake_ms = now_ms(), asked_at = -1e9;
+	wake_ms = now_ms(), asked_at = -1e9;
 }
 
 /* ---- the sleep: every one the CyberSlate asks for (cyberslate.h) ---------------------------------------------------------- */
@@ -496,7 +495,7 @@ int awake_holds_text(char (*o)[120], int max) {
 
 /* ---- the decision, once a second ----------------------------------------------------------------------------------------- */
 static void decide(double touch) {
-	if (sleeping || !cyberslate_awake() || lock_showing()) return;   /* (the lock: its own 10 s) */
+	if (!cyberslate_awake() || lock_showing()) return;   /* (the lock: its own 10 s) */
 	if (slate_standby()) return;   /* (from there the sleep is the daemon's: 2 minutes with nothing staying it) */
 	if (hd[H_SSH].on) return;   /* (the developer's mode: awake) */
 	double from = touch;

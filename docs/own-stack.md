@@ -65,6 +65,9 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   change fades (`light set`, a sleep, a wake: 400 ms; standby's dark: 1.5 s) and a set made while it is dark waits for
   the wake. `warmth ref on|off` lights no warmth while an app shows colour, the user's level kept, and is dropped when
   the shell goes. `src/boot/light.c` only asks and remembers what it heard, to draw by.
+- **The power button held** (1.2 s): `powerhold`, and `powerup` when it is let go; asleep, a hold is the wake. The
+  shell's power pop-up (`src/shell/powermenu.c`: Sleep, Restart, Power off, Return to Kobo) says the button is still
+  down and counts, since kept down the hardware restarts the slate by force.
 - **Standby's faces** (`src/shell/standby.c`, `StandbyFace` in `src/shell/os.h`): the app in front gives its own (the
   players: what plays and its artwork); the screen under the face keeps its tick; with something in a player the
   front buttons pause and play.

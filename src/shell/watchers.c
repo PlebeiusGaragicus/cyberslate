@@ -4,7 +4,7 @@
  *
  * Watches:
  *   - cyberslate-powerd UNIX subscriber socket (standby, awake, sleep_prepare, sleep, wake, readyToSuspend, powerkey,
- *     resumed)
+ *     powerhold, powerup, resumed)
  *   - cyberslate-netd UNIX subscriber socket (radio, signal, state, auth_fail)
  *   - cyberslate-btd UNIX subscriber socket (state, slot, headset, sco, button, media AVRCP)
  *   - Direct evdev touchscreen (evdev_input.c)
@@ -41,7 +41,12 @@ static double g_hotplug_at;
 
 /* ---- powerd event dispatch -------------------------------------------------------------------------------------- */
 static void powerd_line(const char *l) {
-	if (!strcmp(l, "event powerkey")) {
+	if (!strcmp(l, "event powerhold")) {
+		if (ui_on_input) ui_on_input();
+		power_held();
+	} else if (!strcmp(l, "event powerup")) {
+		power_released();
+	} else if (!strcmp(l, "event powerkey")) {
 		if (ui_on_input) ui_on_input();
 		on_power("powerkey", 1);
 	} else if (!strncmp(l, "event standby", 13) && (l[13] == 0 || l[13] == ' ')) {

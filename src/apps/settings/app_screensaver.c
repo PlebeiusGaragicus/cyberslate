@@ -324,23 +324,6 @@ static void ss_enter_full(void) {
 Screen screensaver_screen = {.name = "screensaver", .enter = ss_enter_full, .draw = ss_draw, .event = ss_event,
 			     .resume = ss_resume, .leave = ss_leave};
 
-/* ---- power menu cards (powermenu.c): renders the same mode cards inside a given rectangle; tapping selects the mode */
-void screensaver_cards_open(double x, double y, double w, double h, int ncols) {
-	quick = 1, box_x = x, box_y = y, box_w = w, box_h = h, box_cols = ncols > 0 ? ncols : 2;
-	ss_enter();
-}
-void screensaver_cards_draw(void) { cards_draw(); }
-int screensaver_cards_tap(int id) {
-	int ord[MAXM], n = shown_modes(ord), i = id - HOT_MODE0;
-	for (int k = 0; k < n; k++)
-		if (ord[k] == i) {
-			logm("screensaver: %s (the power menu)", MODES[i].id);
-			screensaver_set(MODES[i].id);
-			return 1;
-		}
-	return 0;
-}
-void screensaver_cards_close(void) { ss_leave(); }
 const char *screensaver_mode_name(void) {   /* (cyberslate.h) the chosen one's name: "Today", "Block Clock", … */
 	const char *m = screensaver_mode();
 	for (int i = 0; i < NMODES; i++)

@@ -125,7 +125,7 @@ static char cfg_led_dir[256];
 static char cfg_battlog_path[256];
 
 static int cfg_poll_ms = 5000;
-static int cfg_hold_ms = 3000;
+static int cfg_hold_ms = 1200;
 static int cfg_suspend_delay_ms = 10000;
 static int cfg_rts_grace_ms = 4000;   /* grace window after readyToSuspend so radios & hwtcon finish before mem */
 static int cfg_sleep_prep_ms = 2500;  /* max wait for Shell sleep_ready ACK after sleep_prepare */
@@ -1161,8 +1161,10 @@ static void handle_powerkey_short(const char *src) {
 	else enter_sleep("powerkey");
 }
 
+/* held: asleep it is the wake, as a press is; awake or in standby the shell is told (its power pop-up) */
 static void handle_powerkey_hold(const char *src) {
 	logf("powerkey hold (%s, state=%s)", src, STATE_NAMES[g_state]);
+	if (g_state != ST_ACTIVE && g_state != ST_STANDBY) { enter_wake("powerkey"); return; }
 	broadcast("powerhold");
 }
 
@@ -1201,7 +1203,8 @@ static void handle_key_fd(void) {
 			g_key_hold_fired = 0;
 		} else if (ev.value == 0 && g_key_down) {
 			g_key_down = 0;
-			if (!g_key_hold_fired) {
+			if (g_key_hold_fired) broadcast("powerup");   /* (let go after a hold: the shell's pop-up stops counting) */
+			else {
 				/* Deduplicate against BD71828 PMIC uevents (which own short vs mid push on Rossini) */
 				if (!g_seen_pmic_uevent || (t - g_last_pmic_pwr_ms > 400.0)) {
 					g_last_evdev_pwr_ms = t;
@@ -1617,7 +1620,7 @@ static void load_config(void) {
 
 	cfg_poll_ms = env_int("CYBERSLATE_POWERD_POLL_MS", 5000);
 	if (cfg_poll_ms < 50) cfg_poll_ms = 50;
-	cfg_hold_ms = env_int("CYBERSLATE_POWERD_HOLD_MS", 3000);
+	cfg_hold_ms = env_int("CYBERSLATE_POWERD_HOLD_MS", 1200);
 	if (cfg_hold_ms < 50) cfg_hold_ms = 50;
 	cfg_suspend_delay_ms = env_int("CYBERSLATE_POWERD_SUSPEND_DELAY_MS", 10000);
 	if (cfg_suspend_delay_ms < 50) cfg_suspend_delay_ms = 50;

@@ -1,18 +1,18 @@
 /*
- * powermenu.c — what a press of the power button means, and the Shortcuts overlay.
+ * powermenu.c — what the power button means, and the power pop-up.
  *
  * A tap (docs/device-contract.md): awake → standby, standby → awake. Asked of cyberslate-powerd, whose state it is
  * (standby.c). Before that, a tap ends what is being recorded or dictated and does nothing more. Over the lock a tap
  * sleeps the slate again.
  *
- * The daemon tells every press (`powerkey` → power_tap) and decides nothing itself while a shell is listening to it,
- * except asleep, where the press is the wake; the press that woke it (arriving before `power 0`, plus WOKE_MS) is
- * nothing here.
+ * A hold opens the power pop-up, a card in the middle of the screen: Sleep, Restart, Power off, Return to Kobo
+ * (each but Sleep asks for a second tap). While the button is still down the card says so and counts the seconds:
+ * kept down, the hardware restarts the slate by force (some 20 s; nothing here decides that). The control center's
+ * ⏻ opens the same card.
  *
- * Shortcuts overlay (the page buttons' gestures open it): a card near the foot over a blurred screen with Home,
- * Screenshot, ⏻ (Restart and Turn off, each confirmed), Sleep (with the sleep screen's name) and ▾ (the sleep
- * screens' cards). Over the lock it has no Home or Screenshot. Closed by a tap above it, a swipe down, the power
- * button, or MENU_IDLE_MS.
+ * The daemon tells every press (`powerkey` → power_tap), every hold (`powerhold` → power_held) and its end
+ * (`powerup`), and decides nothing itself while a shell is listening to it, except asleep, where the press is the
+ * wake; the press that woke it (arriving before `power 0`, plus WOKE_MS) is nothing here.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,25 +26,22 @@
 #define WOKE_MS 800.0   /* (the wake's own press comes before power 0: asleep; this is a margin) */
 #define MENU_IDLE_MS 30000.0
 static double woke_at = -1e9, menu_at;
-static int asleep;   /* from power 1 (power_sleeping) to power 0 (power_woke): a press then is powerd's (the wake) */
 static int going, going_off;   /* 1 once Restart or Turn off is confirmed; full-screen shutdown screen stays up */
-Screen power_menu_screen, power_opts_screen, power_going_screen;
+Screen power_opts_screen, power_going_screen;
 
 static int menu_up(void) {   /* Control Center, Power options, or Screenshot is up (a press closes them) */
 	Screen *t = top();
-	return t == &status_screen || t == &power_menu_screen || t == &power_opts_screen ||
-	       t == &screenshot_screen || t == &markup_screen;
+	return t == &status_screen || t == &power_opts_screen || t == &screenshot_screen || t == &markup_screen;
 }
 static void menu_close(void) {
 	while (menu_up()) pop();
 	screenshot_discard();
 }
 void power_menu_close(void) {
-	while (top() == &power_menu_screen || top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen)
-		pop();
+	while (top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen) pop();
 }
 void power_menu_toggle(void) {   /* open or close Control Center directly (Hold Left button gesture) */
-	if (going || asleep || lock_showing()) return;
+	if (going || !cyberslate_awake() || lock_showing()) return;
 	dictate_cancel("the page button");
 	if (pyapp_capture_active()) {
 		logm("page button: active capture stopped");
@@ -56,7 +53,7 @@ void power_menu_toggle(void) {   /* open or close Control Center directly (Hold 
 	status_open();
 }
 void power_go_home(void) {   /* return straight to Apps Home (page-turn button gesture) */
-	if (going || asleep || lock_showing()) return;
+	if (going || !cyberslate_awake() || lock_showing()) return;
 	dictate_cancel("the page button");
 	if (pyapp_capture_active()) {
 		logm("page button: active capture stopped");
@@ -69,7 +66,7 @@ void power_go_home(void) {   /* return straight to Apps Home (page-turn button g
 	cyberslate_close_app();
 }
 void power_take_screenshot(void) {   /* capture the visible screen directly (page-turn button gesture) */
-	if (going || asleep || lock_showing() || stack_has_secure()) return;
+	if (going || !cyberslate_awake() || lock_showing() || stack_has_secure()) return;
 	dictate_cancel("the page button");
 	if (menu_up()) menu_close(), redraw_now(RD_FAST);
 	screenshot_stage();
@@ -89,14 +86,14 @@ static void power_sleep(const char *why) {
 	awake_sleep("power", why);
 }
 void power_sleep_now(const char *why) {
-	if (going || asleep) return;
+	if (going || !cyberslate_awake()) return;
 	power_sleep(why);
 }
 
 void power_tap(void) {
 	double t = now_ms();
 	if (going) return;
-	if (asleep || t - woke_at < WOKE_MS) { logm("power button: the press that woke it: nothing"); return; }
+	if (!cyberslate_awake() || t - woke_at < WOKE_MS) { logm("power button: the press that woke it: nothing"); return; }
 	if (slate_standby()) { logm("power button: awake"); standby_wake("the power button"); return; }
 	/* Stop active voice capture (PTT hold or Continuous recording) first so the power button acts as a
 	 * universal stop, without discarding recorded speech. */
@@ -112,122 +109,17 @@ void power_tap(void) {
 	standby_ask("the power button");
 }
 
-void power_sleeping(void) { asleep = 1; pagebtn_reset(); screenshot_discard(); }   /* (prog_sleeping, power 1) */
+void power_sleeping(void) { pagebtn_reset(); screenshot_discard(); }   /* (prog_sleeping, power 1) */
 void power_woke(void) {   /* (prog_woke, power 0) */
-	asleep = 0, woke_at = now_ms();
+	woke_at = now_ms();
 	pagebtn_reset();
 }
 
 
-/* ---- the shortcuts: a card near the foot ------------------------------------------------------------------------
- *   [Home] [Screenshot]          (not over the lock)
- *   [⏻]    [Sleep        | ▾ ]   ▾: the sleep screens' cards above the rows; ⏻: the popover, Restart and Turn off */
-enum { HOT_HOME = 100, HOT_SHOT, HOT_SLEEP, HOT_RESTART, HOT_OFF, HOT_PICK, HOT_PWR };
-#define PM_X (DW > 900 ? (DW - 680.0) / 2 : MARGIN - 14)
-#define PM_W (DW > 900 ? 680.0 : DW - 2 * MARGIN + 28)
-#define PM_B (DH - 20)            /* the card's foot */
-#define IN_X (PM_X + 28)
-#define IN_W (PM_W - 56)
-#define ROW2_H (DH < 900 ? 96.0 : 120.0)
-#define ROW2_Y (PM_B - 24 - ROW2_H)
-#define ROW1_H (DH < 900 ? 82.0 : 100.0)
-#define PWR_W 120.0
-#define PICK_W 112.0
-#define CARDS_H (DH < 900 ? 340.0 : 520.0)
-static int picking;   /* the sleep screens' cards shown (▾) */
-static int row1(void) { return !lock_showing(); }   /* (Home and Screenshot: not over the lock) */
-static double row1_y(void) { return ROW2_Y - 16 - ROW1_H; }
-static double above_rows(void) { return row1() ? row1_y() : ROW2_Y; }
-static double cards_y(void) { return above_rows() - 20 - CARDS_H; }
-static double title_y(void) { return (picking ? cards_y() : above_rows()) - 16 - 52; }
-static double pm_y(void) { return title_y() - 20; }
-static Rect pm_area(void) { return drect(PM_X - 4, pm_y() - 4, PM_W + 16, PM_B - pm_y() + 16); }
-static void pm_enter(void) { menu_at = now_ms(), picking = 0; }
-static void pm_leave(void) {
-	if (picking) screensaver_cards_close();
-	picking = 0;
-	screenshot_discard();
-}
-static void chevron(double cx, double cy, double s, double t, int up, int g) {   /* ⌄ (⌃) */
-	double d = up ? -s / 2 : s / 2;
-	line(cx - s, cy - d, cx, cy + d, t, g), line(cx, cy + d, cx + s, cy - d, t, g);
-}
 static void power_glyph(double cx, double cy, double s, int g) {   /* ⏻ */
 	arc(cx, cy + s * 0.04, s * 0.27, s * 0.075, -60, 240, g);
 	line(cx, cy - s * 0.34, cx, cy + s * 0.02, s * 0.075, g);
 }
-static void pm_draw(void) {
-	double y0 = pm_y(), h = PM_B - y0;
-	round_rect(PM_X + 8, y0 + 8, PM_W, h, 24, BLACK);   /* (the control center's look: a hard shadow) */
-	round_rect(PM_X, y0, PM_W, h, 24, WHITE);
-	round_frame(PM_X, y0, PM_W, h, 24, 4, BLACK);
-	text_box(BOLD, 14, IN_X, title_y(), IN_W, 52, LEFT, BLACK, "Shortcuts");
-	text_box(SANS, 9, IN_X, title_y(), IN_W, 52, RIGHT, DARK, "Tap above to close");
-	if (picking) screensaver_cards_draw();
-	if (row1()) {
-		if (stack_has_secure()) {
-			button(HOT_HOME, IN_X, row1_y(), IN_W, ROW1_H, "Home", 0);
-		} else {
-			double bw = (IN_W - 20) / 2;
-			button(HOT_HOME, IN_X, row1_y(), bw, ROW1_H, "Home", 0);
-			button(HOT_SHOT, IN_X + bw + 20, row1_y(), bw, ROW1_H, "Screenshot", 0);
-		}
-	}
-	/* ⏻, then Sleep (the sleep screen's name under it) and its ▾ */
-	round_frame(IN_X, ROW2_Y, PWR_W, ROW2_H, 24, 3, BLACK);
-	power_glyph(IN_X + PWR_W / 2, ROW2_Y + ROW2_H / 2, 70, BLACK);
-	hot(HOT_PWR, IN_X, ROW2_Y, PWR_W, ROW2_H, 24);
-	double sx = IN_X + PWR_W + 16, ax = IN_X + IN_W - PICK_W, mw = ax - 10 - sx;
-	round_rect(sx, ROW2_Y, mw, ROW2_H, 24, BLACK);
-	hot(HOT_SLEEP, sx, ROW2_Y, mw, ROW2_H, 24);
-	text_box(BOLD, 16, sx, ROW2_Y + 12, mw, 60, CENTRE, WHITE, "Sleep");
-	char with[80];
-	snprintf(with, sizeof(with), "with %s", screensaver_mode_name());
-	text_box(SANS, 10, sx, ROW2_Y + 70, mw, 38, CENTRE, WHITE, with);
-	if (picking) round_rect(ax, ROW2_Y, PICK_W, ROW2_H, 24, PALE);
-	round_frame(ax, ROW2_Y, PICK_W, ROW2_H, 24, 3, BLACK);
-	chevron(ax + PICK_W / 2, ROW2_Y + ROW2_H / 2, 20, 6, picking, BLACK);
-	hot(HOT_PICK, ax, ROW2_Y, PICK_W, ROW2_H, 24);
-}
-static void pm_event(const Ev *e) {
-	menu_at = now_ms();
-	if (e->type == EV_SWIPE && e->dir == 'd') { pop(); return; }   /* (swiped away, down) */
-	if (e->type != EV_TAP) return;
-	if (e->hot == HOT_SLEEP) { power_sleep("the shortcuts' Sleep"); return; }
-	if (e->hot == HOT_PICK) {
-		picking = !picking;
-		if (picking) screensaver_cards_open(IN_X, cards_y(), IN_W, CARDS_H, 3);
-		else screensaver_cards_close();
-		redraw(RD_FAST);
-		return;
-	}
-	if (picking && screensaver_cards_tap(e->hot)) {   /* (chosen: folded away again) */
-		picking = 0, screensaver_cards_close();
-		redraw(RD_FAST);
-		return;
-	}
-	if (e->hot == HOT_HOME && row1()) {
-		logm("power: Home");
-		menu_close();
-		cyberslate_close_app();
-		return;
-	}
-	if (e->hot == HOT_SHOT && row1() && !stack_has_secure()) {   /* promote the pixels staged when Power was pressed */
-		int ok = screenshot_take();
-		menu_close();
-		if (ok == 0) push(&screenshot_screen);
-		return;
-	}
-	if (e->hot == HOT_PWR) { push(&power_opts_screen); return; }
-	if (e->y < pm_y()) { pop(); return; }   /* (a tap above the card) */
-}
-static void pm_tick(void) {
-	if (now_ms() - menu_at < MENU_IDLE_MS) return;
-	logm("power: the shortcuts untouched %.0f s: closed", MENU_IDLE_MS / 1000);
-	pop();
-}
-Screen power_menu_screen = {.name = "power_menu", .enter = pm_enter, .draw = pm_draw, .event = pm_event, .tick = pm_tick,
-			    .leave = pm_leave, .tick_ms = 1000, .overlay = 1, .blur = 1, .area = pm_area};
 
 /* ---- Full-screen shutdown / restart screen (flashed cleanly over the whole panel on confirmation) --------------- */
 static void pg_enter(void) {
@@ -257,29 +149,52 @@ static void pg_draw(void) {
 static void pg_event(const Ev *e) { (void)e; }
 Screen power_going_screen = {.name = "power_going", .enter = pg_enter, .draw = pg_draw, .event = pg_event};
 
-/* ---- ⏻'s popover: Restart, Turn off (each a second tap: "Tap again to …") --------------------------------------- */
-#define PO_W 440.0
-#define PO_H 316.0
-#define PO_X (DW > 900 ? (DW - 24.0 - PO_W) : ((DW - PO_W) / 2))
-#define PO_Y (DH < 900 ? 228.0 : ((DH - PO_H) / 2))
-static int armed;   /* HOT_RESTART or HOT_OFF asked once */
+/* ---- the power pop-up: Sleep, Restart, Power off, Return to Kobo ---------------------------------------------------- */
+enum { HOT_SLEEP = 100, HOT_RESTART, HOT_OFF, HOT_KOBO };
+#define PO_W 720.0
+#define PO_H 372.0
+#define PO_X ((DW - PO_W) / 2)
+#define PO_Y ((DH - PO_H) / 2)
+#define HOLD_S 1.2          /* the daemon's hold: the button was down this long when it said so */
+static int armed;           /* HOT_RESTART, HOT_OFF or HOT_KOBO asked once */
+static double held_at;      /* the button went down then, and is down still (0: let go) */
 static Rect po_area(void) { return drect(PO_X - 4, PO_Y - 4, PO_W + 16, PO_H + 16); }
-static void po_enter(void) { armed = 0; }
+static void po_enter(void) { armed = 0, menu_at = now_ms(); }
+static void po_leave(void) { held_at = 0; }
 static void po_draw(void) {
 	round_rect(PO_X + 8, PO_Y + 8, PO_W, PO_H, 22, BLACK);
 	round_rect(PO_X, PO_Y, PO_W, PO_H, 22, WHITE);
 	round_frame(PO_X, PO_Y, PO_W, PO_H, 22, 4, BLACK);
-	double x = PO_X + 24, w = PO_W - 48;
-	text_wrap(SANS, 8.5, x, PO_Y + 14, w, 3, 0, LEFT, DARK,
-		  "Turn off: powers down completely. Hold the power button to start it again.");
-	button(HOT_RESTART, x, PO_Y + 126, w, 86, armed == HOT_RESTART ? "Tap again to restart" : "Restart", 0);
-	button(HOT_OFF, x, PO_Y + 226, w, 86, armed == HOT_OFF ? "Tap again to turn off" : "Turn off", 0);
+	double x = PO_X + 28, w = PO_W - 56, y = PO_Y + 20;
+	if (held_at > 0) {   /* still down: say so, black, where the title is */
+		char t[120];
+		snprintf(t, sizeof(t), "Held %.0f s. Kept down, the slate restarts by force at about 20 s.", (now_ms() - held_at) / 1000);
+		round_rect(x, y, w, 92, 16, BLACK);
+		text_box(BOLD, 13, x, y + 6, w, 44, CENTRE, WHITE, "You can let go");
+		text_box(SANS, 8.5, x + 10, y + 50, w - 20, 34, CENTRE, WHITE, t);
+	} else {
+		power_glyph(x + 26, y + 46, 70, BLACK);
+		text_box(BOLD, 14, x + 62, y, w - 62, 92, LEFT, BLACK, "Power");
+		text_box(SANS, 9, x, y, w, 92, RIGHT, DARK, "Tap outside to close");
+	}
+	double bw = (w - 20) / 2, bh = 96, r1 = y + 112, r2 = r1 + bh + 20;
+	button(HOT_SLEEP, x, r1, bw, bh, "Sleep", 1);
+	button(HOT_RESTART, x + bw + 20, r1, bw, bh, armed == HOT_RESTART ? "Tap again to restart" : "Restart", 0);
+	button(HOT_OFF, x, r2, bw, bh, armed == HOT_OFF ? "Tap again to turn off" : "Power off", 0);
+	button(HOT_KOBO, x + bw + 20, r2, bw, bh, armed == HOT_KOBO ? "Tap again for Kobo" : "Return to Kobo", 0);
 }
 static void po_event(const Ev *e) {
 	if (going || e->type != EV_TAP) return;
 	menu_at = now_ms();
-	if (e->hot == HOT_RESTART || e->hot == HOT_OFF) {
+	if (e->hot == HOT_SLEEP) { power_sleep("the power pop-up's Sleep"); return; }
+	if (e->hot == HOT_RESTART || e->hot == HOT_OFF || e->hot == HOT_KOBO) {
 		if (armed != e->hot) { armed = e->hot; redraw_overlay(); return; }
+		if (e->hot == HOT_KOBO) {
+			logm("power: Return to Kobo");
+			menu_close();
+			startup_open_kobo();
+			return;
+		}
 		int off = e->hot == HOT_OFF;
 		logm("power: %s", off ? "Turn off" : "Restart");
 		going = 1, going_off = off;
@@ -295,11 +210,30 @@ static void po_event(const Ev *e) {
 		startup_power(off);
 		return;
 	}
-	armed = 0;   /* (a tap outside the popover: back to the shortcuts) */
+	armed = 0;   /* (a tap outside the card) */
 	pop();
 }
 static void po_tick(void) {
-	if (!going && now_ms() - menu_at >= MENU_IDLE_MS) menu_close();
+	if (going) return;
+	if (held_at > 0) { menu_at = now_ms(); redraw_overlay(); return; }   /* (the seconds, while it is down) */
+	if (now_ms() - menu_at >= MENU_IDLE_MS) menu_close();
 }
-Screen power_opts_screen = {.name = "power_opts", .enter = po_enter, .draw = po_draw, .event = po_event, .tick = po_tick,
-			    .overlay = 1, .area = po_area, .tick_ms = 1000};
+Screen power_opts_screen = {.name = "power_opts", .enter = po_enter, .leave = po_leave, .draw = po_draw, .event = po_event,
+			    .tick = po_tick, .overlay = 1, .blur = 1, .area = po_area, .tick_ms = 1000};
+
+/* the daemon: the button has been held (`powerhold`), and let go after that (`powerup`) */
+void power_held(void) {
+	if (going || !cyberslate_awake() || lock_showing()) return;
+	if (slate_standby()) standby_wake("the power button held");   /* (a finger does nothing on standby's face) */
+	dictate_cancel("the power button");
+	logm("power button: held: the power pop-up");
+	held_at = now_ms() - HOLD_S * 1000;
+	if (top() == &power_opts_screen) { redraw_overlay(); return; }
+	menu_close();
+	push(&power_opts_screen);
+}
+void power_released(void) {
+	if (held_at <= 0) return;
+	held_at = 0;
+	if (top() == &power_opts_screen) redraw_overlay();
+}

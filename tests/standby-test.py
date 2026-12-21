@@ -161,5 +161,30 @@ try:
 finally:
     stop(t)
 
+# ---- 4. the power button held: the power pop-up, from awake and from standby; Sleep in it sleeps ----
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000",
+         "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000"})
+try:
+    wait_log(t, "loaded ", secs=6.0)
+    n = len(logtext(t))
+    t.d.send_key(1); time.sleep(0.6); t.d.send_key(0)   # (the stand-in daemon's hold is 280 ms)
+    check("4a. held, awake: the power pop-up, and no standby", wait_log(t, "open power_opts", start=n) and wait_state(t, "active", secs=0.5)
+          and "standby:" not in logtext(t)[n:], logtext(t)[n:][-300:])
+    tap(t, 512, 60)   # (outside the card: closed)
+    press(t)
+    wait_state(t, "standby")
+    n = len(logtext(t))
+    t.d.send_key(1); time.sleep(0.6); t.d.send_key(0)
+    check("4b. held, in standby: awake first, then the pop-up",
+          wait_log(t, "standby: awake again (the power button held)", start=n) and wait_log(t, "open power_opts", start=n)
+          and wait_state(t, "active"), logtext(t)[n:][-300:])
+    n = len(logtext(t))
+    tap(t, 340, 345, wait_s=0.2)   # (the card's Sleep, top left of its four)
+    check("4c. Sleep in the pop-up sleeps the slate",
+          wait_log(t, "the power pop-up's Sleep: the slate sleeps", start=n) and wait_log(t, "power 1: sleeping", secs=5.0, start=n),
+          logtext(t)[n:][-300:])
+finally:
+    stop(t)
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

@@ -153,7 +153,7 @@ void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (
 /* app_screensaver.c: Screensaver (Apps › Settings): Today, the Block Clock, an app's face, a photo, or the screen it slept on */
 extern Screen screensaver_screen;
 /* the power button, the CyberSlate's all the time (powermenu.c) */
-extern Screen power_menu_screen, power_opts_screen, power_going_screen;
+extern Screen power_opts_screen, power_going_screen;   /* the power pop-up; the screen a restart or a power-off leaves */
 /* Apps › Settings › Button (app_button.c): the hardware page-turn buttons' gestures */
 void pagebtn_event(int btn, int down);   /* btn: 0=top, 1=lower; down: 1=press, 0=release */
 int pagebtn_timeout(void);
@@ -167,6 +167,8 @@ void screenshot_discard(void);
 int screenshot_take(void);
 extern Screen screenshot_screen, markup_screen;
 void power_tap(void);            /* a tap (prog_powerkey): awake to standby, standby to awake (docs/device-contract.md) */
+void power_held(void);           /* the button held: the power pop-up */
+void power_released(void);       /* … and let go */
 void power_menu_toggle(void);    /* open or close Shortcuts overlay directly (page-turn gesture) */
 void power_go_home(void);        /* return straight to Apps Home (page-turn gesture) */
 void power_take_screenshot(void);/* take a screenshot directly (page-turn gesture) */
@@ -201,12 +203,7 @@ void awake_woke(void);       /* (prog_woke, `power 0`) */
 void awake_lease_acquire(const char *name, const char *why, double ttl_ms); /* explicit scoped wake lease */
 void awake_lease_release(const char *name);
 const char *awake_ssh_pidfile(void);   /* sshd's pid file (/var/run/kssh.pid; CYBERSLATE_SSH_PID in tests) */
-/* the sleep screens' cards in the power menu (powermenu.c): in that box, NCOLS across; a card's hot chooses it (1) */
-void screensaver_cards_open(double x, double y, double w, double h, int ncols);
 const char *screensaver_mode_name(void);   /* the chosen sleep screen's name ("Today", "Block Clock", …) */
-void screensaver_cards_draw(void);
-int screensaver_cards_tap(int hot);
-void screensaver_cards_close(void);
 const char *screensaver_mode(void);   /* "today" (the default), "blockclock", "book" or "photo" (config/screensaver.conf) */
 int screensaver_updates(void);        /* Updates while asleep: wakes a day, 0 (Off), 1 (midnight) or 4 (config: update=) */
 void screensaver_set(const char *id);

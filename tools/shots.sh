@@ -58,7 +58,7 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	podcasts+audiobook podcasts+audiobook+audiobook_contents podcasts+audiobook+audiobook_effects podcast-standby
 	podcast-nocontents podcasts+audiobook+player_mark ssh+ssh_share ssh-share-key ssh-share-qr ssh-share-forget bookmark-card-delete
 	storytime:pick storytime:story:st03 photos:album:alb01 photos:album:alb01:1 bitchat+bitchat_name
-	quizme+qdeck quizme+qdeck+qcard quizme+qdeck+qcard+qanswer quizme+qnew apps+lock apps+lock+power_menu apps+power_menu apps+power_menu+power_opts apps+screenshot apps+screenshot+markup button lock-today lock-pattern lock-pin unlock unlock+unlock_set unlock+unlock_check unlock-pin unlock-pin-set unlock-pin-check nightshift vibecode vibecode+ticket vibecode+ticket+ticket_more vibecode-new vibecode-new-shot hidden about providers display wallet example apps:info:example webconfig webconfig-direct piggyback
+	quizme+qdeck quizme+qdeck+qcard quizme+qdeck+qcard+qanswer quizme+qnew apps+lock apps+power_opts apps+screenshot apps+screenshot+markup button lock-today lock-pattern lock-pin unlock unlock+unlock_set unlock+unlock_check unlock-pin unlock-pin-set unlock-pin-check nightshift vibecode vibecode+ticket vibecode+ticket+ticket_more vibecode-new vibecode-new-shot hidden about providers display wallet example apps:info:example webconfig webconfig-direct piggyback
 	pinknoise pinknoise-mix pinknoise-five pinknoise-mixes pinknoise-timer pinknoise-standby pinknoise-headphones
 	apps:info:bluetooth
 	localsend localsend+localsend_receive localsend+localsend_receive+localsend_ask

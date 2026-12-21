@@ -281,8 +281,8 @@ try:
     d.send_key(0)
     d.drain_events(0.15)
     pk_after = [e for e in d.events[e2:] if e == "powerkey"]
-    check("4d. Evdev power hold emits powerhold while held and does not emit short powerkey on release",
-          ev_hld == "powerhold" and not pk_after, f"ev={ev_hld} after={d.events[e2:]}")
+    check("4d. Evdev power hold emits powerhold while held; on release powerup, and no short powerkey",
+          ev_hld == "powerhold" and not pk_after and "powerup" in d.events[e2:], f"ev={ev_hld} after={d.events[e2:]}")
 
     # 4e. a shell listening: a short press while awake is told and decides nothing; the shell gone, it sleeps again
     sh4 = d._connect()

@@ -13,7 +13,8 @@
 #include "player_ui.h"
 #include "shell_int.h"
 
-static int slept;
+static int slept;        /* the daemon said a sleep and not yet the wake: the shell's one copy (cyberslate_awake) */
+static int woke_asleep;  /* the wake being drawn found it asleep (ui_wake_hook) */
 static int pending_rot = -1;
 static int prep_rendered;
 static int sync_running;
@@ -34,8 +35,8 @@ int shell_power_state(char *st, size_t n) {
 
 void ui_wake_hook(void) {
 	hold_release("the wake");
-	redraw(slept ? RD_FAST : RD_FULL);
-	slept = 0;
+	redraw(woke_asleep ? RD_FAST : RD_FULL);
+	woke_asleep = 0;
 	if (pending_rot >= 0) { int r = pending_rot; pending_rot = -1; ui_set_rotate(r); }
 }
 
@@ -168,6 +169,7 @@ void on_power(const char *what, int value) {
 					logm("sleep: rtc +%d refused (cyberslate-powerd)", wake_s);
 			}
 		} else {
+			woke_asleep = slept, slept = 0;
 			unlink(run_path("asleep"));
 			prep_rendered = 0;
 			if (sync_running && powerd_active()) powerd_cmd("unhold sleep-sync", NULL, 0);
