@@ -15,9 +15,8 @@ from slate_types import (
 class _AppAudioMixin:
     # ---- sound: the headset's microphone, a file played, a recording's words ----
     def mic(self):
-        """The headset's microphone: 0 none to be had (no recorder on this Kindle, or the headset mic is switched off:
-        Utilities, hold Bluetooth), 1 no headset connected for calls yet (record() asks the one that is here for
-        music), 2 ready."""
+        """The headset's microphone: 0 none to be had (no recorder on this slate, or the headset mic is switched off),
+        1 no headset connected for calls yet (record() asks the one that is here for music), 2 ready."""
         return self._ask("mic", [[]])[0]
 
     def headsets(self) -> "list[HeadsetInfo]":
@@ -35,30 +34,26 @@ class _AppAudioMixin:
     def record(self, path: str, on: "Callable[[str, Any], None]", max_s: int = 3600, clean: bool = True, wave: bool = False,
                copy: "str | None" = None, slot: int = 0, stream: bool = False, paused: bool = False,
                offrecord: bool = False) -> None:
-        """Record through the Bluetooth headset's microphone into PATH (a 16 kHz mono WAV; in app.data, its folder
-        there already). ON(what, value) comes on the app's loop: "rec" (it listens: a beep in the headset said so),
-        "done" (written: its seconds), "err" (why not, a sentence to show). WAVE: also "wave", every 0.18 s while it
-        listens and the app is in front: a list of 21 numbers 0–99, how loud the voice is now (0: the room's own
-        quiet) and then how loud each of its twenty bands is, low to high (200 Hz–6.4 kHz): for a meter that moves
-        with the voice (draw it as a layer: App.layer(fn, wait=False)). record_stop() ends it, and "done" follows
-        once the file is written (a few seconds for a long one: the noise is cleaned out unless CLEAN is False). Every
-        player on the slate lets go of the audio first. One recording at a time on the whole slate. The process stays
-        up until it is over (app.busy()), so an app closed meanwhile still gets its file. COPY: a second path (in
-        app.data): PATH then gets the voice as heard (levelled, not cleaned: what the transcriber does best with) and
-        COPY the same with the noise cleaned out, to listen to; both the same length. SLOT: optional headset slot
-        (1 or 2, from app.headsets()) to record from when two headsets are connected; 0 uses the active default.
-        STREAM: live-stream speech to ABVStudio's WebSocket transcriber in parallel while writing WAV to disk, emitting
-        "partial" (live text) and "final" ("START_MS END_MS TEXT") events; degrades silently offline.
-        PAUSED: open SCO warm in a paused state (use record_resume()/record_pause() for instant <50 ms PTT toggling).
-        OFFRECORD (with STREAM): the recorder obeys two spoken phrases. "Off the record" said anywhere: from those
-        words on nothing is written to PATH or COPY and no "partial" or "final" comes, though it still listens
-        (its audio still goes to the transcriber, which is how it hears the way back). ON gets "off"; then "cut" with
-        the recording's length in ms now (PATH ends where "off the record" began; the "final" before it has only
-        the words said before the phrase). "On the record" said alone after a pause, record_pause() or
-        record_on_the_record() ends it: ON gets "on", and the recording goes on from the cut, so the times of later
-        words are still positions in PATH. Note the clock time at "off" and at "on" yourself if you show the gap.
-        The headset plays three falling notes at "off", three rising at "on", and answers "can you hear me?" aloud.
-        With no connection to the transcriber the phrases can't be heard: off stays off until a pause or a tap."""
+        """Record through the Bluetooth headset's microphone into PATH (a 16 kHz mono WAV in app.data, its folder there
+        already). It returns at once; ON(what, value) comes later on the app's loop:
+          "rec"      it listens (a beep in the headset said so)
+          "done"     the file is written: its seconds (after record_stop(); a few seconds for a long one)
+          "err"      why not, a sentence to show
+          "wave"     (WAVE=True) every 0.18 s while the app is in front: 21 numbers 0–99, the voice's loudness now, then
+                     twenty bands low to high (200 Hz–6.4 kHz); draw the meter as a layer: App.layer(fn, wait=False)
+          "partial"  (STREAM=True) live text;  "final": "START_MS END_MS TEXT"
+          "off" / "cut" (ms, PATH's length now) / "on"   (OFFRECORD=True, see below)
+        One recording at a time on the whole slate; every player lets go of the audio first. The app stays up until the
+        file is written, so one closed meanwhile still gets it. MAX_S: the longest it records.
+        CLEAN False: the noise is not cleaned out. COPY: a second path in app.data: PATH then gets the voice levelled but
+        not cleaned (best for the transcriber), COPY the cleaned one to listen to; both the same length.
+        SLOT: 1 or 2 (app.headsets()) when two headsets are connected; 0 the default one.
+        STREAM: also stream the speech to the Studio's live transcriber ("partial", "final"); offline it just records.
+        PAUSED: start paused with the link open; record_resume()/record_pause() then toggle at once (push to talk).
+        OFFRECORD (with STREAM): "off the record" said anywhere stops writing PATH/COPY and sending "partial"/"final"
+        ("off", then "cut": PATH ends where the phrase began); "on the record" said alone after a pause, record_pause()
+        or record_on_the_record() resumes ("on"; later times are still positions in PATH). Offline the phrases can't be
+        heard: off stays off until a pause or a tap."""
         if self._rec: on("err", "A recording is on already"); return
         self._rec = on
         self._busy += 1
@@ -114,7 +109,7 @@ class _AppAudioMixin:
           "pos"     ms, once a second while it plays
           "len"     the file's length in ms, as it begins to be heard
           "button"  a headphone button while it plays or is paused (0 Play, 1 Pause, 2 Stop, 3 Next, 4 Previous):
-                    the app decides (toggle, skip); only while the Kindle is awake
+                    the app decides (toggle, skip); only while the slate is awake
           "end"     0: played to its end (the next song); 1: something else took the headphones (an audiobook, a
                     call, another app's play()): stop, don't go on
           "wait"    non-fatal status while playback waits on headphones (e.g. "Reconnecting headphones…")
@@ -132,22 +127,17 @@ class _AppAudioMixin:
     def speak(self, text: str, on: "Callable[[str, object], None] | None" = None, rate: float = 1.0,
               parts: "list[str] | None" = None, chosen: bool = False, append: bool = False,
               marks: "list[tuple[int, int]] | None" = None, to: "str | int" = "", voice: str = "") -> None:
-        """Say TEXT aloud through the Bluetooth headphones in the Kindle's own voice. It works offline: no Wi-Fi, no
-        AI, no key. Markdown is read as its words (no asterisks said), a sentence at a time; RATE 0.5–3 × her speed.
-        TO: optional dual-headset target ("both", 1, or 2; "" uses Settings › Bluetooth's current route).
-        VOICE: optional built-in voice id ("kindle:joanna" or "kindle:salli") when CHOSEN is False.
-        It returns at once. ON(what, value) comes later, on the app's loop: "end" (all of it was said, or something
-        else took the sound), "wait" (non-fatal headphone status, e.g. "Reconnecting headphones…"), "err" (value: why
-        not, a sentence to show: "No headphones connected", "A call is on").
-        A new speak() takes the place of what is being said; speak_stop() stops it; speaking() says if it is still
-        talking. Only the app in front speaks, it stops when the app closes, and other sound (a podcast, Books)
-        stops for it. There are no loudspeakers on a Kindle: always show the words too.
-        PARTS: sentences (plain text) instead of TEXT, each said as it is, and ON("at", k) as part k begins (to mark
-        the sentence being said on the screen). CHOSEN: in the read-aloud voice and speed the user chose (voice():
-        the Agent's, the same for every reading app), not Joanna at RATE. APPEND (with PARTS): after what this app is
-        saying, numbered on from it, nothing stopped: a reader queues the next page while this one is said, so the
-        voice never pauses at a page's end. MARKS: [(part, byte)]: ON("mark", part) once the voice says the word that
-        starts at that byte of the part's UTF-8 text (a sentence running on to the next page: turn it there)."""
+        """Say TEXT aloud through the Bluetooth headphones in the slate's built-in offline voice (no Wi-Fi, AI or key).
+        Markdown is read as its words, a sentence at a time; RATE 0.5–3. It returns at once; ON(what, value) comes
+        later on the app's loop: "end" (all said, or other sound took over), "wait" (a headphone status to show, e.g.
+        "Reconnecting headphones…"), "err" (why not, a sentence to show), "at" k (PARTS), "mark" part (MARKS).
+        A new speak() replaces what is being said; speak_stop() stops it; speaking() says if it still talks. Only the
+        app in front speaks; it stops when the app closes. The slate has no loudspeaker: always show the words too.
+        TO: "both", 1 or 2 (two headsets); "" the current route. VOICE: "kindle:joanna" or "kindle:salli".
+        CHOSEN: the read-aloud voice and speed the user chose (voice()) instead of VOICE and RATE.
+        PARTS: sentences (plain text) instead of TEXT; ON("at", k) as part k begins (to mark it on the screen).
+        APPEND (with PARTS): queued after what this app is saying, numbered on from it (a reader's next page).
+        MARKS: [(part, byte)]: ON("mark", part) when the voice reaches the word at that byte of the part's UTF-8."""
         self._speak = on or (lambda what, v: None)
         m: dict = {"c": "speak", "text": str(text), "rate": float(rate)}
         if parts is not None: m["parts"] = [str(p) for p in parts]
@@ -325,27 +315,25 @@ class _AppAudioMixin:
     def play_resume(self): self._send({"c": "play_ctl", "op": "resume"})
     def play_rate(self, r): self._send({"c": "play_ctl", "op": "rate", "v": float(r)})
 
-    # ---- a voice call: Claude through the headset, with this app's instructions (rossini's call.c) ----
+    # ---- a voice call: Claude through the headset, with this app's instructions (src/runtime/call.c) ----
     def call(self, instructions, on, first=None, opening=None, model=None, voice=None, speed=None, tools=None, can_end=False,
              wave=False, ptt=False, history=None, long_replies=False):
-        """Start a spoken call with Claude through the Bluetooth headset. INSTRUCTIONS: who it is and what the call is
-        for (how to talk on a call it knows already). ON(what, v) comes on the app's loop:
+        """Start a spoken call with Claude through the Bluetooth headset; it returns at once. INSTRUCTIONS: who Claude
+        is and what the call is for (how to talk on a call it knows already). ON(what, v) comes on the app's loop:
           "state" listening | hearing | thinking | speaking    "you" what was heard    "typed" a call_say() turn
           "heard" a held phrase's words (push to talk: kept for call_send)    "unheard" a held phrase with no voice
           "agent" a sentence as it starts to be said           "cut" the user cut in: what was being said stops
-          "tool" {"id", "name", "input"}: Claude called one of TOOLS: do it, answer with call_result(id, text)
-          "err" a sentence to show    "ending"    "ended" (always the last: the call is over)
-        FIRST: the call's first turn, as if the user said it; OPENING: a stage direction instead, not shown ("(The
-        interview starts now. Greet them and ask your first question.)"): Claude speaks first; neither: it starts by
-        listening. MODEL (a model's id; none: the Studio's default), VOICE (a Studio voice id), SPEED (0.5–2): Voice mode's settings when left out.
-        TOOLS: Claude tool definitions [{"name", "description", "input_schema"}]. CAN_END: Claude may hang up itself.
-        WAVE: a d.vglyph() on the screen moves with the voice. PTT: push to talk from the start (the voice alone starts
-        nothing: call_talk() as a finger goes down, call_pause() as it lifts: its words come as "heard" and are kept,
-        call_send() answers them all; "unheard": a phrase with no voice in it).
-        HISTORY: optional list of {"role": "user"|"assistant", "content": "..."} dicts to resume a prior conversation.
-        LONG_REPLIES: allow fuller spoken/shown answers instead of short phone-call turns.
-        One call on the whole slate; only the app in front starts one; the headset's button ends it; it ends when the
-        app is closed. Needs Wi-Fi and a headset connected for calls (app.mic())."""
+          "tool" {"id", "name", "input"}: do it, answer with call_result(id, text)
+          "err" a sentence to show    "ending"    "ended" (always the last)
+        FIRST: a first turn as if the user said it; OPENING: a stage direction instead, not shown ("(Greet them and ask
+        your first question.)"): Claude speaks first; neither: it starts by listening. MODEL (an id), VOICE (a Studio
+        voice id), SPEED (0.5–2): Voice mode's settings when left out. TOOLS: [{"name", "description",
+        "input_schema"}]. CAN_END: Claude may hang up itself. WAVE: a d.vglyph() moves with the voice.
+        PTT: push to talk from the start: call_talk() as a finger goes down, call_pause() as it lifts ("heard", kept),
+        call_send() answers them all. HISTORY: [{"role": "user"|"assistant", "content": "…"}] to resume a conversation.
+        LONG_REPLIES: fuller answers than a phone call's short turns.
+        One call on the whole slate, started only by the app in front; the headset's button or closing the app ends it.
+        Needs Wi-Fi and a headset connected for calls (app.mic() == 2)."""
         if self._call: on("err", "A call is on already"); return
         self._call = on
         self._busy += 1
@@ -487,7 +475,7 @@ class _AppAudioMixin:
     def transcribe(self, path: str, done: "Callable[..., None]", times: bool = False) -> "int | None":
         """The words of a recording (PATH, in app.data), by ABVStudio's transcription over Wi-Fi (or, with no
         internet, through a phone's page: piggyback()): DONE(ok, text) later, on the app's loop (ok False: text says
-        why). The key is rossini's; the app never has it. A 16-bit WAV longer
+        why). The key is the system's; the app never has it. A 16-bit WAV longer
         than 1.5 × TR_PIECE_S goes in pieces of about TR_PIECE_S, each cut in the quietest 0.1 s near its end (no
         word split), one after another; the words are joined (handles recordings of any length). TIMES: DONE(ok, text,
         sentences) instead, with the sentences (Spoken: each word's start and end in ms from the recording's start) for

@@ -1,8 +1,7 @@
 """
-views.py — a model's reply as a small page of components, drawn with the SDK's Draw: a chart, headline numbers, a table
-beside an agent's words. For any app's agent:
-views.show_tool(shown) gives the `show` tool for agentkit.run_turn; an app that has a view's text some
-other way draws it with parse() and Page.draw().
+views.py — a model's reply as a small page of components (a chart, headline numbers, a table) drawn with Draw.
+views.show_tool(shown) gives the `show` tool for agentkit.run_turn; a view's text from elsewhere is drawn with
+parse() and Page.draw().
 
 The model writes a short program in a subset of OpenUI Lang (github.com/thesysdev/openui, spec/language.md; MIT): a
 statement a line, `name = value`, `root` first, names used before they are defined:
@@ -15,8 +14,8 @@ statement a line, `name = value`, `root` first, names used before they are defin
     cn = Series("China", [11.1, 11.2, 12.3])
     src = Source("World Bank")
 
-Kept of the language: statements, strings, numbers, true/false/null, arrays, objects, components with positional
-arguments, references, comments, code fences, an unfinished program (open brackets close by themselves). Left out:
+Supported: statements, strings, numbers, true/false/null, arrays, objects, components with positional arguments,
+references, comments, code fences, an unfinished program (open brackets close by themselves). Left out:
 `$state`, operators, `Query`/`Mutation`, every `@function` but `@ToAssistant` (a button that sends a message). A
 statement that uses what is left out is dropped and reported; the rest of the page is still drawn.
 

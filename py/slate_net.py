@@ -11,7 +11,7 @@ from slate_types import CheckResult, Model, TurnHandler, TurnRequest, log
 
 
 class _AppNetMixin:
-    # ---- secrets: a login rossini keeps for the app (root's) and puts on its web requests; never read back ----
+    # ---- secrets: a login the system keeps for the app (root's) and puts on its web requests; never read back ----
     def secret_set(self, name, machine, login, password=None):
         """Keep a login as NAME, for MACHINE (the host it may go to) only; PASSWORD None: the one kept stays. MACHINE "":
         removed. app.https(…, auth=NAME) sends it."""
@@ -58,7 +58,7 @@ class _AppNetMixin:
 
     def cashu_rx_start(self, mint: str, amount: int, pubkey: str, creq: str = "", port: int = 80,
                        ap: bool = True, on_event: "Callable[[dict[str, Any]], None] | None" = None) -> None:
-        """Start the `nobody` Cashu offline receive HTTP server (and optionally the Kindle's local Wi-Fi AP)."""
+        """Start the `nobody` Cashu offline receive HTTP server (and optionally the slate's local Wi-Fi AP)."""
         self._cashu_rx = on_event
         self._send({"c": "cashu_rx_start", "mint": mint, "amount": int(amount), "pubkey": pubkey,
                     "creq": creq, "port": int(port), "ap": 1 if ap else 0})
@@ -70,7 +70,7 @@ class _AppNetMixin:
 
     def seeds_watch_start(self, port: int = 8081,
                           on_event: "Callable[[dict[str, Any]], None] | None" = None) -> None:
-        """Start the `nobody` LAN watch-only xpub upload page (`rossini seeds-serve`)."""
+        """Start the `nobody` LAN watch-only xpub upload page (`cyberslate seeds-serve`)."""
         self._seeds_watch = on_event
         self._send({"c": "seeds_watch_start", "port": int(port)})
 
@@ -101,19 +101,19 @@ class _AppNetMixin:
 
     def secret_env(self, file, name):
         """A URL (NAME ending in _URL) from a system key file the app's row grants it (pyapp.c's .keys), "" if none:
-        where its keys go. Never a key: app.https(…, auth="keys") sends that, as rossini reads it."""
+        where its keys go. Never a key: app.https(…, auth="keys") sends that, as the system reads it."""
         return self._ask("secret_env", [[file, name]])[0]
 
     def secret_info(self, name):
         """{"machine", "login", "password": 1 if one is kept} (never the password)."""
         return self._ask("secret_info", [[name]])[0]
     def set_screensaver(self, mode, picture=None):
-        """The sleep screen's mode ("photo", "today", an app's id…). PICTURE: a file in app.data, copied by rossini as
+        """The sleep screen's mode ("photo", "today", an app's id…). PICTURE: a file in app.data, copied by the system as
         the Photo mode's picture (the app can't write the system's own files)."""
         self._send({"c": "screensaver", "mode": mode, "picture": picture} if picture else {"c": "screensaver", "mode": mode})
 
     def preload(self, items):
-        """Pictures to decode ahead, [(path, x, y, w, h), …] as they'll be drawn (at most 64): rossini decodes them while
+        """Pictures to decode ahead, [(path, x, y, w, h), …] as they'll be drawn (at most 64): the system decodes them while
         idle, and keeps what it decoded for the app's next opens too."""
         if items: self._send({"c": "preload", "items": [[p, x, y, w, h] for p, x, y, w, h in items[:64]]})
 
@@ -123,7 +123,7 @@ class _AppNetMixin:
         return time.monotonic() - self._input_at
 
     def logm(self, msg):
-        """A line in rossini's own log (logs/cyberslate.txt, "pyapp ID: …") as well as the app's."""
+        """A line in the system's own log (logs/cyberslate.txt, "pyapp ID: …") as well as the app's."""
         self._send({"c": "log", "m": msg})
 
     def llm(self, system, user, done, stream=None):
@@ -213,7 +213,7 @@ class _AppNetMixin:
         "cached", "context"} tokens), "message" (the whole answer, {"role": "assistant", "content": [...]}: append
         it to the conversation as it is), then one of "done" (why it ended: "end_turn", "tool_use": answer with
         tool_result blocks and ask again, "max_tokens", "refusal"), "err" (a sentence), "stopped" (cancelled).
-        The keys are rossini's: the app never sees them. The app stays up, and the Kindle awake, while one runs."""
+        The keys are the system's: the app never sees them. The app stays up, and the slate awake, while one runs."""
         self._jid += 1
         j = self._jid
         jd = os.path.join(self.data, ".jobs")
@@ -229,27 +229,27 @@ class _AppNetMixin:
 
     def models(self, done: Callable[[list[Model]], None]) -> None:
         """The models llm_turn can ask: DONE([{"id", "name", "context" (tokens; 0: not said), "efforts" (a list; []: it
-        doesn't think; None: not said), "default_effort", "provider": "claude"|"endpoint"}]), from rossini's kept
+        doesn't think; None: not said), "default_effort", "provider": "claude"|"endpoint"}]), from the system's kept
         list (asked for again from the server at most every ten minutes: the next call has it)."""
         self._jid += 1
         self._models[self._jid] = done
         self._send({"c": "models", "id": self._jid})
 
-    # ---- the web (rossini's TLS: the app's Python has sockets but no ssl) ----
+    # ---- the web (the system's TLS: the app's Python has sockets but no ssl) ----
     def https(self, url, done, method="GET", headers=None, body=None, save=None, timeout=30, max_bytes=16 << 20, auth=None, want=None,
               secret_url=None, key_in=None, public=False):
         """Fetch URL (https:// or http://) without blocking: DONE(resp) comes later, on this app's loop, with a
         Response (resp.ok: a 2xx answer came whole; resp.status, resp.type, resp.data (bytes), resp.text, resp.json(),
         resp.error: why not). HEADERS: {name: value}; BODY: str, bytes or a dict/list (sent as JSON); SAVE: a path in
         the app's data folder the answer is put in (whole, or not at all) instead of resp.data, for big ones.
-        Redirects are followed. rossini runs it as nobody, at most TIMEOUT seconds; cancel(job) stops it. AUTH: the
+        Redirects are followed. The system runs it as nobody, at most TIMEOUT seconds; cancel(job) stops it. AUTH: the
         name of a login kept by secret_set, sent (Basic) to its machine only; one the server refused (401) isn't sent
         again until it's set anew (resp.refused). WANT: the response's headers to bring (["ETag"]: resp.headers["etag"]).
         SECRET_URL: fetch the address kept by secret_url_set under that name (URL None). AUTH "keys": the system key
         this app is granted, as Bearer; with KEY_IN "body", put where BODY says {{KEY}} instead (a service that takes
         its key in the body), and only to the grant's hosts. AUTH "search": the system's web search key, to the search
         service alone (web.py's search uses it; every app may). PUBLIC: for an address a model chose (or a page chose
-        for it): https only, and only the public internet is reached, at every redirect: never this Kindle or a
+        for it): https only, and only the public internet is reached, at every redirect: never this slate or a
         machine of the home network ("Not a public address…" is the error)."""
         self._jid += 1
         j = self._jid

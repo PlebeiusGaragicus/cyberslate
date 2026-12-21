@@ -25,7 +25,7 @@ class Ev:
          "localsend"  the LocalSend card closed (App.localsend): data is a LocalSendResult (why, files, texts)
          "down" "move" "up"   the finger itself, only on a screen with `moves = True` (a drag): x, y now; cs its time
          "finger_down" "finger_move" "finger_up"   each finger apart, only on a screen with `fingers = True`: finger
-                   says which (0 or 1: two at once at most on this Kindle; the same number from its down to its up),
+                   says which (0 or 1: two at once at most; the same number from its down to its up),
                    x, y where it is. Taps, holds and swipes of the first finger still come as well
          "layer"   a layer update was drawn (data: its draw, ink and lag ms), or wasn't (data["drawn"] == 0: one sent
                    with wait=False while the panel was busy: send the next)
@@ -33,7 +33,7 @@ class Ev:
     data: dict            # the whole message, for what has no field of its own
     type: str             # what happened: see above
     hot: int              # the touch area's id; -1: none
-    x: float              # where, in design units (the screen is 758 wide, 1024 high)
+    x: float              # where, in design units (the screen is 1024 wide, 758 high)
     y: float
     x0: float             # where the finger went down
     y0: float
@@ -92,7 +92,7 @@ class Screen:
 class Draw:
     """What one frame shows: a screen's draw(d) calls these, top to bottom, later calls over earlier ones.
 
-    Units: the screen is DW = 758 wide and DH = 1024 high whatever the panel; (0, 0) is its top left, y grows down.
+    Units: the screen is DW = 1024 wide and DH = 758 high whatever the panel; (0, 0) is its top left, y grows down.
     A header (d.header) takes the top HEADER_H = 88; keep MARGIN = 30 clear at the sides.
     Greys (every `g`): BLACK 0, DARK 0x44, GRAY 0x88, LIGHT 0xC4, PALE 0xE8, WHITE 255, or any number 0–255 (the panel
     shows 16 of them; e-ink: no colour).
@@ -107,8 +107,8 @@ class Draw:
         self._when = None
 
     def when(self, cond: str) -> "_When":
-        """Ops drawn only while COND holds where rossini draws them: "empty" (the editor has no text: a placeholder),
-        "text" (it has some: a field's ✕ that empties it, kit.clear_x), "kb_on" / "kb_off" (its keyboard is up / down). `with d.when("empty"): d.text(…)`. Rossini decides at each of
+        """Ops drawn only while COND holds where the system draws them: "empty" (the editor has no text: a placeholder),
+        "text" (it has some: a field's ✕ that empties it, kit.clear_x), "kb_on" / "kb_off" (its keyboard is up / down). `with d.when("empty"): d.text(…)`. The system decides at each of
         its redraws, so a placeholder goes as soon as a letter is typed, without the app being asked."""
         return _When(self, cond)
 
@@ -118,7 +118,7 @@ class Draw:
         elif self._when: a = ("if", self._when, list(a))
         line = json.dumps(list(a), ensure_ascii=False, separators=(",", ":"))
         if len(line) > (RICH_LINE_MAX if a[0] == "rich" else LINE_MAX) and a[0] != "polygon":   # (cut the longest string, say so:
-            # never a line rossini drops whole. A polygon has no text: rossini takes one of up to 1 MB, PA_LINE_MAX; a
+            # never a line the system drops whole. A polygon has no text: the system takes one of up to 1 MB, PA_LINE_MAX; a
             # rich op's Markdown (an essay, kit.ArticleScreen) as much as that too)
             a = list(a)
             k = max((i for i in range(len(a)) if isinstance(a[i], str)), key=lambda i: len(a[i]), default=None)
@@ -247,12 +247,12 @@ class Draw:
     def vglyph(self, x: float, y: float, rows: int = 3, cols: int = 0) -> None:
         """The voice's glyph (dictation's, a call's, and a recording's: a waveform of dots), its box at X, Y, ROWS rows
         of dots above and below its middle line, COLS columns from the left (0: all 52, 624 wide; 12 units each). In a
-        call or recording asked for with wave=True it moves with the voice by itself: the A2 frames are drawn by rossini."""
+        call or recording asked for with wave=True it moves with the voice by itself: the A2 frames are drawn by the system."""
         self._op("vglyph", x, y, rows, cols)
 
     def end_pill(self, id: int, x: float, y: float, h: float, label: str) -> None:
         """What ends a recording or a call ("‹ Stop", "‹ End"): ‹ and LABEL in bold in an outlined pill, its left edge
-        at X, H high, as wide as LABEL needs (rossini's end_pill: Voice mode's ‹ End is the same). A tap is e.hot == id."""
+        at X, H high, as wide as LABEL needs (the toolkit's end_pill: Voice mode's ‹ End is the same). A tap is e.hot == id."""
         self._op("end_pill", id, x, y, h, label)
 
     def segmented_pill(self, hot0: int, x: float, y: float, w: float, h: float, labels: "list[str]", sel: int) -> None:
@@ -328,7 +328,7 @@ class Draw:
         return _Tint(self, (int(r), int(g), int(b)))
 
     def image(self, path: str, x: float, y: float, w: float, h: float, mode: int = 0, missing: "str | None" = None, turn: int = 0) -> None:
-        """A picture file (JPEG, PNG…) fitted into the box, keeping its shape: rossini decodes, scales and dithers it,
+        """A picture file (JPEG, PNG…) fitted into the box, keeping its shape: the system decodes, scales and dithers it,
         and keeps it decoded (by path, size and mtime) for the next draw. mode 0: centred in the box; 1: centred on the
         panel (full screen). No picture there, or unreadable: a pale box with MISSING in it ("" an empty box, None
         nothing). TURN: drawn turned 90, 180 or 270 degrees clockwise (180: upside down). PATH is a whole path: a file
@@ -345,7 +345,7 @@ class Draw:
 
     def scroll(self, y: float, h: float, content_h: float, max_off: float, off: float, rule: bool | int, stops: "list[float]") -> None:
         """A scroll view: the band Y..Y+H, its content CONTENT_H high, at OFF (≤ MAX_OFF), scrolled under the finger by
-        rossini in pops from stop to stop (STOPS: where a row's top can sit at the band's top); RULE: a line at the top
+        the system in pops from stop to stop (STOPS: where a row's top can sit at the band's top); RULE: a line at the top
         when scrolled. Its rows follow `with d.row(y, h):` in content coordinates (y from the content's top). When it
         comes to rest the screen hears a `scroll` event (e.data["off"]) and draws again. A hot_plain in a row is cut to
         the band (20 units of it at least). kit.ListScreen is this, done: use that for a list."""
@@ -423,8 +423,8 @@ class Response:
 
 
 class WebSocket:
-    """app.websocket(url, on_message, on_close=None, on_open=None): a ws:// or wss:// connection rossini keeps for the
-    app (`rossini ws-relay`, as nobody). send(text); close(). Callbacks come on the app's loop."""
+    """app.websocket(url, on_message, on_close=None, on_open=None): a ws:// or wss:// connection the system keeps for the
+    app (`cyberslate ws-relay`, as nobody). send(text); close(). Callbacks come on the app's loop."""
     def __init__(self, app, id, on_message, on_close, on_open):
         self.app, self.id, self.on_message, self.on_close, self.on_open = app, id, on_message, on_close, on_open
         self.open, self.closed, self.why = False, False, ""

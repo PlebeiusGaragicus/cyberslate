@@ -137,7 +137,7 @@ class _SessionDrawMixin:
             ed_y = bot_y - box_h
             footer_top = ed_y - 10.0
 
-        # Legacy saved-audio banner ONLY when online (e.g. Studio temporarily unreachable) and no inline audio bubble is shown
+        # The saved-audio banner only when online (e.g. Studio temporarily unreachable) and no inline audio bubble is shown
         if self.saved_cnt > 0 and on_net and not self._has_pending_audio() and footer_top - y > 160:
             sh = 74.0
             scy = footer_top - sh - 6.0

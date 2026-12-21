@@ -226,7 +226,7 @@ Usage = TypedDict("Usage", {"in": int, "out": int, "cached": int, "context": int
 TurnEvent = Literal["text", "think", "status", "tool", "usage", "message", "done", "err", "stopped"]
 TurnHandler = Callable[[str, Any], None]   # on(what, v): v a str ("text", "think", "done", "err"), an int ("status"), a ToolCall, a Usage, a Message
 
-# ---- the toolkit's constants (ui.h; the hello repeats the ones rossini decides) ----------------------------------------
+# ---- the toolkit's constants (ui.h; the hello repeats the ones the system decides) ----------------------------------------
 SANS, SEMI, BOLD, MONO, MONO_BOLD, SANS_I, SERIF, SERIF_I, SERIF_B, MARKER, CYBER, CLOCK, SCRIPT = range(13)
 LEFT, CENTRE, RIGHT = 0, 1, 2
 BLACK, DARK, GRAY, LIGHT, PALE, WHITE = 0x00, 0x44, 0x88, 0xC4, 0xE8, 0xFF
@@ -241,8 +241,8 @@ KB_KEYS = 474.0  # (its keys' top: the keyboard's top with no suggestion strip, 
 PG_WRAP, PG_POP, PG_POP1, PG_FULL, PG_TAPS = 1, 2, 4, 8, 16
 RICH_SERIF, RICH_JUSTIFY, RICH_TIGHT, RICH_LOOSE = 1, 2, 4, 8   # d.rich's STYLE (or'd; and + 16 × a bold level 1–4): the type
                                                                 # kit.ArticleScreen's Aa sets, matching the Reader's
-RICH_LINE_MAX = 1000000   # d.rich's line: its Markdown may be a whole essay (rossini takes a 1 MB line, PA_LINE_MAX)
-LINE_MAX = 60000   # an op line's longest (rossini takes 1 MB, but a string of an op is 64 KB at most there, large enough
+RICH_LINE_MAX = 1000000   # d.rich's line: its Markdown may be a whole essay (the system takes a 1 MB line, PA_LINE_MAX)
+LINE_MAX = 60000   # an op line's longest (the system takes 1 MB, but a string of an op is 64 KB at most there, large enough
 # for a long voice memo's editor text): longer strings are cut and logged.
 PLAYER_RATES = (0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4)   # (player_ui.c's: pspeed's index)
 TR_PIECE_S = 150.0   # transcribe(): a recording longer than 1.5 × this goes in pieces about this long, cut in pauses

@@ -1,9 +1,9 @@
 """
-zygote.py — Warm Python process (`rossini pyapp-zygote`).
+zygote.py — Warm Python process (`cyberslate pyapp-zygote`).
 
 Preloads core SDK and stdlib modules, prints "ready" on its datagram socket (fd 0),
 and forks on each {"id", "dir", "uid"} request with transferred stdio/log/namespace fds.
-On Linux/Kindle, each child joins its mount namespace and permanently drops root before
+On the device, each child joins its mount namespace and permanently drops root before
 importing app code.
 """
 import os
@@ -61,7 +61,7 @@ kids = []   # (the apps forked, alive or not: pruned at each fork)
 
 
 def on_hup(signum, frame):
-    """rossini gone (PR_SET_PDEATHSIG): its apps end with it (one stuck in a loop would never read its pipe's EOF)."""
+    """The system gone (PR_SET_PDEATHSIG): its apps end with it (one stuck in a loop would never read its pipe's EOF)."""
     for p in kids:
         try: os.kill(p, signal.SIGTERM)
         except OSError: pass
@@ -84,7 +84,7 @@ def main():
         except OSError as e:
             slate.log("the warm Python: its socket:", e)
             return 1
-        if not msg: return 0   # (rossini closed it)
+        if not msg: return 0   # (the system closed it)
         try:
             req = json.loads(msg)
             app_id, d = req["id"], req["dir"]

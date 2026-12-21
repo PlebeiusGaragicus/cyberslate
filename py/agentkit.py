@@ -15,7 +15,7 @@ slate's app.llm_turn() is one request; this is the rest of a chat, in Python the
     turn.stop()                                         # Stop: what came is kept
 
   Conversation   the chat as a file of JSON lines in the app's data: appended to as each message completes, so a
-                 chat survives the app closing or the Kindle's power going.
+                 chat survives the app closing or the slate's power going.
   run_turn       asks, streams, runs the app's tools when the model asks for them, sends the results back, and goes
                  round until the model answers.
   web_tools      `web_search` and `web_fetch` (over web.py) as tools for run_turn.
@@ -363,7 +363,7 @@ def run_turn(app: App, conv: Conversation, model: str = "", system: str = "", to
     "refusal"), "err" (a sentence), "stopped". Each message is in CONV, and in its file, before its event is heard.
     EFFORT: "none" | "low" | "medium" | "high" | "xhigh" | "max" (as near as the model has); THINK: its thinking
     shown ("think" events); CACHE: the prompt cached at the server between turns. PRIVATE: the Studio's own model
-    only, never Claude or another endpoint (rossini refuses the request otherwise): for what runs on the user's words
+    only, never Claude or another endpoint (the system refuses the request otherwise): for what runs on the user's words
     without their asking each time (a voice memo's brief)."""
     return Turn(app, conv, model, system, tools, on, max_rounds, effort, max_tokens, think, cache, private)
 

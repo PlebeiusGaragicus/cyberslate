@@ -1,8 +1,8 @@
 """
-run.py — how rossini starts a Python app (`rossini pyapp-exec ID DIR` execs `python3 -I -X faulthandler run.py ID
+run.py — how the system starts a Python app (`cyberslate pyapp-exec ID DIR` execs `python3 -I -X faulthandler run.py ID
 DIR`): the SDK (this folder) and the app's folder on sys.path, the app's main.py run, its `app` looped. Anything that
-goes wrong before the loop (a syntax error, a bad import) is logged whole and reported to rossini as a crash, so the
-screen can say what and where, and rossini can go back to the version that worked.
+goes wrong before the loop (a syntax error, a bad import) is logged whole and reported to the system as a crash, so the
+screen can say what and where, and the system can go back to the version that worked.
 """
 import os
 import sys
@@ -30,7 +30,7 @@ def run_app(app_id, d):
             raise RuntimeError("main.py has no `app = slate.App(...)`")
         app._ns = vars(main)   # (its goto_NAME functions: the screens `shot ID+NAME` opens)
     except BaseException:
-        import traceback   # (only now: importing it costs 0.4 s on the Kindle)
+        import traceback   # (only now: it is slow to import)
         tb = traceback.format_exc()
         slate.log("CRASH while loading %s/main.py:\n%s" % (d, tb))
         last = tb.strip().splitlines()[-1]

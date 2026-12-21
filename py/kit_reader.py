@@ -145,13 +145,9 @@ class ArticleScreen(KitScreen):
     HEADER: the header's own title ("" by default: the page's title is the faint one). URL: the text's address, for
     the Agent ("" : KEY, if it is one). AUTHOR: who wrote it (for the Agent).
 
-    On the screen: the right half of the page (or a swipe left) is the next page, the left half (or a swipe right)
-    the one before; the foot "N of M" opens the contents (the headings, each with its page; Go to page). The header:
-    the read-aloud button (the Agent's speaking head: the Kindle's voice reads from this page through headphones, the
-    sentence being said underlined, the pages turning as it goes; its ▾ the speed and the voice, the same as the
-    Agent's), Aa (the type: size, bold, font, spacing, margins, align, for every article of the app; the place kept by
-    how far in it is), Ask (the Agent opens over the app about this text: the whole of it goes with every question).
-    The place, the type and which articles were finished are kept in the app's data (.reader.json)."""
+    The screen does the rest itself: page turns (tap or swipe), contents (the foot's "N of M"), read aloud, Aa (the
+    type, for every article of the app) and Ask. The place, the type and which articles were finished are kept in the
+    app's data (.reader.json)."""
     name = "article"
     app: "slate.App"
     swipe_back = False         # (a swipe right is the page before: Back is the header's ‹)

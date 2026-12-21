@@ -21,7 +21,7 @@ from scene_geom import (
 # ---------------------------------------------------------------- TeX (texd: MathJax 4 in QuickJS)
 
 def texd_path():
-    """Where cyberslate-texd is: SCENE_TEXD; `texd` in the app's own folder (the cwd: on the Kindle a core app's copy, put
+    """Where cyberslate-texd is: SCENE_TEXD; `texd` in the app's own folder (the cwd: on the device a core app's copy, put
     there by the deploy, as the app's jail sees no other bin/); beside this file; the Mac's host build
     (.build/cyberslate/cyberslate-texd beside the repo, tools/build-texd.sh). "" when none runs here."""
     here = os.path.dirname(os.path.realpath(__file__))

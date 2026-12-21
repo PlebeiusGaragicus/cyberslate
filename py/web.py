@@ -1,8 +1,6 @@
 """
-web.py — the web for an app and for its agent: a search, a page read as text, a file kept.
-
-Part of the shared SDK so any app may call it, and agentkit.web_tools(app) hands web search and fetch to any model as
-tools.
+web.py — the web for an app and for its agent: a search, a page read as text, a file kept. agentkit.web_tools(app)
+hands search and fetch to a model as tools.
 
     import web
     web.search(app, "tide tables Seattle", got)                    # got(found): found["hits"], each a Hit
@@ -10,24 +8,19 @@ tools.
     web.read(app, "https://example.org/page", got)                 # got(page): page["text"], the page as plain text
     web.read(app, "https://example.org/page", got, html=True)      # … or its HTML, scripts and styles out, an element a line
     web.read(app, url, got, paid="ask")                            # a site that refuses programs: read through Tavily, if the user says yes
-    web.keep(app, url, os.path.join(app.data, "x.jpg"), got, box=(600, 800))   # a picture (made grey, shrunk) or a text file
+    web.keep(app, url, os.path.join(app.data, "x.jpg"), got, box=(600, 800))   # a picture (re-encoded, shrunk) or a text file
 
-Who answers a search:
-  kind "web"     the slate's search service, if it has a key (the system's file search.env, TAVILY_API_KEY: rossini
-                 sends the key, no app reads it). With no key: Wikipedia alone, and the result's note says so.
-  kind "images"  Wikimedia Commons and Openverse (openly licensed pictures; no key). Each hit says its licence.
+Searches: kind "web" uses the system's search service if it has a key (no app reads it); with none, Wikipedia alone,
+and the result's note says so. kind "images": Wikimedia Commons and Openverse (openly licensed; each hit says its
+licence).
 
-A site that refuses programs (403 "Access Denied" from Akamai, Cloudflare's "Just a moment"): read(paid="ask") asks the
-user once for that site, over the screen, whether to read it through the search service's extract (Tavily: it reads the
-page from its own servers and gives it as Markdown; it costs the user's search credits, about one for five pages). The
-answer is kept per site in the app's data (.web-paid). paid="yes": no question (the user already said so); "never":
-the refusal comes back as it is.
+read(paid="ask"): a site that refuses programs (403, Cloudflare's "Just a moment") is read through the search
+service's extract, after asking the user once per site (it costs their search credits); the answer is kept in the
+app's data (.web-paid). paid="yes": no question; "never": the refusal comes back as it is.
 
-Everything here fetches with app.https(public=True): https only, and only the public internet, at every redirect.
-An address in a search result or on a page was not chosen by the user: it never reaches the Kindle itself or a
-machine of the home network. What comes back is text for a model to read, or a file: it is never run.
-A picture is kept only after rossini decoded it in a process of its own and wrote it again (app.image_shrink): the
-bytes a server sent are not what the slate draws.
+Everything fetches with app.https(public=True): https only, the public internet only, at every redirect, never the
+slate or the home network. What comes back is text to read or a file, never run. A picture is kept only after the
+system decoded and re-encoded it (app.image_shrink).
 
 Nothing blocks: each call returns at once and its callback comes later, on the app's loop.
 """
@@ -40,14 +33,14 @@ from typing import Callable, Literal, TypedDict
 
 from slate import App, Response, Shrunk, log
 
-SEARCH_URL: str = os.environ.get("CYBERSLATE_SEARCH_URL", "https://api.tavily.com/search")      # (the key goes to rossini's own host for it, whatever this says)
+SEARCH_URL: str = os.environ.get("CYBERSLATE_SEARCH_URL", "https://api.tavily.com/search")      # (the key goes to the system's own host for it, whatever this says)
 EXTRACT_URL: str = os.environ.get("CYBERSLATE_EXTRACT_URL", "https://api.tavily.com/extract")   # read(paid=…): a page a site refuses us, read by the search service
 WIKI_URL: str = os.environ.get("CYBERSLATE_WIKI_URL", "https://en.wikipedia.org/w/api.php")
 COMMONS_URL: str = os.environ.get("CYBERSLATE_COMMONS_URL", "https://commons.wikimedia.org/w/api.php")
 OPENVERSE_URL: str = os.environ.get("CYBERSLATE_OPENVERSE_URL", "https://api.openverse.org/v1/images/")
 
 PAGE_MAX: int = 3 << 20          # read(): a page's bytes at most
-HTML_MAX: int = 1500 * 1024      # … and of an HTML page, what is turned into text (Python reads ~0.5 MB a second on the Kindle)
+HTML_MAX: int = 1500 * 1024      # … and of an HTML page, what is turned into text (Python on the slate reads ~0.5 MB a second)
 TEXT_FILE_MAX: int = 2 << 20     # keep(): a text or data file's bytes at most
 PICTURE_MAX: int = 32 << 20      # keep(): a picture's bytes at most, as the server sends it
 WAITS: tuple[float, ...] = tuple(float(x) for x in os.environ.get("CYBERSLATE_WEB_WAITS", "3 6 12 20").split())   # keep(): seconds waited before each new try
@@ -95,7 +88,7 @@ class Kept(TypedDict, total=False):
     """What keep() brings."""
     ok: bool
     error: str           # why not, when not ok
-    kind: str            # "picture" (a grey JPEG now, shrunk to the box) | "text" (kept as it came)
+    kind: str            # "picture" (a JPEG of our own now, shrunk to the box) | "text" (kept as it came)
     url: str
     bytes: int           # the kept file's size
     w: int               # a picture: its size as kept, and as it came
@@ -359,7 +352,7 @@ def paid_ok(app: App, host: str) -> bool:
 
 
 def extract(app: App, url: str, done: Callable[[Page], None], timeout: int = 60) -> None:
-    """URL read by the search service (Tavily's extract, the system's key sent by rossini): DONE(page) later, its
+    """URL read by the search service (Tavily's extract, the system's key): DONE(page) later, its
     text Markdown ([words](address) links, ![alt](address) pictures), page["via"] "tavily". Costs the user's credits:
     read(paid=…) is the way to it that asks."""
     url = str(url).strip()
@@ -1091,8 +1084,8 @@ def wikimedia_thumb(url: str, width: int) -> str:
 
 # ---- a file, kept ----
 def keep(app: App, url: str, dst: str, done: Callable[[Kept], None], box: "tuple[int, int] | None" = None, quality: int = 80) -> None:
-    """Fetch URL into DST (a path in app.data); DONE(kept) later. A picture (JPEG, PNG, GIF) is decoded by rossini in
-    a process of its own, made grey, shrunk to fit BOX (pixels; None: 2048 x 2048) and written as a JPEG, whatever
+    """Fetch URL into DST (a path in app.data); DONE(kept) later. A picture (JPEG, PNG, GIF) is decoded by the system
+    in a process of its own (grey on a greyscale panel), shrunk to fit BOX (pixels; None: 2048 x 2048) and written as a JPEG, whatever
     DST is called: the server's bytes are not kept. A text or data file (UTF-8: JSON, CSV, plain text, SVG) is kept as
     it came, 2 MB at most. Anything else is refused. A server that answers "too many requests" (429: a catalogue
     asked for many files at once) or "busy" (503) is asked again after a wait, four times at most; one that says to

@@ -1,41 +1,28 @@
 """
 slate.py — the CyberSlate's SDK for apps written in Python (docs/writing-a-python-app.md is the contract).
 
-An app is a folder, cyberslate/pyapps/ID/ (on the Kindle /mnt/us/cyberslate/pyapps/ID/), with a main.py that defines
-`app = slate.App(...)` and its screens. rossini (C) runs it as its own process (`rossini pyapp-exec`: nobody, a memory
-limit, its log) and talks to it in lines of JSON over stdin/stdout:
+An app is a folder, pyapps/ID/ (installed under CYBERSLATE_DIR; vibe-coded apps: vibe/ID/), with a main.py that
+defines `app = slate.App(...)` and its screens. The system runs it as its own process (`cyberslate pyapp-exec`: user
+nobody, a memory limit, its own log) and talks to it in lines of JSON over stdin/stdout: events and answers in, frames
+and requests out. An app never speaks that protocol itself; it calls the SDK.
 
-  rossini → app   {"ev": "hello", …}   the constants, the paths, the screen to open (`shot quizme+qdeck`)
-                  {"ev": "tap"|"swipe"|"hold"|"key"|"kb"|"show"|"close"|"goto"|"job", …}
-                  {"r": ID, "v": …}    the answer to a question (how many lines a text takes, …)
-  app → rossini   {"q": ID, "fn": …, "a": […]}                     a question (answered at once)
-                  {"f": "begin"} ["op", …] … {"f": "end", …}       a frame: what the screen shows, as the toolkit's
-                                                                   calls; rossini draws it (and again on its own redraws)
-                  {"c": "close"|"llm"|"https"|"image_shrink"|"log"|"toast"|"busy"|"exit"|"crash", …}   asks
-                  {"c": "llm_turn"|"llm_turn_stop"|"models", …}   a streamed request to a model (answers: {"ev": "turn", …}, {"ev": "models", …})
-                  {"c": "app_check"|"open_app", …}   the app that writes apps: a vibe-coded app started once to see it draws; opened
-                  {"c": "record"|"record_stop"|"play"|"play_stop"|"transcribe", …}      sound (answers: {"ev": "sound", …})
-                  {"c": "speak"|"speak_stop", …}                    a text said aloud by the Kindle's voice (answers: {"ev": "sound", "kind": "speak", …})
-                  {"c": "tone", "cmd": …}                         the instrument: notes made as they play (answers: {"ev": "sound", "kind": "tone", …})
-                  {"c": "call"|"call_say"|"call_speed"|"call_result"|"call_end", …}      a voice call (answers: {"ev": "call", …})
+Drawing is the C toolkit's (src/toolkit/ui.h) call for call, in design units (DW × DH = 1024 × 758, landscape):
+`d.text(SANS, 12, MARGIN, y, BLACK, "Hi")`. Text is measured by the system's own fonts, so what a C draw returns
+(text_wrap's y below, text_lines) comes back the same here.
 
-Drawing is the C toolkit's (cyberslate/src/toolkit/ui.h) call for call, in design units (758 × 1024): `d.text(SANS, 12,
-MARGIN, y, BLACK, "Hi")`. What a C draw returns (text_wrap's y below, text_lines) comes back the same here: the text
-is measured by rossini's own fonts, so a Python screen lays out exactly as a C one.
+Rules (docs/writing-an-app.md): a tap's highlight is the button's own shape (button(), hot() with the drawn shape); no
+single-tap delete (a card asks first: kit.Confirm); never block: slow work (the AI, the web) goes through app.llm(),
+app.https()…, which answer later.
 
-The rules of the slate hold here as in C (docs/writing-an-app.md): a tap's highlight is the button's own shape
-(button(), hot() with the drawn shape), no single-tap delete (a card asks first: kit.Confirm), never block: slow work
-(the AI) goes through app.llm(), which answers later.
-
-Crashes: an exception in a handler is logged whole (logs/pyapp-ID.txt), then the app stops and rossini says so on the
-screen (or runs the last version that worked: docs/writing-a-python-app.md). Nothing is swallowed.
+Crashes: an exception in a handler is logged whole (logs/pyapp-ID.txt), then the app stops and the system says so on
+the screen (or runs the last version that worked). Nothing is swallowed.
 """
 import json
 import os
 import select
 import sys
 import time
-from typing import Any, Callable, Literal, NotRequired, TypedDict   # (~0.1 s on the Kindle, once: the warm Python has it)
+from typing import Any, Callable, Literal, NotRequired, TypedDict   # (the warm Python has it imported already)
 
 from slate_types import (
     Model, TextBlock, ToolUseBlock, ToolResultBlock, Block, Message, ToolSpec, TurnRequest,
@@ -57,10 +44,10 @@ from slate_net import _AppNetMixin
 
 
 class App(_AppNetMixin, _AppAudioMixin):
-    """The app: its screens' stack, the loop, the questions to rossini, the AI. One per process (main.py's `app`)."""
+    """The app: its screens' stack, the loop, the questions to the system, the AI. One per process (main.py's `app`)."""
 
     def __init__(self, id, root, sleep=None, sleep_sync=None, sync=None, inbox=None):
-        """ROOT: the first screen's class. SLEEP: a Screen class drawn as the Kindle's sleep screen when Screensaver has
+        """ROOT: the first screen's class. SLEEP: a Screen class drawn as the slate's sleep screen when Screensaver has
         this app chosen (drawn once, no touch; `app.sleeping` is True). SLEEP_SYNC(app, done): at the sleep's wakes
         (4 a day, Wi-Fi up), fetch what the face shows (app.https…), then done(ok); the face is drawn after it.
         SYNC(app, done): the app's own sync with wherever its data lives (the To-do's CalDAV server, any provider), run by
@@ -184,9 +171,9 @@ class App(_AppNetMixin, _AppAudioMixin):
     def layer(self, fn: "Callable[[Draw], None]", cs: int = 0, wait: bool = True) -> None:
         """Redraw the layer (the top screen's `with d.layer()` ops) by FN(d): only what it covers changes, in A2, at
         once. Sent once the input already waiting is read (a fast finger: only the newest position is drawn); CS: the
-        touch it answers (rossini measures the lag from it). A frame asked for meanwhile replaces it.
+        touch it answers (the system measures the lag from it). A frame asked for meanwhile replaces it.
         WAIT False: for what moves by itself for minutes (a meter of the voice while it records), not under a finger:
-        rossini doesn't wait for the frame's ink (0.16 s, every input held meanwhile), and a frame that comes while
+        the system doesn't wait for the frame's ink (0.16 s, every input held meanwhile), and a frame that comes while
         the panel is still drawing the last one (or sooner than 0.17 s after it) is not drawn: the screen hears a
         "layer" event with data["drawn"] == 0 and sends its next one when it has one. Keep everything a layer draws
         black on white (A2 has no greys, and turns a grey it touches black or white)."""
@@ -214,7 +201,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         "GL16", "DU", "A2"; flash: through black. With redraw(RD_QUIET) for what was drawn without a refresh."""
         self._after.append({"c": "update", "rect": [x, y, w, h], "wf": wf, "flash": 1 if flash else 0})   # (after the frame)
 
-    # ---- measuring, by rossini's fonts (cached: a text measures the same every time) ----
+    # ---- measuring, by the system's fonts (cached: a text measures the same every time) ----
     def _ask(self, fn, args):
         self._qid += 1
         q = self._qid
@@ -239,7 +226,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             k = (fn,) + tuple(a)
             if k in self._cache: out[i] = self._cache[k]
             else: need.append(i)
-        for k in range(0, len(need), 40):   # (40 a question: rossini's tokens per line)
+        for k in range(0, len(need), 40):   # (40 a question: the system's tokens per line)
             part = need[k:k + 40]
             v = self._ask(fn, [args[i] for i in part])
             for i, r in zip(part, v):
@@ -312,7 +299,7 @@ class App(_AppNetMixin, _AppAudioMixin):
     # ---- the system, asked (not cached: these change) ----
     def setting(self, key, default=None):
         """One of the app's switches (app.json "switches": [{"key", "name", "sub", "on"}], drawn on its page in Apps,
-        hold its tile): True or False as the user left it, DEFAULT (the manifest's "on" is rossini's) if never touched.
+        hold its tile): True or False as the user left it, DEFAULT (the manifest's "on") if never touched.
         Turning one over runs the app's sync (App(sync=)), so an app can act on it there."""
         try:
             with open(os.path.join(self.data, "settings.conf")) as f:
@@ -340,7 +327,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         return (float(v[0]), float(v[1]), float(v[2])) if v else None
 
     def piggyback(self) -> bool:
-        """A phone's page is linked (Settings › Piggyback: the Kindle on its own network, the phone's mobile data
+        """A phone's page is linked (Settings › Piggyback: the slate on its own network, the phone's mobile data
         carrying its requests): transcribe() works through it though wifi() says there is no internet. Nothing else
         does yet (no https, no AI answer): ask this only where the words of a recording are what is wanted."""
         return bool(self._ask("piggyback", [[]])[0])
@@ -349,7 +336,7 @@ class App(_AppNetMixin, _AppAudioMixin):
 
     def image_shrink(self, src: str, dst: str, w: int, h: int, done: "Callable[[Shrunk | None, str], None]", quality: int = 80) -> int:
         """A picture file made ours: SRC (a download: whatever a server sent; JPEG, PNG or GIF) is decoded in a process
-        that can reach nothing else, made grey, shrunk to fit W x H PIXELS (never enlarged; see-through parts on
+        that can reach nothing else (grey on a greyscale panel), shrunk to fit W x H PIXELS (never enlarged; see-through parts on
         white) and written as DST, a JPEG (a name ending ".pgm": its bare pixels, to work on). Both are paths in the
         app's data folder. DONE(shrunk, error) comes later: a Shrunk, or None and why not. A picture from the web
         should always pass through this before it is drawn: d.image decodes a file as it is."""
@@ -384,8 +371,8 @@ class App(_AppNetMixin, _AppAudioMixin):
 
     def localsend(self, kinds: "list[str] | str" = "any", max_files: int = 0, max_bytes: int = 0) -> None:
         """Be sent files from a phone, tablet or computer over Wi-Fi, with the LocalSend app (free, every platform): a
-        card pops up over the screen ("<the app's name> wants pictures · this Kindle is CyberSlate-XXXX"), the user sends
-        from their device and accepts each send on the Kindle. KINDS: what to take, any of "book" (epub, mobi, azw3,
+        card pops up over the screen ("<the app's name> wants pictures · this slate is CyberSlate-XXXX"), the user sends
+        from their device and accepts each send on the slate. KINDS: what to take, any of "book" (epub, mobi, azw3,
         kfx), "audio" (mp3, m4b, m4a), "image" (jpg, png, gif, bmp), "text" (a typed text or a link), or "any" (every
         file, whatever it is); files of other kinds are never sent to the app. MAX_FILES, MAX_BYTES: a send's most (0:
         no limit). When the card closes the screen gets a `localsend` event: e.data is a LocalSendResult (why, files,
@@ -399,7 +386,7 @@ class App(_AppNetMixin, _AppAudioMixin):
                     "max_files": int(max_files), "max_bytes": int(max_bytes)})
 
     def device_books(self) -> "list[tuple[str, int]]":
-        """List DRM-free source books (.epub, .txt, .md) in the Kindle's books and documents folders (first-party apps only;
+        """List DRM-free source books (.epub, .txt, .md) in the slate's books and documents folders (first-party apps only;
         returns [] in vibe apps and sandboxed checks): [(relative_path, size_bytes), ...]."""
         v = self._ask("device_books", [[]])[0]
         return [(str(x[0]), int(x[1])) for x in v if isinstance(x, list) and len(x) == 2] if isinstance(v, list) else []
@@ -433,7 +420,7 @@ class App(_AppNetMixin, _AppAudioMixin):
     def ical(self, paths, t0, t1):
         """The events of iCalendar files (in app.data) that overlap [t0, t1), repeating ones expanded, sorted by start:
         [(start, end, allday, index of its file in PATHS, title, location, notes, uid), …]. Times are epoch seconds;
-        an all-day event's are local midnights, its end exclusive. Parsed by rossini (ical.c): 0.06 s for 0.9 MB."""
+        an all-day event's are local midnights, its end exclusive. Parsed by the system (ical.c)."""
         return [tuple(e) for e in self._ask("ical", [[int(t0), int(t1)] + list(paths)])[0]]
 
     def battery(self):
@@ -449,7 +436,7 @@ class App(_AppNetMixin, _AppAudioMixin):
 
     # ---- the app's own sync (App(sync=fn)) ----
     def run_sync(self):
-        """Run the app's sync now (one at a time: asked while one runs, it runs again after). rossini hears it's busy
+        """Run the app's sync now (one at a time: asked while one runs, it runs again after). The system hears it's busy
         (Calendar's arrows turn) and how it went."""
         if not self.sync_fn: return
         if self._syncing: self._sync_again = True; return
@@ -468,7 +455,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         self.sync_fn(self, done)
 
     def sync_state(self, busy, result=None):
-        """Tell rossini how the app's sync stands (its arrows): busy; RESULT 1 worked, 0 failed, -1 something waits to
+        """Tell the system how the app's sync stands (its arrows): busy; RESULT 1 worked, 0 failed, -1 something waits to
         be sent, 2 not set up (None: unchanged)."""
         m = {"c": "sync_state", "busy": 1 if busy else 0}
         if result is not None: m["result"] = result
@@ -535,7 +522,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         return bool(self._pending) or b"\n" in self._inbuf or bool(select.select([0], [], [], 0)[0])
 
     def _read(self, timeout, pending=True):
-        """The next line from rossini as a dict; {} if none came within TIMEOUT (None: wait); None: the pipe closed.
+        """The next line from the system as a dict; {} if none came within TIMEOUT (None: wait); None: the pipe closed.
         (Read from fd 0 into our own buffer: a buffered sys.stdin would hold lines select() can't see.)"""
         if pending and self._pending:
             return self._pending.pop(0)
@@ -768,7 +755,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             self._layer = None
             self._inks = []
             self._frame()
-            if self._mode == "sleep":   # (the sleep face: one frame, then gone; rossini keeps it)
+            if self._mode == "sleep":   # (the sleep face: one frame, then gone; the system keeps it)
                 sys.stdout.flush()
                 self._send({"c": "exit"})
                 raise SystemExit(0)
@@ -805,7 +792,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         sync or its sleep face: the place to load what it keeps. (kit.App runs setup() here.)"""
 
     def goto(self, name):
-        """A screen further in, by name (`rossini shot quizme+qdeck`): the app's own goto_NAME(app), if it has one."""
+        """A screen further in, by name (`cyberslate shot quizme+qdeck`): the app's own goto_NAME(app), if it has one."""
         parts = name.split(":")   # ("album:alb01:1": goto_album(app, "alb01", "1"))
         fn = getattr(self, "_ns", {}).get("goto_" + parts[0])
         if not fn:
@@ -817,7 +804,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         global _trace
         _trace = os.environ.get("CYBERSLATE_PY_TRACE") == "1"
         log("start: python %s, %s" % (sys.version.split()[0], self.id))
-        try:   # (SIGUSR1: where every thread is, into the log; rossini sends it before stopping an app that hangs)
+        try:   # (SIGUSR1: where every thread is, into the log; the system sends it before stopping an app that hangs)
             import faulthandler, signal
             faulthandler.register(signal.SIGUSR1, all_threads=True)
         except (ImportError, AttributeError, ValueError, OSError):
@@ -851,7 +838,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             except SystemExit:
                 raise
             except BaseException:
-                import traceback   # (only now: importing it costs 0.4 s on the Kindle)
+                import traceback   # (only now: it is slow to import)
                 tb = traceback.format_exc()
                 log("CRASH while handling %s:\n%s" % (json.dumps(d)[:300], tb))
                 last = tb.strip().splitlines()[-1] if tb.strip() else "error"

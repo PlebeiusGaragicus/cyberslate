@@ -1,15 +1,12 @@
 """
-voiceover.py — narration said in one of the Studio's voices (Micah v1 by default), a passage at a time, through the
-headphones (e.g. Logic, Math, Debate, Pray, and the Academy), falling back seamlessly to the Kindle's built-in offline
-TTS (Joanna/Salli via app.speak) whenever offline, when a Kindle voice is chosen, or when the Studio isn't reachable.
+voiceover.py — narration in one of the Studio's voices (Micah v1 by default), a passage at a time, through the
+headphones; it falls back to the built-in offline voice (app.speak, "kindle:joanna"/"kindle:salli") when offline, when
+a built-in voice is chosen, or when the Studio isn't reachable.
 
-A passage's Studio audio depends only on its voice and its words, so it is kept: app.data/vo/VOICE-HASH.mp3, asked for
-once (POST VOICE_URL {"voice", "response_format": "mp3", "input"}: cyberslate-tts's request, with the system's Studio key
-as the app's grant sends it: SECRETS/grants/ID, keys voice.env:API_KEY or llm.env's, host api.abvstudio.net). prepare()
-fetches what a lesson needs, in order, while it plays (a cloned voice takes seconds a sentence): the lesson starts once
-the first is here, and the player waits at a passage whose audio is still coming (ready()). say() plays cached Studio
-audio when present, otherwise speaks via offline app.speak(). What was fetched stays on disk so cached passages still
-play in the Studio voice offline while uncached ones fall back cleanly to offline TTS.
+A passage's Studio audio depends only on its voice and words, so it is kept (app.data/vo/VOICE-HASH.mp3) and asked
+for once, with the system's Studio key (auth="keys"). prepare() fetches what a lesson needs, in order, while it plays:
+the lesson starts once the first is here, and the player waits at a passage still coming (ready()). say() plays the
+kept audio when there is some, otherwise app.speak(), so kept passages still play in the Studio voice offline.
 """
 import json
 import os
@@ -26,7 +23,7 @@ class VoiceOver:
         self.dir = os.path.join(app.data, "vo")
         os.makedirs(self.dir, exist_ok=True)
         self.why = ""          # why it can't speak now ("" while it can: the audio doesn't play, no headphones)
-        self._auth_why = ""    # unused sticky error (kept for compatibility; offline TTS handles missing Studio auth)
+        self._auth_why = ""    # unused: offline TTS covers a missing Studio key
         self._err_at = 0.0     # monotonic timestamp of last transient playback error (auto-clears for later turns)
         self._offline = False  # True once Studio is offline/unreachable so uncached lines use offline TTS immediately
         self._speaking = False # True while using app.speak() offline fallback
@@ -66,8 +63,8 @@ class VoiceOver:
 
     def prepare(self, texts: "list[str]", step, done) -> None:
         """Each of TEXTS' audio fetched in turn (those kept already skipped): STEP(k, n) as each comes, DONE(ok, why).
-        When using a built-in Kindle voice or offline (or if Studio fails), completes immediately so uncached lines
-        speak via the Kindle's offline TTS while any already-cached MP3s still play."""
+        With a built-in voice or offline (or if the Studio fails), it completes at once: lines not kept are said by
+        the offline voice, kept ones still play."""
         if self._is_kindle():
             self.pending = set()
             done(True, "")
@@ -105,10 +102,9 @@ class VoiceOver:
 
     def want(self, texts: "list[str]", parallel: int = 2, front: bool = False) -> None:
         """TEXTS' audio asked for as soon as they're known, PARALLEL at a time, in order, without waiting for a whole
-        passage (e.g. Debate's spoken modes: each sentence of a model's answer as it streams in, the next speaker's
-        while this one speaks). Those kept already, or already wanted, are skipped; FRONT=True promotes
-        TEXTS to the head of the queue (used when the learner opens or jumps to a lesson while background caching runs).
-        When offline or using a Kindle voice, skips HTTPS so ready() is True immediately and say() uses offline TTS."""
+        passage (each sentence of a model's answer as it streams in). Those kept already, or already wanted, are
+        skipped; FRONT=True puts TEXTS at the head of the queue (a lesson opened while others are fetched).
+        Offline or with a built-in voice nothing is fetched: ready() is True at once and say() uses the offline voice."""
         if self._is_kindle() or self._offline or not self._online():
             self._offline = not self._is_kindle()
             self.queue.clear()
@@ -154,7 +150,7 @@ class VoiceOver:
                            save=self.path(t), auth="keys", timeout=int(12 + 0.06 * len(t)) + 8)
 
     def say(self, text: str, done, rate: float = 1.0, pos=None, on_err=None, on_wait=None) -> None:
-        """TEXT said (cached Studio audio if present, else offline Kindle TTS via app.speak) at RATE (1.2: a fifth
+        """TEXT said (kept Studio audio if there is some, else the offline voice via app.speak) at RATE (1.2: a fifth
         faster, the pitch kept): DONE() when it ends, or at once when it can't be. POS(what, ms): the player's "len" as
         it begins, then "pos" once a second (how far in: a long sentence's page turned when its words run off it).
         ON_ERR(why), when given, is called on playback error instead of DONE() so callers don't falsely advance past an

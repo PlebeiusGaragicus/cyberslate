@@ -64,7 +64,7 @@ class Playback:
         if g != self.gen: return
         if len(self.queue) < 2 and self.more and self.more() and len(self.queue) < 2:   # (the scene is still being made:
             # wait for the next frame, which tells whether this play ends here; without it, a maker slower than the
-            # player triggers a mid-play GC16 refresh on the Kindle)
+            # player triggers a mid-play GC16 refresh)
             self.app.after(0.15, lambda g=g: self.step(g))
             return
         if self.queue and self.voice and self.queue[0].caption != self.voiced:   # (a new sentence: said, once the last is)

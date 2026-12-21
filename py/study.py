@@ -1,7 +1,7 @@
 """
-study.py — the base of the slate's practice apps: an app that drills skills by level, plays short narrated lessons on
-the board, and has a model write an explainer for any question (Math and Logic are the examples). Kept in its own
-module, separate from kit.py, because it brings the scene engine with it (py/scene.py, sceneplay.py, voiceover.py).
+study.py — the base of the practice apps (Math and Logic are examples): skills drilled by level, short narrated
+lessons played on the board, and an explainer a model writes for any question. Imports the scene engine (scene.py,
+sceneplay.py, voiceover.py).
 
     reg = study.Registry(["Middle school", "High school", "College"])      # an app's skills (its skills.py)
     @reg.skill("ms-two-step", 0, "Equations", "Two steps: ax + b = c")
@@ -295,8 +295,7 @@ class ProblemScreen(kit.KitScreen):
 
 def run_scene(code: str, box, on_done=None, keep: "str | None" = None):
     """CODE made into a scene in a thread (its frames appear in sc.frames as they are made; sc.done once all are).
-    KEEP: a folder where the frames are kept once made, and read from the next time (a lesson builds in ~2 s on the
-    Kindle and reads from cache in well under one)."""
+    KEEP: a folder where the frames are kept once made, and read from the next time."""
     import threading
     import scene
     aspect = box[3] / box[2]

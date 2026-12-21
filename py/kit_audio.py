@@ -223,36 +223,29 @@ BTN_H = 64.0
 
 
 class CallScreen(Screen):
-    """A spoken call through the headset (slate's app.call), as a screen laid out like the Agent's call: in a call the
-    header is ‹ End (bold, in a pill: it hangs up), the title and the voice ▾ (the Agent's read-aloud voice and speed:
-    the call speaks in it, its speed changed there is the call's from the next sentence); what was said fills the
-    screen (the user's words in a dotted bubble, Claude's as text, a button's note in grey); at the foot the buttons
-    (typed turns), a line of what the call is doing with Push to talk at its right (a small button), and the voice's
-    glyph: with push to talk the glyph is held to talk (its lift: the words come back into the bubble, not answered;
-    again and again, then Send beside it answers them). Out of a call: Call at the foot. Opening the screen starts the
-    call; ‹ End, Apps or the Kindle asleep ends it.
+    """A spoken call through the headset (app.call) as a whole screen, laid out like the Agent's call: ‹ End, the
+    title and the voice ▾ in the header; what was said fills the screen; the buttons, a status line, Push to talk and
+    the voice's glyph at the foot. Opening the screen starts the call; ‹ End, Apps or the slate asleep ends it.
 
     Set (class attributes, or in __init__ before it is entered):
       title         the header
       instructions  who Claude is and what the call is for (how to talk on a call it knows already)
       opening       a stage direction, not shown: Claude speaks first    | first: a first turn as if the user said it
-      model         a model's id ("claude-opus-5-5", one of the Studio's); None: the Studio's default (Qwen4 MoE)
+      model         a model's id ("claude-opus-5-5", one of the Studio's); None: the Studio's default
       buttons       [(label, the typed turn it sends, the note shown for it)], three at most
       tools         Claude tool definitions; each call comes to on_tool()      can_end: Claude may hang up itself
-      log_dir       a folder in app.data for a file per call (a line for each thing said, as it comes); None: none kept
+      log_dir       a folder in app.data for a file per call; None: none kept
       meta          what the call's file says first, besides the model and when it started
-      preview       [[who, text]…], who "you" | "agent" | "note": shown in previews (shots, the guide, a check) with no call
-      panel_h       the height of a band of the app's own under the header (a card, a board, a score): draw_panel()
-                    draws it. 0: none
+      preview       [[who, text]…], who "you" | "agent" | "note": shown with no call (shots, a check)
+      panel_h       the height of the app's own band under the header (a card, a board): draw_panel() draws it; 0: none
       voice_input   True: the glyph and push to talk (a call with Claude); False: neither (a Studio voice's: Talk)
     Override:
-      on_tool(name, input) -> the tool's answer (a sentence for Claude), or an agentkit.Later when it must wait for it
-      on_said(who, text)   each thing said, whole ("you", "agent", "note"): for an app that does more than keep it
-      draw_panel(d, x, y, w, h)   the band, drawn from the app's state at every draw (a tool changed it: drawn again)
+      on_tool(name, input) -> the tool's answer (a sentence for Claude), or an agentkit.Later when it must wait
+      on_said(who, text)   each thing said, whole ("you", "agent", "note")
+      draw_panel(d, x, y, w, h)   the band, drawn from the app's state at every draw
       on_tap(hot, e)       a tap on a touch area of the app's own (ids 1–8999), in the band
-      place()              who is called: Claude with the words above; a Studio voice (app.talk) for a screen that
-                           replaces it (Talk); speed_pill(d, x, y, w, h): what is drawn after the header's title (the
-                           voice ▾), or at the foot for a call without voice_input (Talk: Mute)"""
+      place()              who is called (default Claude; Talk calls a Studio voice with app.talk)
+      speed_pill(d, x, y, w, h)   what is drawn after the header's title (default the voice ▾)"""
     moves = True                                  # (a finger down on the glyph and its lift: push to talk)
     title: str = "Call"                           # the header
     instructions: str = ""                        # who Claude is and what the call is for
@@ -283,7 +276,7 @@ class CallScreen(Screen):
         if self.app.preview: self.lines, self.state = [list(l) for l in self.preview], "listening"
         else: self.start()
 
-    def leave(self):   # (Back, Apps, the Kindle asleep: the call ends with its screen)
+    def leave(self):   # (Back, Apps, the slate asleep: the call ends with its screen)
         if self.app.calling(): self.app.call_end()
 
     def settings(self, **kw) -> dict:   # (app.data/settings.json: push to talk; KW written)

@@ -45,9 +45,9 @@ from slate import (
 
 
 class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Screen):
-    """A session with a model, voice first: the transcript, the Desk of pinned visuals, quiet saved badges, live
-    transcription, hold or continuous talking, typing when there is no headset, one session held and the rest
-    archived (sessionlog). An app's own screen is a subclass that says who the model is and what it can do:
+    """A voice-first session with a model (typing when there is no headset): transcript, pinned visuals, saved
+    badges; one session held, the rest archived (sessionlog). An app subclasses it to say who the model is and what
+    it can do:
 
         title               the header's word; hint_voice, hint_typed: the line of an empty session
         build_system(voice) the instructions (the same for the life of a session)
@@ -61,11 +61,10 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
         banner()            (what the session is about, a button's word or ""): a strip under the header; on_banner()
         link_text(text)     an answer as it is drawn, with [words](address) links to tap; on_link(address)
 
-    Another app opens a session here with an item in the app's inbox, {"kind": "open", …}, and the app opened at
-    "open" (goto_open; C: chatdoor.c): "sid" a kept session taken up again; "key" the newest one kept under it
-    ("fresh": a new one; "pick": its sessions to choose from); "about" and "title" what a new one is about (kept in
-    its `source`, for the app's own build_system); "text" its first message, sent; "user" (+ "shown") and "answer" an
-    exchange it begins with."""
+    Another app opens a session here with an inbox item {"kind": "open", …} and the app opened at "open"
+    (goto_open): "sid" a kept session taken up again; "key" the newest one kept under it ("fresh": a new one; "pick":
+    choose); "about" and "title" what a new one is about (kept in its `source`, for build_system); "text" its first
+    message, sent; "user" (+ "shown") and "answer" an exchange it begins with."""
     title = "Session"
     new_button = True                                      # True: "+" in the header archives and starts a fresh session
     kept_list = False                                      # True: "…" in the header opens the kept sessions (KeptScreen)

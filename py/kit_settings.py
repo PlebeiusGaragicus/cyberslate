@@ -97,7 +97,7 @@ def VoicePick(label: str = "", default: str = "", heading: str = "", note: str =
     """A setting that is one of the Studio's voices (its id: "bm_george", a cloned one's "mine:…"; for its speech
     endpoint's `voice`), or kit.NO_VOICE ("none": the app says nothing aloud). Drawn as the Agent's model pill: a tap
     opens a card of the voices the Studio lists (yours first), with "No voice" at its top. DEFAULT: a voice id;
-    DEFAULT_NAME: what to call it until the Kindle has the Studio's list (a cloned voice's id says nothing)."""
+    DEFAULT_NAME: what to call it until the slate has the Studio's list (a cloned voice's id says nothing)."""
     return _Voice(label, default, heading, note, default_name)
 
 

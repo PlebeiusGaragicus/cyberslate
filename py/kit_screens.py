@@ -25,7 +25,7 @@ class App(slate.App):
     sleep: "type[Screen] | None" = None   # its sleep face: offered in Settings › Screensaver
     sleep_sync = sync = inbox = None      # functions (app[, done]): its sync before a sleep, its own sync, what the system handed it
     settings: Any = None                  # its Settings class (kit.Settings): drawn on its page in Apps; on the app: their values
-    links: "dict[str, type[Screen]]" = {}   # screens that open by name (the deep link ID:NAME, `rossini shot ID+NAME`): {"deck": Deck}
+    links: "dict[str, type[Screen]]" = {}   # screens that open by name (the deep link ID:NAME, `cyberslate shot ID+NAME`): {"deck": Deck}
 
     OVERRIDES = {"setup", "goto", "started", "setting_changed", "sleep_sync", "sync", "inbox"}   # slate.App's methods an app may replace
 
@@ -237,7 +237,7 @@ HOT_ROW0 = 9200
 
 
 class ListScreen(KitScreen):
-    """A list that scrolls under the finger (rossini's scroll view: in pops, from row to row): rows of any height, a
+    """A list that scrolls under the finger (the system's scroll view: in pops, from row to row): rows of any height, a
     small centred heading where section() changes.
 
     Set `title` (or override header_title()). Override:
@@ -399,7 +399,7 @@ class ListScreen(KitScreen):
                     elif e[0] == "tail": self.draw_tail(d, e[1], e[2], e[3])
                     else:
                         self.draw_row(d, e[1], e[2], e[3])
-                        if self.row_hot: d.hot_plain(HOT_ROW0 + n, 0, e[2] + 2, DW, e[3] - 4)   # (rossini cuts it to the band)
+                        if self.row_hot: d.hot_plain(HOT_ROW0 + n, 0, e[2] + 2, DW, e[3] - 4)   # (the system cuts it to the band)
         self.draw_over(d)
 
     def event(self, e):
