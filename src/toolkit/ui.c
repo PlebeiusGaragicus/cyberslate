@@ -1325,7 +1325,7 @@ static void handle_line(char *line) {
 			keep_awake();
 			if (ui_on_input) ui_on_input();
 		}
-		if (ui_on_pagebtn) ui_on_pagebtn(!strcmp(a, "top") ? 0 : 1, b);
+		if (ui_on_pagebtn) ui_on_pagebtn((!strcmp(a, "top") || !strcmp(a, "left") || !strcmp(a, "0")) ? 0 : 1, b);
 		return;
 	}
 	if (cs < accept_cs) return;
@@ -1433,7 +1433,8 @@ int ui_init(void) {
 		struct fb_var_screeninfo v;
 		if (ioctl(fbfd, FBIOGET_VSCREENINFO, &v) == 0 && (int)(v.rotate & 3) != target_rot) {
 			v.rotate = (uint32_t)target_rot;
-			if (ioctl(fbfd, FBIOPUT_VSCREENINFO, &v) == 0) fbink_reinit(fbfd, &cfg);
+			if (ioctl(fbfd, FBIOPUT_VSCREENINFO, &v) == 0 && fbink_reinit(fbfd, &cfg) < 0)
+				logm("fbink_reinit failed after rotate=%d", target_rot);
 		}
 	}
 #endif

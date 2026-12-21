@@ -198,12 +198,12 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
         "CYBERSLATE_BOOT_FALLBACK": sb_ui["env"]["CYBERSLATE_BOOT_FALLBACK"],
     }
     s3 = drive.Slate("startup", host=host, env=ui_env, wait=1.8)
-    # Two cards: Kobo (y=158..368, center 263), CyberSlate (y=388..598, center 493)
-    s3.tap(379, 263, wait=1.2)
+    # Two side-by-side landscape cards on 1024x758: Kobo (left: x=270, y=280), CyberSlate (right: x=755, y=280)
+    s3.tap(270, 280, wait=1.2)
     check("3a. Settings › Start up -> Kobo writes start=kobo and removes hook",
           "start=kobo" in open(f"{s3.home}/config/startup.conf").read()
           and "# cyberslate-kobo-hook" not in open(sb_ui["rcs"]).read())
-    s3.tap(379, 493, wait=1.2)
+    s3.tap(755, 280, wait=1.2)
     check("3b. Settings › Start up -> CyberSlate writes start=only and installs hook",
           "start=only" in open(f"{s3.home}/config/startup.conf").read()
           and "# cyberslate-kobo-hook" in open(sb_ui["rcs"]).read())

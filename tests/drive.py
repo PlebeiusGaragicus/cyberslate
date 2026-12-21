@@ -25,7 +25,7 @@ quietly, as on any Mac run).
 import os, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCALE = 1072 / 758.0
+SCALE = 1680 / 1024.0
 # the words the app's input takes as a key, not as text (ui.c typed, the editor's keys)
 KEY_WORDS = {"enter", "space", "backspace", "delete", "tab", "esc", "left", "right", "up", "down", "home", "end"}
 
@@ -141,7 +141,7 @@ class Slate:
                  CYBERSLATE_RUN_DIR=f"{self.tmp}/run",
                  CYBERSLATE_BOOKS=f"{self.home}/media/books",
                  AUDIOBOOKS_DIR=f"{self.home}/media/audiobooks", PODCASTS_DIR=f"{self.home}/media/podcasts",
-                 CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1072x1448@300",
+                 CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1680x1264@300",
                  CYBERSLATE_SHOT_LINES="1")
         e.update(env or {})
         self.env = e
