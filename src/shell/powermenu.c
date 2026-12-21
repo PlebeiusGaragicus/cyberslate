@@ -6,9 +6,9 @@
  * plays, the tap is still the player's: its own sleep screen, the slate awake under it (the players' face is not yet
  * a standby face). Over the lock a tap sleeps the slate again.
  *
- * The daemon tells every press (`powerkey` → power_tap) and decides nothing while this shell holds `powerkey`
- * (shell.c powerkey_take), which it does whenever it is up and awake; asleep, the press is the daemon's (the wake), and
- * the press that woke it (arriving before `power 0`, plus WOKE_MS) is nothing here.
+ * The daemon tells every press (`powerkey` → power_tap) and decides nothing itself while a shell is listening to it,
+ * except asleep, where the press is the wake; the press that woke it (arriving before `power 0`, plus WOKE_MS) is
+ * nothing here.
  *
  * Shortcuts overlay (the page buttons' gestures open it): a card near the foot over a blurred screen with Home,
  * Screenshot, ⏻ (Restart and Turn off, each confirmed), Sleep (with the sleep screen's name) and ▾ (the sleep
@@ -81,13 +81,6 @@ void power_take_screenshot(void) {   /* capture the visible screen directly (pag
 	}
 }
 
-/* Keep the power-button hold whenever our app is up and awake (both Button modes). Do not release it while our window
- * is covered: on wake the sleep screen briefly covers our window, and releasing the hold there hands the button back
- * to powerd mid-press; if Amazon's UI covers us for 2 s, shell.c closes the app anyway. */
-void power_hold_sync(void) {
-	if (asleep) return;
-	powerkey_take(1);
-}
 
 /* the slate sleeps: a player's sleep screen while one plays, else really (awake.c's awake_sleep) */
 static void power_sleep(const char *why) {
@@ -130,11 +123,8 @@ void power_sleeping(void) { asleep = 1; pagebtn_reset(); screenshot_discard(); }
 void power_woke(void) {   /* (prog_woke, power 0) */
 	asleep = 0, woke_at = now_ms();
 	pagebtn_reset();
-	powerkey_rehold();
-	power_hold_sync();
 }
 
-void power_tick(void) { power_hold_sync(); }   /* (prog_tick, once a second; the idle sleep: awake.c's) */
 
 /* ---- the shortcuts: a card near the foot ------------------------------------------------------------------------
  *   [Home] [Screenshot]          (not over the lock)

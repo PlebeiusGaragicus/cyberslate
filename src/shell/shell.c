@@ -403,7 +403,6 @@ int main(int argc, char **argv) {
 	prog_closed();
 	light_closing();
 	wifi_off_later();
-	powerkey_take(0);
 	watchers_kill_all();
 	ui_close();
 	return exit_code;

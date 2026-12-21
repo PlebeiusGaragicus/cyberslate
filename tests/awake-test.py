@@ -129,8 +129,7 @@ check("an alarm's wake under the sleep screen: still asleep",
 check("asleep: no watch line", not [l for l in lines(s, "awake: ") if "still asleep" in l])
 s.close()
 
-# ---- a job (Web Config), and idle sleep limit
-put(f"{seed}/config/button.conf", "tap=kindle\n")
+# ---- a job (Web Config), and the time untouched
 s = Slate("webconfig", host=host, env=dict(env, CYBERSLATE_IDLE_SLEEP_S="5"), seed=seed)
 s.wait(9)
 check("a job (keep_awake asked, no touch): said, watch names it, HOLD J",
@@ -140,9 +139,9 @@ check("a job (keep_awake asked, no touch): said, watch names it, HOLD J",
 s.close()
 s = Slate("todo", host=host, env=dict(env, CYBERSLATE_IDLE_SLEEP_S="5"), seed=seed)
 s.wait(9)
-check("past the limit: asleep by awake.c", s.logged("awake: untouched 5 s, nothing holding it: the slate sleeps"))
+check("past the limit: standby asked for, never a sleep",
+      s.logged("awake: untouched 5 s: standby") and not s.logged("the slate sleeps"))
 s.close()
-os.remove(f"{seed}/config/button.conf")
 
 # ---- the lock
 import hashlib as _hashlib

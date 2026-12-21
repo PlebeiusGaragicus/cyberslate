@@ -173,8 +173,6 @@ void power_take_screenshot(void);/* take a screenshot directly (page-turn gestur
 void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */
-void power_tick(void);           /* (prog_tick) the hold kept, the idle sleep */
-void power_hold_sync(void);      /* held while awake and our window is seen, or a player wants it */
 int power_player_wants(void);    /* (cyberslate.c) a player, Listen or Pink Noise wants the button: its sleep screen */
 void power_player_tap(void);     /* (cyberslate.c) the tap theirs */
 void power_menu_close(void);     /* (powermenu.c) the shortcuts and the screenshot closed */

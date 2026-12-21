@@ -25,7 +25,7 @@
  *   J job          keep_awake asked by something other than a touch in the last JOB_MS, while nothing plays (a
  *                  download, an upload, an answer streaming, an app that stays up while open), or Podcasts fetching
  *   S SSH          sshd runs (/var/run/kssh.pid is alive and counts as a hold)
- *   D Stay on      /mnt/us/sshd/stay-on is present (prevents sshd from stopping by itself)
+ *   D Stay on      config/ssh-stay-on is present (prevents sshd from stopping by itself)
  *   L lock         the lock screen is up (its own 10 s; armed from the sleep to the unlock)
  *     Bluetooth    the radio is on (connected or not)
  *     charger      on the charger (the gauge's status: Charging, Full, Not charging)
@@ -40,17 +40,10 @@
  *       since the sound stopped if that was later). NAME: job, SSH, lock (Stay on acts through SSH); "nothing known
  *       (M min past the limit)" when the idle sleep is due (awake_idle_left) and didn't happen. The line is
  *       WATCH_LATE_S late on purpose so a sleep due on the same second fires first.
- *     wake: by WHAT (RAW)                    at each wake. WHAT: the power button, the cover opened, "the RTC,
- *       hibernate_s2h's alarm" (powerd's own: to hibernation after an hour; phd, dem_heartbeat … Amazon's), "the RTC,
- *       an alarm with no name" (powerd's "unknown.": one set by its rtcWakeup property, as our sleep screen's sync
- *       does: logs/sleep.txt says "our alarm" or not at the same second), the charger plugged in …; RAW: what powerd
- *       said. Two sources: outOfScreenSaver's number (shell.c
- *       passes it as `wakesrc N` before `power 0`; seen on the Basic: 1 the power button, 6 the cover) and, out of a
- *       suspend (`resumed N`: powerd's wakeupFromSuspend, N s suspended), powerd's own line in the syslog,
- *       "def:sm:wakeup:from=STATE,reason = [CLIENT.]POWERD_WAKEUP_REASON_…" (there is no lipc property for it; the
- *       tail of /var/log/messages is read WAKE_LOOK_MS after the wake: one file read, no process). A wake that leaves
- *       the sleep screen up (an alarm: powerd's hibernate_s2h after an hour, Amazon's dem_heartbeat, our sleep
- *       screen's sync) gets its line too, "…; still asleep".
+ *     wake: by WHAT (RAW)                    at each wake. WHAT: the power button, the cover opened (the daemon's
+ *       `wake WHY`, passed by watchers.c as `wakesrc` before `power 0`), else "RTC / kernel resume"; RAW: "resumed after
+ *       N s" (the daemon's `resumed N`) or "not suspended". A resume that leaves the sleep screen up (the sleep face's
+ *       clock, the battery watch) gets its line too, "…; still asleep", STILL_MS after it.
  *   /tmp/cyberslate/awake, for battlog.c's child in the watcher (another process): "PID TOUCH_EPOCH HOLD BT", one line,
  *     rewritten (whole, atomically; RAM) when HOLD or BT change and at most every PUB_MS when the last touch did: so
  *     nothing while it lies untouched. TOUCH_EPOCH is the last input our app saw (a touch, a key, the power button, a
@@ -64,8 +57,8 @@
  *     IDLE_s whole seconds since TOUCH_EPOCH; -1 our app isn't up
  *     HOLD   the letters above that are on, in that order, no separator; "-" none. Our app not up: S and D only
  *            (their files are looked at here)
- * Tests (tools/awake-test.py): CYBERSLATE_AWAKE_WATCH_S (the watch's seconds), CYBERSLATE_SYSLOG (the syslog's file),
- * CYBERSLATE_SSH_PID (sshd's pid file, power_tick's look too), CYBERSLATE_STAY_FILE (cyberslate.c: Stay on's file),
+ * Tests (tools/awake-test.py): CYBERSLATE_AWAKE_WATCH_S (the watch's seconds),
+ * CYBERSLATE_SSH_PID (sshd's pid file), CYBERSLATE_STAY_FILE (cyberslate.c: Stay on's file),
  * CYBERSLATE_BACKLIGHT (the light's sysfs file), CYBERSLATE_LIGHT_FILE (light.c's level), CYBERSLATE_AWAKE_FILE (the file
  * above), CYBERSLATE_BATT (sys.c: the gauge's folder); `cyberslate battlog-line [SINCE]` prints battery.tsv's names and line.
  */
@@ -162,9 +155,8 @@ static double job_cap_ms(void) {   /* a job holds this long untouched at most (C
 	return v;
 }
 #define WATCH_LATE_S 3        /* the watch line this long after its minute: a sleep due then comes first */
-#define WAKE_LOOK_MS 1200.0   /* the syslog read this long after `power 0`: powerd's reason is in it by then */
+#define WAKE_LOOK_MS 1200.0   /* the wake's line this long after `power 0`: a `resumed` that goes with it has come by then */
 #define STILL_MS 4000.0       /* out of a suspend and no `power 0` in this long: the sleep screen stayed up */
-#define SYSLOG_TAIL (384L * 1024)
 #define ASK_AGAIN_MS 15000.0          /* standby not asked for again this soon after it, or a sleep, was asked for */
 #define LOGIN_RECENT_S (30 * 60)      /* Stay on holds while a login was this recent */
 #define STAY_OFF_S (24 * 3600L)       /* Stay on off by itself after this long with no login */

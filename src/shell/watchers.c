@@ -37,22 +37,7 @@ typedef struct {
 
 static LineSock g_pd = {.fd = -1}, g_nd = {.fd = -1}, g_bd = {.fd = -1};
 static int g_live_hw, g_live_bus, g_touch_active;
-static int g_pk_held;
 static double g_hotplug_at;
-
-/* ---- powerkey hold helper --------------------------------------------------------------------------------------- */
-void powerkey_take(int on) {
-	if (on == g_pk_held) return;
-	g_pk_held = on;
-	if (powerd_active()) {
-		powerd_cmd(on ? "hold powerkey" : "unhold powerkey", NULL, 0);
-		logm("power button: %s (cyberslate-powerd)", on ? "ours (prog_powerkey has its taps)" : "powerd's again");
-	}
-}
-
-void powerkey_rehold(void) {
-	if (g_pk_held && powerd_active()) powerd_cmd("hold powerkey", NULL, 0);
-}
 
 /* ---- powerd event dispatch -------------------------------------------------------------------------------------- */
 static void powerd_line(const char *l) {
@@ -178,7 +163,6 @@ static void connect_daemons(int reconnect) {
 			g_pd.fd = fd;
 			g_pd.len = 0;
 			ui_poll_watch(fd, on_powerd_fd, NULL);
-			if (reconnect) powerkey_rehold();
 		}
 	}
 	if (g_nd.fd < 0 && netd_active()) {

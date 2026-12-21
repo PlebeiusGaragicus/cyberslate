@@ -107,7 +107,7 @@ if not os.path.exists(HOST):
 # ---- 1. a tap of the power button: standby and back; a finger does nothing in between ----
 t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
 try:
-    up = wait_log(t, "power button: ours", secs=6.0)
+    up = wait_log(t, "loaded ", secs=6.0)
     check("1a. the shell is up and listening to the daemon", up, logtext(t)[-300:])
     n = len(logtext(t))
     press(t)
@@ -132,7 +132,7 @@ finally:
 t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "700", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "300",
          "CYBERSLATE_POWERD_STANDBY_FADE_MS": "100", "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000"}, idle_s=2)
 try:
-    wait_log(t, "power button: ours", secs=6.0)
+    wait_log(t, "loaded ", secs=6.0)
     n = len(logtext(t))
     check("2a. untouched for the time: the shell asks for standby (not a sleep)",
           wait_log(t, ": standby", secs=6.0, start=n) and wait_state(t, "standby", secs=2.0)
@@ -151,7 +151,8 @@ finally:
 # ---- 3. a stay told by the shell keeps standby: SSH (the developer's mode) ----
 t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
 try:
-    wait_log(t, "power button: ours", secs=6.0)
+    wait_log(t, "loaded ", secs=6.0)
+    time.sleep(1.2)   # (the shell's first telling of what stays it)
     check("3a. with nothing on, the shell tells the daemon nothing stays it", "stays=0" in t.d.cmd("status"), t.d.cmd("status"))
     t.d.cmd("stay-set headset")   # (as the shell would, with a headset connected)
     press(t)

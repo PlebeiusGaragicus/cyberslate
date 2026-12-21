@@ -37,6 +37,10 @@ at run time by what the kernel calls things, never a model check.
 - The code is the spec. Comments say what and why, as of today.
 - A change to the slate's states, light, buttons, touch, pen, radios or what an app may ask is held to
   `docs/device-contract.md`: one owner a thing, and nothing else keeping a copy to decide by.
+- The system is being rebuilt against that page, and each step takes code out. What a feature replaces goes with it
+  (the old path, its setting, its test), never kept beside it. A test of behaviour that is gone is deleted; one worth
+  keeping is rewritten small. Most of `tests/` still taps the portrait layout and fails: run the tests of what you
+  touch, before and after, and don't read `tools/check.sh`'s total as the state of the tree.
 - Screens are 1024×758 design units, drawn in `draw()`; slow work goes through `spawn()`, never on the loop. A new
   app: `docs/writing-an-app.md` (C), `docs/writing-a-python-app.md` (Python).
 - The Vibe app's model learns from the SDK's docstrings, then `pyapps/vibecoder/skills/`, then its `prompt.md`; after

@@ -296,14 +296,13 @@ void cyberslate_open(const char *app) {
 	}
 }
 static int pk_want_ab, pk_want_rd, pk_want_pn;   /* the power button wanted by the player, by Listen, by Pink Noise */
-/* The power button is held while awake (powermenu.c: one tap opens its menu, two taps sleep); when a player
- * (Podcasts/Audiobooks, Books Listen, or Pink Noise) claims it, taps go to that player's sleep screen instead. */
-static void powerkey_any(void) { power_hold_sync(); }
+/* A tap of the power button is standby (powermenu.c); while a player (Podcasts/Audiobooks, Books Listen, or Pink
+ * Noise) claims it, the tap goes to that player's sleep screen instead. */
 int power_player_wants(void) { return pk_want_ab || pk_want_rd || pk_want_pn; }
 int player_dozing(void) { return ab_dozing() || reader_dozing() || pinknoise_dozing(); }   /* (apps.h) */
-static void powerkey_ab(int on) { pk_want_ab = on, powerkey_any(); }
-static void powerkey_rd(int on) { pk_want_rd = on, powerkey_any(); }
-static void powerkey_pn(int on) { pk_want_pn = on, powerkey_any(); }
+static void powerkey_ab(int on) { pk_want_ab = on; }
+static void powerkey_rd(int on) { pk_want_rd = on; }
+static void powerkey_pn(int on) { pk_want_pn = on; }
 void prog_powerkey(void) { power_tap(); }
 void power_player_tap(void) {   /* (whose: Listen's, Pink Noise's or the player's) */
 	if (pk_want_rd) reader_power_key();
@@ -589,7 +588,6 @@ void prog_tick(void) {
 	player_light_front();   /* (Playback Dimming given up under the control center or another screen: player_ui.h) */
 	call_tick();         /* (a call's helper that won't end after `end`: stopped, call.c) */
 	os_mic_sync();       /* (frontlight tally pulse whenever the mic is hot) */
-	power_tick();        /* (the power button held, the idle sleep: powermenu.c) */
 	awake_tick();        /* (after it: who keeps the slate awake, seen and logged; decides nothing: awake.c) */
 }
 void prog_closing(void) { vault_on_sleep(); }

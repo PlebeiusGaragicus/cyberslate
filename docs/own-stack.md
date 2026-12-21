@@ -48,7 +48,9 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   the level kept, and fades back at the wake. `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
   none has for 2 minutes, `powerd` sleeps the slate (`sleep standby`). The stays are the shell's to report and are
   dropped when the last `subscribe shell` connection closes. A press of the power button in standby is only told
-  (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself.
+  (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself. The same rule holds awake:
+  a shell listening decides what the press means, and with none the press sleeps the slate. Asleep, the press is
+  always the wake.
 - **The shell's part** (`src/shell/standby.c`, `powermenu.c`, `src/boot/awake.c`): a tap of the power button asks
   `standby`, and `wake` from it; so does the time untouched (`config/power.conf` `sleep_min`, 15 minutes unless set),
   except while SSH is in or a player plays (its own sleep screen, still). `awake.c` tells what stays it with

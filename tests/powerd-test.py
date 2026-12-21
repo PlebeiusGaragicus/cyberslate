@@ -283,16 +283,18 @@ try:
     check("4d. Evdev power hold emits powerhold while held and does not emit short powerkey on release",
           ev_hld == "powerhold" and not pk_after, f"ev={ev_hld} after={d.events[e2:]}")
 
-    # 4e. hold powerkey intercepts short press while awake (forwards event, does NOT sleep)
-    d.cmd("hold powerkey")
+    # 4e. a shell listening: a short press while awake is told and decides nothing; the shell gone, it sleeps again
+    sh4 = d._connect()
+    assert d.cmd_on(sh4, "subscribe shell") == "ok subscribed"
     e3 = len(d.events)
     d.send_key(1); time.sleep(0.05); d.send_key(0)
     ev_pk = d.wait_event("powerkey", start=e3)
     d.drain_events(0.15)
     st_held = d.cmd("status")
-    check("4e. hold powerkey forwards short press to subscribers without auto-sleeping",
+    check("4e. with a shell listening a short press is told to it and the daemon does not sleep by itself",
           ev_pk == "powerkey" and "state=active" in st_held, f"ev={ev_pk} st={st_held}")
-    d.cmd("unhold powerkey")
+    sh4.close()
+    time.sleep(0.2)
 
     # 5. BD71828 PMIC uevents (short = ACTION=online, mid = ACTION=offline) + deduplication
     e4 = len(d.events)
@@ -565,9 +567,10 @@ if os.path.exists(CYBERSLATE_HOST):
             os.write(tfd, b"".join(struct.pack("<IIHHi", 20, 60000, t, c, v) for t, c, v in evs2))
             time.sleep(wait_s)
 
-        ready = wait_log("power button: ours (prog_powerkey has its taps) (cyberslate-powerd)", secs=5.0)
-        check("9a. Live cyberslate-host connects to cyberslate-powerd and acquires hold powerkey",
-              ready and "powerkey" in d2.cmd("holds"), f"holds={d2.cmd('holds')} log={logtext()[-300:]}")
+        ready = wait_log("loaded ", secs=5.0)
+        time.sleep(1.2)
+        check("9a. Live cyberslate-host is up and has told cyberslate-powerd what stays a standby (nothing)",
+              ready and "standby: stayed by nothing" in logtext(), f"st={d2.cmd('status')} log={logtext()[-300:]}")
 
         # Open Control Center (the header's status pill) and tap Sun (full brightness: the right end of the light's row)
         ev_tap(923, 49, wait_s=0.7)

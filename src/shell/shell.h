@@ -41,8 +41,6 @@ void prog_closed(void);
 int needs_net(const char *app);
 void defenv(const char *k, const char *v);
 int sleep_state_ok(void);
-void powerkey_take(int on);
-void powerkey_rehold(void);
 
 /* xfbink.c / host_stubs.c framebuffer hooks */
 extern double cyberslate_t0;

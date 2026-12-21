@@ -398,12 +398,7 @@ static int stay_del(const char *name) {
 	return 0;
 }
 
-static int suspend_holds_count(void) {
-	int n = 0;
-	for (int i = 0; i < g_nholds; i++)
-		if (strcmp(g_holds[i].name, "powerkey") != 0) n++;
-	return n;
-}
+static int suspend_holds_count(void) { return g_nholds; }
 
 /* ---- Frontlight control ------------------------------------------------------------------------------------------ */
 static int fl_level_to_raw(int level) {
@@ -1144,13 +1139,12 @@ static void handle_powerkey_short(const char *src) {
 	}
 	logf("powerkey short (%s, state=%s)", src, STATE_NAMES[g_state]);
 	broadcast("powerkey");
-	if (g_state == ST_STANDBY) {   /* (what a tap means there is the shell's; alone, it is the way back to awake) */
-		if (!has_shell_subscriber()) enter_wake("powerkey");
-	} else if (g_state != ST_ACTIVE) {
-		enter_wake("powerkey");
-	} else if (hold_find("powerkey") < 0) {
-		enter_sleep("powerkey");
-	}
+	/* Asleep, the press is the wake. Awake or in standby, what it means is the shell's to say; with no shell
+	 * listening the daemon is the way back: awake to a sleep, standby to awake. */
+	if (g_state != ST_ACTIVE && g_state != ST_STANDBY) enter_wake("powerkey");
+	else if (has_shell_subscriber()) return;
+	else if (g_state == ST_STANDBY) enter_wake("powerkey");
+	else enter_sleep("powerkey");
 }
 
 static void handle_powerkey_hold(const char *src) {
