@@ -118,7 +118,9 @@ and a player it is a large label.
 | Awake: nothing marked | nothing | nothing |
 | Standby: audio playing | pause | play |
 | Standby: nothing playing | start recording | nothing |
-| Recording | mute, and unmute: muted, it is still the owner's turn | save; pressed again within 5 seconds, sent to an agent: it becomes a chat |
+| Standby: nothing recording | held: a recording starts | nothing |
+| Standby: recording | | a press ends it and saves it; for 5 seconds after, a double press sends it to the agent |
+| Standby: the agent answering | interrupts it and starts a recording again | a press ends and saves, a double press sends |
 | No microphone connected | a short message saying so | |
 
 Two holds are the system's, the same over every app, and need no mark: the left button held opens the control
@@ -148,7 +150,8 @@ button are each app's to use.
 
 A recording begun from the headset (a quick voice recording) and the pen's quick note are laid over the app in front,
 which is paused. In standby both stay in standby: nothing on the screen answers a finger, in a pocket or in the rain,
-and the front buttons are all there is. Ending
+and the front buttons are all there is. The face draws no button: it shows the whole exchange as it happens, the
+owner's words as they are transcribed, a mark for whose turn it is, and the agent's answer. Ending
 one returns to where it was begun, the standby face included. A recording pauses audio that was playing and the audio
 goes on after it. Sent to an agent by the right button, a recording becomes a chat and the answer is spoken in the
 headset as soon as it is ready; it is kept as a Journal entry all the same, so that nothing said is lost. Sending asks
