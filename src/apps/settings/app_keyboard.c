@@ -64,8 +64,9 @@ static void k_draw(void) {
 					"The key left of the comma switches to swipe typing.");
 	else {
 	text_box(SEMI, 13, MARGIN, SW_Y, DW - 2 * MARGIN - 130, SW_H, LEFT, BLACK, "Swipe to type");
-	switch_pill(DW - MARGIN - SWITCH_W, SW_Y + 2, kb_swipe_on, BLACK);
-	hot_shape(HOT_SWIPE, MARGIN, SW_Y - 6, DW - 2 * MARGIN, SW_H + 12, DW - MARGIN - SWITCH_W, SW_Y + 2, SWITCH_W, SWITCH_H, SWITCH_H / 2);   /* (press feedback, on the switch) */
+	double sx = DW - MARGIN - SWITCH_W, sy = SW_Y + 2;
+	switch_pill(sx, sy, kb_swipe_on, BLACK);
+	hot_shape(HOT_SWIPE, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 	text_wrap(SANS, 9, MARGIN, SW_Y + SW_H, DW - 2 * MARGIN, 2, 0, LEFT, GRAY,
 		  kb_swipe_on ? "Slide across the letters to type a word."
 			      : "Off: every touch is a key, so typing fast with two fingers never turns into a swipe.");

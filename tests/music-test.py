@@ -52,7 +52,7 @@ while read l; do
     set -- $l
     case "$1" in
         go)
-            echo "file $2 2500"
+            echo "file $2 180000"
             echo "pos $2 $3"
             if [ "$n" = 1 ] && [ "$2" = 0 ]; then
                 ( sleep 0.35; echo "button 3" ) &
@@ -83,17 +83,62 @@ done
         check("headphone Next advances to next song in Music queue",
               wait_for(lambda: "go 1 0" in plog()), plog())
 
-        # Spatial dock Pause button (left half of bottom dock: x=260, y=710)
-        s.tap(260, 710, 0.8)
+        # Spatial dock forward skip `[ 30s » ]` (x=845, y=715) seeks into the current MP3 track (`go 1 30000`)
+        s.tap(845, 715, 0.8)
+        check("spatial dock forward skip seeks into the current MP3 track without changing tracks",
+              wait_for(lambda: "go 1 30" in plog()), plog())
+
+        # Spatial dock Pause button (center of [ ⏸ Pause ]: x=360, y=715)
+        s.tap(360, 715, 0.8)
         check("spatial dock Pause sends pause",
               wait_for(lambda: "\npause\n" in plog()), plog())
 
-        # Back '<' to Audio › Music library, then tap 'Shuffle all' (x=906, y=176)
+        # Stateless idempotence: tapping Pause again while already paused stays paused (no resume)
+        pauses_before = plog().count("\npause\n")
+        resumes_before = plog().count("\nresume\n")
+        s.tap(360, 715, 0.5)
+        check("tapping Pause while already paused stays paused",
+              plog().count("\nresume\n") == resumes_before and plog().count("\npause\n") == pauses_before, plog())
+
+        # Spatial dock Play button (center of [ ▶ Play ]: x=660, y=715) resumes; second tap stays playing
+        s.tap(660, 715, 0.8)
+        check("spatial dock Play sends resume",
+              wait_for(lambda: plog().count("\nresume\n") > resumes_before), plog())
+        pauses_before = plog().count("\npause\n")
+        s.tap(660, 715, 0.5)
+        check("tapping Play while already playing stays playing",
+              plog().count("\npause\n") == pauses_before, plog())
+
+        # Back '<' to Audio › Music library: row 1 (Bright Static - Two, y=348) is active.
+        # Tapping its right-side play/pause disc (x=966, y=348) pauses in place without respawning!
         s.tap(44, 44, 0.8)
+        spawns_before = plog().count("=== spawn ")
+        pauses_before = plog().count("\npause\n")
+        s.tap(966, 348, 0.8)
+        check("tapping active Music row disc pauses in place without restarting",
+              wait_for(lambda: plog().count("\npause\n") > pauses_before) and plog().count("=== spawn ") == spawns_before,
+              plog())
+
+        # Tapping active Music row body (x=300, y=348) opens player without respawning from 0:00, then back '<'
+        s.tap(300, 348, 0.8)
+        check("tapping active Music row body opens player without restarting track",
+              plog().count("=== spawn ") == spawns_before, plog())
+        s.tap(44, 44, 0.8)
+
+        # Tap 'Shuffle all' (x=906, y=176)
         s.tap(906, 176, 1.2)
         check("Shuffle all starts a fresh 5-track Music · Shuffled queue",
               wait_for(lambda: s.logged("Music · Shuffled") and "=== spawn 2 ===" in plog()),
               s.logtext())
+
+        # Switch to Audio › Audiobooks tab (tab 1 of 5 at x=310, y=122), play first book, and pause via spatial dock
+        s.tap(44, 44, 0.8)
+        s.tap(310, 122, 0.8)
+        s.tap(300, 250, 1.2)
+        pauses_before = plog().count("\npause\n")
+        s.tap(360, 715, 0.8)
+        check("switching to Audiobook and tapping spatial dock Pause pauses cleanly",
+              wait_for(lambda: plog().count("\npause\n") > pauses_before), plog())
 
         # Back '<' from player to Audio library, then '✕' to close Audio to Apps (no background audio)
         before_closes = plog().count("=== closed ===")

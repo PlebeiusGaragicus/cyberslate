@@ -430,12 +430,45 @@ void btd_audio_timer_cb(btstack_timer_source_t *ts) {
 }
 
 /* ---- Direct PCM Socket Server (/var/run/cyberslate/a2dp.pcm) ---------------------------------------------------- */
+static uint32_t effective_route(const PcmClient *c);
+
+void btd_slot_set_avrcp_playing(Slot *s, int playing) {
+	if (!s) return;
+	int p = playing ? 1 : 0;
+	if (!s->avrcp_connected || !s->avrcp_cid) {
+		s->avrcp_playing = p;
+		return;
+	}
+	if (s->avrcp_playing == p) return;
+	s->avrcp_playing = p;
+	avrcp_target_set_playback_status(s->avrcp_cid,
+					 p ? AVRCP_PLAYBACK_STATUS_PLAYING : AVRCP_PLAYBACK_STATUS_PAUSED);
+}
+
+static int slot_has_unpaused_pcm_client(int slot_idx, const PcmClient *ignore) {
+	for (int i = 0; i < MAX_PCM_CLIENTS; i++) {
+		const PcmClient *o = &g_pcm[i];
+		if (o == ignore || o->fd < 0 || !o->sent_pcm || o->paused) continue;
+		if (effective_route(o) & (1u << slot_idx)) return 1;
+	}
+	return 0;
+}
+
 static void pcm_close_client(PcmClient *c) {
 	if (c->fd < 0) return;
+	int was_active = c->sent_pcm && !c->paused;
+	uint32_t mask = effective_route(c);
 	btstack_run_loop_disable_data_source_callbacks(&c->ds, DATA_SOURCE_CALLBACK_READ);
 	btstack_run_loop_remove_data_source(&c->ds);
 	close(c->fd);
 	c->fd = -1;
+	c->sent_pcm = 0;
+	if (was_active) {
+		for (int i = 0; i < MAX_SLOTS; i++) {
+			if ((mask & (1u << i)) && !slot_has_unpaused_pcm_client(i, c))
+				btd_slot_set_avrcp_playing(&g_slots[i], 0);
+		}
+	}
 }
 
 static uint32_t effective_route(const PcmClient *c) {
@@ -500,8 +533,12 @@ static void pcm_dispatch(PcmClient *c) {
 		uint32_t nframes = c->hdr.len / 4u;
 		const int16_t *lr = (const int16_t *)c->payload;
 		c->paused = 0;
+		c->sent_pcm = 1;
 		for (int i = 0; i < MAX_SLOTS; i++) {
-			if (mask & (1u << i)) slot_push_pcm(&g_slots[i], lr, nframes);
+			if (mask & (1u << i)) {
+				slot_push_pcm(&g_slots[i], lr, nframes);
+				btd_slot_set_avrcp_playing(&g_slots[i], 1);
+			}
 		}
 		break;
 	}
@@ -524,6 +561,8 @@ static void pcm_dispatch(PcmClient *c) {
 			if (mask & (1u << i)) {
 				btd_slot_clear_audio(&g_slots[i]);
 				g_slots[i].last_pcm_ms = 0;
+				if (!slot_has_unpaused_pcm_client(i, c))
+					btd_slot_set_avrcp_playing(&g_slots[i], 0);
 			}
 		}
 		break;

@@ -505,8 +505,9 @@ class Editor(kit.ListScreen):
             now = field(self.c, key) or ""
             if ch: row_pill(d, HOT_PILL0 + n * 8, MARGIN, y + EDIT_H - 6, w, 64, [l for _, l in ch], max(0, [v for v, _ in ch].index(now) if now in [v for v, _ in ch] else 0))
         elif what == "switch":
-            d.switch_pill(DW - MARGIN - 112, y + 9, bool(field(self.c, key)))
-            d.hot_plain(HOT_ROW0 + n, 0, y + 2, DW, h - 4)
+            sx, sy = DW - MARGIN - 112, y + 9
+            d.switch_pill(sx, sy, bool(field(self.c, key)))
+            d.hot_plain(HOT_ROW0 + n, sx - 8, sy - 6, 128, 72)
         else:
             v = self.value(item)
             d.text_box(SANS, 10, MARGIN + 290, y, w - 330, EDIT_H, RIGHT, DARK if v else GRAY, a.fit_text(v or "Not said", SANS, 10, w - 340))

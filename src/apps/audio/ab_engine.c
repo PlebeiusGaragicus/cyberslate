@@ -438,8 +438,10 @@ static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pau
 	if (c == 0) ab_toggle();
 	else if (c == 1 || c == 2) ab_pause(1);
 	else if (c == 5) { if (ab_playing != 1) ab_toggle(); }
-	else if (c == 3 || c == 4) {
-		if (ab_pb_open && !strncmp(ab_pb.id, "musicqueue", 10)) ab_chapter(c == 3 ? 1 : -1);
+	else if (c == 6 || c == 7) {
+		ab_skip(c == 6 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0);
+	} else if (c == 3 || c == 4) {
+		if (ab_pb_open && !strncmp(ab_pb.id, "musicqueue", 10) && ab_pb.nf > 1) ab_chapter(c == 3 ? 1 : -1);
 		else ab_skip(c == 3 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0);
 	}
 	ab_redraw(0);

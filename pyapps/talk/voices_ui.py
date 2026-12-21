@@ -801,8 +801,9 @@ class CloneVoiceScreen(Screen):
         # Reduce noise switch row
         d.hline(MARGIN, DW - MARGIN, y, 1.0, LIGHT)
         d.text_box(SEMI, 10.5, MARGIN, y, w - 130, row_h, LEFT, BLACK, "Reduce background noise")
-        d.switch_pill(DW - MARGIN - 112, y + 6, self.denoise)
-        d.hot_plain(HOT_V_FIELD_DENOISE, MARGIN, y + 2, w, row_h - 4)
+        sx, sy = DW - MARGIN - 112, y + 6
+        d.switch_pill(sx, sy, self.denoise)
+        d.hot_shape(HOT_V_FIELD_DENOISE, sx - 8, sy - 6, 128, 72, sx, sy, 112, 60, 30)
         d.hline(MARGIN, DW - MARGIN, y + row_h, 1.0, LIGHT)
 
         if not self.recording:

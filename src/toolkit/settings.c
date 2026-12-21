@@ -25,7 +25,7 @@ double setting_switch(double y, int hot_id, const char *name, const char *sub, i
 	text_box(SEMI, 10.5, MARGIN, y + 3, sx - MARGIN - 20, 34, LEFT, BLACK, name);
 	text_box(SANS, 9, MARGIN, y + (DH < 900 ? 34 : 40), sx - MARGIN - 20, 28, LEFT, GRAY, sub);
 	switch_pill(sx, sy, on, BLACK);
-	hot_shape(hot_id, MARGIN - 12, y + 3, DW - 2 * MARGIN + 24, rh - 6, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	hot_shape(hot_id, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 	hline(MARGIN, DW - MARGIN, y + rh, 1.5, LIGHT);
 	return y + rh + 2;
 }

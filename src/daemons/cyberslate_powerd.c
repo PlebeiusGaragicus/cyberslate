@@ -154,8 +154,7 @@ static int g_fade_to_raw = 0;
 static int g_fade_to_level = 0;
 static double g_fade_t0 = 0;
 static double g_fade_dur = 0;
-static int g_pulse_active = 0;      /* transient hot-mic tally pulse (never touches g_fl_level or light.conf) */
-static double g_pulse_t0 = 0;
+static int g_led_blinking = 0;      /* front bezel indicator LED blinking (hot mic tally; never touches frontlight) */
 
 /* Warmth (color temperature) state: -1 / max 0 when hardware has single-color frontlight */
 static int g_warm_level = -1;
@@ -619,48 +618,8 @@ static void fl_set_level(int level, int allow_while_asleep) {
 		return;
 	}
 	g_fl_level = level;
-	if (!g_pulse_active) fl_write_raw(fl_level_to_raw(level));
+	fl_write_raw(fl_level_to_raw(level));
 	light_conf_save();
-}
-
-static void fl_tick_pulse(void) {
-	if (!g_pulse_active || g_state != ST_ACTIVE) return;
-	int base = g_fl_level, lo, hi;
-	/* Smooth cubic triangle wave (900 ms period, 1.0 at t=0 -> 0.0 at 450 ms -> 1.0 at 900 ms, no libm needed) */
-	double cyc = (now_ms() - g_pulse_t0) / 900.0;
-	cyc -= (double)(long long)cyc;
-	double tri = cyc < 0.5 ? (1.0 - 2.0 * cyc) : (2.0 * cyc - 1.0);
-	double peak = tri * tri * (3.0 - 2.0 * tri);
-	double u;
-	if (base <= 3) {
-		lo = 0, hi = 18;
-		u = peak;          /* start immediately on peak flash when light was off/low */
-	} else if (base <= 14) {
-		lo = 1, hi = base + 8 <= FL_MAX_LEVEL ? base + 8 : FL_MAX_LEVEL;
-		u = peak;
-	} else {
-		lo = base - 12, hi = base;
-		u = 1.0 - peak;    /* start immediately dipping down when light was already bright */
-	}
-	int lo_raw = fl_level_to_raw(lo), hi_raw = fl_level_to_raw(hi);
-	int raw = lo_raw + (int)((hi_raw - lo_raw) * u + 0.5);
-	if (raw != g_fl_raw) fl_write_raw(raw);
-}
-
-static void fl_set_pulse(int on) {
-	if (on) {
-		g_fade_active = 0;
-		if (!g_pulse_active) {
-			g_pulse_active = 1;
-			g_pulse_t0 = now_ms();
-			fl_tick_pulse();
-		}
-		return;
-	}
-	if (!g_pulse_active) return;
-	g_pulse_active = 0;
-	if (g_state == ST_ACTIVE && !g_fade_active)
-		fl_write_raw(fl_level_to_raw(g_fl_level));
 }
 
 static void fl_start_fade(int level, int ms) {
@@ -739,19 +698,35 @@ static void sync_gpio_wake_en(void) {
 
 static int led_set(const char *mode) {
 	if (!cfg_led_dir[0] || !mode || !*mode) return -1;
-	char tp[320], bp[320];
+	char tp[320], bp[320], mp[320], dop[320], dfp[320], on_val[16];
 	snprintf(tp, sizeof(tp), "%s/trigger", cfg_led_dir);
 	snprintf(bp, sizeof(bp), "%s/brightness", cfg_led_dir);
+	snprintf(mp, sizeof(mp), "%s/max_brightness", cfg_led_dir);
+	snprintf(dop, sizeof(dop), "%s/delay_on", cfg_led_dir);
+	snprintf(dfp, sizeof(dfp), "%s/delay_off", cfg_led_dir);
+	int max_b = 1;
+	if (read_int(mp, &max_b) != 0 || max_b < 1) max_b = 1;
+	snprintf(on_val, sizeof(on_val), "%d\n", max_b);
 	int ok = 0;
 	if (!strcmp(mode, "off")) {
+		g_led_blinking = 0;
 		if (access(tp, W_OK) == 0) write_str(tp, "none\n", 0);
 		ok = (write_str(bp, "0\n", 1) == 0);
 	} else if (!strcmp(mode, "on")) {
+		g_led_blinking = 0;
 		if (access(tp, W_OK) == 0) write_str(tp, "none\n", 0);
-		ok = (write_str(bp, "1\n", 1) == 0);
+		ok = (write_str(bp, on_val, 1) == 0);
 	} else if (!strcmp(mode, "blink")) {
+		/* Kernel `timer` trigger sets blink_brightness = max_brightness automatically on real sysfs;
+		 * avoid overwriting `brightness` with 1/255 when `delay_on` is exposed by the kernel trigger. */
 		if (access(tp, W_OK) == 0) ok = (write_str(tp, "timer\n", 0) == 0);
-		write_str(bp, "1\n", 1);
+		if (access(dop, W_OK) == 0 && access(dfp, W_OK) == 0) {
+			write_str(dop, "350\n", 0);
+			write_str(dfp, "350\n", 0);
+		} else {
+			write_str(bp, on_val, 1);
+		}
+		g_led_blinking = ok ? 1 : 0;
 	} else {
 		return -1;
 	}
@@ -798,7 +773,7 @@ static void finish_enter_sleep(const char *reason) {
 	/* Save target level (if mid-fade, restore where fade was heading) and cut frontlight immediately */
 	g_fl_saved = g_fade_active ? g_fade_to_level : g_fl_level;
 	g_fade_active = 0;
-	g_pulse_active = 0;
+	if (g_led_blinking) led_set("off");
 	fl_write_raw(0);
 
 	g_state = ST_SCREENSAVER;
@@ -1297,8 +1272,8 @@ static void handle_cmd(Client *c, char *line) {
 	} else if (!strncmp(line, "light pulse ", 12)) {
 		const char *arg = line + 12;
 		int on = (!strcmp(arg, "1") || !strcmp(arg, "on"));
-		fl_set_pulse(on);
-		snprintf(out, sizeof(out), "ok pulse %d\n", g_pulse_active);
+		led_set(on ? "blink" : "off");
+		snprintf(out, sizeof(out), "ok pulse %d\n", g_led_blinking);
 		send_all(c->fd, out);
 	} else if (!strcmp(line, "warmth get")) {
 		snprintf(out, sizeof(out), "ok %d %d\n", g_warm_level, g_warm_max);
@@ -1381,7 +1356,7 @@ static void client_close(Client *c) {
 	c->shell_sub = 0;
 	c->len = 0;
 	hold_drop_owner(fd);
-	if (was_shell && g_pulse_active && !has_shell_subscriber()) fl_set_pulse(0);
+	if (was_shell && g_led_blinking && !has_shell_subscriber()) led_set("off");
 	if (g_state == ST_PREPARING && !has_shell_subscriber())
 		finish_enter_sleep(g_prep_reason);
 	if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at <= 0)
@@ -1658,7 +1633,7 @@ int main(int argc, char **argv) {
 		int wait_ms = cfg_poll_ms;
 		double bat_left = (g_last_bat_ms + (double)cfg_poll_ms) - t;
 		if (bat_left < (double)wait_ms) wait_ms = (int)bat_left;
-		if ((g_fade_active || g_pulse_active) && wait_ms > 35) wait_ms = 35;
+		if (g_fade_active && wait_ms > 35) wait_ms = 35;
 		if (g_key_down && !g_key_hold_fired && !g_seen_pmic_uevent) {
 			double hl = (g_key_down_ms + (double)cfg_hold_ms) - t;
 			if (hl < (double)wait_ms) wait_ms = (int)hl;
@@ -1714,7 +1689,6 @@ int main(int argc, char **argv) {
 		}
 
 		fl_tick_fade();
-		fl_tick_pulse();
 		tick_key_hold();
 		if (now_ms() - g_last_bat_ms >= (double)cfg_poll_ms) poll_battery();
 		if (cfg_battlog_path[0] && now_ms() - g_last_battlog_ms >= (double)cfg_battlog_s * 1000.0) write_battlog();

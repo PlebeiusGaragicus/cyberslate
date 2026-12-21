@@ -424,10 +424,21 @@ static double draw_ep_mark(const PodShow *s, const PodEp *e, double x, double cy
 	return 0;
 }
 
+static void draw_play_disc(double cx, double cy, double r, int is_playing) {
+	disc(cx, cy, r, BLACK);
+	if (is_playing) {
+		round_rect(cx - r * 0.38, cy - r * 0.45, r * 0.27, r * 0.90, 2.0, WHITE);
+		round_rect(cx + r * 0.11, cy - r * 0.45, r * 0.27, r * 0.90, 2.0, WHITE);
+	} else {
+		player_tri(cx - r * 0.28, cy, r * 0.92, 1, WHITE);
+	}
+}
+
 static void draw_dl_circle(const PodShow *s, const PodEp *e, double cx, double cy, double r) {
 	if (pod_have(s, e)) {
-		disc(cx, cy, r, BLACK);
-		player_tri(cx - r * 0.28, cy, r * 0.92, 1, WHITE);
+		const AbBook *now = ab_now();
+		int active = now && !strcmp(now->id, e->id);
+		draw_play_disc(cx, cy, r, active && ab_playing == 1);
 		return;
 	}
 	if (podcasts_ep_is_dl(s, e)) {
@@ -761,10 +772,10 @@ static void draw_music_tab(void) {
 		double mx = AU_X;
 		if (active && ab_playing == 1) { icon_speaking_head(AU_X + 11, y + AU_ROW_H - 24, 22, BLACK); mx += 26; }
 		text_box(SANS, 8.8, mx, y + AU_ROW_H - 38, tw - (mx - AU_X), 28, LEFT, DARK, t->artist[0] ? t->artist : "Music Library");
-		disc(cx_play, cy, r, BLACK);
-		player_tri(cx_play - r * 0.28, cy, r * 0.92, 1, WHITE);
+		draw_play_disc(cx_play, cy, r, active && ab_playing == 1);
 		if (k + 1 < AU_PER && i + 1 < au_nsongs) hline(AU_X, DW - MARGIN, y + AU_ROW_H - 1, 1, LIGHT);
-		hot(HOT_AU_ROW0 + i, AU_X - 6, y + 2, AU_W + 12, AU_ROW_H - 4, 12);
+		hot(HOT_AU_ROW0 + i, AU_X - 6, y + 2, (cx_play - r - 6) - (AU_X - 6), AU_ROW_H - 4, 12);
+		hot_shape(HOT_AU_DL0 + i, cx_play - r - 8, y, 2 * r + 16, AU_ROW_H, cx_play - r, cy - r, 2 * r, 2 * r, r);
 	}
 	draw_full_pager(au_page[5], pages);
 }
@@ -776,16 +787,18 @@ static void draw_radio_tab(void) {
 	for (int i = 0; i < NSTATIONS; i++) {
 		double y = AU_LIST_Y + i * AU_ROW_H, r = 22.0, cx_play = DW - MARGIN - r, cy = y + AU_ROW_H / 2.0;
 		double tw = (cx_play - r - 20.0) - AU_X;
-		int active = ab_pb_open && STATIONS[i].url && ab_pb.nf > 0 && !strcmp(ab_pb.f[0].path, STATIONS[i].url);
+		int active = STATIONS[i].url ? (ab_pb_open && ab_pb.nf > 0 && !strcmp(ab_pb.f[0].path, STATIONS[i].url))
+					     : pinknoise_playing();
+		int playing = STATIONS[i].url ? (active && ab_playing == 1) : pinknoise_playing();
 		if (active) round_rect(14, y + 8, 6, AU_ROW_H - 18, 3, BLACK);
 		text_box(active ? BOLD : SEMI, 10.8, AU_X, y + 8, tw, 38, LEFT, BLACK, STATIONS[i].name);
 		double mx = AU_X;
-		if (active && ab_playing == 1) { icon_speaking_head(AU_X + 11, y + AU_ROW_H - 24, 22, BLACK); mx += 26; }
+		if (playing) { icon_speaking_head(AU_X + 11, y + AU_ROW_H - 24, 22, BLACK); mx += 26; }
 		text_box(SANS, 8.8, mx, y + AU_ROW_H - 38, tw - (mx - AU_X), 28, LEFT, DARK, STATIONS[i].genre);
-		disc(cx_play, cy, r, BLACK);
-		player_tri(cx_play - r * 0.28, cy, r * 0.92, 1, WHITE);
+		draw_play_disc(cx_play, cy, r, playing);
 		if (i + 1 < NSTATIONS) hline(AU_X, DW - MARGIN, y + AU_ROW_H - 1, 1, LIGHT);
-		hot(HOT_AU_ROW0 + i, AU_X - 6, y + 2, AU_W + 12, AU_ROW_H - 4, 12);
+		hot(HOT_AU_ROW0 + i, AU_X - 6, y + 2, (cx_play - r - 6) - (AU_X - 6), AU_ROW_H - 4, 12);
+		hot_shape(HOT_AU_DL0 + i, cx_play - r - 8, y, 2 * r + 16, AU_ROW_H, cx_play - r, cy - r, 2 * r, 2 * r, r);
 	}
 }
 
@@ -951,7 +964,16 @@ static void au_event(const Ev *e) {
 		if (au_show_id[0]) {
 			PodShow *s = find_show(au_show_id);
 			if (!s) return;
-			if (e->hot >= HOT_AU_DL0 && e->hot < HOT_AU_DL0 + s->nep) { podcasts_ep_dl_tap(s, &s->ep[e->hot - HOT_AU_DL0], 0); return; }
+			if (e->hot >= HOT_AU_DL0 && e->hot < HOT_AU_DL0 + s->nep) {
+				PodEp *ep = &s->ep[e->hot - HOT_AU_DL0];
+				if (pod_have(s, ep) && ab_now() && !strcmp(ab_now()->id, ep->id) && ab_playing > 0) {
+					ab_toggle_tap();
+					redraw(RD_FAST);
+					return;
+				}
+				podcasts_ep_dl_tap(s, ep, 0);
+				return;
+			}
 			if (e->hot >= HOT_AU_ACT0 && e->hot < HOT_AU_ACT0 + s->nep) { podcasts_actions_open(s, &s->ep[e->hot - HOT_AU_ACT0]); return; }
 			if (e->hot >= HOT_AU_ROW0 && e->hot < HOT_AU_ROW0 + s->nep) { podcasts_ep_row_tap(s, &s->ep[e->hot - HOT_AU_ROW0], 0); return; }
 			return;
@@ -961,7 +983,14 @@ static void au_event(const Ev *e) {
 			if (e->hot >= HOT_AU_DL0 && e->hot < HOT_AU_DL0 + n) {
 				PodEp *ep = NULL;
 				PodShow *s = podcasts_ep_at(e->hot - HOT_AU_DL0, &ep);
-				if (s && ep) podcasts_ep_dl_tap(s, ep, 0);
+				if (s && ep) {
+					if (pod_have(s, ep) && ab_now() && !strcmp(ab_now()->id, ep->id) && ab_playing > 0) {
+						ab_toggle_tap();
+						redraw(RD_FAST);
+						return;
+					}
+					podcasts_ep_dl_tap(s, ep, 0);
+				}
 				return;
 			}
 			if (e->hot >= HOT_AU_ACT0 && e->hot < HOT_AU_ACT0 + n) {
@@ -1010,15 +1039,44 @@ static void au_event(const Ev *e) {
 		return;
 	}
 	if (au_tab == TAB_MUSIC) {
-		if (e->hot >= HOT_AU_ROW0 && e->hot < HOT_AU_ROW0 + au_nsongs) {
-			play_music_from(e->hot - HOT_AU_ROW0, 0);
+		int idx = (e->hot >= HOT_AU_DL0 && e->hot < HOT_AU_DL0 + au_nsongs) ? (e->hot - HOT_AU_DL0)
+			: (e->hot >= HOT_AU_ROW0 && e->hot < HOT_AU_ROW0 + au_nsongs) ? (e->hot - HOT_AU_ROW0) : -1;
+		if (idx >= 0) {
+			int is_btn = e->hot >= HOT_AU_DL0;
+			int active = ab_pb_open && !strncmp(ab_pb.id, "musicqueue", 10) &&
+				     ab_pb.file >= 0 && ab_pb.file < ab_pb.nf &&
+				     !strcmp(ab_pb.f[ab_pb.file].path, au_songs[idx].path);
+			if (active && is_btn && ab_playing > 0) {
+				ab_toggle_tap();
+				redraw(RD_FAST);
+				return;
+			}
+			if (active && !is_btn && ab_playing > 0) {
+				push(&audiobook_screen);
+				return;
+			}
+			play_music_from(idx, 0);
 			return;
 		}
 		return;
 	}
 	if (au_tab == TAB_RADIO) {
-		if (e->hot >= HOT_AU_ROW0 && e->hot < HOT_AU_ROW0 + NSTATIONS) {
-			radio_tap_station(e->hot - HOT_AU_ROW0);
+		int idx = (e->hot >= HOT_AU_DL0 && e->hot < HOT_AU_DL0 + NSTATIONS) ? (e->hot - HOT_AU_DL0)
+			: (e->hot >= HOT_AU_ROW0 && e->hot < HOT_AU_ROW0 + NSTATIONS) ? (e->hot - HOT_AU_ROW0) : -1;
+		if (idx >= 0) {
+			int is_btn = e->hot >= HOT_AU_DL0;
+			int active = STATIONS[idx].url && ab_pb_open && ab_pb.nf > 0 &&
+				     !strcmp(ab_pb.f[0].path, STATIONS[idx].url);
+			if (active && is_btn && ab_playing > 0) {
+				ab_toggle_tap();
+				redraw(RD_FAST);
+				return;
+			}
+			if (active && !is_btn && ab_playing > 0) {
+				push(&audiobook_screen);
+				return;
+			}
+			radio_tap_station(idx);
 			return;
 		}
 	}

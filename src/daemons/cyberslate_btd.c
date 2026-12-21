@@ -467,6 +467,7 @@ void btd_slot_reset(Slot *s) {
 	s->sep = sep;
 	s->local_seid = seid;
 	s->vol = -1;
+	s->avrcp_playing = -1;
 	s->call_vol = -1;
 	s->batt = -1;
 	s->hfp_acl = HCI_CON_HANDLE_INVALID;

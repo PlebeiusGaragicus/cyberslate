@@ -294,7 +294,8 @@ check(
 # 4. Clone a new voice via From phone (LocalSend)
 s.tap(534, 44, 2.0)   # "+" in VoicesScreen header -> CloneVoiceScreen
 s.tap(550, 133, 1.5)  # "From phone" segment
-s.tap(300, 648, 1.0)  # Toggle "Reduce background noise" ON
+sw_x = 930 if int(s.env.get("CYBERSLATE_SCREEN", "1680x1264").split("x")[0]) > 1400 else 666
+s.tap(sw_x, 648, 1.0)  # Toggle "Reduce background noise" switch_pill ON
 
 # Open LocalSend sheet
 s.tap(379, 322, 2.0)  # "Receive via LocalSend"

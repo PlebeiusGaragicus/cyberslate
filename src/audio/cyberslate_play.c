@@ -392,7 +392,7 @@ static int aac_frame(Src *s) {   /* decode the next sample into pend (stereo): 0
 }
 static void src_close(Src *s) {
 	if (s->open && !s->mp4 && !s->wav && !s->live) mp3dec_ex_close(&s->mp3);
-	if (s->live_fd >= 0) close(s->live_fd);
+	if (s->live && s->live_fd > 2) close(s->live_fd);
 	if (s->live_pid > 0) {
 		kill(s->live_pid, SIGKILL);
 		waitpid(s->live_pid, NULL, 0);
@@ -850,7 +850,7 @@ static void close_stream(int drain) {   /* (the play thread's, never while anoth
 static void *play_main(void *arg) {
 	(void)arg;
 	delay_s = atof(getenv("PLAY_DELAY_MS") ? getenv("PLAY_DELAY_MS") : "150") / 1000;
-	static Src src;
+	static Src src = {.live_fd = -1};
 	static int16_t in[2 * 4096], out[2 * 8192], fxo[2 * (4096 + FX_MAXWIN)];
 	static AudioFx fx;
 	sonicStream son = NULL;
@@ -1059,7 +1059,7 @@ static void go_to(int n, double ms, int keep_pause) {   /* (under mu) a new plac
  * device, no threads: nothing of the player runs. stdout: "clip N ms", or why not (exit 1) */
 static void le32(unsigned char *p, uint32_t v) { p[0] = (unsigned char)v, p[1] = (unsigned char)(v >> 8), p[2] = (unsigned char)(v >> 16), p[3] = (unsigned char)(v >> 24); }
 static int clip_main(const char *path, double a, double b, const char *out) {
-	static Src s;
+	static Src s = {.live_fd = -1};
 	char err[200] = "", tmp[1400];
 	if (src_open(&s, path, err, sizeof(err))) { printf("can't open %s: %s\n", path, err); return 1; }
 	if (a < 0) a = 0;

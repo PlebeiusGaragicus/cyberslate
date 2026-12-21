@@ -265,8 +265,9 @@ static void card_draw(void) {
 	fit_text(title, sizeof(title), SEMI, 14, tw), fit_text(sub, sizeof(sub), SANS, 9, tw);
 	text_box(SEMI, 14, tx, CARD_Y + 14, tw, 52, LEFT, BLACK, title);
 	text_box(SANS, 9, tx, CARD_Y + 68, tw, 36, LEFT, DARK, sub);
-	switch_pill(DW - MARGIN - 24 - SWITCH_W, CARD_Y + (CARD_H - SWITCH_H) / 2, have ? radio : 1, have && !wifi_mode_held() ? BLACK : GRAY);
-	hot_shape(HOT_RADIO, DW - MARGIN - 24 - SWITCH_W - 16, CARD_Y + 8, SWITCH_W + 32, CARD_H - 16, DW - MARGIN - 24 - SWITCH_W, CARD_Y + (CARD_H - SWITCH_H) / 2, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	double sx = DW - MARGIN - 24 - SWITCH_W, sy = CARD_Y + (CARD_H - SWITCH_H) / 2;
+	switch_pill(sx, sy, have ? radio : 1, have && !wifi_mode_held() ? BLACK : GRAY);
+	hot_shape(HOT_RADIO, sx - 8, sy - 8, SWITCH_W + 16, SWITCH_H + 16, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 }
 static void draw(void) {
 	clear_screen(WHITE);

@@ -287,7 +287,7 @@ class Draw:
         self._op("pspeed", x, ry, rate_ix, hot_slower, hot_faster)
 
     def switch_pill(self, x: float, y: float, on: bool | int, g: int = BLACK) -> None:
-        """An on/off switch (112 × 60), the knob at the right when ON. Draws no touch area: add d.hot_plain over its row."""
+        """An on/off switch (112 × 60), the knob at the right when ON. Draws no touch area: add d.hot_shape or d.hot_plain over the switch pill itself (never the whole row)."""
         self._op("switch_pill", x, y, 1 if on else 0, g)
 
     def app_head(self, hot_open: int) -> None:

@@ -664,6 +664,8 @@ void rd_listen_button(int code) {
 }
 int reader_media_button(int b) {
 	if (!reader_hears_buttons()) return 0;
+	if (b == 6) b = 3;
+	else if (b == 7) b = 4;
 	rd_listen_button(b);
 	return 1;
 }

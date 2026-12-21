@@ -219,8 +219,8 @@ void light_mic_pulse(int hot) {
 	if (want == mic_pulsing) return;
 	mic_pulsing = want;
 	if (powerd_active())
-		powerd_cmd(want ? "light pulse 1" : "light pulse 0", NULL, 0);
-	logm("light: mic %s", want ? "hot (frontlight pulsing)" : "idle (frontlight steady)");
+		powerd_cmd(want ? "led blink" : "led off", NULL, 0);
+	logm("led: mic %s", want ? "hot (bezel LED blinking)" : "idle (bezel LED off)");
 }
 
 void light_sleeping(void) {

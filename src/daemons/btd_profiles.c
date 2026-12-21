@@ -482,8 +482,7 @@ void btd_a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t
 		s->acc_missed = 0;
 		s->last_tick_ms = btstack_run_loop_get_time_ms();
 		s->last_audio_ms = s->last_tick_ms;
-		if (s->avrcp_connected && s->avrcp_cid)
-			avrcp_target_set_playback_status(s->avrcp_cid, AVRCP_PLAYBACK_STATUS_PLAYING);
+		btd_slot_set_avrcp_playing(s, btd_ring_avail(s) > 0 || s->tone_frames_left > 0);
 		btd_log("slot %d: A2DP stream started", s->slot_id);
 		break;
 	}
@@ -505,8 +504,7 @@ void btd_a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t
 		s->a2dp_pausing = 0;
 		s->sbc_ready_to_send = 0;
 		s->sbc_storage_count = 0;
-		if (s->avrcp_connected && s->avrcp_cid)
-			avrcp_target_set_playback_status(s->avrcp_cid, AVRCP_PLAYBACK_STATUS_PAUSED);
+		btd_slot_set_avrcp_playing(s, 0);
 		btd_log("slot %d: A2DP stream %s", s->slot_id, sub == A2DP_SUBEVENT_STREAM_SUSPENDED ? "suspended" : "stopped");
 		if (g_sco_want_slot) btd_maybe_open_sco();
 		else if (btd_slot_has_audio(s))
@@ -570,15 +568,17 @@ void btd_avrcp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_
 		if (!s) s = btd_slot_assign(addr, 0);
 		s->avrcp_cid = cid;
 		s->avrcp_connected = 1;
+		s->avrcp_playing = -1;
 		avrcp_target_support_event(cid, AVRCP_NOTIFICATION_EVENT_PLAYBACK_STATUS_CHANGED);
 		avrcp_controller_enable_notification(cid, AVRCP_NOTIFICATION_EVENT_VOLUME_CHANGED);
+		btd_slot_set_avrcp_playing(s, s->a2dp_streaming && (btd_ring_avail(s) > 0 || s->tone_frames_left > 0));
 		btd_log("slot %d: AVRCP connected (cid=0x%04x)", s->slot_id, cid);
 		break;
 	}
 	case AVRCP_SUBEVENT_CONNECTION_RELEASED: {
 		uint16_t cid = avrcp_subevent_connection_released_get_avrcp_cid(packet);
 		Slot *s = btd_slot_by_avrcp_cid(cid);
-		if (s) { s->avrcp_connected = 0; s->avrcp_cid = 0; }
+		if (s) { s->avrcp_connected = 0; s->avrcp_cid = 0; s->avrcp_playing = -1; }
 		break;
 	}
 	default:

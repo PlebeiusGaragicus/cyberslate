@@ -50,9 +50,11 @@ enum {
 	OS_MEDIA_TOGGLE    = 0,   /* AVRCP single-button toggle */
 	OS_MEDIA_PAUSE     = 1,   /* idempotent Pause (paused stays paused) */
 	OS_MEDIA_STOP      = 2,   /* Stop / Pause */
-	OS_MEDIA_SKIP_FWD  = 3,   /* >> skip forward */
-	OS_MEDIA_SKIP_BACK = 4,   /* << skip back */
+	OS_MEDIA_SKIP_FWD  = 3,   /* AVRCP Next / >> */
+	OS_MEDIA_SKIP_BACK = 4,   /* AVRCP Prev / << */
 	OS_MEDIA_PLAY      = 5,   /* idempotent Play (playing stays playing) */
+	OS_MEDIA_SEEK_FWD  = 6,   /* >> time skip forward (never changes tracks) */
+	OS_MEDIA_SEEK_BACK = 7,   /* << time skip back (never changes tracks) */
 };
 void os_media_claim(const char *who, unsigned keep_mask);
 void os_media_quiet(const char *who);

@@ -442,7 +442,7 @@ static void bt_draw(void) {
 	}
 	double sx = DW - MARGIN - 24 - SWITCH_W, sy = CARD_Y + (CARD_H - SWITCH_H) / 2;
 	switch_pill(sx, sy, on, s >= 3 || s < 0 ? GRAY : BLACK);
-	hot_shape(HOT_SWITCH, MARGIN, CARD_Y, DW - 2 * MARGIN, CARD_H, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	hot_shape(HOT_SWITCH, sx - 8, sy - 8, SWITCH_W + 16, SWITCH_H + 16, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 
 	double sec_y = SEC_Y;
 	if (nconn_audio >= 2 && pk == PK_NONE) {
@@ -600,7 +600,7 @@ static void bt_draw(void) {
 		text_box(SEMI, 10.5, MARGIN, ry + 4, sx - MARGIN - 16, 36, LEFT, BLACK, rows[k].name);
 		text_box(SANS, 9, MARGIN, ry + 36, sx - MARGIN - 16, 30, LEFT, GRAY, rows[k].sub);
 		switch_pill(sx, sy, rows[k].on, BLACK);
-		hot_shape(rows[k].hot, MARGIN - 12, ry + 2, DW - 2 * MARGIN + 24, sh_row - 4, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+		hot_shape(rows[k].hot, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 		if (k < 2) hline(MARGIN, DW - MARGIN, ry + sh_row - 1, 1.5, LIGHT);
 		ry += sh_row;
 	}

@@ -65,16 +65,18 @@ static void wake_row(double y) {
 	text_box(SANS, 9, MARGIN, y + 38, DW - 2 * MARGIN - 130, 32, LEFT, DARK,
 		 ssh_stay_on() ? "Stay on: every wake starts SSH" : on ? "Each wake starts SSH; off again after 10 min with no login"
 			 : "Off: SSH stays off after a sleep");
-	switch_pill(DW - MARGIN - SWITCH_W, y + 6, on || ssh_stay_on(), ssh_stay_on() ? GRAY : BLACK);
-	hot_shape(HOT_WAKE, MARGIN, y - 4, DW - 2 * MARGIN, 80, DW - MARGIN - SWITCH_W, y + 6, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	double sx = DW - MARGIN - SWITCH_W, sy = y + 6;
+	switch_pill(sx, sy, on || ssh_stay_on(), ssh_stay_on() ? GRAY : BLACK);
+	hot_shape(HOT_WAKE, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 }
 static void stay_row(double y) {
 	int on = ssh_stay_on();
 	text_box(SEMI, 11.5, MARGIN, y, DW - 2 * MARGIN - 130, 40, LEFT, BLACK, "Stay on");
 	text_box(SANS, 9, MARGIN, y + 38, DW - 2 * MARGIN - 130, 32, LEFT, DARK,
 		 on ? "Never stops; keeps it awake 30 min after a login; off after a day unused" : "Off: SSH stops after 2 hours");
-	switch_pill(DW - MARGIN - SWITCH_W, y + 6, on, BLACK);
-	hot_shape(HOT_STAY, MARGIN, y - 4, DW - 2 * MARGIN, 80, DW - MARGIN - SWITCH_W, y + 6, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	double sx = DW - MARGIN - SWITCH_W, sy = y + 6;
+	switch_pill(sx, sy, on, BLACK);
+	hot_shape(HOT_STAY, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 }
 
 static int ssh_running(void) {

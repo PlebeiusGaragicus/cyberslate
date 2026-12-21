@@ -142,6 +142,7 @@ typedef struct {
 	/* AVRCP */
 	uint16_t avrcp_cid;
 	int      avrcp_connected;
+	int      avrcp_playing;      /* -1 unknown, 0 paused, 1 playing */
 	int      vol;                /* 0..127, -1 unknown */
 
 	/* HFP AG */
@@ -188,6 +189,7 @@ typedef struct {
 	int      fd;
 	uint32_t route;              /* 0=default, 1=slot1, 2=slot2, 3=both */
 	int      paused;
+	int      sent_pcm;
 	int      drain_pending;
 	int      have_hdr;
 	pcm_hdr_t hdr;
@@ -277,6 +279,7 @@ void  btd_emit_slot_event(const Slot *s);
 /* Audio / PCM server (btd_audio.c) */
 uint32_t btd_ring_avail(const Slot *s);
 int      btd_slot_has_audio(const Slot *s);
+void     btd_slot_set_avrcp_playing(Slot *s, int playing);
 void     btd_slot_queue_vol_pip(Slot *s, int vol, uint32_t now_ms);
 void     btd_slot_ensure_streaming(Slot *s, uint32_t now_ms);
 void     btd_slot_send_media_packet(Slot *s);

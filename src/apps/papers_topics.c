@@ -214,8 +214,9 @@ static void choose_draw(void) {
 			fit_text(nm, sizeof(nm), SEMI, 10.5, tw);
 			text_box(on ? SEMI : SANS, 10.5, MARGIN, y + 4, tw, 40, LEFT, BLACK, nm);
 			text_box(SANS, 8.5, MARGIN, y + 40, tw, 32, LEFT, GRAY, c->id);
-			switch_pill(DW - MARGIN - SWITCH_W, y + (ROW - SWITCH_H) / 2, on, BLACK);
-			hot(HOT_ROW0 + k, MARGIN - 12, y + 3, w + 24, ROW - 6, 14);
+			double sx = DW - MARGIN - SWITCH_W, sy = y + (ROW - SWITCH_H) / 2;
+			switch_pill(sx, sy, on, BLACK);
+			hot_shape(HOT_ROW0 + k, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 			hline(MARGIN, DW - MARGIN, y + ROW, 1.5, LIGHT);
 		}
 		if (pages() > 1) pager(DH - 76, pg, pages());

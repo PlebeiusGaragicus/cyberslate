@@ -88,8 +88,9 @@ static void hidden_draw(void) {
 		snprintf(sub, sizeof(sub), "%s%s", shown ? "" : a->vibe ? "Archived \xc2\xb7 " : "Hidden \xc2\xb7 ", a->util ? "Settings" : a->what);
 		fit_text(sub, sizeof(sub), SANS, 8.5, tw);
 		text_box(SANS, 8.5, tx, y + 40, tw, 32, LEFT, GRAY, sub);
-		switch_pill(DW - MARGIN - SWITCH_W, y + (ROW - SWITCH_H) / 2, shown, BLACK);
-		hot_shape(HOT_ROW0 + k, MARGIN - 12, y + 3, DW - 2 * MARGIN + 24, ROW - 6, DW - MARGIN - SWITCH_W, y + (ROW - SWITCH_H) / 2, SWITCH_W, SWITCH_H, SWITCH_H / 2);   /* (the row taps; the switch inverts) */
+		double sx = DW - MARGIN - SWITCH_W, sy = y + (ROW - SWITCH_H) / 2;
+		switch_pill(sx, sy, shown, BLACK);
+		hot_shape(HOT_ROW0 + k, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 		hline(MARGIN, DW - MARGIN, y + ROW, 1.5, LIGHT);
 	}
 	text_wrap(SANS, 8.5, MARGIN, y + 14, DW - 2 * MARGIN, 3, 0, LEFT, GRAY,

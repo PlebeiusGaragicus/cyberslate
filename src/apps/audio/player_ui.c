@@ -103,52 +103,54 @@ void player_spatial_dock(double y, int playing, const SpatialDockHots *h) {
 	double lx = (DW - 2 * gw - gap) / 2.0, rx = lx + gw + gap;
 	double sw = fmin(148.0, gw * 0.40), mw = gw - sw;
 	int live = playing >= 0;
-	int pause_on = live && playing != 1, play_on = live && playing == 1;
-	int fg_frame = live ? BLACK : LIGHT, fg_idle = live ? BLACK : GRAY;
+	int can_pause = live && playing == 1, can_play = live && playing != 1;
+	int fg_frame = live ? BLACK : LIGHT, fg_skip = live ? BLACK : GRAY;
 
 	/* Left group: [ « back_s | ⏸ Pause ] directly above Left physical bezel button */
 	round_rect(lx, by, gw, bh, r, WHITE);
-	if (pause_on) {
+	if (can_pause) {
 		round_rect(lx + sw, by, mw, bh, r, BLACK);
 		fill_rect(lx + sw, by, r, bh, BLACK);
 	}
 	round_frame(lx, by, gw, bh, r, 2.5, fg_frame);
-	if (!pause_on) line(lx + sw, by + 12, lx + sw, by + bh - 12, 2.0, LIGHT);
+	if (!can_pause) line(lx + sw, by + 12, lx + sw, by + bh - 12, 2.0, LIGHT);
 	char sb[16];
 	snprintf(sb, sizeof(sb), "%ds", (h && h->back_s > 0) ? h->back_s : 30);
 	double stw = text_w(SEMI, 10.0, sb), stot = 20.0 + 6.0 + stw, sx0 = lx + (sw - stot) / 2.0 + 3.0;
-	dbl_chev(sx0 + 8.0, cy, 0, fg_idle);
-	text_box(SEMI, 10.0, sx0 + 23.0, by, stw + 6.0, bh, LEFT, fg_idle, sb);
-	int pg = pause_on ? WHITE : fg_idle;
+	dbl_chev(sx0 + 8.0, cy, 0, fg_skip);
+	text_box(SEMI, 10.0, sx0 + 23.0, by, stw + 6.0, bh, LEFT, fg_skip, sb);
+	int pg = can_pause ? WHITE : GRAY;
 	double ptw = text_w(SEMI, 10.5, "Pause"), ptot = 18.0 + 10.0 + ptw, px0 = lx + sw + (mw - ptot) / 2.0 - 2.0;
 	round_rect(px0, cy - 11.0, 6.5, 22.0, 2.0, pg);
 	round_rect(px0 + 11.5, cy - 11.0, 6.5, 22.0, 2.0, pg);
 	text_box(SEMI, 10.5, px0 + 28.0, by, ptw + 8.0, bh, LEFT, pg, "Pause");
 	if (live && h) {
-		if (h->back > 0) hot_shape(h->back, lx - 6, y + 2, sw + 6, PLAYER_DOCK_H - 4, lx + 3, by + 3, sw - 4, bh - 6, r - 3);
-		if (h->pause > 0) hot_shape(h->pause, lx + sw, y + 2, mw + 6, PLAYER_DOCK_H - 4, lx + sw + 2, by + 3, mw - 5, bh - 6, r - 3);
+		if (h->back > 0) hot_shape(h->back, lx - 10, y, sw + 10, PLAYER_DOCK_H, lx + 3, by + 3, sw - 4, bh - 6, r - 3);
+		if (can_pause && h->pause > 0)
+			hot_shape(h->pause, lx + sw, y, mw + 14, PLAYER_DOCK_H, lx + sw + 2, by + 3, mw - 5, bh - 6, r - 3);
 	}
 
 	/* Right group: [ ▶ Play | fwd_s » ] directly above Right physical bezel button */
 	round_rect(rx, by, gw, bh, r, WHITE);
-	if (play_on) {
+	if (can_play) {
 		round_rect(rx, by, mw, bh, r, BLACK);
 		fill_rect(rx + mw - r, by, r, bh, BLACK);
 	}
 	round_frame(rx, by, gw, bh, r, 2.5, fg_frame);
-	if (!play_on) line(rx + mw, by + 12, rx + mw, by + bh - 12, 2.0, LIGHT);
-	int qg = play_on ? WHITE : fg_idle;
+	if (!can_play) line(rx + mw, by + 12, rx + mw, by + bh - 12, 2.0, LIGHT);
+	int qg = can_play ? WHITE : GRAY;
 	double qtw = text_w(SEMI, 10.5, "Play"), qtot = 18.0 + 10.0 + qtw, qx0 = rx + (mw - qtot) / 2.0 + 2.0;
 	player_tri(qx0, cy, 22.0, 1, qg);
 	text_box(SEMI, 10.5, qx0 + 27.0, by, qtw + 8.0, bh, LEFT, qg, "Play");
 	char sf[16];
 	snprintf(sf, sizeof(sf), "%ds", (h && h->fwd_s > 0) ? h->fwd_s : 15);
 	double ftw = text_w(SEMI, 10.0, sf), ftot = ftw + 6.0 + 20.0, fx0 = rx + mw + (sw - ftot) / 2.0 - 2.0;
-	text_box(SEMI, 10.0, fx0, by, ftw + 6.0, bh, LEFT, fg_idle, sf);
-	dbl_chev(fx0 + ftw + 15.0, cy, 1, fg_idle);
+	text_box(SEMI, 10.0, fx0, by, ftw + 6.0, bh, LEFT, fg_skip, sf);
+	dbl_chev(fx0 + ftw + 15.0, cy, 1, fg_skip);
 	if (live && h) {
-		if (h->play > 0) hot_shape(h->play, rx - 6, y + 2, mw + 6, PLAYER_DOCK_H - 4, rx + 3, by + 3, mw - 5, bh - 6, r - 3);
-		if (h->fwd > 0) hot_shape(h->fwd, rx + mw, y + 2, sw + 6, PLAYER_DOCK_H - 4, rx + mw + 1, by + 3, sw - 4, bh - 6, r - 3);
+		if (can_play && h->play > 0)
+			hot_shape(h->play, rx - 14, y, mw + 14, PLAYER_DOCK_H, rx + 3, by + 3, mw - 5, bh - 6, r - 3);
+		if (h->fwd > 0) hot_shape(h->fwd, rx + mw, y, sw + 10, PLAYER_DOCK_H, rx + mw + 1, by + 3, sw - 4, bh - 6, r - 3);
 	}
 }
 void player_contents_icon(double mx, double my, int id) {
@@ -256,7 +258,7 @@ void player_light_front(void) {   /* (player_ui.h) */
 #define LP_W 440.0
 #define LP_ROW 80.0
 #define LP_X (DW - MARGIN - LP_W + 10)
-enum { HOT_LP_DOWN = 1, HOT_LP_UP, HOT_LP_DARK, HOT_LP_NIGHT };
+enum { HOT_LP_DOWN = 1, HOT_LP_UP, HOT_LP_DARK, HOT_LP_NIGHT, HOT_LP_CARD };
 static int lp_night = -1;   /* dark mode as the card opened: 1 on, 0 off, -1 none on this device */
 static int lp_lv = -1;      /* optimistic light level for 300 ms after a tap so we never block on powerd */
 static double lp_lv_until;
@@ -268,6 +270,7 @@ void light_card_draw(const LightCard *c) {
 	int mx = light_max();
 	double y0 = c->y;
 	card_frame(LP_X, y0, LP_W, lp_h(c));
+	hot_plain(HOT_LP_CARD, LP_X, y0, LP_W, lp_h(c));
 	text_box(SEMI, 12, LP_X + 26, y0 + 12, 200, 50, LEFT, BLACK, "Light");
 	char v[16];
 	snprintf(v, sizeof(v), lv > 0 ? "%d" : "Off", lv);
@@ -291,7 +294,7 @@ void light_card_draw(const LightCard *c) {
 		text_box(SEMI, 10, LP_X + 26, ry + 12, LP_W - 180, 60, LEFT, BLACK, r ? "Dark mode" : "Dim while listening");
 		double tx = LP_X + LP_W - 26 - SWITCH_W, ty = ry + (LP_ROW - SWITCH_H) / 2;
 		switch_pill(tx, ty, on, BLACK);
-		hot_shape(r ? HOT_LP_NIGHT : HOT_LP_DARK, LP_X + 10, ry + 6, LP_W - 20, 72, tx, ty, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+		hot_shape(r ? HOT_LP_NIGHT : HOT_LP_DARK, tx - 8, ty - 6, SWITCH_W + 16, SWITCH_H + 12, tx, ty, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 		ry += LP_ROW;
 	}
 }
@@ -322,6 +325,7 @@ int light_card_event(const LightCard *c, const Ev *e) {
 		redraw(RD_FAST);
 		return 1;
 	}
+	if (e->hot == HOT_LP_CARD) return 1;
 	return 0;
 }
 

@@ -238,8 +238,8 @@ static void exec_act(int btn, const char *how, int act) {
 	case ACT_PLAY:       media_dispatch(OS_MEDIA_TOGGLE); return;
 	case ACT_PAUSE:      media_dispatch(OS_MEDIA_PAUSE); return;
 	case ACT_PLAY_ONLY:  media_dispatch(OS_MEDIA_PLAY); return;
-	case ACT_FWD:        media_dispatch(OS_MEDIA_SKIP_FWD); return;
-	case ACT_BACK:       media_dispatch(OS_MEDIA_SKIP_BACK); return;
+	case ACT_FWD:        media_dispatch(OS_MEDIA_SEEK_FWD); return;
+	case ACT_BACK:       media_dispatch(OS_MEDIA_SEEK_BACK); return;
 	}
 }
 static void flush_pend(int b) {
@@ -455,7 +455,7 @@ static double col_switch(double x, double w, double y, int hot_id, const char *n
 	text_box(SEMI, 10, x, y + 4, sx - x - 14, 32, LEFT, BLACK, name);
 	text_box(SANS, 8.5, x, y + 34, sx - x - 14, 26, LEFT, GRAY, sub);
 	switch_pill(sx, sy, on, BLACK);
-	hot_shape(hot_id, x - 8, y + 2, w + 16, rh - 4, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
+	hot_shape(hot_id, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 	hline(x, x + w, y + rh, 1.5, LIGHT);
 	return y + rh + 2;
 }

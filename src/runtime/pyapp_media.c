@@ -1195,6 +1195,8 @@ void pyapp_record_stop_active(void) {
 int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: cyberslate-play hears the headphones' buttons) */
 int pyapp_play_media_button(int b) {
 	if (!pyapp_play_hears_buttons()) return 0;
+	if (b == 6) b = 3;
+	else if (b == 7) b = 4;
 	ply_handle_button(ply_app, b);
 	return 1;
 }
