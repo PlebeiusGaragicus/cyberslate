@@ -16,7 +16,7 @@ and a few functions the loop calls. That is the SDK; the pieces below are all of
 | `src/shell/cyberslate.h` | what that row names: `extern Screen NAME_screen;`, the icon, the settings pair |
 | `tools/build.sh`, `OURS` | the file's name (not its path: `w NAME` finds it; no two files share a name) |
 
-Nothing else names an app. `rossini ID`, `launch.sh ID`, the tile, Hidden apps and the Settings page all come from the row.
+Nothing else names an app. `cyberslate ID`, the tile, Hidden apps and the Settings page all come from the row.
 
 The row's fields: `util` 0 = a tile in Apps, 1 = in Utilities, -1 = no tile · `net` 1 = opening it turns Wi-Fi on ·
 `tick` = called each second whatever is in front (work that outlives its screens: a download, a timer) · `online` =
@@ -31,7 +31,7 @@ Screen example_screen = {.name = "example", .enter = ex_enter, .draw = ex_draw, 
 | Field | When | Rule |
 |---|---|---|
 | `enter` | pushed | load state |
-| `draw` | every redraw | draw everything, from state, in design units (758 × 1024). Never refresh here |
+| `draw` | every redraw | draw everything, from state, in design units (1024 × 758). Never refresh here |
 | `event` | a tap, swipe, hold, key | change state, then `redraw(RD_FAST)`. `e->hot` is the id of what was tapped |
 | `tick` | each second while on top (`tick_ms` for faster: only while something needs it) | cheap; nothing when nothing changed |
 | `resume` | the screen above it closed | re-read what that screen may have changed |
@@ -59,14 +59,14 @@ the bottom edge goes home.
 `KEY=value`. Secrets (keys, passwords) go through `secret_path` (root-only, off the USB drive), never `config/`.
 Bigger data: a folder of its own under `CYBERSLATE_HOME` (lists as JSONL, written to a temporary file and renamed:
 `write_file` does that). Every path must come from `cs_home` or an environment variable, never a literal
-`/mnt/us/…`: the Mac build, the shots and the guide run on an invented home.
+`/mnt/onboard/…`: the Mac build, the shots and the guide run on an invented home.
 
 ## Slow work never runs on the loop
 
 - A command: `spawn(cmd, done, ctx)`; `done(status, out, ctx)` is called on the loop when it ends. Then `redraw`.
 - A long-lived program (a player, a voice): `helper.h`. `helper_watch` makes the loop read its lines as they come; a
   screen needn't tick to poll it.
-- The network: in a child (`spawn` of `curl`, or a `rossini SUBCOMMAND` child using `net.h`). Wi-Fi may be off: say so,
+- The network: in a child (`spawn` of `curl`, or a `cyberslate SUBCOMMAND` child using `net.h`). Wi-Fi may be off: say so,
   don't wait.
 
 ## Its Settings page (Apps › hold the tile)
@@ -83,7 +83,7 @@ Rows: `setting_section`, `setting_row` (name … value ›), `setting_switch`, `
 
 1. `tools/build.sh --host BUILD_DIR`, then `BUILD_DIR/cyberslate-host shot ID out.png`: look at it.
 2. Add its names to `LIST` in tools/shots.sh (`ID`, `ID+inner_screen`, `apps:info:ID`); an inner screen
-   opened by name needs a line in cyberslate.c's `prog_inner_screen`.
+   opened by name needs a line in `src/shell/cyberslate.c`'s `prog_inner_screen`.
 3. A tap test: copy tests/example-test.py (`Slate(app)`, `tap`, `type`, `shot`, `logged`); check files and log lines.
 4. `BUILD_DIR=… tools/check.sh`: host build, vault tests, every screen against the base, and every tap test.
 5. Its guide page: `docs/guide/src/ID.md` (prose with `> app`, `> tap`, `> shot` lines), `python3 -I tools/guide.py ID`.
@@ -92,7 +92,7 @@ Rows: `setting_section`, `setting_row` (name … value ›), `setting_switch`, `
 ## Shared helpers vs. per-app code
 
 Shared: screens, hots, the pager and `Scroller`, the keyboard and editor, `apps_field` (one typed line), the date
-picker, the players' transport and sleep screen (`player_ui.h`), Settings rows (`settings.h`).
+picker, the players' transport and sleep screen (`src/apps/audio/player_ui.h`), Settings rows (`src/toolkit/settings.h`).
 Not yet factored into shared helpers (currently duplicated across apps): the confirm card, back handling, empty
 states, the chat view, the row list and title + notes form, and JSONL stores.
 
