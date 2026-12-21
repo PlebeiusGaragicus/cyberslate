@@ -62,7 +62,6 @@ void pyapp_sleep_sync_now(const char *id);
 int pyapp_sleep_has_data(const char *id);
 const char *pyapp_sync_slot(const Screen *s);
 void pyapp_sync_ids(const char **ids, int *n, int max);
-int pyapp_sync_wait(const char *id, double ms);
 void pyapp_sync_now(const char *id);
 void pyapp_online(void);
 void pyapp_piggyback(void);

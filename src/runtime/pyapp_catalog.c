@@ -470,8 +470,8 @@ int pyapp_sleep_has_data(const char *id) {   /* 1 if ID has no sleep_sync or its
 }
 
 /* ---- background app sync (slate's App(sync=fn), e.g. To-do's CalDAV) -----------------------------------------------
- * The app may run sync while open; the system also triggers it on sleep wakes (`cyberslate sleep-sync` → pyapp_sync_wait)
- * and from C screens showing the app's data (pyapp_sync_now). While syncing, the app reports {"c":"sync_state"} so
+ * The app may run sync while open; the system also triggers it from C screens showing the app's data and from the
+ * control center's sync (pyapp_sync_now). Never asleep: a sleep has forgotten the keys. While syncing, the app reports {"c":"sync_state"} so
  * header sync indicators animate. */
 static int bg_maybe(const char *id) {   /* true if the app declares bg=1 or its caps file is missing / lacks a "bg="
 					* entry (started once to report caps, exiting immediately if it has no sync) */
@@ -483,12 +483,6 @@ void pyapp_sync_ids(const char **ids, int *n, int max) {   /* (cyberslate.h) the
 	*n = 0;
 	for (int i = 0; i < pa_npa() && *n < max; i++)
 		if (!PA[i]->gone && bg_maybe(PA[i]->id)) ids[(*n)++] = PA[i]->id;
-}
-int pyapp_sync_wait(const char *id, double ms) {   /* (cyberslate.h) at a sleep's wake, no screen: 0 done, 1 failed, -1 none */
-	PyApp *a = pa_by_id(id);
-	if (!a || !bg_maybe(id)) return -1;
-	int r = run_headless(a, PA_BG_SYNC, ms, "its sync (a sleep's wake)");
-	return pyapp_sleep_caps(id) & 4 ? r : -1;   /* (it said it has none) */
 }
 void pyapp_sync_now(const char *id) {   /* (cyberslate.h) now: the running app is asked; else it runs with no screen, not waited for */
 	PyApp *a = pa_by_id(id);

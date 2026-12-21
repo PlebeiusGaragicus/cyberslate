@@ -296,11 +296,11 @@ void cyberslate_open(const char *app) {
 	}
 }
 void prog_powerkey(void) { power_tap(); }
-/* `cyberslate sleep-sync [--force]`: periodic sync during a sleep-screen wake (sleepscreen.c: 00, 06, 12, 18 o'clock)
- * before redrawing the sleep screen. Turns Wi-Fi on if it was off, waits up to WAKE_WIFI_S for wifid to connect
- * (sleepscreen.c's abortSuspend wakes it), runs Python apps' syncs (pyapp_sync_wait) and the active sleep face's sync
- * while still asleep, then restores Wi-Fi if we turned it on. No window.
- * Exit 0 synced, 1 partial failure, 2 no Wi-Fi, 3 awake. */
+/* `cyberslate sleep-sync [--force]`: the sleep face's own fetch during a scheduled wake of a sleeping slate
+ * (sleepscreen.c: 00, 06, 12, 18 o'clock), before the face is drawn again. Turns Wi-Fi on if it was off, waits up to
+ * WAKE_WIFI_S for it to connect, runs the active sleep face's sync while still asleep, then puts Wi-Fi back. Nothing
+ * else syncs asleep: a sleep has forgotten the keys the apps' syncs need (docs/device-contract.md). No window.
+ * Exit 0 synced, 1 the face's fetch failed, 2 no Wi-Fi, 3 awake. */
 #define WAKE_WIFI_S 100   /* (past powerd's countdown, ~70-85 s after the wake: see the wait's comment) */
 static int sleep_sync(int argc, char **argv) {
 	int force = argc > 2 && !strcmp(argv[2], "--force");
@@ -332,29 +332,14 @@ static int sleep_sync(int argc, char **argv) {
 		}
 	}
 	double tw = (now_ms() - t0) / 1000;
-	int todo = -2, face = -2;
+	int face = -2;
 	const char *m = screensaver_mode();
-	if (up) {
-		if (force || sleep_state_ok()) {
-			int cap = pyapp_count(), n = 0;
-			const char **ids = cap > 0 ? malloc((size_t)cap * sizeof(*ids)) : NULL;
-			if (ids) pyapp_sync_ids(ids, &n, cap);
-			todo = -1;
-			for (int i = 0; i < n; i++) {
-				int r = pyapp_sync_wait(ids[i], batt_charging() ? 600000 : 60000);
-				if (r == 0 && todo != 0) todo = 1;
-				else if (r == 1) todo = 0;
-			}
-			free(ids);
-		} else todo = -3;
-		if ((pyapp_sleep_caps(m) & 2) && (force || sleep_state_ok())) face = pyapp_sleep_sync(m, 60000) ? 0 : 1;
-	}
-	static const char *say[] = {"awake: not now", "not tried", "not set up", "failed", "synced"};
-	logm("sleep: sync: Wi-Fi %s (%.0f s%s; netd %s), apps %s%s%s%s (%.0f s in all)",
-	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", seen, say[todo + 3],
+	if (up && (pyapp_sleep_caps(m) & 2) && (force || sleep_state_ok())) face = pyapp_sleep_sync(m, 60000) ? 0 : 1;
+	logm("sleep: sync: Wi-Fi %s (%.0f s%s; netd %s)%s%s%s (%.0f s in all)",
+	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", seen,
 	     face > -2 ? ", " : "", face > -2 ? m : "", face > -2 ? (face ? " synced" : " failed") : "", (now_ms() - t0) / 1000);
 	if (was == 0 && netd_active()) netd_cmd("off", NULL, 0);
-	return !up ? 2 : (todo == 0 || face == 0) ? 1 : 0;
+	return !up ? 2 : face == 0 ? 1 : 0;
 }
 /* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then cyberslate_open's), or a deep link to a
  * screen further in (reachable over SSH and `cyberslate shot`):

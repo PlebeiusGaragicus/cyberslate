@@ -77,8 +77,9 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   players: what plays and its artwork); the screen under the face keeps its tick; with something in a player the
   front buttons pause and play.
 - **Scheduled RTC wakes:** At `readyToSuspend`, Shell arms `rtc +N` when `screensaver_updates() > 0` and Wi-Fi is not
-  held off by a radio mode. On `rtc_wake` / `charger_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync`
-  in the background, re-renders the sleep face on `rtc_wake`, and releases `unhold sleep-sync`.
+  held off by a radio mode. On `rtc_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync` in the background
+  (the sleep face's own fetch, which needs no key, and nothing else), draws the face again, and releases
+  `unhold sleep-sync`. A charger plugged into a sleeping slate fetches nothing: a sleep has forgotten the keys.
 - **Battery watch:** `powerd` wakes silently on its own RTC schedule (6 h; 2 h ≤20%; 30 min ≤10%) to check battery;
   two consecutive readings ≤2% or ≤3460 mV while discharging trigger `sync` + `poweroff`.
 - **Bezel LED:** `powerd`'s `led off|on|blink`; it blinks (350 ms, the kernel's `timer` trigger) while the

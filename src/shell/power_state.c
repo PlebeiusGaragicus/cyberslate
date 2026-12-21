@@ -63,18 +63,17 @@ static void radio_tick(void) {
 }
 
 static void on_sleep_sync_done(int st, const char *out, void *ctx) {
-	(void)out;
-	int is_rtc = (int)(intptr_t)ctx;
+	(void)out, (void)ctx;
 	sync_running = 0;
-	logm("sleep: %s sync finished (rc=%d, %s)", is_rtc ? "rtc_wake" : "charger_wake", st,
-	     cyberslate_awake() ? "awake now" : "still asleep");
-	if (!cyberslate_awake() && is_rtc && !getenv("CYBERSLATE_NO_SLEEPSCREEN"))
-		shell_render_sleepscreen("rtc_wake");
+	logm("sleep: the sleep face's fetch finished (rc=%d, %s)", st, cyberslate_awake() ? "awake now" : "still asleep");
+	if (!cyberslate_awake() && !getenv("CYBERSLATE_NO_SLEEPSCREEN")) shell_render_sleepscreen("rtc_wake");
 	if (powerd_active()) powerd_cmd("unhold sleep-sync", NULL, 0);
 }
 
-static void start_sleep_sync(int is_rtc) {
-	const char *what = is_rtc ? "rtc_wake" : "charger_wake";
+/* the sleep face's scheduled wake (the daemon's `rtc_wake`): its fetch, which needs no key, then the face again. Nothing
+ * else is fetched asleep, and plugging a sleeping slate in fetches nothing (docs/device-contract.md) */
+static void start_sleep_sync(void) {
+	const char *what = "rtc_wake";
 	if (cyberslate_awake() || sync_running) return;
 	if (wifi_mode_held()) {
 		logm("sleep: %s: skipped (%s holds Wi-Fi off)", what, wifi_mode_held());
@@ -85,8 +84,8 @@ static void start_sleep_sync(int is_rtc) {
 	sh_quote(q, sizeof(q), self_exe);
 	snprintf(cmd, sizeof(cmd), "%s sleep-sync >/dev/null 2>&1", q);
 	sync_running = 1;
-	logm("sleep: %s: running background sleep-sync", what);
-	spawn(cmd, on_sleep_sync_done, (void *)(intptr_t)is_rtc);
+	logm("sleep: %s: the sleep face's fetch", what);
+	spawn(cmd, on_sleep_sync_done, NULL);
 }
 
 void on_power(const char *what, int value) {
@@ -130,13 +129,10 @@ void on_power(const char *what, int value) {
 		return;
 	}
 	if (!strcmp(what, "rtc_wake")) {
-		start_sleep_sync(1);
+		start_sleep_sync();
 		return;
 	}
-	if (!strcmp(what, "charger_wake")) {
-		start_sleep_sync(0);
-		return;
-	}
+	if (!strcmp(what, "charger_wake")) return;   /* (plugged in asleep: nothing; the keys are forgotten) */
 	if (!strcmp(what, "power")) {
 		if (value == 1) {
 			standby_sleeping();   /* (a sleep with no sleep_prepare before it) */

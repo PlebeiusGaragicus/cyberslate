@@ -232,11 +232,11 @@ try:
                     sf.read(16)
                 os.unlink(state_file)
                 check("4. rtc_wake runs background sleep-sync and re-renders Today in-shell",
-                      wait_for(lambda: "sleep: rtc_wake: running background sleep-sync" in rfile(cs_log) and
+                      wait_for(lambda: "sleep: rtc_wake: the sleep face's fetch" in rfile(cs_log) and
                                        "sleepscreen: today drawn (rtc_wake" in rfile(cs_log), 12.0),
                       f"cs_log={rfile(cs_log)[-400:]}\npd_log={rfile(pd_log)[-300:]}")
                 check("4. sleep-sync releases hold sleep-sync when done",
-                      wait_for(lambda: "sleep: rtc_wake sync finished" in rfile(cs_log) and
+                      wait_for(lambda: "sleep: the sleep face's fetch finished" in rfile(cs_log) and
                                        "sleep-sync" not in pd_cmd(sock_path, "holds"), 4.0),
                       f"holds={pd_cmd(sock_path, 'holds')} log={rfile(cs_log)[-200:]}")
 
