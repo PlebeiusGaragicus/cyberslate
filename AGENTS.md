@@ -32,6 +32,8 @@ kernel calls things, never a model check.
 ## Code
 
 - The code is the spec. Comments say what and why, as of today.
+- How the slate behaves (its three states, the light, buttons, touch, the pen, radios, what an app may ask of the
+  system) is `docs/device-contract.md`: a change to any of them is held to it.
 - Screens are 1024×758 design units, drawn in `draw()`; slow work goes through `spawn()`, never on the loop. A new
   app: `docs/writing-an-app.md` (C), `docs/writing-a-python-app.md` (Python).
 - The Vibe app's model learns from the SDK's docstrings, then `pyapps/vibecoder/skills/`, then its `prompt.md`; after
