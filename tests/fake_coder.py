@@ -122,7 +122,7 @@ def main():
                  ("", [("write", {"path": "main.py", "content": BAD}), ("write", {"path": "icon.svg", "content": ICON})]),
                  ("", [("check", {})]),
                  ("TITLE isn't defined: fixing.", [("edit", {"path": "main.py", "oldText": "d.header(TITLE)", "newText": 'd.header("Dice")'})]),
-                 ("", [("check", {"taps": [[379, 945]]})]), ("Dice rolls a die when you tap Roll. It can also be the sleep screen.", [])]
+                 ("", [("check", {"taps": [[512, 680]]})]), ("Dice rolls a die when you tap Roll. It can also be the sleep screen.", [])]
         if n == 1 and os.environ.get("FAKE_CODER_SLOW"): time.sleep(float(os.environ["FAKE_CODER_SLOW"]))
     text, calls = steps[min(n, len(steps) - 1)]
     answer(text, calls, n)

@@ -95,7 +95,7 @@ check("… kit's too: the bases and declared settings", "## class ListScreen(Kit
 
 # ---- `cyberslate app-check` ----
 def app_check(app_id, home, *more):
-    e = dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=home, CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_SECRETS=f"{T}/sec")
+    e = dict(os.environ, CYBERSLATE_DIR=KD, CYBERSLATE_HOME=home, CYBERSLATE_SCREEN="1680x1264@300", CYBERSLATE_SECRETS=f"{T}/sec")
     r = subprocess.run([host, "app-check", app_id, *more], env=e, capture_output=True, text=True, timeout=60)
     lines = [l for l in r.stdout.splitlines() if l.startswith("{")]
     return (json.loads(lines[-1]) if lines else {}), r.returncode
@@ -127,7 +127,7 @@ check("… and the agent is told to fix it instead of that it is finished", t.st
       and "You are finished" in builder.check_text(dict(r, cut=[]), "broke"), t)
 # the check's eyes and fingers: tones, pictures, taps, a data folder of its own
 open(f"{KD}/vibe/broke/main.py", "w").write(parts.GOOD.replace('"dice"', '"broke"'))
-r, rc = app_check("broke", H0, "--png", f"{T}/pics", "379,945", "379,500", "40,44", "379,945")
+r, rc = app_check("broke", H0, "--png", f"{T}/pics", "512,680", "512,500", "40,44", "512,680")
 tp = r.get("taps", [])
 check("app-check: the tones of each frame (a white screen with a little black; the face's disc)", r.get("tones", {}).get("white", 0) > 80 and 0 < r["tones"].get("black", 0) < 15
       and r.get("sleep", {}).get("tones", {}).get("black", 0) > 3, r)
@@ -137,13 +137,13 @@ png = lambda n: os.path.exists(f"{T}/pics/{n}.png") and open(f"{T}/pics/{n}.png"
 check("… each frame kept as a picture (the first, a tap's, the face)", png("first") and png("tap-1") and png("sleep") and not os.path.exists(f"{T}/pics/tap-2.png")
       and r.get("png") == "first.png" and tp[0].get("png") == "tap-1.png" and r["sleep"].get("png") == "sleep.png", os.listdir(f"{T}/pics") if os.path.isdir(f"{T}/pics") else "no folder")
 t = builder.check_text(r, "broke")
-check("… as the agent reads it", "tones: " in t and "Tap 1 at (379, 945) on touch area 1: the screen after it: 4 drawing calls" in t and "Tap 2 at (379, 500) (no touch area there): nothing was drawn after it." in t
+check("… as the agent reads it", "tones: " in t and "Tap 1 at (512, 680) on touch area 1: the screen after it: 4 drawing calls" in t and "Tap 2 at (512, 500) (no touch area there): nothing was drawn after it." in t
       and "Tap 3 at (40, 44) on Back: the app closed" in t and t.endswith(builder.FINISHED), t)
 open(f"{KD}/vibe/broke/main.py", "w").write(parts.GOOD.replace('"dice"', '"broke"').replace("self.n = random.randint(1, 6)", "self.n = random.randint(1, SIDES)"))
-r, rc = app_check("broke", H0, "379,945")
+r, rc = app_check("broke", H0, "512,680")
 t = builder.check_text(r, "broke")
 check("app-check taps: a handler that raises: the check fails, with the error and where", rc == 1 and r.get("ok") == 1 and "SIDES" in r["taps"][0].get("error", "") and "in tap" in r["taps"][0].get("where", "")
-      and not builder.check_ok(r) and t.startswith("FAILED: the app starts, but it broke at tap 1 at (379, 945) on touch area 1.\nNameError") and "Traceback" in t, (r, t[:300]))
+      and not builder.check_ok(r) and t.startswith("FAILED: the app starts, but it broke at tap 1 at (512, 680) on touch area 1.\nNameError") and "Traceback" in t, (r, t[:300]))
 open(f"{KD}/vibe/broke/main.py", "w").write(parts.GOOD.replace('"dice"', '"broke"').replace("d.clear(WHITE)\n        d.disc(DW / 2, DH / 2, 120, BLACK)", "d.clear(WHITE)\n        d.disc(DW / 2, DH / 2, 120, BLACK)\n        d.fill_rect(0, 0, DW, DH, BLACK)"))
 r, rc = app_check("broke", H0)
 t = builder.check_text(r, "broke")
@@ -220,7 +220,7 @@ check("… the check's words: FAILED with the error and the log, then OK with wh
       and isinstance(res["call_4_0"]["content"], list) and res["call_4_0"]["content"][0]["text"].startswith("OK: the app starts (on an empty data folder: a first start). Its first screen: 4 drawing calls (clear 1, header 1, text_box 1, button 1); texts: \"Dice\", \"1\", \"Roll\"; tones: 9"),
       (res["call_2_0"]["content"][:200], res["call_4_0"]["content"] if isinstance(res["call_4_0"]["content"], str) else res["call_4_0"]["content"][0]))
 c4 = res["call_4_0"]["content"] if isinstance(res["call_4_0"]["content"], list) else []
-check("… the check tapped where the model said, and its pictures go back with its words (the first screen, after the tap, the face)", "Tap 1 at (379, 945) on touch area 1: the screen after it" in (c4[0]["text"] if c4 else "")
+check("… the check tapped where the model said, and its pictures go back with its words (the first screen, after the tap, the face)", "Tap 1 at (512, 680) on touch area 1: the screen after it" in (c4[0]["text"] if c4 else "")
       and [b.get("text", b["type"]) for b in c4[1:]] == ["The first screen (half size):", "image", "The screen after tap 1 (half size):", "image", "The sleep face (half size):", "image"]
       and all(b["source"]["media_type"] == "image/png" and len(b["source"]["data"]) > 500 for b in c4 if b["type"] == "image"), [b.get("text", b["type"])[:60] for b in c4])
 reqs = sorted(f for f in os.listdir(T) if f.startswith("req-"))
