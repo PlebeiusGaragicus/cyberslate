@@ -575,7 +575,7 @@ if os.path.exists(CYBERSLATE_HOST):
 
         # Open Control Center (the header's status pill) and tap Sun (full brightness: the right end of the light's row)
         ev_tap(923, 49, wait_s=0.7)
-        ev_tap(390, 56, wait_s=0.6)
+        ev_tap(390, 82, wait_s=0.6)   # (no warmth on this stand-in: the light's row is the card's middle)
         check("9b. Control Center Sun button writes max brightness level 24 (raw 2047) directly via cyberslate-powerd",
               rfile(d2.fl_file) == "2047", f"fl={rfile(d2.fl_file)} st={d2.cmd('status')}")
         ev_tap(512, 500, wait_s=0.5)  # close Control Center
