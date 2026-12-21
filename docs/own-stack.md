@@ -82,8 +82,9 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   `unhold sleep-sync`. A charger plugged into a sleeping slate fetches nothing: a sleep has forgotten the keys.
 - **Battery watch:** `powerd` wakes silently on its own RTC schedule (6 h; 2 h ≤20%; 30 min ≤10%) to check battery;
   two consecutive readings ≤2% or ≤3460 mV while discharging trigger `sync` + `poweroff`.
-- **Bezel LED:** `powerd`'s `led off|on|blink`; it blinks (350 ms, the kernel's `timer` trigger) while the
-  microphone is hot.
+- **Bezel LED:** `powerd`'s `led off|on|blink`. The shell (`light_mic_pulse`, `src/boot/light.c`) asks for it blinking
+  (350 ms, the kernel's `timer` trigger) while the microphone is hot, steady while a message waits for the owner (White
+  Noise's unread count), otherwise off; `powerd` puts it out at a sleep and when the shell goes.
 - **Deep-sleep wake gating:** `powerd` always sets `{PageUp,PageDown}.deepslp_wake_en=0` (so bag bumps never wake the
   Kobo) and mirrors `cover=on|off` to `Hall.deepslp_wake_en` (updated live via `cover-sync`).
 

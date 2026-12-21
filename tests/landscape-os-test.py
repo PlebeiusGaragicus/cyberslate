@@ -144,15 +144,15 @@ finally:
 s3 = Slate("journal:voice:paused", host=host, world=True)
 try:
     check("11. Journal Voice note opens steady (bezel LED off while paused)",
-          wait_for(lambda: s3.logged("open journal")) and not s3.logged("mic hot"), s3.logtext()[-300:])
+          wait_for(lambda: s3.logged("open journal")) and not s3.logged("the microphone is hot"), s3.logtext()[-300:])
     vconf = os.path.join(s3.home, "journal", "voice-dock.conf")
     press_btn(s3, 0, hold_s=0.08, wait=0.6)
     check("12. Left button toggles Continuous ON and blinks front bezel LED",
-          wait_for(lambda: os.path.isfile(vconf) and "continuous=1" in open(vconf).read() and s3.logged("led: mic hot (bezel LED blinking)")),
+          wait_for(lambda: os.path.isfile(vconf) and "continuous=1" in open(vconf).read() and s3.logged("led: the microphone is hot: blinking")),
           s3.logtext()[-400:])
     press_btn(s3, 0, hold_s=0.08, wait=0.6)
     check("13. Left button toggles Continuous OFF and turns off front bezel LED",
-          wait_for(lambda: os.path.isfile(vconf) and "continuous=0" in open(vconf).read() and s3.logged("led: mic idle (bezel LED off)")),
+          wait_for(lambda: os.path.isfile(vconf) and "continuous=0" in open(vconf).read() and s3.logtext().rfind("led: off") > s3.logtext().rfind("led: the microphone is hot: blinking") > 0),
           s3.logtext()[-400:])
 finally:
     s3.close()

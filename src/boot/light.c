@@ -9,7 +9,7 @@
  * warmth_ref: an app showing pictures in colour asks for no warmth while it is in front. The daemon keeps the user's
  * warmth and gives it back when the app says so, or when the shell is gone.
  *
- * The bezel LED blinks while the microphone is hot (light_mic_pulse).
+ * The bezel LED blinks while the microphone is hot and is steady while a message waits (light_mic_pulse).
  */
 #include <math.h>
 #include <stdio.h>
@@ -24,7 +24,7 @@
 static int light_lv = -1, light_mx = 24;   /* what the daemon last said, or was last asked */
 static int light_said = -1, light_said_mx;
 static int wm_lv = -2, wm_mx = 10, wm_ref;   /* the user's warmth (-2 not asked yet, -1 none on this device) */
-static int mic_pulsing;
+static int led_said = -1;   /* the bezel LED as last asked: 0 off, 1 steady, 2 blinking (-1: not yet) */
 
 static void light_note(void) {
 	if (light_lv < 0 || (light_lv == light_said && light_mx == light_said_mx)) return;
@@ -69,14 +69,17 @@ void light_set(int n) {
 	logm("light %d", light_lv);
 }
 
+/* The bezel LED (docs/device-contract.md): blinking while the microphone is hot, steady while a message waits for the
+ * owner (Messages only, for now), otherwise off; off in a sleep, the daemon's doing. Asked each second (os_mic_sync),
+ * said to the daemon at a change. */
 void light_mic_pulse(int hot) {
-	int want = hot && cyberslate_awake();
-	if (want == mic_pulsing) return;
-	mic_pulsing = want;
-	if (powerd_active()) powerd_cmd(want ? "led blink" : "led off", NULL, 0);
-	logm("led: mic %s", want ? "hot (bezel LED blinking)" : "idle (bezel LED off)");
+	int want = !cyberslate_awake() ? 0 : hot ? 2 : wn_unread_count() > 0 ? 1 : 0;
+	if (want == led_said) return;
+	led_said = want;
+	if (powerd_active()) powerd_cmd(want == 2 ? "led blink" : want == 1 ? "led on" : "led off", NULL, 0);
+	logm("led: %s", want == 2 ? "the microphone is hot: blinking" : want == 1 ? "a message waits: steady" : "off");
 }
-void light_sleeping(void) { mic_pulsing = 0; }   /* (power 1: the daemon has put the LED out) */
+void light_sleeping(void) { led_said = 0; }   /* (power 1: the daemon has put the LED out) */
 
 /* ---- warmth ----------------------------------------------------------------------------------------------------------- */
 int warmth_read(void) {
