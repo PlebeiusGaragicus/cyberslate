@@ -1,11 +1,12 @@
 #!/bin/sh
-# tools/build-python.sh BUILD_DIR — CPython 3.14.7 for the Kindle Basic 2024 (Cortex-A7, glibc 2.20 target, as the
+# tools/build-python.sh BUILD_DIR — CPython 3.14.7 for the Kobo Libra Colour (Cortex-A7, glibc 2.19 target, as the
 # glibc helpers), cross-compiled on the Mac with zig cc: what the Python apps run on (cyberslate/py, cyberslate/pyapps;
-# docs/writing-a-python-app.md). tools/deploy-python.sh sends it.
+# docs/writing-a-python-app.md). tools/deploy-python.sh sends it. A Kindle's: GLIBC_TGT=arm-linux-gnueabihf.2.20
+# PY_PREFIX=/mnt/us/python3, in a build dir of its own (the prefix and target are configured in once).
 #
 # Fetches (SHA-256 checked) CPython, zlib, libffi and SQLite into BUILD_DIR, builds zlib/libffi/SQLite static, then
-# CPython with its extension modules as .so files, and installs it to BUILD_DIR/out/python3 (the tree that goes to
-# /mnt/us/python3 on the Kindle). No OpenSSL (no _ssl/_hashlib: hashlib falls back to the built-in HACL* hashes),
+# CPython with its extension modules as .so files, and installs it to BUILD_DIR/out/PY_PREFIX (the tree that goes to
+# PY_PREFIX, /opt/python3, on the device). No OpenSSL (no _ssl/_hashlib: hashlib falls back to the built-in HACL* hashes),
 # no readline/curses/bz2/lzma/Tk. The build Python is the Mac's own 3.14 (/opt/homebrew/bin/python3.14): a cross
 # build needs the same X.Y.
 set -eu
@@ -28,8 +29,8 @@ fetch https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar
 fetch https://www.sqlite.org/2025/sqlite-autoconf-3500400.tar.gz a3db587a1b92ee5ddac2f66b3edb41b26f9c867275782d46c3a088977d6a5b18
 
 # zig as a cross toolchain autoconf can call (one word each)
-GLIBC_TGT=${GLIBC_TGT:-arm-linux-gnueabihf.2.20}
-PY_PREFIX=${PY_PREFIX:-/mnt/us/python3}
+GLIBC_TGT=${GLIBC_TGT:-arm-linux-gnueabihf.2.19}
+PY_PREFIX=${PY_PREFIX:-/opt/python3}
 T=$B/tc; mkdir -p "$T"
 LINK_FIX=""
 case "$GLIBC_TGT" in *.2.19)
@@ -88,7 +89,7 @@ fi
 rm -rf "$B/out"
 (cd "$P" && make install DESTDIR="$B/out" >"$B/install.log" 2>&1) || { tail -30 "$B/install.log"; exit 1; }
 O=$B/out$PY_PREFIX
-# Trim what an app never needs on the Kindle: tests, idle/turtle/tkinter, the docs' pydoc data, bytecode for
+# Trim what an app never needs on the device: tests, idle/turtle/tkinter, the docs' pydoc data, bytecode for
 # the optimised levels.
 rm -rf "$O/lib/python3.14/test" "$O/lib/python3.14/idlelib" "$O/lib/python3.14/tkinter" \
 	"$O/lib/python3.14/turtledemo" "$O/lib/python3.14/ensurepip" "$O/share" "$O/include"
