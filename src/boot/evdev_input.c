@@ -1,21 +1,19 @@
 /*
- * evdev_input.c — Direct Linux evdev touchscreen reader for X11-free mode (CYBERSLATE_EVDEV=1).
+ * evdev_input.c — the touchscreen and the pen, read in the shell's own loop.
  *
- * Reads Multi-Touch Protocol B events (ABS_MT_SLOT, ABS_MT_TRACKING_ID, ABS_MT_POSITION_X/Y) — with single-touch
- * (BTN_TOUCH, ABS_X/Y) fallback — directly from /dev/input/event* (auto-detected pt_mt / cyttsp / goodix, or
- * CYBERSLATE_TOUCH) and writes the toolkit's exact FIFO line protocol:
- *   CS down|move|up X Y RX RY EV_MS
- *
- * This replaces shell.c's X11 input_main when running directly on /dev/fb0 (CYBERSLATE_NOWINDOW=1) without Xorg,
- * awesome, or winmgr. Primary-finger tracking locks onto the first finger down and ignores secondary fingers until
- * all fingers lift, preventing mid-gesture coordinate jumps or phantom taps on multi-finger release.
+ * watchers.c opens the device (evdev_touch_open), polls its descriptor inside ui_loop() and calls evdev_touch_step when
+ * it can be read; each step turns Multi-Touch Protocol B events (ABS_MT_SLOT, ABS_MT_TRACKING_ID,
+ * ABS_MT_POSITION_X/Y; a single-touch BTN_TOUCH, ABS_X/Y device too) straight into ui_inject_touch and
+ * ui_inject_pen. No process and no pipe stand between the kernel and the toolkit. The first finger down is the one
+ * followed, and others are ignored until all have lifted: no jump in the middle of a gesture, no phantom tap when
+ * several lift. A finger (MT_TOOL_FINGER) and the pen (MT_TOOL_PEN) are told apart and never mixed.
  *
  * Env:
- *   CYBERSLATE_TOUCH          input device or test FIFO path (default: auto-detect pt_mt / cyttsp / goodix)
+ *   CYBERSLATE_TOUCH          input device or test FIFO path (default: found by name: pt_mt / cyttsp / goodix / Elan)
  *   CYBERSLATE_TOUCH_MAX      optional "MAX_X"x"MAX_Y" override when reading a synthetic FIFO without EVIOCGABS
  *   CYBERSLATE_TOUCH_ROT_BASE base fb0 rotation (auto-detected via accelerometer on devices that have one)
  *   CYBERSLATE_TOUCH_ROT      optional fixed relative rotation 0..3 (for testing)
- *   CYBERSLATE_EVDEV_GRAB     "1" to issue EVIOCGRAB (useful when testing alongside X; off by default when X is stopped)
+ *   CYBERSLATE_EVDEV_GRAB     "1" to issue EVIOCGRAB
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -110,8 +108,6 @@ void evdev_touch_close(void);
 int evdev_touch_is_eof_exit(void);
 int evdev_touch_is_chr(void);
 
-void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_pid);
-void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_pid);
 
 #define MAX_SLOTS 16
 
@@ -190,14 +186,6 @@ static void map_point(const TouchMap *m, int rx, int ry, int *sx, int *sy) {
 	*sy = (ph == sh) ? ty : (int)(((long long)ty * sh + ph / 2) / ph);
 }
 
-static int emit_line(int out_fd, const char *what, int sx, int sy, int rx, int ry, uint32_t ev_ms) {
-	char s[96];
-	int n = snprintf(s, sizeof(s), "%ld %s %d %d %d %d %u\n", boot_cs(), what, sx, sy, rx, ry, ev_ms);
-	if (n <= 0) return 0;
-	ssize_t w = write(out_fd, s, (size_t)n);
-	return w == n ? 0 : -1;
-}
-
 static void map_init(TouchMap *m, int dev_fd, int scr_w, int scr_h) {
 	memset(m, 0, sizeof(*m));
 	m->scr_w = scr_w > 0 ? scr_w : 1072;
@@ -251,144 +239,6 @@ static void map_init(TouchMap *m, int dev_fd, int scr_w, int scr_h) {
 		}
 	}
 	map_turn_now(m);
-}
-
-void evdev_input_run(int dev_fd, int out_fd, int scr_w, int scr_h, pid_t parent_pid) {
-	TouchMap tm;
-	map_init(&tm, dev_fd, scr_w, scr_h);
-
-	int cur = 0;
-	int id[MAX_SLOTS], rx[MAX_SLOTS], ry[MAX_SLOTS], tool[MAX_SLOTS];
-	for (int i = 0; i < MAX_SLOTS; i++) id[i] = -1, rx[i] = ry[i] = tool[i] = 0;
-
-	/* Single-touch fallback state */
-	int saw_mt = 0;
-	int st_down = 0, st_x = 0, st_y = 0;
-
-	int active = -1;       /* active primary slot (-1: none) */
-	int wait_clear = 0;    /* primary lifted while other fingers remained: ignore until 0 down */
-	int last_sx = -1, last_sy = -1;
-	int last_rx = 0, last_ry = 0;
-
-	unsigned char buf[sizeof(EvRaw) * 64];
-	size_t carry = 0;
-
-	for (;;) {
-		if (parent_pid > 0 && getppid() != parent_pid) return;
-		fd_set rfds;
-		FD_ZERO(&rfds);
-		FD_SET(dev_fd, &rfds);
-		struct timeval tv = {0, 500000};
-		int sr = select(dev_fd + 1, &rfds, NULL, NULL, &tv);
-		if (sr < 0) {
-			if (errno == EINTR) continue;
-			return;
-		}
-		if (sr == 0) continue;
-
-		ssize_t n = read(dev_fd, buf + carry, sizeof(buf) - carry);
-		if (n <= 0) {
-			if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
-			return;
-		}
-		size_t total = carry + (size_t)n;
-		size_t count = total / sizeof(EvRaw);
-		size_t rem = total % sizeof(EvRaw);
-
-		for (size_t k = 0; k < count; k++) {
-			EvRaw ev;
-			memcpy(&ev, buf + k * sizeof(EvRaw), sizeof(EvRaw));
-
-			if (ev.type == EV_ABS) {
-				if (ev.code == ABS_MT_SLOT) {
-					saw_mt = 1;
-					cur = (ev.value >= 0 && ev.value < MAX_SLOTS) ? ev.value : 0;
-				} else if (ev.code == ABS_MT_TRACKING_ID) {
-					saw_mt = 1;
-					id[cur] = ev.value;
-				} else if (ev.code == ABS_MT_POSITION_X) {
-					saw_mt = 1;
-					rx[cur] = ev.value;
-				} else if (ev.code == ABS_MT_POSITION_Y) {
-					saw_mt = 1;
-					ry[cur] = ev.value;
-				} else if (ev.code == ABS_MT_TOOL_TYPE) {
-					saw_mt = 1;
-					tool[cur] = ev.value;
-				} else if (!saw_mt && ev.code == ABS_X) {
-					st_x = ev.value;
-				} else if (!saw_mt && ev.code == ABS_Y) {
-					st_y = ev.value;
-				}
-				continue;
-			}
-			if (ev.type == EV_KEY && ev.code == BTN_TOUCH && !saw_mt) {
-				st_down = ev.value ? 1 : 0;
-				continue;
-			}
-			if (ev.type != EV_SYN || ev.code != SYN_REPORT) continue;
-
-#ifdef input_event_sec
-			uint32_t ev_ms = (uint32_t)((uint64_t)ev.input_event_sec * 1000u + (uint64_t)ev.input_event_usec / 1000u);
-#else
-			uint32_t ev_ms = (uint32_t)((uint64_t)ev.time.tv_sec * 1000u + (uint64_t)ev.time.tv_usec / 1000u);
-#endif
-
-			if (!saw_mt) {
-				id[0] = st_down ? 1 : -1;
-				rx[0] = st_x;
-				ry[0] = st_y;
-			}
-
-			int down = 0, first = -1;
-			for (int i = 0; i < MAX_SLOTS; i++) {
-				if (id[i] >= 0 && tool[i] != MT_TOOL_PEN) {
-					if (first < 0) first = i;
-					down++;
-				}
-			}
-
-			if (down == 0) {
-				if (active >= 0) {
-					if (emit_line(out_fd, "up", last_sx, last_sy, last_rx, last_ry, ev_ms) < 0) return;
-					active = -1;
-				}
-				wait_clear = 0;
-				continue;
-			}
-
-			if (active >= 0 && id[active] < 0) {
-				/* Primary finger lifted while secondary finger(s) remain: emit up and wait for clean release */
-				if (emit_line(out_fd, "up", last_sx, last_sy, last_rx, last_ry, ev_ms) < 0) return;
-				active = -1;
-				wait_clear = 1;
-				continue;
-			}
-
-			if (wait_clear) continue;
-
-			if (active < 0) {
-				active = first;
-				map_turn_now(&tm);
-				int sx, sy;
-				map_point(&tm, rx[active], ry[active], &sx, &sy);
-				last_sx = sx, last_sy = sy;
-				last_rx = rx[active], last_ry = ry[active];
-				if (emit_line(out_fd, "down", sx, sy, last_rx, last_ry, ev_ms) < 0) return;
-			} else {
-				int sx, sy;
-				map_point(&tm, rx[active], ry[active], &sx, &sy);
-				if (sx != last_sx || sy != last_sy) {
-					last_sx = sx, last_sy = sy;
-					last_rx = rx[active], last_ry = ry[active];
-					if (emit_line(out_fd, "move", sx, sy, last_rx, last_ry, ev_ms) < 0) return;
-				}
-			}
-		}
-
-		if (rem > 0) memmove(buf, buf + count * sizeof(EvRaw), rem);
-		carry = rem;
-	}
 }
 
 /* ---- Direct non-blocking in-process touch & stylus reader (polled inside ui_loop()) ----------------------------
@@ -639,53 +489,4 @@ int evdev_touch_step(void) {
 		if (rem > 0) memmove(g_touch.buf, g_touch.buf + count * sizeof(EvRaw), rem);
 		g_touch.carry = rem;
 	}
-}
-
-void evdev_input_main(const char *fifo_path, int scr_w, int scr_h, pid_t parent_pid) {
-	prctl(PR_SET_PDEATHSIG, SIGTERM);
-	if (parent_pid > 0 && getppid() != parent_pid) _exit(0);
-	signal(SIGTERM, SIG_DFL), signal(SIGINT, SIG_DFL), signal(SIGHUP, SIG_DFL), signal(SIGPIPE, SIG_IGN);
-
-	int out_fd = open(fifo_path, O_WRONLY);
-	if (out_fd < 0) {
-		logm("evdev: can't open fifo %s: %s", fifo_path, strerror(errno));
-		_exit(1);
-	}
-
-	const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix elan", "/dev/input/event1");
-	int want_grab = !strcmp(env_or("CYBERSLATE_EVDEV_GRAB", "0"), "1");
-	int eof_exit = !strcmp(env_or("CYBERSLATE_EVDEV_EOF_EXIT", "0"), "1");
-
-	for (;;) {
-		if (parent_pid > 0 && getppid() != parent_pid) break;
-		int fd = open(dev, O_RDONLY);
-		if (fd < 0) {
-			logm("evdev: can't open %s: %s", dev, strerror(errno));
-			if (eof_exit) break;
-			usleep(250000);
-			continue;
-		}
-		struct stat st;
-		int is_chr = (fstat(fd, &st) == 0 && S_ISCHR(st.st_mode));
-#ifdef __linux__
-		if (want_grab && is_chr) {
-			if (ioctl(fd, EVIOCGRAB, (void *)1) != 0)
-				logm("evdev: EVIOCGRAB on %s failed: %s", dev, strerror(errno));
-		}
-#else
-		(void)want_grab;
-#endif
-		logm("evdev: reading %s (%dx%d%s)", dev, scr_w, scr_h, want_grab && is_chr ? ", grabbed" : "");
-		evdev_input_run(fd, out_fd, scr_w, scr_h, parent_pid);
-#ifdef __linux__
-		if (want_grab && is_chr) ioctl(fd, EVIOCGRAB, (void *)0);
-#endif
-		close(fd);
-		if (eof_exit || !is_chr) break;
-		if (parent_pid > 0 && getppid() != parent_pid) break;
-		logm("evdev: %s closed, reopening", dev);
-		usleep(100000);
-	}
-	close(out_fd);
-	_exit(0);
 }
