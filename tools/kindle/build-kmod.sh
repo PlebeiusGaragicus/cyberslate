@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/build-kmod.sh: build the Basic 2024's BT-CVSD SCO kernel module (src/kmod/*.c → bin/*.ko).
+# tools/kindle/build-kmod.sh: build the Basic 2024's BT-CVSD SCO kernel module (src/kmod/*.c → bin/*.ko).
 #
 # Built in Docker (amd64, tools/kbuild/Dockerfile: gcc 4.9 armhf) against Amazon's own kernel source from the
 # 5.19.6 GPL release (gplrelease/linux-4.9.tar.gz, Linux 4.9.77-lab126) and your Kindle's /proc/config.gz
@@ -10,12 +10,12 @@
 # tools/kmod-check.py then verifies every symbol CRC and vermagic against Amazon's stock modules fetched from
 # /lib/modules/$(uname -r)/extra/*.ko on your Kindle (.build/kmod/stock/).
 #
-#   tools/build-kmod.sh [--kernel] [HOST]
+#   tools/kindle/build-kmod.sh [--kernel] [HOST]
 #     --kernel   (re)build the kernel in the Docker volume first
 #     HOST       optional Kindle hostname/IP (defaults to $CYBERSLATE_HOST / ssh/host)
 #     KBUILD_DIR optional cache dir for GPL tarball, config.gz, stock .ko (default .build/kmod)
 set -e
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 
 REBUILD_KERNEL=0
@@ -24,10 +24,10 @@ for a in "$@"; do
 	case "$a" in
 	--kernel) REBUILD_KERNEL=1 ;;
 	-h|--help)
-		echo "usage: tools/build-kmod.sh [--kernel] [HOST]" >&2
+		echo "usage: tools/kindle/build-kmod.sh [--kernel] [HOST]" >&2
 		exit 0 ;;
 	-*)
-		echo "usage: tools/build-kmod.sh [--kernel] [HOST]" >&2
+		echo "usage: tools/kindle/build-kmod.sh [--kernel] [HOST]" >&2
 		exit 2 ;;
 	*) HOST=$a ;;
 	esac
@@ -54,10 +54,10 @@ CACHE=$(cd "$CACHE" && pwd)
 
 GPL=$CACHE/gplrelease
 TARBALL=$GPL/linux-4.9.tar.gz
-# Reuse existing firmware/ GPL download if present locally
-if [ ! -f "$TARBALL" ] && [ -f "$ROOT/firmware/rossini-5.19.6/gpl/gplrelease/linux-4.9.tar.gz" ]; then
+# Reuse the outer repo's firmware pull (kindle/firmware/) if it has the GPL download
+if [ ! -f "$TARBALL" ] && [ -f "$ROOT/../kindle/firmware/rossini-5.19.6/gpl/gplrelease/linux-4.9.tar.gz" ]; then
 	mkdir -p "$GPL"
-	ln -s "$ROOT/firmware/rossini-5.19.6/gpl/gplrelease/linux-4.9.tar.gz" "$TARBALL"
+	ln -s "$ROOT/../kindle/firmware/rossini-5.19.6/gpl/gplrelease/linux-4.9.tar.gz" "$TARBALL"
 fi
 TAR_SHA=c336f75615693df9d53f4d3418e99062f82fa68da0529f976e8d0f3131dd63e1
 # Amazon's "Source Code Notice for Kindle E-Reader Devices" 5.19.6 release (390 MB), matching 042-juno_1906_rossini_bellatrix-483254

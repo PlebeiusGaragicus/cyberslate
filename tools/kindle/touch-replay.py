@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """touch-replay.py — replay real touches from a kinput ring log through the Mac build (cyberslate-host).
 
-    python3 tools/touch-replay.py RING.txt CYBERSLATE_HOST [--touches]
+    python3 tools/kindle/touch-replay.py RING.txt CYBERSLATE_HOST [--touches]
 
 RING.txt: what `kinput serve` writes on SIGUSR1 (/mnt/us/cyberslate/logs/kinput-ring.txt;
 over SSH: `tools/kssh 'killall -USR1 kinput'`, then copy the file into recon/).
@@ -79,7 +79,7 @@ def replay(ring, host):
         open(f"{home}/dict/touch.txt", "w").write(os.environ["TOUCH_OFFSET"] + "\n")
     if os.environ.get("TOUCH_LOG"):
         open(f"{home}/touchlog", "w").close()
-    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     env = dict(os.environ, CYBERSLATE_SCREEN="758x1024@212", CYBERSLATE_DIR=f"{root}/kapps", CYBERSLATE_HOME=home,
                CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=f"{home}/logs/cyberslate.txt", CYBERSLATE_INPUT=fifo, CYBERSLATE_JOURNAL=notes,
                CYBERSLATE_TODO=f"{tmp}/todo")

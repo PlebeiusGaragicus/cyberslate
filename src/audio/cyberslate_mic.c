@@ -14,14 +14,15 @@
  *       out: `off` · `cut MS` (the memo now ends there: what was said from "off the record" on is gone from it) · `on`.
  *       "Can you hear me" said alone is answered in the headset: the clip MIC_SAY_REC, or MIC_SAY_OFF when off the
  *       record (16 kHz WAVs).
- *   cyberslate-mic rec OUT.wav SECONDS [ADDR]   by hand (tools/hfp-lab.sh mic): the same, for SECONDS
+ *   cyberslate-mic rec OUT.wav SECONDS [ADDR]   by hand (the outer repo's kindle/tools/hfp-lab.sh mic): the same, for
+ *       SECONDS
  *   cyberslate-mic clean IN.wav OUT.wav   run noise suppression and levelling over an existing WAV
  *   cyberslate-mic live IN.wav OUT.wav [COPY.wav]   offline: a 16 kHz WAV through `record`'s processing, as if it came
  *       from the air; with MIC_STREAM at the speed it was spoken, its words streamed and told as `record` tells them
- *   cyberslate-mic raw OUT.raw SECONDS [HZ [SNAP]]   diagnostic (tools/hfp-lab.sh raw): the packets as the driver gives them
- *       (32 bytes each), no beeps; HZ > 0: a steady tone of that pitch goes to the headset meanwhile (its echo in the
- *       mic is a signal whose phase shows any slip between packets); SNAP: the driver keeps that many interrupts'
- *       SRAM (/proc/rossini_sco_snap)
+ *   cyberslate-mic raw OUT.raw SECONDS [HZ [SNAP]]   diagnostic (the outer repo's kindle/tools/hfp-lab.sh raw): the
+ *       packets as the driver gives them (32 bytes each), no beeps; HZ > 0: a steady tone of that pitch goes to the
+ *       headset meanwhile (its echo in the mic is a signal whose phase shows any slip between packets); SNAP: the
+ *       driver keeps that many interrupts' SRAM (/proc/rossini_sco_snap)
  *
  * Needs our Bluetooth stack (cyberslate/btstack.sh: btmanagerd with cyberslate-hfp.so, /dev/rossini_sco) and the headset
  * connected over Hands-Free (the address: the last "conn 3" in /tmp/cyberslate/hfp.log). It suspends A2DP (the

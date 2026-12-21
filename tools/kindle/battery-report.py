@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """battery-report.py — the Kindle Basic 2024's battery over time, from its own logs.
 
-    python3 -I tools/battery-report.py DIR [--days N] [--sleeps]
-    python3 -I tools/battery-report.py --ssh HOST [--days N] [--sleeps]   (fetches with tools/kssh into a temp dir)
+    python3 -I tools/kindle/battery-report.py DIR [--days N] [--sleeps]
+    python3 -I tools/kindle/battery-report.py --ssh HOST [--days N] [--sleeps]   (fetches with tools/kssh into a temp dir)
 
 DIR holds the device's /mnt/us/cyberslate/logs files: battery.tsv (+ .1; battlog.c, a line a minute while awake,
 EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP) and sleep.txt (sleepscreen.c: "sleep: suspending: mem|disk",
@@ -23,7 +23,7 @@ JUMP = 8               # mAh in one awake step: a gauge correction, not a drain
 
 
 def fetch(host, out):
-    kssh = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kssh")
+    kssh = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kssh")
     for name in ("battery.tsv.1", "battery.tsv", "sleep.txt.1", "sleep.txt"):
         with open(os.path.join(out, name), "wb") as f:
             subprocess.run([kssh, host, "-o", "ConnectTimeout=10", f"cat /mnt/us/cyberslate/logs/{name} 2>/dev/null"],

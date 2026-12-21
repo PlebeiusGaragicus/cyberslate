@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """ink-report.py — the touch recorder's refresh timings (kapps/rossini logs/touch.txt: "upd" and "ink" lines).
 
-    python3 -I tools/ink-report.py touch.txt [--swipes]
+    python3 -I tools/kindle/ink-report.py touch.txt [--swipes]
 
 Pull the log without the editor's lines (they hold typed text):  tools/kssh IP 'grep -v " ed " /mnt/us/cyberslate/logs/touch.txt'
 Prints each waveform's duration on the panel, what each trail A2 lands on while it is sent (another update still

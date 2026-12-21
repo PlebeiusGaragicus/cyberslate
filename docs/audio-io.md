@@ -11,7 +11,7 @@ there: `docs/kindle/audio-io.md`.
   2024 have the same block (DT `mtk-btcvsd-snd@18050000`: regs 0x18050000+0x1000, SRAM 0x18080000+0x10000, SPI 130,
   `mediatek,offset=<0xf00 0x800 0x140 0x144 0x148>`), and no kernel driver for it.
 - `src/kmod/rossini_sco.c` is that driver, ported off ASoC from the BSP's `mtk-btcvsd.c`: built for the Kobo as
-  `monza_sco.ko` (`tools/build-kobo-kmod.sh`), for the Kindle as `rossini_sco.ko` (`tools/build-kmod.sh`). Either way
+  `monza_sco.ko` (`tools/build-kobo-kmod.sh`), for the Kindle as `rossini_sco.ko` (`tools/kindle/build-kmod.sh`). Either way
   it is `/dev/rossini_sco`: read gives 32-byte packets (30 off the air + a valid flag), write takes 60-byte packets;
   `/proc/rossini_sco` has the counters. Opened with no SCO: no interrupts, a read times out after 1 s.
 - Packets arrive encoded: `cvsd.c` and `msbc.c` (libsbc) decode.
@@ -89,8 +89,6 @@ voice memos) acts on what its live transcript says (`src/audio/record_words.c`, 
 - Battery: the headset's `AT+XAPL=…` is answered as an iPhone answers (`+XAPL=iPhone,2`); it then sends
   `AT+IPHONEACCEV=count,key,value,…`, key 1 the level in tenths (0–9), at each connect and as it changes.
 - A hold of the headset's voice button sends `AT+BVRA=1`; `cyberslate-btd` pauses A2DP on it before SCO opens.
-- `/tmp/cyberslate/hfp.state`, rewritten at each change: `volume`, `battery`, `battery_charging`, `calls`, `kind`,
-  `anc`.
 
 ## Checking it
 

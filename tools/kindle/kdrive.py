@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tools/kdrive.py HOST ACTION… — drive the CyberSlate on a Kindle over SSH and take its screen: to check a thing on the
+tools/kindle/kdrive.py HOST ACTION… — drive the CyberSlate on a Kindle over SSH and take its screen: to check a thing on the
 hardware. NOT for the guide: a real Kindle shows the user's own data (the guide's pictures come from tools/guide.py on
 the Mac from invented data). Actions, one after another:
   tap X Y            a tap at design units (758 × 1024, as the code's coordinates)
@@ -20,10 +20,10 @@ the Mac from invented data). Actions, one after another:
   shot OUT.png       the framebuffer (8-bit grey; the visible half) as a PNG
 Touches go into the running app's input FIFO (/tmp/cyberslate/input.PID), stamped with /proc/uptime in centiseconds as the
 input process stamps them. Needs Pillow for shot (the scratchpad's venv). Usage:
-  python3 -I tools/kdrive.py cyberslate.local launch chat wait 2 tap 380 900 type "Hello there" shot /tmp/x.png
+  python3 -I tools/kindle/kdrive.py cyberslate.local launch chat wait 2 tap 380 900 type "Hello there" shot /tmp/x.png
 """
 import base64, os, struct, subprocess, sys, time, zlib
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 host, args = sys.argv[1], sys.argv[2:]
 def ssh(cmd, inp=None):
     r = subprocess.run([f"{root}/tools/kssh", host, cmd], input=inp, capture_output=True, timeout=120)

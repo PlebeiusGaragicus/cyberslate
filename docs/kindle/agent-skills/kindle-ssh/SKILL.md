@@ -15,7 +15,7 @@ Sets up key-only SSH on port `2222` on a jailbroken Kindle without modifying the
    ```
 2. **Cross-compile `dropbearmulti`, `kmdns`, and `pwrkey` from source:**
    ```sh
-   tools/build-sshd.sh .build/sshd
+   tools/kindle/build-sshd.sh .build/sshd
    ```
    *(Builds static ARMv7 musl binaries into `bin/sshd/` — nothing prebuilt is shipped in git.)*
 3. **Copy files onto the Kindle over USB (mass storage or MTP):**

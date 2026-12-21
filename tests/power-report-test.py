@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/power-report-test.py — tools/power-report.py against logs made up here (no Kindle, no build; ~1 s), covering
+tests/power-report-test.py — tools/kindle/power-report.py against logs made up here (no Kindle, no build; ~1 s), covering
 battery.tsv's 13 columns, apps.txt's "awake:" / "hold:" / "wake: by" lines, old months in logs/YYYY-MM/, and
 battery.tsv.1:
   odd    2026-11-28 → 30 (clean days, in 2026-11/) and three days that hold each oddity once
@@ -184,7 +184,7 @@ def build(odd=True, event=False):
 
 
 def run(d, *more):
-    r = subprocess.run([sys.executable, "-I", f"{root}/tools/power-report.py", "--dir", d, "--days", "6", *more],
+    r = subprocess.run([sys.executable, "-I", f"{root}/tools/kindle/power-report.py", "--dir", d, "--days", "6", *more],
                        capture_output=True, text=True)
     return r.returncode, r.stdout, r.stderr
 
@@ -272,7 +272,7 @@ def main():
     os.chmod(fake, 0o755)
     now = datetime.datetime.now(TZ)
     days = (now - datetime.datetime(2026, 11, 26, tzinfo=TZ)).days + 1   # (the fixture's days, from whenever this runs)
-    r = subprocess.run([sys.executable, "-I", f"{root}/tools/power-report.py", "--ssh", "cyberslate.local", "--days", str(max(days, 6)), "--save", got, "--oddities"],
+    r = subprocess.run([sys.executable, "-I", f"{root}/tools/kindle/power-report.py", "--ssh", "cyberslate.local", "--days", str(max(days, 6)), "--save", got, "--oddities"],
                        capture_output=True, text=True, env=dict(os.environ, POWER_REPORT_KSSH=fake))
     have = sorted(os.path.relpath(os.path.join(a, f), got) for a, _, fs in os.walk(got) for f in fs)
     check("--ssh: every log fetched (the months' folders, .1, sshd/ssh.txt), not touch.txt; the same oddities",

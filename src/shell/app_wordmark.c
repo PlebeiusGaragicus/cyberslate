@@ -11,9 +11,9 @@
 #include "apps_int.h"
 
 /* The CYBERSLATE wordmark over Apps. Fonts live in CYBERSLATE_DIR/fonts/cyber/ (.ttf, .otf; device-only personal-use demos
- * unpacked by tools/cyber-fonts.sh), sorted by name. A double tap on the wordmark advances to the next font; the chosen
- * face persists in config/wordmark.conf ("font=NAME") across wakes, app switches, and restarts. Falls back to Audiowide
- * (text.c's CYBER), then Plex Mono Bold. Each face is scaled to fit and clipped to the bar. */
+ * unpacked by the outer repo's kindle/tools/cyber-fonts.sh), sorted by name. A double tap on the wordmark advances to
+ * the next font; the chosen face persists in config/wordmark.conf ("font=NAME") across wakes, app switches, and
+ * restarts. Falls back to Audiowide (text.c's CYBER), then Plex Mono Bold. Each face is scaled to fit and clipped to the bar. */
 #define CY_MAX 64
 static char cy_name[CY_MAX][80];
 static int cy_n = -1, cy_i = -1;

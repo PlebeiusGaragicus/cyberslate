@@ -4,7 +4,7 @@ The Kindle's headset microphone runs through Amazon's Bluedroid with a shim of o
 `cyberslate-btd` (`docs/own-stack.md`). What both share, the BT-CVSD block, the mSBC frames, the bit order and off the
 record, is in `docs/audio-io.md`. This page is the Kindle's side.
 
-FW 5.19.6, kernel 4.9.77-lab126. Decompiles (gitignored): `firmware/rossini-5.19.6/analysis/` (libbluetooth.so,
+FW 5.19.6, kernel 4.9.77-lab126. Decompiles (gitignored): the outer repo's `kindle/firmware/rossini-5.19.6/analysis/` (libbluetooth.so,
 libacehal_bt.so.1.0, libbt-vendor.so.1.0).
 
 ## USB-C headphone adapter: impossible as wired
@@ -40,7 +40,7 @@ libacehal_bt.so.1.0, libbt-vendor.so.1.0).
   Commands in through `/tmp/cyberslate/hfp.cmd`, events out in `/tmp/cyberslate/hfp.log`. Started by
   `device/btstack.sh`. Service Level Connection in 0.6 s; call audio opens in 35–61 ms on a link the Kindle
   paged and ~1.2 s on one the headset made (below).
-- **Mic PCM:** `rossini_sco.ko` (`src/kmod/`, `tools/build-kmod.sh`): the BSP's `mtk-btcvsd.c` from Amazon's 5.19.6
+- **Mic PCM:** `rossini_sco.ko` (`src/kmod/`, `tools/kindle/build-kmod.sh`): the BSP's `mtk-btcvsd.c` from Amazon's 5.19.6
   GPL release (`Kindle_src_5.19.6_4832540042.tar.gz`, matching `/etc/version.txt` …-483254) ported off ASoC, as
   `/dev/rossini_sco` (read: 32-byte packets, 30 off the air + a valid flag; write: 60-byte packets; `/proc/rossini_sco`:
   counters). Probe: `18050000.mtk-btcvsd-snd`, irq 24, infra_misc 0x01c01224. Opened with no SCO: no interrupts, read
@@ -53,7 +53,7 @@ libacehal_bt.so.1.0, libbt-vendor.so.1.0).
   itself and opens the eSCO transparent. On by default (`config/btstack.conf` `wide=0`: narrowband).
 - The interrupt doesn't wake a CPU from `dpidle` (15 % of blocks lost): the module holds a latency request while open.
   A storm guard turns the interrupt off at 400/s. A started A2DP stream silences SCO (`a2dp-suspend` first).
-- **Ways back:** nothing persists. A restart drops the module, our btmanagerd and `/var/tmp`; `tools/hfp-lab.sh stop`
+- **Ways back:** nothing persists. A restart drops the module, our btmanagerd and `/var/tmp`; the outer repo's `kindle/tools/hfp-lab.sh stop`
   (in kindle-hacking) puts Amazon's btmanagerd back without one. A module bug can panic the kernel: the Kindle
   restarts by itself or after a ~40 s power-button hold. No rootfs write, no upstart change.
 
@@ -177,7 +177,7 @@ None of these is in the shim: it wraps `btsnd_hcic_accept_conn` and `btsnd_hcic_
 - `/proc/rossini_sco` after a session: `irqs`, `rx N valid N xrun N`, `tx N silence N`, the last control word and
   pointers, `chip rx_overflow N tx_underflow N gap_us MIN..MAX` (healthy: no overflow past the first, gaps ~22500).
 - What connsys does, interrupt by interrupt: `cyberslate-mic raw OUT.raw SECONDS HZ SNAP` (kindle-hacking's
-  `tools/hfp-lab.sh raw`). HZ: a steady tone to the headset, whose echo in the mic shows any slip between packets by
+  the outer repo's `kindle/tools/hfp-lab.sh raw`). HZ: a steady tone to the headset, whose echo in the mic shows any slip between packets by
   its phase. SNAP (≤ 512): each interrupt's time, control word, pointers and 1 KiB of SRAM, read from
   `/proc/rossini_sco_snap`.
 - `SCO_MODE=call|vr` opens the audio as a phone call or as voice recognition (`cyberslate-mic`, by hand).

@@ -26,7 +26,7 @@
  * Nothing runs until the device is opened: the interrupt is requested at open and freed at close, and the
  * infra mask bit that lets connsys raise it is set only while open. A storm guard turns the interrupt off if
  * it fires far faster than SCO can (one per 22.5 ms; > 400 in a second is wrong). Unload: rmmod rossini_sco.
- * Built by tools/build-kmod.sh against Amazon's 4.9.77-lab126 source, the device's config and gcc 4.9.
+ * Built by tools/kindle/build-kmod.sh against Amazon's 4.9.77-lab126 source, the device's config and gcc 4.9.
  */
 #include <linux/cdev.h>
 #include <linux/device.h>

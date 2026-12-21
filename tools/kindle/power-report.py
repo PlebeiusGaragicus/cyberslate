@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """power-report.py — when the Kindle Basic 2024 was awake, why, and what was odd about it, from its own logs.
-Extends tools/battery-report.py's day table with session, radio, and oddity analysis.
+Extends tools/kindle/battery-report.py's day table with session, radio, and oddity analysis.
 
-    python3 -I tools/power-report.py --ssh HOST [--days N] [--oddities] [--save DIR]   (fetches with tools/kssh)
-    python3 -I tools/power-report.py --dir DIR  [--days N] [--oddities]
+    python3 -I tools/kindle/power-report.py --ssh HOST [--days N] [--oddities] [--save DIR]   (fetches with tools/kssh)
+    python3 -I tools/kindle/power-report.py --dir DIR  [--days N] [--oddities]
     more: --limit MIN (the untouched limit, when the logs don't say it; 10), --tz NAME (America/Los_Angeles)
 
 --days N (3): the last N days of the logs, from the midnight that starts them. --oddities: only that list.
@@ -182,7 +182,7 @@ def load_rows(d, month0=""):
 def fetch(host, out, days):
     """the logs over tools/kssh, one tar: logs/*.txt (not the touch recorder's), battery.tsv, their .1 and the months'
     folders as far back as the report (and a month more) needs, sshd/ssh.txt"""
-    kssh = os.environ.get("POWER_REPORT_KSSH") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "kssh")   # (the test's stand-in)
+    kssh = os.environ.get("POWER_REPORT_KSSH") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "kssh")   # (the test's stand-in)
     now = datetime.datetime.now(TZ)
     months, m = [], (now - datetime.timedelta(days=days + 32)).replace(day=1)
     while (m.year, m.month) <= (now.year, now.month + 1 if now.month < 12 else 12):

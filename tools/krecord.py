@@ -2,6 +2,8 @@
 """
 tools/krecord.py HOST OUTDIR [--for S] — record the Kindle's screen as it is used: a frame each time the screen
 changes, with the time it appeared, stitched into a video that plays at the speed it happened.
+Recording is Kindle-only (an 8-bit framebuffer, BusyBox's usleep); --stitch, which make-tour.py, make-sting.py and
+vibe-replay.py use, works on any frames.
 
 The Kindle reads its framebuffer over and over (~15 a second, while nothing changes) and sends a frame when it differs
 from the last one sent and has held for one read (a screen half drawn isn't kept). Nothing is stored on the Kindle:

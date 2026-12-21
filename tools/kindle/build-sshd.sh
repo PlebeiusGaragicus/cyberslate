@@ -4,7 +4,7 @@
 #
 # No prebuilt binaries are shipped in this repository. Run this before installing SSH on a jailbroken Kindle.
 set -e
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 B=${1:-$ROOT/.build/sshd}
 mkdir -p "$B" "$ROOT/bin/sshd"
 B=$(cd "$B" && pwd)

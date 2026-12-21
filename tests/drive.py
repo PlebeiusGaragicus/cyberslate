@@ -13,7 +13,7 @@ As a module:
     s.close()
 Coordinates are design units (758 x 1024), as the code's.
 
-As a command (the same actions as tools/kdrive.py, which drives a Kindle over SSH):
+As a command (the same actions as tools/kindle/kdrive.py, which drives a Kindle over SSH):
     python3 -I tests/drive.py [--host BIN] [--env K=V]… APP ACTION…
     ACTION: tap X Y | hold X Y [S] | swipe X Y X2 Y2 | type TEXT | key NAME | wait S | shot OUT.png
 e.g. python3 -I tests/drive.py apps tap 690 44 wait 1 shot /tmp/cc.png

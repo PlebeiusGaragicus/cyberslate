@@ -15,7 +15,7 @@ Use this skill when a user asks you to install or deploy CyberSlate onto their j
    Run `tools/build.sh --host .build/cyberslate` and `tools/check.sh --quick`. Confirm zero warnings and 0 failed renders.
 3. **Generate local SSH key & build SSH binaries from source:**
    - Run `tools/init-ssh.sh` (creates gitignored `ssh/cyberslate_ed25519` + `ssh/authorized_keys`).
-   - Run `tools/build-sshd.sh .build/sshd` (compiles key-only Dropbear, `kmdns`, and `pwrkey` into `bin/sshd/`).
+   - Run `tools/kindle/build-sshd.sh .build/sshd` (compiles key-only Dropbear, `kmdns`, and `pwrkey` into `bin/sshd/`).
 4. **Bring up SSH on the user's jailbroken Kindle:**
    Read `docs/kindle/agent-skills/kindle-ssh/SKILL.md` and guide the user to copy `device/sshd/sshd.sh`, `bin/sshd/{dropbearmulti,kmdns,pwrkey}`, `ssh/authorized_keys` to `/mnt/us/sshd/` and `device/scriptlets/ssh.sh` to `/mnt/us/documents/`. Ask them to tap **SSH** in the Kindle Library, then verify `tools/kssh <host> uname -a`. Save the reachable host in `ssh/host`.
 5. **Confirm OTA updates are disabled** and **run the read-only hardware probe** from `INSTALL.md` Step 4.
@@ -24,7 +24,7 @@ Use this skill when a user asks you to install or deploy CyberSlate onto their j
    - `tools/build.sh .build/cyberslate`
    - `tools/build-hostapd.sh .build/hostapd`
    - `tools/build-python.sh .build/python && tools/deploy-python.sh`
-   - **Basic 2024 Bluetooth headset mic (core for Voice Mode, Dictation, Journal memos, Debate, Talk):** `tools/build-kmod.sh` (requires Docker; fetches `/proc/config.gz` + stock `.ko` from the Kindle over SSH and verifies CRCs)
+   - **Basic 2024 Bluetooth headset mic (core for Voice Mode, Dictation, Journal memos, Debate, Talk):** `tools/kindle/build-kmod.sh` (requires Docker; fetches `/proc/config.gz` + stock `.ko` from the Kindle over SSH and verifies CRCs)
    - `tools/deploy.sh --no-build --dry` → review with user → `tools/deploy.sh --no-build`
 7. **Launch & configure:**
    - `tools/kssh 'sh /mnt/us/cyberslate/launch.sh apps'`

@@ -2,9 +2,9 @@
 # kindle-unattended.sh — a detached sleep/wake device check on the Kindle Basic (which cuts SSH): logs what the radios
 # did and restores the Kindle and SSH with nobody present.
 #
-#   tools/kindle-unattended.sh [HOST] [--sleep-in S] [--wake N] [--observe S] [--start 'CMD'] [--end 'CMD']
+#   tools/kindle/kindle-unattended.sh [HOST] [--sleep-in S] [--wake N] [--observe S] [--start 'CMD'] [--end 'CMD']
 #                              [--alarm-stay S] [--every S] [--deadline S] [--wait] [--force-audio]
-#   tools/kindle-unattended.sh [HOST] --status | --log | --stop
+#   tools/kindle/kindle-unattended.sh [HOST] --status | --log | --stop
 #
 # Not yet run on a real Kindle (tested only against a simulated device on the Mac): watch its first real run.
 #
@@ -29,7 +29,7 @@
 #     own rtcWakeup (the next slot) on the same ticks: ours is then written again 0.3 s after each tick, to be the
 #     last (NOT proven which of two writers powerd keeps: the run's "wakeupFromSuspend N" must be about --wake);
 #   - the lock: a wake left alone sleeps the Kindle again after 10 s (lockscreen.c LOCK_IDLE_MS). A wake this script
-#     made is unlocked by a slide written into the app's input FIFO (/tmp/cyberslate/input.PID, as tools/kdrive.py). Only
+#     made is unlocked by a slide written into the app's input FIFO (/tmp/cyberslate/input.PID, as tools/kindle/kdrive.py). Only
 #     the slide lock: with Unlock set to Pattern or PIN this tool refuses to start (it could not bring the Kindle back).
 #     A wake by the button is the user's: nothing is slid;
 #   - samples every --every seconds (default 5) while awake and logs each change: powerd's state and hold, Wi-Fi
@@ -51,7 +51,7 @@
 # --stop: end the running one now (its end as above).
 # Exit: 0 started (or done, with --wait), 1 refused or failed, 2 usage.
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HOST=cyberslate.local
 WAKE=90 SLEEP_IN= OBSERVE=20 EVERY=5 DEADLINE= START= END= WAIT= FORCE_AUDIO=0 STAY=2 ACT=run
 usage() { sed -n '5,7p' "$0" | sed 's/^# \{0,3\}//' >&2; exit 2; }
@@ -158,7 +158,7 @@ SSHL=/mnt/us/sshd/ssh.txt
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 note() { echo "$(date '+%F %T') $RUN $*" >> "$LOG"; }
-mark() { echo "$(date '+%F %T') unattended: $* (tools/kindle-unattended.sh, run $RUN)" >> "$APPS"; }   # (the app's log: whose sleep, whose wake)
+mark() { echo "$(date '+%F %T') unattended: $* (tools/kindle/kindle-unattended.sh, run $RUN)" >> "$APPS"; }   # (the app's log: whose sleep, whose wake)
 get() { lipc-get-prop "$1" "$2" 2>/dev/null; }
 state() { get $P state; }
 ssh_up() { p=$(cat /var/run/kssh.pid 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
