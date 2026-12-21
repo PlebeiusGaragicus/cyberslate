@@ -17,7 +17,7 @@ What `download` saved is part of the app: it works with no network, every time t
      its files named in order. Find the category, then list its files (below). Use one set from one source: the same
      scan, the same style, for every picture.
 2. **Download them, all in one call**: `download {"files": [{"url": …, "save": "assets/00-fool.jpg", "width": 250, "height": 430, "credit": "Public domain, Pamela Colman Smith"}, …]}`.
-   - `width`, `height`: the biggest the picture will be DRAWN, in screen units (the screen is 758 by 1024). The file
+   - `width`, `height`: the biggest the picture will be DRAWN, in screen units (the screen is 1024 wide, 758 high). The file
      is shrunk to that, so a small card needs a small file. A picture also shown full screen: leave them out.
    - `save`: short plain names you choose, in an order your code can make ("assets/07-chariot.jpg"). A picture is
      always saved as `.jpg`.

@@ -1,10 +1,10 @@
 ---
 name: sleep-face
-description: An app that can be the Kindle's sleep screen (the picture shown while it sleeps), or that is mainly that. Read this when the user mentions a sleep screen, screensaver, lock screen picture or "while it sleeps".
+description: An app that can be the slate's sleep screen (the picture shown while it sleeps), or that is mainly that. Read this when the user mentions a sleep screen, screensaver, lock screen picture or "while it sleeps".
 ---
 # A sleep face
 
-An app may offer a **sleep face**: a screen the slate draws once as the Kindle goes to sleep and leaves on the panel.
+An app may offer a **sleep face**: a screen the slate draws once as it goes to sleep and leaves on the panel.
 The user picks it in Settings › Screensaver, where every app that offers one is listed. The app does not turn it on.
 
 ```python
@@ -12,7 +12,7 @@ import kit
 from slate import BLACK, WHITE, DW, DH, Draw, Screen
 
 def picture(d: Draw, sleeping: bool) -> None:
-    """The picture both screens show: the whole 758 x 1024 screen."""
+    """The picture both screens show: the whole 1024 x 758 screen."""
     d.clear(WHITE)
     d.disc(DW / 2, DH / 2, 200, BLACK)
 
@@ -36,7 +36,7 @@ app = Moon()
 
 Rules for the face's draw():
 - It is one still frame. No `d.header`, no button, no `d.hot`, no editor: nobody can touch it. Use the whole screen.
-- Each time the Kindle sleeps the app is started fresh (its `setup()` runs), the face is drawn once, and the app ends. So a
+- Each time the slate sleeps the app is started fresh (its `setup()` runs), the face is drawn once, and the app ends. So a
   face that should differ every sleep can simply use `random` when it is made; one that should show what the app last
   showed must read it from a file in `self.app.data` that the app wrote earlier.
 - No network in it: draw from what the app keeps on disk. (An app that fetches numbers for its face: `sleep_sync`, see

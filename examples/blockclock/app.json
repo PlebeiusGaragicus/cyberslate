@@ -5,7 +5,7 @@
  "net": 1,
  "sleep": 1,
  "sleep_sync": 1,
- "by": "Claude Code, 2026-11-29: the C Block Clock made Python, pixel for pixel",
+ "by": "Claude Code",
  "shows": [
   "numbers fetched from the web and kept for the next time",
   "settings (kit.Settings) and a sleep face that fetches before it draws",

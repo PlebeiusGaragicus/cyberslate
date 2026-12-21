@@ -1,10 +1,9 @@
 """
 Hangman — guess the hidden word one letter at a time before the stick figure is drawn.
 
-The first app made on the slate itself: written by the Vibe code app's agent (Claude Opus 5.5, 29 seconds, one check)
-on the Kindle on 2026-11-30 from "The simple hangman children's game." and an icon described as "stick figure
-drawing. Human." The code is as the model wrote it; the comments on the state and the constants were added when it
-became an example.
+Written on the slate by the Vibe app's agent from "The simple hangman children's game." and an icon described as
+"stick figure drawing. Human." The code is as the model wrote it; the comments on the state and the constants were
+added for the store.
 
 What it shows: a whole game on one screen (kit.KitScreen); state kept on the screen and made in enter(); a drawing
 that grows with the state; a grid of letters, each with its own touch area (d.hot, ids HOT_LETTER + 0…25); a header

@@ -1,5 +1,5 @@
 """
-Quizme — study decks the AI writes, played alone on the Kindle (docs/guide/quizme.md). Basic learning powered by AI
+Quizme — study decks the AI writes, played alone on the slate (docs/guide/quizme.md). Basic learning powered by AI
 study decks, not a game: no points.
 
 Decks:   DATA/decks/NAME.jsonl (DATA: CYBERSLATE_HOME/quizme), newest first; + makes a new one.
@@ -27,7 +27,7 @@ from slate import (BLACK, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, 
 
 # ---- the prompts ----------------------------------------------------------------------------------------------------
 GEN_SYSTEM = (
-    "You write study cards for someone learning a subject on an e-ink Kindle. Each card is a multiple-choice question "
+    "You write study cards for someone learning a subject on an e-ink reader. Each card is a multiple-choice question "
     "with one correct answer and three wrong ones, and a short explanation. The learner can also answer in their own "
     "words, so every question must have a clear answer that can be stated in a sentence.\n\n"
     "Output JSON Lines only: one JSON object per line, nothing else (no Markdown, no code fences, no numbering, no "
@@ -904,12 +904,12 @@ class QuizSettings(kit.Settings):
     cards: int = kit.Choice("Cards to start with", COUNTS, default=20, heading="A new deck")
 
 
-# ---- the app, and the screens `rossini shot quizme+NAME` opens ------------------------------------------------------------
+# ---- the app, and the screens `cyberslate shot quizme+NAME` opens ------------------------------------------------------------
 class QuizApp(kit.App):
     id = "quizme"
     home = Decks
     settings = QuizSettings   # app.settings.cards
-    links = {"qdeck": Deck, "qcard": CardScreen, "qanswer": Answer, "qnew": New, "qdone": Done}   # (`rossini shot quizme+qdeck`)
+    links = {"qdeck": Deck, "qcard": CardScreen, "qanswer": Answer, "qnew": New, "qdone": Done}   # (`cyberslate shot quizme+qdeck`)
     q: "Quiz"                 # the decks, the answers, the making of cards
     session: "Session | None"   # the study under way
 

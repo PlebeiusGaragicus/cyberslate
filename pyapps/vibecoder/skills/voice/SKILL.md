@@ -1,15 +1,15 @@
 ---
 name: voice
-description: Sound through the Bluetooth headphones. The app reading a text aloud in the Kindle's own voice with no network (speak), or a spoken conversation with an AI that listens and answers (a call). Read this when the app talks, reads out, narrates, or holds a conversation.
+description: Sound through the Bluetooth headphones. The app reading a text aloud in the slate's own voice with no network (speak), or a spoken conversation with an AI that listens and answers (a call). Read this when the app talks, reads out, narrates, or holds a conversation.
 ---
 # Voice: saying a text, and a spoken conversation
 
 Two different things:
 
-- **`self.app.speak(text)`**: the Kindle's own voice reads YOUR text. Offline: no Wi-Fi, no AI. Needs headphones.
+- **`self.app.speak(text)`**: the slate's own voice reads YOUR text. Offline: no Wi-Fi, no AI. Needs headphones.
 - **A call (`kit.CallScreen`)**: an AI talks and listens, like a phone call. Needs Wi-Fi and a headset with a microphone.
 
-A Kindle has no loudspeaker. Someone with no headphones hears nothing: **always show the words on the screen too.**
+The slate has no loudspeaker. Someone with no headphones hears nothing: **always show the words on the screen too.**
 
 ## Saying a text (offline)
 

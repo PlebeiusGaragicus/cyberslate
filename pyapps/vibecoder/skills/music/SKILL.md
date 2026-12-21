@@ -5,7 +5,7 @@ description: Notes and beats made as they play, through the Bluetooth headphones
 # Music: notes, loops, and each finger
 
 The app plays notes it makes itself (no sound files): `self.app.note_on`, `note`, `loop`. They are heard in the
-Bluetooth headphones only (a Kindle has no loudspeaker), about a fifth of a second after the call: **play on the
+Bluetooth headphones only (the slate has no loudspeaker), about a fifth of a second after the call: **play on the
 finger's down, never on its up or on a tap** (a tap comes when the finger lifts: too late for an instrument).
 
 ## The calls
@@ -55,8 +55,8 @@ class Surface(kit.KitScreen):
             self.app.note_off(e.finger)
 ```
 
-- `e.finger` says which finger (0 or 1: this Kindle tells two at most; three or four come as two). `e.x`, `e.y` in
-  design units (758 × 1024).
+- `e.finger` says which finger (0 or 1: the slate tells two at most; three or four come as two). `e.x`, `e.y` in
+  design units (1024 wide, 758 high).
 - The first finger's taps still come to `tap(hot, e)`: buttons work as ever. A tap on the surface itself (hot -1)
   comes after the finger lifts: ignore it there.
 - A finger that lands on a button area gets both: check `e.y` (or the area) in `other` so a button press makes no note.

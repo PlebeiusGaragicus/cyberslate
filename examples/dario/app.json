@@ -3,7 +3,7 @@
  "what": "Dario Amodei's essays and posts, to read offline",
  "icon": "icon.svg",
  "net": 1,
- "by": "Claude Opus 5.5 on the slate, 2026-12-03; moved onto kit.Library by Claude Code the same day",
+ "by": "Claude Opus 5.5 on the slate, with Claude Code",
  "shows": [
   "a whole website's articles as an app: kit.Library with a title and an address",
   "a site with no feed (its sitemap read)",

@@ -1,6 +1,6 @@
 """NSA Press — the NSA's press releases and statements, newest first, read in the slate's reader and kept offline.
 
-On kit.Library (2026-12-03). The list comes from the NSA's own RSS feed, which answers programs and costs nothing.
+On kit.Library. The list comes from the NSA's own RSS feed, which answers programs and costs nothing.
 www.nsa.gov refuses programs for the releases themselves, so a release is read through the search service (Tavily)
 once the user says yes for that site (asked once, kept), and only when it is tapped: nothing is fetched ahead, since
 each one costs credits. Links to other releases open inside the app; any other link reads as words."""

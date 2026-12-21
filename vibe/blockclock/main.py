@@ -2,7 +2,7 @@
 Bitcoin — the Block Clock (docs/guide/blockclock.md): Bitcoin's newest block height in outlined digits, its price in
 dollars (the thousands a small gap, not a comma), how many sats a dollar buys, and the price's past years as a black
 mountain filling the bottom (no axes, no labels). Also a sleep face (slate's App(sleep=…)): Apps ›
-Utilities › Screensaver › Block Clock draws Face as the Kindle sleeps, and its four wakes a day fetch the numbers first
+Utilities › Screensaver › Block Clock draws Face as the slate sleeps, and its four wakes a day fetch the numbers first
 (sleep_sync). The example of an app with settings (kit.Settings), a sleep face and its own fetches, typed
 throughout: read Data and BitcoinSettings first.
 
@@ -34,7 +34,7 @@ STALE_S: int = 5 * 3600        # seconds: older numbers are fetched again
 RETRY_S: int = 20              # seconds to wait after a failed fetch
 HIST_MAX_AGE: int = 604800     # seconds: the mountain's history is fetched again weekly at most
 MAX_YEARS: int = 8
-BAND_H: float = 482.0          # design units (the screen is 758 x 1024): everything above the mountain
+BAND_H: float = 482.0          # design units (the screen is 1024 x 758): everything above the mountain
 TOP_H: float = 84.0            # the top row: ✕, the status line, Refresh
 DATE_BASE: float = 442.0       # the baseline of a held day's date
 AGO_BASE: float = 477.0        # … and of "2 years ago" under it
@@ -385,7 +385,7 @@ class Main(Screen):
         self.mountain(d)
         if self.app.sleeping: return
         with d.layer():   # the held day: the numbers band and the marker, redrawn as the finger moves (none held: an
-            if self.scrub: self.scrub_layer(d)   # empty op, so rossini keeps this frame's scene for the layer)
+            if self.scrub: self.scrub_layer(d)   # empty op, so cyberslate keeps this frame's scene for the layer)
             else: d.fill_rect(0, 0, 0, 0, WHITE)
 
     # ---- the finger on the mountain ----
@@ -415,7 +415,7 @@ class Main(Screen):
     def event(self, e: Ev) -> None:
         a, D = self.app, self.app.D
         if a.sleeping: return
-        if e.type == "layer": self.nlayers += 1; return   # (a held day drawn: rossini's timing, counted for the log)
+        if e.type == "layer": self.nlayers += 1; return   # (a held day drawn: cyberslate's timing, counted for the log)
         if e.type == "hold" and e.y0 > BAND_H and D.npts() >= 2 and D.height > 0:
             self.scrub, self.scrub_x, self.last_move, self.rest_sent = True, e.x0, time.monotonic(), False
             self.scrub_i, self.nlayers = self.nearest(e.x0), 0

@@ -60,7 +60,7 @@ self.app.push(kit.ArticleScreen, md, title, key, self.follow)  # links tappable:
 st = kit.ArticleScreen.progress(self.app, key)               # st["started"], st["page"], st["pages"], st["done"]
 ```
 Pages turned by a tap on the right or left half (or a swipe), the title faint above the text, the foot's "N of M"
-opening the contents (headings, Go to page), and in the header: **read aloud** (the speaking head: the Kindle's
+opening the contents (headings, Go to page), and in the header: **read aloud** (the speaking head: the slate's
 voice reads from this page, the sentence being said underlined, its ▾ the speed and the voice), **Aa** (size, bold,
 font, spacing, margins, align: the same sheet as the Reader's) and **Ask** (the Agent opens about the text: the whole
 of it goes with every question). It keeps the reader's place and which articles were finished.

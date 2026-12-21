@@ -1,19 +1,18 @@
 """
-Eyeball — the eyeballing geometry game (after woodgears.ca/eyeball; docs/guide/eyeball.md). Python since 2026-11-29,
-move for move what app_eyeball.c was (git history has it), with no C of its own: the square is the screen's layer
-(slate's `with d.layer()`), which rossini redraws by itself as the finger moves, in A2.
+Eyeball — the eyeballing geometry game (after woodgears.ca/eyeball; docs/guide/eyeball.md). The square is the screen's
+layer (slate's `with d.layer()`), which cyberslate redraws by itself as the finger moves, in A2.
 
 Seven puzzles, three rounds each: make a parallelogram, find a midpoint, bisect an angle, find a triangle's centre
 (incentre), a circle's centre, make a right angle, find where three lines converge. Drag anywhere to move the square.
 It follows the finger's movement (like a trackpad), so the finger never covers it. Done shows the exact answer in grey
-and the error: design pixels (the 758x1024 canvas, the same on every Kindle), or for the two angle puzzles degrees x 2,
+and the error: design pixels (the 1024x758 canvas, the same on every panel), or for the two angle puzzles degrees x 2,
 as in the original. Score = average error.
 
-Speed: each finger move updates the square; once the moves waiting are read, the layer goes to rossini, which repaints
+Speed: each finger move updates the square; once the moves waiting are read, the layer goes to cyberslate, which repaints
 the box the square and its lines covered from the saved scene, draws them at the newest position, refreshes that box
-in A2 and waits for the panel. Each new puzzle is one flashing GC16; each lift, a flashing GC16 under the header (the
-user, 2026-11-15: "every time we lift a finger it should hard refresh the screen"). The line above the button shows the
-last drag's frames, fps, refresh ("ink"), draw and touch→ink times (rossini's, per layer); they go to the log too.
+in A2 and waits for the panel. Each new puzzle is one flashing GC16; each lift, a flashing GC16 under the header to
+clear A2 ghosts. The line above the button shows the
+last drag's frames, fps, refresh ("ink"), draw and touch→ink times (cyberslate's, per layer); they go to the log too.
 Best score: CYBERSLATE_HOME/eyeball.best.
 """
 import math
@@ -222,7 +221,7 @@ def draw_answer(d, pz):
 S_INTRO, S_PLAY, S_SHOWN, S_RESULTS = range(4)
 
 
-class Stats:   # drags: frames and rossini's times per layer (ms)
+class Stats:   # drags: frames and cyberslate's times per layer (ms)
     def __init__(self): self.frames, self.ink, self.draw, self.lag, self.first, self.last = 0, 0.0, 0.0, 0.0, 0.0, 0.0
 
     def add(self, ink, draw, lag, t):
@@ -233,8 +232,8 @@ class Stats:   # drags: frames and rossini's times per layer (ms)
     def fps(self): return (self.frames - 1) / (self.last - self.first) if self.frames > 1 and self.last > self.first else 0
 
 
-# Steering (the user, 2026-11-15: "a lift of the finger doesn't cause the player to move … the slower we move the
-# finger the slower we should move, faster means faster"). The square moves by each step of the finger times a gain
+# Steering: lifting a finger does not move the square, and slower finger motion yields finer control while faster
+# motion travels further. The square moves by each step of the finger times a gain
 # from the finger's speed over the last SPEED_CS: a slow finger moves it a fraction of the way, a fast one further.
 # On lift, whatever moved in the last LIFT_CS is undone: a finger rolls or slides as it comes off the glass.
 LIFT_CS, SPEED_CS, HIST = 15, 6, 64
@@ -252,7 +251,8 @@ class Game(Screen):
     name, moves = "eyeball", True
 
     def enter(self):
-        self.rng = Rng(int(time.time()) ^ (int(time.monotonic() * 1000) << 8))
+        seed = int(time.time()) if os.environ.get("SHOT_NOW") else int(time.time()) ^ (int(time.monotonic() * 1000) << 8)
+        self.rng = Rng(seed)
         self.state, self.turn = S_INTRO, 0
         self.errs = [[0.0] * ROUNDS for _ in range(NPUZ)]
         self.t_start = self.game_secs = 0.0
@@ -291,11 +291,15 @@ class Game(Screen):
         if self.state == S_SHOWN: return "Results" if self.turn == NPUZ * ROUNDS - 1 else "Next"
         return "Play again"
 
-    def hud_text(self):
+    def drag_stats(self):
         g = self.drag
-        if not g.frames: return "Drag anywhere on the screen to move the square."
+        if not g.frames: return ""
         return "%d frames · %.1f fps · ink %.0f ms · draw %.0f ms · lag %.0f ms" % (
             g.frames, g.fps(), g.ink / g.frames, g.draw / g.frames, g.lag / g.frames)
+
+    def hud_text(self):
+        if not self.drag.frames: return "Drag anywhere on the screen to move the square."
+        return self.drag_stats() if self.app.touchlog else ""
 
     def draw_instructions(self, d, line2=None):
         d.fill_rect(0, HEADER_H, DW, PA_Y - HEADER_H, WHITE)
@@ -356,7 +360,7 @@ class Game(Screen):
         if not self.new_best and b >= 0:
             y = d.text_wrap(SANS, 10 if LAND else 10.5, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Best: %.1f" % b) + 2
         g = self.sess
-        if g.frames:
+        if self.app.touchlog and g.frames:
             d.text_wrap(SANS, 8, PA_X, y + (6 if LAND else 20), PA_W, 0, 0, LEFT, DARK, "Dragging: %d frames · ink %.0f ms · draw %.0f ms · lag %.0f ms" % (
                 g.frames, g.ink / g.frames, g.draw / g.frames, g.lag / g.frames))
         d.button(HOT_MAIN, PA_X, BTN_Y, PA_W, BTN_H, self.main_label(), 1)
@@ -431,7 +435,7 @@ class Game(Screen):
 
     def event(self, e):
         pz = self.pz
-        if e.type == "layer":   # (rossini drew a drag frame: its times)
+        if e.type == "layer":   # (cyberslate drew a drag frame: its times)
             v = e.data
             for g in (self.drag, self.sess): g.add(v.get("ink", 0), v.get("draw", 0), v.get("lag", 0), time.monotonic())
             return
@@ -472,9 +476,8 @@ class Game(Screen):
                         break
                 self.dragging = False
                 if not self.moved: return
-                log("drag:", self.hud_text())
-                # every lift after a drag: the HUD's numbers, then one flashing GC16 under the header, to clear the A2
-                # frames' ghosts (the user, 2026-11-15: "every time we lift a finger it should hard refresh the screen")
+                log("drag:", self.drag_stats())
+                # every lift after a drag: the HUD's numbers, then one flashing GC16 under the header to clear A2 ghosts
                 self.app.redraw(RD_QUIET)
                 self.app.update(0, HEADER_H, DW, DH - HEADER_H, "GC16", True)
             return

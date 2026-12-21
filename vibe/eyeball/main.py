@@ -1,18 +1,18 @@
 """
 Eyeball — the eyeballing geometry game (after woodgears.ca/eyeball; docs/guide/eyeball.md). The square is the screen's
-layer (slate's `with d.layer()`), which rossini redraws by itself as the finger moves, in A2.
+layer (slate's `with d.layer()`), which cyberslate redraws by itself as the finger moves, in A2.
 
 Seven puzzles, three rounds each: make a parallelogram, find a midpoint, bisect an angle, find a triangle's centre
 (incentre), a circle's centre, make a right angle, find where three lines converge. Drag anywhere to move the square.
 It follows the finger's movement (like a trackpad), so the finger never covers it. Done shows the exact answer in grey
-and the error: design pixels (the 758x1024 canvas, the same on every Kindle), or for the two angle puzzles degrees x 2,
+and the error: design pixels (the 1024x758 canvas, the same on every panel), or for the two angle puzzles degrees x 2,
 as in the original. Score = average error.
 
-Speed: each finger move updates the square; once the moves waiting are read, the layer goes to rossini, which repaints
+Speed: each finger move updates the square; once the moves waiting are read, the layer goes to cyberslate, which repaints
 the box the square and its lines covered from the saved scene, draws them at the newest position, refreshes that box
 in A2 and waits for the panel. Each new puzzle is one flashing GC16; each lift, a flashing GC16 under the header to
 clear A2 ghosts. The line above the button shows the
-last drag's frames, fps, refresh ("ink"), draw and touch→ink times (rossini's, per layer); they go to the log too.
+last drag's frames, fps, refresh ("ink"), draw and touch→ink times (cyberslate's, per layer); they go to the log too.
 Best score: CYBERSLATE_HOME/eyeball.best.
 """
 import math
@@ -221,7 +221,7 @@ def draw_answer(d, pz):
 S_INTRO, S_PLAY, S_SHOWN, S_RESULTS = range(4)
 
 
-class Stats:   # drags: frames and rossini's times per layer (ms)
+class Stats:   # drags: frames and cyberslate's times per layer (ms)
     def __init__(self): self.frames, self.ink, self.draw, self.lag, self.first, self.last = 0, 0.0, 0.0, 0.0, 0.0, 0.0
 
     def add(self, ink, draw, lag, t):
@@ -435,7 +435,7 @@ class Game(Screen):
 
     def event(self, e):
         pz = self.pz
-        if e.type == "layer":   # (rossini drew a drag frame: its times)
+        if e.type == "layer":   # (cyberslate drew a drag frame: its times)
             v = e.data
             for g in (self.drag, self.sess): g.add(v.get("ink", 0), v.get("draw", 0), v.get("lag", 0), time.monotonic())
             return
