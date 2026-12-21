@@ -196,6 +196,7 @@ Only Messages lights the LED, for now.
 | What the power button's hold opens: the control center, which already has Sleep and Power in it and is what the left button's hold opens, or a small menu of its own | |
 | The core sync while asleep needs keys that a sleep is meant to forget. Today's lock forgets nothing, so it works; once storage is encrypted, either a credential that can fetch and send but not read what is stored, or the core sync waits for the unlock | decided with the encryption |
 | Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
+| A developer logged in over SSH holds the slate today; the contract's list of holds doesn't name it | it holds standby |
 | The system's two holds in standby, where a finger does nothing | the right one records; the left one does nothing |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
 | Lifting the slate to wake it | off; more ideas later |
