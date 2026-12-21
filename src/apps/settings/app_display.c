@@ -3,6 +3,8 @@
  *
  *   SLEEP          Standby after 5 | 10 | 15 | 30 min untouched (awake.c, config/power.conf sleep_min), in every app,
  *                  playing or not.
+ *   SCREEN         Taps wait for the screen (config/display.conf tap_settle): a tap made while the panel is still
+ *                  showing a new screen is dropped, or counts at once. Full flash every 4 | 6 | 8 | 12 screens.
  *   COVER          Magnetic sleep cover (cover.c, config/startup.conf cover=on|off): when on, opening the cover wakes
  *                  straight to the last screen without unlock and closing puts the slate to sleep; when off, the Hall
  *                  magnet sensor is ignored so stray magnets in a bag or pocket cannot wake it.
@@ -12,12 +14,26 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "cfg.h"
 #include "cyberslate.h"
 #include "settings.h"
 
-enum { HOT_SLEEP0 = SETTING_HOT0, HOT_COVER = SETTING_HOT0 + 11 };
+enum { HOT_SLEEP0 = SETTING_HOT0, HOT_COVER = SETTING_HOT0 + 11, HOT_SETTLE, HOT_FLASH0 = SETTING_HOT0 + 20 };
 static const int MINS[] = {5, 10, 15, 30};
 static const char *const MIN_L[] = {"5 min", "10 min", "15 min", "30 min"};
+static const int FLASHES[] = {4, 6, 8, 12};
+static const char *const FLASH_L[] = {"4", "6", "8", "12"};
+
+/* config/display.conf: tap_settle (1 unless set: a tap waits for the new screen), flash_every (screens between two full
+ * flashes; 6 unless set). Given to the toolkit as the shell starts and at each change here. */
+static void dconf(char *p, size_t n) { cfg_path(p, n, "display.conf"); }
+void display_conf_apply(void) {   /* (cyberslate.h) */
+	char p[600];
+	dconf(p, sizeof(p));
+	ui_tap_settle = cfg_int(p, "tap_settle", 1) != 0;
+	long f = cfg_int(p, "flash_every", 6);
+	ui_flash_every = f >= 2 && f <= 30 ? (int)f : 6;
+}
 static long shown = -1;
 
 /* Display tile icon: a slate bezel with a lit screen corner/sun */
@@ -37,7 +53,7 @@ void icon_display(double cx, double cy, double s, int g) {
 static long look(void) {   /* what the page shows: a change, drawn again */
 	char h[4][120];
 	int n = awake_holds_text(h, 4);
-	long k = awake_sleep_min() * 7 + cover_on() * 11 + n * 17 +
+	long k = awake_sleep_min() * 7 + cover_on() * 11 + n * 17 + ui_tap_settle * 3 + ui_flash_every * 131 +
 		 (long)(awake_idle_left() / 60) * 19;
 	for (int i = 0; i < n; i++) k = k * 31 + (long)strlen(h[i]);
 	return k;
@@ -52,6 +68,13 @@ static void dp_draw(void) {
 	int cur = 2, m = awake_sleep_min();
 	for (int i = 0; i < 4; i++) cur = MINS[i] == m ? i : cur;
 	y = setting_choice(y, "Standby after, untouched", MIN_L, 4, cur, HOT_SLEEP0);
+	y = setting_section(y, "SCREEN");
+	y = setting_switch(y, HOT_SETTLE, "Taps wait for the screen",
+			   ui_tap_settle ? "A tap made while a new screen is still appearing is dropped"
+					 : "A tap counts as soon as the new screen is drawn", ui_tap_settle);
+	int fc = 1;
+	for (int i = 0; i < 4; i++) fc = FLASHES[i] == ui_flash_every ? i : fc;
+	y = setting_choice(y, "Full flash every, screens", FLASH_L, 4, fc, HOT_FLASH0);
 	y = setting_section(y, "COVER");
 	int cv = cover_on();
 	y = setting_switch(y, HOT_COVER, "Magnetic sleep cover",
@@ -77,6 +100,14 @@ static void dp_event(const Ev *e) {
 	if (h == HOT_BACK) { pop(); return; }
 	if (h >= HOT_SLEEP0 && h < HOT_SLEEP0 + 4) awake_set_sleep_min(MINS[h - HOT_SLEEP0]);
 	else if (h == HOT_COVER) cover_set(!cover_on());
+	else if (h == HOT_SETTLE || (h >= HOT_FLASH0 && h < HOT_FLASH0 + 4)) {
+		char p[600];
+		dconf(p, sizeof(p));
+		if (h == HOT_SETTLE) cfg_seti(p, "tap_settle", !ui_tap_settle);
+		else cfg_seti(p, "flash_every", FLASHES[h - HOT_FLASH0]);
+		display_conf_apply();
+		logm("display: taps %s for the screen; a full flash every %d screens", ui_tap_settle ? "wait" : "don't wait", ui_flash_every);
+	}
 	else return;
 	redraw(RD_FAST);
 }

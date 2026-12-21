@@ -455,6 +455,10 @@ void ui_draw_now(void);       /* draw the stack into the fb, no refresh (screens
 double ui_last_input(void);
 /* standby (the shell's standby.c): a finger, the pen, the front buttons and a keyboard do nothing, and are no input
  * to anyone's clock. Off again counts as a touch. */
+/* A tap made before the panel has finished showing a new screen is dropped (docs/device-contract.md), when this is
+ * set; and a full flash cleans the ghosts after this many screens (0: the toolkit's own count). The shell sets both
+ * from Settings › Display. */
+extern int ui_tap_settle, ui_flash_every;
 extern int ui_input_off;
 void ui_input_set_off(int off);
 extern void (*ui_on_pagebtn_off)(int which);   /* a front button pressed meanwhile (0 left, 1 right): standby's own few uses */

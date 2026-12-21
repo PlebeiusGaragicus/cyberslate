@@ -391,6 +391,7 @@ int main(int argc, char **argv) {
 	}
 	logm("loaded %.0f ms after start", now_ms() - cyberslate_t0);
 	standby_init();
+	display_conf_apply();
 	watchers_start_input(live_bus);
 	ui_loop();
 	startup_leave();

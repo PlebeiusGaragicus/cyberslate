@@ -199,6 +199,7 @@ try:
             CYBERSLATE_POWERD_LED_DIR=led_dir,
             CYBERSLATE_POWERD_LIGHT_CONF=lconf,
             CYBERSLATE_POWERD_NO_NETLINK="1",
+            CYBERSLATE_POWERD_FADE_MS="0",   # (the light at once: its level is read right after it is set)
         ),
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
