@@ -92,13 +92,13 @@ class Playback:
         if fr.dirty: self.app.update(*self.rect(fr.dirty), wf="A2")
         if self.cap and fr.caption != self.said:   # (a new sentence: its strip in greys, the letters clean)
             self.said = fr.caption
-            self.app.update(*self.cap, wf="GC16")
+            self.app.update(*self.cap, wf="GL16")
             self.only = None   # (the strip is the screen's: everything drawn)
         self.pbox = scene._union(self.pbox, fr.dirty)
         end = not self.queue or self.queue[0].play != fr.play
-        if end:   # (the play's whole box, clean)
+        if end:   # (the play's whole box, clean via non-flashing REAGL)
             if self.pbox:
-                self.app.update(*self.rect(self.pbox, pad=PAD_MAX), wf="GC16")
+                self.app.update(*self.rect(self.pbox, pad=PAD_MAX), wf="REAGL")
                 if self.only is not None: self.only = scene._union(self.only, self.pbox)
             self.pbox = None
         self.dirty_since_flash = True
@@ -115,10 +115,12 @@ class Playback:
     def take_only(self):
         """For the screen's draw(): the box to draw the scene in alone (None: all of it), once. Grown by the widest pad
         a refresh of it gets (rect()'s, + strokes' width): a refresh must never show framebuffer left undrawn (a play's
-        closing GC16 pads by PAD_MAX = 20, so a smaller draw margin clips adjacent glyphs)."""
+        closing REAGL pads by PAD_MAX = 20, so a smaller draw margin clips adjacent glyphs)."""
         o, self.only = self.only, None
         if o is None: return None
-        m = (PAD_MAX + 8) * scene.FRAME_W / self.box[2]
+        x, y, w, h = self.box
+        u = max(1e-6, min(w / scene.FRAME_W, h / max(1e-6, scene.Scene.frame_h)))
+        m = (PAD_MAX + 8) / u
         return (o[0] - m, o[1] - m, o[2] + m, o[3] + m)
 
     def settle(self, g):
@@ -130,7 +132,7 @@ class Playback:
 
     def rect(self, b, pad=8):
         x, y, w, h = self.box
-        u = w / scene.FRAME_W
+        u = min(w / scene.FRAME_W, h / max(1e-6, scene.Scene.frame_h))
         cx, cy = x + w / 2, y + h / 2
         x0, y0 = max(x, cx + b[0] * u - pad), max(y, cy - b[3] * u - pad)
         x1, y1 = min(x + w, cx + b[2] * u + pad), min(y + h, cy - b[1] * u + pad)
@@ -138,8 +140,12 @@ class Playback:
 
 
 def draw_caption(d, fr, cap):
-    """The frame's sentence in CAP (x, y, w, h): the slate's sans, up to three lines, a thin rule above it."""
+    """The frame's sentence in CAP (x, y, w, h): a bottom strip in portrait, or a right-hand sidebar in landscape."""
     if not cap or fr is None or not fr.caption: return
     x, y, w, h = cap
-    d.hline(x + 30, x + w - 30, y + 6, 1, 0xC4)
-    d.text_wrap(SANS, 12.5, x + 34, y + 20, w - 68, 3, 0, LEFT, DARK, fr.caption)
+    if h > 240:
+        d.line(x + 2, y + 24, x + 2, y + h - 24, 1.5, 0xC4)
+        d.text_wrap(SANS, 12.0, x + 22, y + 36, w - 30, 10, 0, LEFT, DARK, fr.caption)
+    else:
+        d.hline(x + 30, x + w - 30, y + 6, 1, 0xC4)
+        d.text_wrap(SANS, 12.5, x + 34, y + 20, w - 68, 3, 0, LEFT, DARK, fr.caption)

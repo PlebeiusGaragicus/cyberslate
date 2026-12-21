@@ -200,6 +200,7 @@ while read -r f cls; do
 	esac
 	case "$f" in *.py) PY_LIST="$PY_LIST $D/$f" ;; esac
 done < $S/MANIFEST
+rm -rf "$D/pyapps/music" "$D/pyapps/ocr" 2>/dev/null || true
 if [ -n "$PY_LIST" ] && [ -x /opt/python3/bin/python3.14 ]; then
 	/opt/python3/bin/python3.14 -m py_compile $PY_LIST >> $L 2>&1 || true
 fi

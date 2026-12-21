@@ -223,12 +223,17 @@ static void say_pos(double now) {
  * SBR doubles it), seeking to the enclosing frame (within ~23 ms). */
 #define MP3_SCAN_MAX (24 << 20)   /* bigger MP3s: no index (seconds of reading at the open) */
 typedef struct {
-	int open, mp4, wav, rate, ch;   /* (wav: 16-bit PCM WAV) */
+	int open, mp4, wav, live, rate, ch;   /* (wav: 16-bit PCM WAV; live: HTTP/HTTPS MP3 radio stream) */
 	long wav_data, wav_frames;      /* WAV: where its samples start, how many frames */
-	double ms;              /* its length */
+	double ms;              /* its length (0: live stream) */
 	uint64_t at;            /* MP3: the next frame (a sample per channel) */
 	int byteseek;           /* MP3 over MP3_SCAN_MAX: no index, seeks by byte */
 	mp3dec_ex_t mp3;
+	int live_fd;
+	pid_t live_pid;
+	mp3dec_t live_dec;
+	unsigned char *live_buf;
+	size_t live_len, live_cap;
 	Mp4 m;                  /* MP4: the tables, the decoder, the next sample, what's decoded and not yet read */
 	NeAACDecHandle aac;
 	FILE *f;
@@ -240,6 +245,117 @@ typedef struct {
 	unsigned char *fbuf;
 	uint32_t fcap;
 } Src;
+static void src_close(Src *s);
+static int is_http_url(const char *path) {
+	return path && (!strncmp(path, "http://", 7) || !strncmp(path, "https://", 8));
+}
+#define LIVE_BUF_CAP 65536
+#define LIVE_MIN_BYTES 8192
+static int live_frame(Src *s) {   /* decode the next live HTTP MP3 frame into pend (stereo): 0 at EOF */
+	for (;;) {
+		while (s->live_fd >= 0 && s->live_len < LIVE_MIN_BYTES) {
+			ssize_t r;
+			do { r = read(s->live_fd, s->live_buf + s->live_len, s->live_cap - s->live_len); }
+			while (r < 0 && errno == EINTR);
+			if (r <= 0) {
+				close(s->live_fd);
+				s->live_fd = -1;
+				break;
+			}
+			s->live_len += (size_t)r;
+		}
+		if (s->live_len == 0) return 0;
+		mp3d_sample_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+		mp3dec_frame_info_t info;
+		memset(&info, 0, sizeof(info));
+		int samples = mp3dec_decode_frame(&s->live_dec, s->live_buf, (int)s->live_len, pcm, &info);
+		if (info.frame_bytes > 0) {
+			size_t fb = (size_t)info.frame_bytes;
+			if (fb < s->live_len) memmove(s->live_buf, s->live_buf + fb, s->live_len - fb);
+			s->live_len = fb < s->live_len ? s->live_len - fb : 0;
+			if (samples > 0 && info.channels > 0 && info.hz > 0) {
+				if (!s->rate) s->rate = info.hz;
+				if (s->npend + samples > s->pend_cap) {
+					s->pend_cap = s->npend + samples + 4096;
+					s->pend = realloc(s->pend, sizeof(int16_t) * 2 * (size_t)s->pend_cap);
+				}
+				for (int i = 0; i < samples; i++) {
+					int16_t l = pcm[i * info.channels];
+					int16_t r = info.channels > 1 ? pcm[i * info.channels + 1] : l;
+					s->pend[2 * (s->npend + i)] = l;
+					s->pend[2 * (s->npend + i) + 1] = r;
+				}
+				s->npend += samples;
+				return 1;
+			}
+			continue;
+		}
+		if (s->live_fd < 0) return 0;
+		if (s->live_len >= s->live_cap) {
+			size_t drop = s->live_cap / 2;
+			memmove(s->live_buf, s->live_buf + drop, s->live_len - drop);
+			s->live_len -= drop;
+		}
+		ssize_t r;
+		do { r = read(s->live_fd, s->live_buf + s->live_len, s->live_cap - s->live_len); }
+		while (r < 0 && errno == EINTR);
+		if (r <= 0) {
+			close(s->live_fd);
+			s->live_fd = -1;
+		} else {
+			s->live_len += (size_t)r;
+		}
+	}
+}
+static int live_open(Src *s, const char *url, char *err, size_t en) {
+	int pfd[2];
+	if (pipe(pfd) != 0) { snprintf(err, en, "pipe failed"); return -1; }
+	pid_t pid = fork();
+	if (pid < 0) {
+		close(pfd[0]);
+		close(pfd[1]);
+		snprintf(err, en, "fork failed");
+		return -1;
+	}
+	if (pid == 0) {
+		prctl(PR_SET_PDEATHSIG, SIGKILL);
+		close(pfd[0]);
+		int nul = open("/dev/null", O_RDWR);
+		if (nul >= 0) {
+			dup2(nul, 0);
+			dup2(nul, 2);
+			if (nul > 2) close(nul);
+		}
+		dup2(pfd[1], 1);
+		if (pfd[1] > 2) close(pfd[1]);
+		const char *cbin = access("/opt/cyberslate/bin/curl", X_OK) == 0 ? "/opt/cyberslate/bin/curl" : "curl";
+		char *const av[] = {
+			(char *)cbin, (char *)"-sS", (char *)"-f", (char *)"-L",
+			(char *)"--connect-timeout", (char *)"6",
+			(char *)"-A", (char *)"CyberSlate/1.0",
+			(char *)url, NULL
+		};
+		execvp(cbin, av);
+		_exit(127);
+	}
+	close(pfd[1]);
+	s->live = 1;
+	s->live_fd = pfd[0];
+	s->live_pid = pid;
+	s->live_cap = LIVE_BUF_CAP;
+	s->live_buf = malloc(s->live_cap);
+	if (!s->live_buf) { snprintf(err, en, "out of memory"); src_close(s); return -1; }
+	mp3dec_init(&s->live_dec);
+	s->open = 1;
+	if (!live_frame(s) || !s->rate) {
+		snprintf(err, en, "couldn't reach radio stream");
+		src_close(s);
+		return -1;
+	}
+	s->ch = 2;
+	s->ms = 0;
+	return 0;
+}
 static int is_mp4(const char *path) {
 	unsigned char h[8];
 	FILE *f = fopen(path, "rb");
@@ -275,12 +391,19 @@ static int aac_frame(Src *s) {   /* decode the next sample into pend (stereo): 0
 	return 0;
 }
 static void src_close(Src *s) {
-	if (s->open && !s->mp4 && !s->wav) mp3dec_ex_close(&s->mp3);
+	if (s->open && !s->mp4 && !s->wav && !s->live) mp3dec_ex_close(&s->mp3);
+	if (s->live_fd >= 0) close(s->live_fd);
+	if (s->live_pid > 0) {
+		kill(s->live_pid, SIGKILL);
+		waitpid(s->live_pid, NULL, 0);
+	}
+	free(s->live_buf);
 	if (s->aac) NeAACDecClose(s->aac);
 	if (s->f) fclose(s->f);
 	mp4_close(&s->m);
 	free(s->pend), free(s->fbuf);
 	memset(s, 0, sizeof(*s));
+	s->live_fd = -1;
 }
 static uint32_t rd32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static int wav_open(Src *s, const char *path) {   /* 1: a 16-bit PCM WAV, opened; 0: not one */
@@ -307,6 +430,8 @@ static int wav_open(Src *s, const char *path) {   /* 1: a 16-bit PCM WAV, opened
 }
 static int src_open(Src *s, const char *path, char *err, size_t en) {
 	memset(s, 0, sizeof(*s));
+	s->live_fd = -1;
+	if (is_http_url(path)) return live_open(s, path, err, en);
 	if (wav_open(s, path)) return 0;
 	if (is_mp4(path)) {
 		s->mp4 = 1;
@@ -345,6 +470,7 @@ static int src_open(Src *s, const char *path, char *err, size_t en) {
 	return 0;
 }
 static int src_seek(Src *s, double ms) {
+	if (s->live) { (void)ms; return 0; }
 	if (s->wav) {
 		long fr = ms > 0 ? (long)(ms * s->rate / 1000.0) : 0;
 		if (fr > s->wav_frames) fr = s->wav_frames;
@@ -373,12 +499,12 @@ static int src_seek(Src *s, double ms) {
 }
 static int src_read(Src *s, int16_t *out, int frames) {   /* stereo frames into OUT: 0 at the end */
 	if (frames > 8192) frames = 8192;
-	if (s->mp4) {
+	if (s->mp4 || s->live) {
 		int got = 0;
 		while (got < frames) {
 			if (s->pend_at >= s->npend) {
 				s->npend = s->pend_at = 0;
-				if (!aac_frame(s)) break;
+				if (!(s->live ? live_frame(s) : aac_frame(s))) break;
 			}
 			int k = s->npend - s->pend_at < frames - got ? s->npend - s->pend_at : frames - got;
 			memcpy(out + 2 * got, s->pend + 2 * s->pend_at, sizeof(int16_t) * 2 * (size_t)k);
@@ -407,6 +533,7 @@ static int src_read(Src *s, int16_t *out, int frames) {   /* stereo frames into 
 	return (int)got;
 }
 static double src_ms(const Src *s) {
+	if (s->live) return s->rate > 0 ? (double)s->out * 1000.0 / s->rate : 0;
 	if (s->wav) return (double)s->at * 1000.0 / s->rate;
 	return s->mp4 ? s->base_ms + (double)s->out * 1000.0 / s->rate : (double)s->at * 1000.0 / s->rate;
 }

@@ -273,26 +273,25 @@ try:
     finally:
         s.close()
 
-    # 5. Python Music app under cyberslate-btd: Next routed centrally via pyapp_play_media_button
+    # 5. Audio › Music queue under cyberslate-btd: Next routed centrally to advance to next song
     seed = f"{tmp}/music-seed"
     shutil.copytree(f"{root}/tools/shots-seed", seed)
     lib = f"{seed}/music/library/Mix"
     os.makedirs(lib)
-    open(f"{seed}/music/.pyapp", "w").close()
     for n in ("Aurora - One", "Bright  Static - Two"):
         open(f"{lib}/{n}.mp3", "wb").close()
+    open(play_log, "w").close()
     s = drive.Slate("music", host=host, seed=seed, env={
         "CYBERSLATE_DIR": kd,
         "CYBERSLATE_BTD_SOCK": btd_sock,
         "CYBERSLATE_PLAY_CMD": play_cmd,
-        "CYBERSLATE_HEADSET": "60 100 1 6",
     }, wait=2.0)
     try:
-        s.tap(300, 180, 1.5)   # Aurora - One
-        check("music: first track started", wait_for(lambda: s.logged("Aurora - One.mp3")), s.logtext()[-400:])
-        s._line("hpbutton 3"); s.wait(1.2)   # Next routed centrally (helper never emits "button 3")
-        check("music (btd): Next routed centrally to app.play",
-              wait_for(lambda: s.logged("play: headphone button 3") and s.logged("Bright  Static - Two.mp3")), s.logtext()[-500:])
+        s.tap(300, 250, 1.2)   # Aurora - One (AU_LIST_Y=204, AU_ROW_H=96)
+        check("music: first track started", wait_for(lambda: "go 0 0" in read_f(play_log)), read_f(play_log))
+        s._line("hpbutton 3"); s.wait(1.0)   # Next routed centrally (helper never emits "button 3")
+        check("music (btd): Next routed centrally to advance track",
+              wait_for(lambda: "go 1 0" in read_f(play_log)), read_f(play_log))
     finally:
         s.close()
 finally:

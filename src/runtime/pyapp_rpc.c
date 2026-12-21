@@ -517,8 +517,8 @@ void pa_on_line(PyApp *a, char *l) {
 			int e = json_at(t, r, i);
 			if (e >= 0) v[i] = strtod(l + t[e].start, NULL);
 		}
-		int mode = !strcmp(wf, "A2") ? WF_A2 : !strcmp(wf, "DU") ? WF_DU : !strcmp(wf, "GC16") ? WF_GC16 : WF_GL16;
-		wait_ink();
+		int mode = !strcmp(wf, "A2") ? WF_A2 : !strcmp(wf, "DU") ? WF_DU : !strcmp(wf, "REAGL") ? WF_REAGL
+			 : !strcmp(wf, "GC16") ? WF_GC16 : WF_GL16;
 		update(rect_clamp(drect(v[0], v[1], v[2], v[3])), mode, fl >= 0 && json_int(l, t, fl));
 	} else if (json_eq(l, t, c, "ink")) {   /* {"c":"ink","pts":[x0,y0,…],"t":5,"g":0,"clip":[x,y,w,h]}: fast A2 live ink */
 		int pk = json_get(l, t, 0, "pts"), tk = json_get(l, t, 0, "t"), gk = json_get(l, t, 0, "g"), ck = json_get(l, t, 0, "clip");

@@ -34,10 +34,18 @@ import slate
 from slate import BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, PALE, SANS, SEMI, WHITE, Draw, Ev
 
 MASTERED = 5                                               # right in a row: a skill is mastered
-CAP_H = 170.0                                              # a lesson's caption strip (its narration's words)
-BOX = (0.0, HEADER_H + 4, DW, DH - HEADER_H - 4)           # a solution's board
-BOX_CAP = (0.0, HEADER_H + 4, DW, DH - HEADER_H - 4 - CAP_H)   # a lesson's board, above its captions
-CAP = (0.0, DH - CAP_H, DW, CAP_H - 36)
+CAP_H = 170.0                                              # a lesson's caption strip (portrait)
+_BOARD_H = DH - HEADER_H - 12.0
+if DW > DH:
+    # Landscape (1024 × 758): give the 8×8 scene a full-height ~1:1 board on the left and a spoken-caption column on the right
+    BOX = ((DW - _BOARD_H) / 2.0, HEADER_H + 6.0, _BOARD_H, _BOARD_H)
+    _LW = min(_BOARD_H, DW - 2 * MARGIN - 300.0)
+    BOX_CAP = (MARGIN, HEADER_H + 6.0, _LW, _BOARD_H)
+    CAP = (MARGIN + _LW + 16.0, HEADER_H + 6.0, DW - 2 * MARGIN - _LW - 16.0, _BOARD_H)
+else:
+    BOX = (0.0, HEADER_H + 4, DW, DH - HEADER_H - 4)
+    BOX_CAP = (0.0, HEADER_H + 4, DW, DH - HEADER_H - 4 - CAP_H)
+    CAP = (0.0, DH - CAP_H, DW, CAP_H - 36)
 KEEP_SCENES = 40   # (lessons' frames kept in app.data/scenes/: the newest; each ~30–90 KB)
 CAPTION_MAX = 110  # (letters of a caption the strip shows whole: three lines, sceneplay.draw_caption)
 # touch ids the base's screens draw with (an app's own start at 20: its choices, its tabs)
@@ -254,21 +262,22 @@ class ProblemScreen(kit.KitScreen):
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
         d.header(self.title, "Hint", HOT_HINT)
-        y = self.draw_problem(d, HEADER_H + 20)
+        y = self.draw_problem(d, HEADER_H + (10 if DW > DH else 20))
         if self.result is None: self.draw_answer(d, y)
         else: self.draw_result(d, y)
 
     def draw_result(self, d: Draw, y: float) -> None:
         w = DW - 2 * MARGIN
         ok, why = self.result
-        d.text_box(BOLD, 18, MARGIN, y, w, 60, CENTRE, BLACK, "Right!  ✓" if ok else "Not quite")
-        y += 64
+        land = DW > DH
+        d.text_box(BOLD, 16 if land else 18, MARGIN, y, w, 44 if land else 60, CENTRE, BLACK, "Right!  ✓" if ok else "Not quite")
+        y += 46 if land else 64
         line = ("" if ok or not why else why + " ") + self.answer_line()
-        y = max(y + 110, d.text_wrap(SANS, 11, MARGIN, y, w, 4, 0, CENTRE, DARK, line) + 22)   # (three lines or four: the buttons move down)
-        bw = (w - 20) / 2
-        d.button(HOT_HOW, MARGIN, y, bw, 84, self.how_label)
-        d.button(HOT_NEXT if ok else HOT_AGAIN, MARGIN + bw + 20, y, bw, 84, "Next problem" if ok else "Try again", 1)
-        if not ok: d.small_button(HOT_NEXT, MARGIN + bw + 20, y + 100, bw, 60, "Skip to a new one")
+        y = max(y + (64 if land else 110), d.text_wrap(SANS, 10.5 if land else 11, MARGIN, y, w, 3 if land else 4, 0, CENTRE, DARK, line) + (14 if land else 22))
+        bw, bh = (w - 20) / 2, 70 if land else 84
+        d.button(HOT_HOW, MARGIN, y, bw, bh, self.how_label)
+        d.button(HOT_NEXT if ok else HOT_AGAIN, MARGIN + bw + 20, y, bw, bh, "Next problem" if ok else "Try again", 1)
+        if not ok: d.small_button(HOT_NEXT, MARGIN + bw + 20, y + bh + (10 if land else 16), bw, 52 if land else 60, "Skip to a new one")
 
     def result_tap(self, hot: int) -> bool:
         a = self.app
@@ -695,17 +704,24 @@ class AskScreen(kit.KitScreen):
         w = DW - 2 * MARGIN
         y = HEADER_H + 24
         if self.state == "idle":
-            d.text_wrap(SANS, 10.5, MARGIN, y, w, 2, 0, LEFT, DARK, self.intro)
-            y += 92
-            d.round_frame(MARGIN - 10, y - 10, w + 20, 104, 14, 2.5, BLACK)
-            with d.when("empty"): d.text(SANS, 12, MARGIN, y + 26, LIGHT, "Your question")
-            d.editor("%s-ask" % self.app.id, MARGIN, w, 12, y, y + 84, y + 84, kb=True, text=self.q, page_keys=0)
-            y += 106
-            d.text_box(SEMI, 9.5, MARGIN, y, w, 30, LEFT, GRAY, "OR TRY")
-            y += 34
-            for i, ex in enumerate(self.examples):   # (above the keyboard)
-                d.small_button(HOT_EX0 + i, MARGIN, y, w, 56, ex)
-                y += 64
+            land = DW > DH
+            d.text_wrap(SANS, 10 if land else 10.5, MARGIN, y - (12 if land else 0), w, 2, 0, LEFT, DARK, self.intro)
+            y += 82 if land else 92
+            eh = 62 if land else 84
+            d.round_frame(MARGIN - 10, y - 10, w + 20, eh + 20, 14, 2.5, BLACK)
+            with d.when("empty"): d.text(SANS, 12, MARGIN, y + 16, LIGHT, "Your question")
+            d.editor("%s-ask" % self.app.id, MARGIN, w, 12, y, y + eh, y + eh, kb=True, text=self.q, page_keys=0)
+            y += eh + (14 if land else 22)
+            d.text_box(SEMI, 9.5, MARGIN, y, w, 22 if land else 30, LEFT, GRAY, "OR TRY")
+            y += 24 if land else 34
+            if land:
+                cw = (w - 16) / 2
+                for i, ex in enumerate(self.examples):
+                    d.small_button(HOT_EX0 + i, MARGIN + (i % 2) * (cw + 16), y + (i // 2) * 48, cw, 42, ex)
+            else:
+                for i, ex in enumerate(self.examples):   # (above the keyboard)
+                    d.small_button(HOT_EX0 + i, MARGIN, y, w, 56, ex)
+                    y += 64
         else:
             d.text_wrap(BOLD, 13, MARGIN, y, w, 3, 0, LEFT, BLACK, self.q)
             y += 140

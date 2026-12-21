@@ -49,6 +49,7 @@ enum {
 	HOT_AU_SHMORE = 36,
 	HOT_AU_REFRESH = 37,
 	HOT_AU_ACTION = 38,        /* Tab-specific action button (+ Search YouTube, Shuffle, etc.) */
+	HOT_AU_ACTION2 = 39,       /* Secondary tab action (+ Receive songs in Music) */
 	HOT_AU_LPREV = 40,
 	HOT_AU_LNEXT = 41,
 
@@ -58,6 +59,7 @@ enum {
 };
 
 static int au_tab;             /* TAB_PODS .. TAB_RADIO */
+static int au_want_tab = -1;   /* deep-link target tab (audio_open_tab) */
 static int au_pod_sub;         /* 0 Episodes, 1 Shows, 2 Clips */
 static char au_show_id[17];    /* non-empty when drilled into a show */
 static int au_page[8];         /* 0 Ep, 1 Shows, 2 Clips, 3 Books, 4 YouTube, 5 Music, 6 Radio */
@@ -72,6 +74,7 @@ typedef struct {
 	char path[700];
 	char title[160];
 	char artist[120];
+	char label[290];
 } MusicTrack;
 
 static MusicTrack *au_songs;
@@ -93,9 +96,20 @@ static const RadioStation STATIONS[] = {
 };
 #define NSTATIONS (int)(sizeof(STATIONS) / sizeof(STATIONS[0]))
 
-static pid_t radio_pid;
-static int radio_tuning = -1;
 static AbFile radio_abfile;
+
+void audio_open_tab(int tab) {
+	if (tab >= 0 && tab < NTABS) {
+		au_want_tab = tab;
+		au_tab = tab;
+		if (top() == &audio_screen) {
+			if (tab == TAB_MUSIC) {
+				/* rescan on switch */
+			}
+			redraw(RD_FAST);
+		}
+	}
+}
 
 void audio_open_show(const char *sid) {
 	au_tab = TAB_PODS;
@@ -164,19 +178,35 @@ static int music_ext_ok(const char *name) {
 	       !strcasecmp(dot, ".mp4") || !strcasecmp(dot, ".wav");
 }
 
+static void collapse_spaces(const char *in, char *out, size_t n) {
+	size_t k = 0;
+	int sp = 1;
+	for (const char *p = in; *p && k + 1 < n; p++) {
+		char c = *p == '_' ? ' ' : *p;
+		if (isspace((unsigned char)c)) {
+			if (!sp) out[k++] = ' ', sp = 1;
+		} else {
+			out[k++] = c, sp = 0;
+		}
+	}
+	if (k > 0 && out[k - 1] == ' ') k--;
+	out[k] = 0;
+}
+
 static void parse_song_meta(const char *dir_leaf, const char *fname, char *artist, size_t an, char *title, size_t tn) {
-	char stem[200];
-	snprintf(stem, sizeof(stem), "%s", fname);
-	char *dot = strrchr(stem, '.');
+	char raw[220], stem[220];
+	snprintf(raw, sizeof(raw), "%s", fname);
+	char *dot = strrchr(raw, '.');
 	if (dot) *dot = 0;
-	for (char *p = stem; *p; p++) if (*p == '_') *p = ' ';
+	collapse_spaces(raw, stem, sizeof(stem));
 	char *sep = strstr(stem, " - ");
 	if (sep) {
 		*sep = 0;
 		snprintf(artist, an, "%s", stem);
 		snprintf(title, tn, "%s", sep + 3);
 	} else {
-		snprintf(artist, an, "%s", (dir_leaf && strcmp(dir_leaf, "library") && strcmp(dir_leaf, "music") && strcmp(dir_leaf, "Music")) ? dir_leaf : "");
+		const char *folder = (dir_leaf && strcmp(dir_leaf, "library") && strcmp(dir_leaf, "music") && strcmp(dir_leaf, "Music")) ? dir_leaf : "";
+		collapse_spaces(folder, artist, an);
 		snprintf(title, tn, "%s", stem);
 	}
 }
@@ -204,14 +234,21 @@ static void scan_music_dir(const char *dir, const char *leaf, int depth) {
 			MusicTrack *t = &au_songs[au_nsongs++];
 			snprintf(t->path, sizeof(t->path), "%s", p);
 			parse_song_meta(leaf, de->d_name, t->artist, sizeof(t->artist), t->title, sizeof(t->title));
+			if (t->artist[0]) snprintf(t->label, sizeof(t->label), "%s \xc2\xb7 %s", t->artist, t->title);
+			else snprintf(t->label, sizeof(t->label), "%s", t->title);
 		}
 	}
 	closedir(d);
 }
 
+static const char *artist_sort_key(const char *a) {
+	if (!strncasecmp(a, "the ", 4) && a[4]) return a + 4;
+	return a;
+}
+
 static int cmp_songs(const void *a, const void *b) {
 	const MusicTrack *x = a, *y = b;
-	int c = strcasecmp(x->artist, y->artist);
+	int c = strcasecmp(artist_sort_key(x->artist), artist_sort_key(y->artist));
 	return c ? c : strcasecmp(x->title, y->title);
 }
 
@@ -248,17 +285,16 @@ static void play_music_from(int start_idx, int shuffle) {
 	for (int i = 0; i < au_nsongs; i++) {
 		MusicTrack *t = &au_songs[order[i]];
 		au_music_abfiles[i].path = t->path;
-		au_music_abfiles[i].name = t->title;
+		au_music_abfiles[i].name = t->label;
 		au_music_abfiles[i].ms = 240000;
 		au_music_abfiles[i].start = 0;
 	}
-	MusicTrack *cur = &au_songs[order[start_idx]];
 	AbBook b;
 	memset(&b, 0, sizeof(b));
 	snprintf(b.id, sizeof(b.id), "musicqueue000001");
 	b.dir = "";
-	b.title = shuffle ? "Music · Shuffled" : cur->title;
-	b.author = cur->artist[0] ? cur->artist : "Music Library";
+	b.title = shuffle ? "Music \xc2\xb7 Shuffled" : "Music";
+	b.author = "";
 	b.cover = "";
 	b.f = au_music_abfiles;
 	b.nf = au_nsongs;
@@ -272,74 +308,67 @@ static void play_music_from(int start_idx, int shuffle) {
 	push(&audiobook_screen);
 }
 
-/* ---- Radio stream pre-buffer (`curl` -> `/tmp/cyberslate/radio-live.mp3`) ---------------------------------------- */
-static void radio_stop_fetch(void) {
-	if (radio_pid > 0) {
-		stop_child(radio_pid, 200);
-		radio_pid = 0;
+static void music_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
+	(void)why;
+	(void)ctx;
+	char root[700], dir[700], dst[900];
+	snprintf(root, sizeof(root), "%s/music", cs_home);
+	mkdir(root, 0755);
+	snprintf(dir, sizeof(dir), "%s/music/library", cs_home);
+	mkdir(dir, 0755);
+	int moved = 0;
+	for (int i = 0; i < n; i++) {
+		if (it[i].kind != LS_AUDIO) continue;
+		if (!localsend_move(it[i].path, dir, dst, sizeof(dst))) moved++;
 	}
-	radio_tuning = -1;
+	if (moved > 0) {
+		music_scan();
+		char msg[64];
+		snprintf(msg, sizeof(msg), "Added %d %s to Music", moved, moved == 1 ? "song" : "songs");
+		toast(msg);
+		if (top() == &audio_screen) redraw(RD_FAST);
+	}
 }
 
-static void radio_fetch_done(int st, const char *out, void *ctx) {
-	int idx = (int)(intptr_t)ctx;
-	(void)out;
-	radio_pid = 0;
-	if (radio_tuning != idx) return;
-	radio_tuning = -1;
-	const char *mp3 = "/tmp/cyberslate/radio-live.mp3";
-	struct stat sb;
-	if ((st != 0 && stat(mp3, &sb) != 0) || (stat(mp3, &sb) == 0 && sb.st_size < 16384)) {
-		toast("Couldn't reach radio stream — check Wi-Fi");
-		if (top() == &audio_screen) redraw(RD_FAST);
+static void music_receive_tap(void) {
+	char root[700], dir[700];
+	snprintf(root, sizeof(root), "%s/music", cs_home);
+	mkdir(root, 0755);
+	snprintf(dir, sizeof(dir), "%s/music/library", cs_home);
+	mkdir(dir, 0755);
+	localsend_receive(&(LsAsk){.who = "Music", .kinds = "audio"}, music_ls_done, NULL);
+}
+
+/* ---- Live Internet Radio streaming (via cyberslate-play HTTP/HTTPS MP3 pipe) ------------------------------------- */
+static void radio_tap_station(int idx) {
+	if (idx < 0 || idx >= NSTATIONS) return;
+	if (!STATIONS[idx].url) {
+		push(&pinknoise_screen);
 		return;
 	}
-	radio_abfile.path = (char *)mp3;
+	if (!os_net_online()) {
+		os_net_auto_on();
+		toast("Turning on Wi-Fi for radio\xe2\x80\xa6");
+		return;
+	}
+	os_net_need("Radio", 60000, 1);
+	radio_abfile.path = (char *)STATIONS[idx].url;
 	radio_abfile.name = (char *)STATIONS[idx].genre;
-	radio_abfile.ms = (double)sb.st_size * 8.0 / 128.0;   /* ~128 kbps MP3 duration */
+	radio_abfile.ms = 0;
 	radio_abfile.start = 0;
 	AbBook b;
 	memset(&b, 0, sizeof(b));
 	snprintf(b.id, sizeof(b.id), "radiostream%05d", idx);
 	b.dir = "";
 	b.title = (char *)STATIONS[idx].name;
-	b.author = "Live Radio Buffer";
+	b.author = "Live Internet Radio";
 	b.cover = "";
 	b.f = &radio_abfile;
 	b.nf = 1;
-	b.ms = radio_abfile.ms;
+	b.ms = 0;
 	if (ab_host != NULL) { ab_save_place(1); ab_use(NULL); }
 	ab_play_book(&b);
 	push(&audiobook_screen);
-}
-
-static void radio_tap_station(int idx) {
-	if (idx < 0 || idx >= NSTATIONS) return;
-	if (!STATIONS[idx].url) {
-		radio_stop_fetch();
-		push(&pinknoise_screen);
-		return;
-	}
-	if (radio_tuning == idx) {
-		radio_stop_fetch();
-		redraw(RD_FAST);
-		return;
-	}
-	radio_stop_fetch();
-	if (!os_net_online()) {
-		os_net_auto_on();
-		toast("Turning on Wi-Fi for radio…");
-		return;
-	}
-	os_net_need("radio", 60000, 1);
-	mkdir("/tmp/cyberslate", 0777);
-	char qurl[512], cmd[900];
-	sh_quote(qurl, sizeof(qurl), STATIONS[idx].url);
-	/* Capture a clean ~90 s live radio buffer (~1.4 MB at 128 kbps) so minimp3 mmaps and plays immediately */
-	snprintf(cmd, sizeof(cmd), "curl -sS -L -m 8 --max-filesize 1500000 -o /tmp/cyberslate/radio-live.mp3 %s 2>/dev/null; true", qurl);
-	radio_tuning = idx;
-	radio_pid = spawn(cmd, radio_fetch_done, (void *)(intptr_t)idx);
-	redraw(RD_FAST);
 }
 
 /* ---- Helpers & Glyphs -------------------------------------------------------------------------------------------- */
@@ -703,25 +732,35 @@ static void draw_music_tab(void) {
 	char cnt[96];
 	snprintf(cnt, sizeof(cnt), "%d %s", au_nsongs, au_nsongs == 1 ? "song" : "songs");
 	text_box(SANS, 9.2, AU_X, AU_SUB_Y, 320, AU_SUB_H, LEFT, DARK, cnt);
-	if (au_nsongs > 1)
-		small_button(HOT_AU_ACTION, DW - MARGIN - 168.0, AU_SUB_Y, 168.0, AU_SUB_H, "Shuffle all", 0);
+	double rx = DW - MARGIN;
+	if (au_nsongs > 1) {
+		rx -= 164.0;
+		small_button(HOT_AU_ACTION, rx, AU_SUB_Y, 164.0, AU_SUB_H, "Shuffle all", 0);
+		rx -= 12.0;
+	}
+	small_button(HOT_AU_ACTION2, rx - 156.0, AU_SUB_Y, 156.0, AU_SUB_H, "+ Receive", 0);
 
 	if (au_nsongs == 0) {
 		text_box(SEMI, 13, AU_X, AU_LIST_Y + 120, AU_W, 48, CENTRE, BLACK, "No music files on this slate");
 		text_wrap(SANS, 9.8, AU_X + 110, AU_LIST_Y + 174, AU_W - 220, 3, 0, CENTRE, DARK,
-			  "Copy MP3, M4A, or WAV songs into /mnt/onboard/music over USB or tap + in the top bar to receive tracks via LocalSend.");
+			  "Tap + Receive to send MP3, M4A, or WAV songs from your phone or computer via LocalSend, or copy them into cyberslate/music/library over USB.");
 		return;
 	}
 	int pages = cur_total_pages();
 	if (au_page[5] >= pages) au_page[5] = pages - 1;
 	int i0 = au_page[5] * AU_PER;
+	int mplaying = ab_pb_open && !strncmp(ab_pb.id, "musicqueue", 10);
 	for (int k = 0; k < AU_PER && i0 + k < au_nsongs; k++) {
 		int i = i0 + k;
 		MusicTrack *t = &au_songs[i];
+		int active = mplaying && ab_pb.file >= 0 && ab_pb.file < ab_pb.nf && !strcmp(ab_pb.f[ab_pb.file].path, t->path);
 		double y = AU_LIST_Y + k * AU_ROW_H, r = 22.0, cx_play = DW - MARGIN - r, cy = y + AU_ROW_H / 2.0;
 		double tw = (cx_play - r - 18.0) - AU_X;
-		text_box(SEMI, 10.6, AU_X, y + 8, tw, 38, LEFT, BLACK, t->title);
-		text_box(SANS, 8.8, AU_X, y + AU_ROW_H - 38, tw, 28, LEFT, DARK, t->artist[0] ? t->artist : "Music Library");
+		if (active) round_rect(14, y + 8, 6, AU_ROW_H - 18, 3, BLACK);
+		text_box(active ? BOLD : SEMI, 10.6, AU_X, y + 8, tw, 38, LEFT, BLACK, t->title);
+		double mx = AU_X;
+		if (active && ab_playing == 1) { icon_speaking_head(AU_X + 11, y + AU_ROW_H - 24, 22, BLACK); mx += 26; }
+		text_box(SANS, 8.8, mx, y + AU_ROW_H - 38, tw - (mx - AU_X), 28, LEFT, DARK, t->artist[0] ? t->artist : "Music Library");
 		disc(cx_play, cy, r, BLACK);
 		player_tri(cx_play - r * 0.28, cy, r * 0.92, 1, WHITE);
 		if (k + 1 < AU_PER && i + 1 < au_nsongs) hline(AU_X, DW - MARGIN, y + AU_ROW_H - 1, 1, LIGHT);
@@ -733,22 +772,18 @@ static void draw_music_tab(void) {
 /* ---- Tab 5: Radio ------------------------------------------------------------------------------------------------ */
 static void draw_radio_tab(void) {
 	text_box(SANS, 9.2, AU_X, AU_SUB_Y, AU_W, AU_SUB_H, LEFT, DARK,
-		 radio_tuning >= 0 ? "Buffering live stream\xe2\x80\xa6 tap station again to cancel"
-				   : "Ambient synthesizer & live internet radio streams");
+		 "Ambient synthesizer & live internet radio streams");
 	for (int i = 0; i < NSTATIONS; i++) {
 		double y = AU_LIST_Y + i * AU_ROW_H, r = 22.0, cx_play = DW - MARGIN - r, cy = y + AU_ROW_H / 2.0;
 		double tw = (cx_play - r - 20.0) - AU_X;
-		int tuning = radio_tuning == i;
-		text_box(tuning ? BOLD : SEMI, 10.8, AU_X, y + 8, tw, 38, LEFT, BLACK, STATIONS[i].name);
-		text_box(SANS, 8.8, AU_X, y + AU_ROW_H - 38, tw, 28, LEFT, DARK,
-			 tuning ? "Connecting & buffering stream\xe2\x80\xa6" : STATIONS[i].genre);
-		if (tuning) {
-			ring(cx_play, cy, r - 1.5, 2.5, BLACK);
-			fill_rect(cx_play - 7, cy - 7, 14, 14, BLACK);
-		} else {
-			disc(cx_play, cy, r, BLACK);
-			player_tri(cx_play - r * 0.28, cy, r * 0.92, 1, WHITE);
-		}
+		int active = ab_pb_open && STATIONS[i].url && ab_pb.nf > 0 && !strcmp(ab_pb.f[0].path, STATIONS[i].url);
+		if (active) round_rect(14, y + 8, 6, AU_ROW_H - 18, 3, BLACK);
+		text_box(active ? BOLD : SEMI, 10.8, AU_X, y + 8, tw, 38, LEFT, BLACK, STATIONS[i].name);
+		double mx = AU_X;
+		if (active && ab_playing == 1) { icon_speaking_head(AU_X + 11, y + AU_ROW_H - 24, 22, BLACK); mx += 26; }
+		text_box(SANS, 8.8, mx, y + AU_ROW_H - 38, tw - (mx - AU_X), 28, LEFT, DARK, STATIONS[i].genre);
+		disc(cx_play, cy, r, BLACK);
+		player_tri(cx_play - r * 0.28, cy, r * 0.92, 1, WHITE);
 		if (i + 1 < NSTATIONS) hline(AU_X, DW - MARGIN, y + AU_ROW_H - 1, 1, LIGHT);
 		hot(HOT_AU_ROW0 + i, AU_X - 6, y + 2, AU_W + 12, AU_ROW_H - 4, 12);
 	}
@@ -784,7 +819,6 @@ static void au_draw(void) {
 
 static void au_open_book(AbBook *b) {
 	if (!b) return;
-	radio_stop_fetch();
 	if (ab_host != NULL) {
 		ab_save_place(1);
 		ab_use(NULL);
@@ -805,8 +839,7 @@ static void au_add_tap(void) {
 	} else if (au_tab == TAB_YOUTUBE) {
 		au_open_youtube_search();
 	} else if (au_tab == TAB_MUSIC) {
-		if (audiobooks_localsend) audiobooks_localsend();
-		else push(&ab_add_screen);
+		music_receive_tap();
 	} else if (au_tab == TAB_RADIO) {
 		push(&pinknoise_screen);
 	} else {
@@ -902,6 +935,10 @@ static void au_event(const Ev *e) {
 		if (au_tab == TAB_YOUTUBE) au_open_youtube_search();
 		else if (au_tab == TAB_BOOKS) au_add_tap();
 		else if (au_tab == TAB_MUSIC) play_music_from(0, 1);
+		return;
+	}
+	if (e->hot == HOT_AU_ACTION2 && au_tab == TAB_MUSIC) {
+		music_receive_tap();
 		return;
 	}
 	if (e->hot == HOT_AU_LPREV || e->hot == HOT_AU_LNEXT) {
@@ -1014,7 +1051,9 @@ static void au_cue_initial(void) {
 static void au_enter(void) {
 	memset(au_page, 0, sizeof(au_page));
 	au_show_id[0] = 0, au_show_ep_page = 0;
-	au_tab = TAB_PODS, au_pod_sub = 0;
+	au_tab = au_want_tab >= 0 ? au_want_tab : TAB_PODS;
+	au_want_tab = -1;
+	au_pod_sub = 0;
 	if (getenv("CYBERSLATE_AUDIO_TAB")) {
 		int t = atoi(getenv("CYBERSLATE_AUDIO_TAB"));
 		if (t >= 0 && t < NTABS) au_tab = t;
@@ -1047,7 +1086,6 @@ static void au_tick(void) {
 }
 
 static void au_leave(void) {
-	radio_stop_fetch();
 	ab_close();
 	free_thumbs();
 	podcasts_lib_leave();

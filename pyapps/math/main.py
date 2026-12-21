@@ -17,7 +17,7 @@ import os
 
 import kit
 import slate
-from slate import BLACK, CENTRE, DARK, DW, GRAY, LEFT, MARGIN, MONO, SANS, SEMI, WHITE, Draw, Ev
+from slate import BLACK, CENTRE, DARK, DH, DW, GRAY, LEFT, MARGIN, MONO, SANS, SEMI, WHITE, Draw, Ev
 
 import skills
 import study
@@ -69,18 +69,20 @@ class Problem(study.ProblemScreen):
 
     def draw_problem(self, d: Draw, y: float) -> float:
         w = DW - 2 * MARGIN
+        land = DW > DH
+        qh, ph = (34, 124) if land else (44, 180)
         if self.q or self.problem:
             import scene
-        if self.q: scene.draw_fit(d, self.q, (MARGIN, y, w, 44), max_u=70)
-        else: d.text_box(SANS, 12, MARGIN, y, w, 44, CENTRE, DARK, self.p.question.replace("$", ""))
-        y += 54
-        if self.problem: scene.draw_fit(d, self.problem, (MARGIN, y, w, 180), max_u=96)
-        else: d.text_box(MONO, 14, MARGIN, y, w, 180, CENTRE, BLACK, " ".join(self.p.parts))
-        y += 196
-        d.text_box(SANS, 9.5, MARGIN, y, w, 30, CENTRE, GRAY, self.streak_line())
-        y += 44
+        if self.q: scene.draw_fit(d, self.q, (MARGIN, y, w, qh), max_u=62 if land else 70)
+        else: d.text_box(SANS, 11.5 if land else 12, MARGIN, y, w, qh, CENTRE, DARK, self.p.question.replace("$", ""))
+        y += qh + (6 if land else 10)
+        if self.problem: scene.draw_fit(d, self.problem, (MARGIN, y, w, ph), max_u=82 if land else 96)
+        else: d.text_box(MONO, 14, MARGIN, y, w, ph, CENTRE, BLACK, " ".join(self.p.parts))
+        y += ph + (8 if land else 16)
+        d.text_box(SANS, 9.5, MARGIN, y, w, 26 if land else 30, CENTRE, GRAY, self.streak_line())
+        y += 30 if land else 44
         self.tabs(d, y, [m for m, _ in MODES].index(self.mode))
-        return y + 70
+        return y + (56 if land else 70)
 
     def draw_answer(self, d: Draw, y: float) -> None:
         if self.mode == "choices": self.draw_choices(d, y)
@@ -89,34 +91,38 @@ class Problem(study.ProblemScreen):
 
     def tabs(self, d, y, sel):
         tw = (DW - 2 * MARGIN) / 3
+        th = 44 if DW > DH else 50
         for i, (_m, name) in enumerate(MODES):
             x = MARGIN + i * tw
-            if i == sel: d.round_rect(x + 6, y, tw - 12, 50, 25, BLACK)
-            else: d.round_frame(x + 6, y, tw - 12, 50, 25, 2, BLACK)
-            d.text_box(SEMI, 10.5, x + 6, y, tw - 12, 50, CENTRE, WHITE if i == sel else BLACK, name)
-            d.hot(HOT_MODE0 + i, x + 6, y, tw - 12, 50, 25)
+            if i == sel: d.round_rect(x + 6, y, tw - 12, th, th / 2, BLACK)
+            else: d.round_frame(x + 6, y, tw - 12, th, th / 2, 2, BLACK)
+            d.text_box(SEMI, 10.5, x + 6, y, tw - 12, th, CENTRE, WHITE if i == sel else BLACK, name)
+            d.hot(HOT_MODE0 + i, x + 6, y, tw - 12, th, th / 2)
 
     def draw_choices(self, d, y):
-        cw, ch = (DW - 2 * MARGIN - 20) / 2, 150.0
+        land = DW > DH
+        cw, ch, gap = (DW - 2 * MARGIN - 20) / 2, (120.0 if land else 150.0), (14.0 if land else 20.0)
         if any(self.choice_frames):
             import scene
         for i, fr in enumerate(self.choice_frames):
-            x, yy = MARGIN + (i % 2) * (cw + 20), y + (i // 2) * (ch + 20)
+            x, yy = MARGIN + (i % 2) * (cw + 20), y + (i // 2) * (ch + gap)
             d.round_frame(x, yy, cw, ch, 22, 3, BLACK)
-            if fr: scene.draw_fit(d, fr, (x + 16, yy + 16, cw - 32, ch - 32), max_u=80)
+            if fr: scene.draw_fit(d, fr, (x + 16, yy + 14, cw - 32, ch - 28), max_u=72 if land else 80)
             else: d.text_box(MONO, 12, x, yy, cw, ch, CENTRE, BLACK, self.p.choices[i])
             d.hot(HOT_CHOICE0 + i, x, yy, cw, ch, 22)
 
     def draw_type(self, d, y):
-        a = self.app
         w = DW - 2 * MARGIN
-        d.text_wrap(SANS, 9.5, MARGIN, y - 8, w, 2, 0, LEFT, GRAY, "%s   (a fraction as 3/4, a pair as 2, -1)" % self.p.ask.replace("?", "…"))
-        y += 40
-        d.round_frame(MARGIN - 10, y, w - 170, 84, 14, 2.5, BLACK)
-        d.editor(self.ed, MARGIN + 6, w - 196, 14, y + 12, y + 80, y + 80, kb=True, text=self.typed, page_keys=0, single=1,
+        land = DW > DH
+        d.text_wrap(SANS, 9.5, MARGIN, y - (6 if land else 8), w, 1 if land else 2, 0, LEFT, GRAY,
+                    "%s   (a fraction as 3/4, a pair as 2, -1)" % self.p.ask.replace("?", "…"))
+        y += 28 if land else 40
+        bh = 72 if land else 84
+        d.round_frame(MARGIN - 10, y, w - 170, bh, 14, 2.5, BLACK)
+        d.editor(self.ed, MARGIN + 6, w - 196, 14, y + 10, y + bh - 4, y + bh - 4, kb=True, text=self.typed, page_keys=0, single=1,
                  fx=MARGIN - 6, fw=w - 178,
                  keys="number")   # (the ten-key pad, no suggestions: the field ends above slate.KB_KEYS)
-        d.button(HOT_CHECK, DW - MARGIN - 150, y, 150, 84, "Check", 1)
+        d.button(HOT_CHECK, DW - MARGIN - 150, y, 150, bh, "Check", 1)
 
     def draw_say(self, d, y):
         a = self.app

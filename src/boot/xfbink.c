@@ -7,7 +7,9 @@
  * each dirty rect into mmap'd 32-bpp `hw_fb` (applying software dark-mode inversion to monochrome pixels when
  * `soft_dark` is active while preserving color photos) before issuing fbink_refresh().
  */
+#include <errno.h>
 #include <fcntl.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,19 +19,63 @@
 #include "fbink.h"
 #include "ui.h"
 
+#ifdef __linux__
+/* MediaTek HWTCON direct ioctl interface on Kobo Libra Colour (`monza`, 32-bpp Kaleido 3).
+ * Calling HWTCON_SEND_UPDATE directly lets us pass HWTCON_FLAG_CFA_SKIP on monochrome rects (skipping the 2-thread
+ * software cfa_color_mapping pass and avoiding 529 ms GCC16 collision upgrades), enable hardware Y8->Y1 dithering on
+ * A2 (94 ms) and DU (165 ms) updates, and use non-flashing GLR16 (REAGL) / GLRC16 (Color Regal) where appropriate. */
+#define KOBO_HWTCON_FLAG_USE_DITHERING  0x00000001u
+#define KOBO_HWTCON_FLAG_CFA_SKIP       0x00008000u
+#define KOBO_DITHER_Y8_Y1_S             0x00000302
+#define KOBO_UPD_PARTIAL                0u
+#define KOBO_UPD_FULL                   1u
+enum {
+	KOBO_WFM_INIT   = 0,
+	KOBO_WFM_DU     = 1,
+	KOBO_WFM_GC16   = 2,
+	KOBO_WFM_GL16   = 3,
+	KOBO_WFM_GLR16  = 4,
+	KOBO_WFM_A2     = 6,
+	KOBO_WFM_GCK16  = 8,
+	KOBO_WFM_GLKW16 = 9,
+	KOBO_WFM_GCC16  = 10,
+	KOBO_WFM_GLRC16 = 11,
+	KOBO_WFM_AUTO   = 257,
+};
+struct kobo_hwtcon_rect {
+	uint32_t top, left, width, height;
+};
+struct kobo_hwtcon_marker_data {
+	uint32_t update_marker;
+	uint32_t collision_test;
+};
+struct kobo_hwtcon_update_data {
+	struct kobo_hwtcon_rect update_region;
+	uint32_t waveform_mode;
+	uint32_t update_mode;
+	uint32_t update_marker;
+	unsigned int flags;
+	int dither_mode;
+};
+#define KOBO_HWTCON_SEND_UPDATE              _IOW('F', 0x2E, struct kobo_hwtcon_update_data)
+#define KOBO_HWTCON_WAIT_FOR_UPDATE_COMPLETE _IOWR('F', 0x2F, struct kobo_hwtcon_marker_data)
+#endif
+
 double cyberslate_t0;
 int rb_hold_refresh, rb_held;
 double rb_last_refresh_at;
 
 static unsigned char *mem;
 static int w, h;
-static int fb32, hw_stride, soft_dark;
+static int fb32, hw_stride, soft_dark, kobo_mtk;
+static uint32_t hwtcon_marker;
 static unsigned char *hw_fb;
 static unsigned r_off = 0, g_off = 8, b_off = 16, a_off = 24;
 
 static int fb32_setup(int fd, const FBInkConfig *c) {
 	FBInkState st;
 	fbink_get_state(c, &st);
+	kobo_mtk = st.is_mtk ? 1 : 0;
 	if (st.bpp != 32) {
 		fb32 = 0;
 		hw_fb = NULL;
@@ -65,13 +111,14 @@ static int fb32_setup(int fd, const FBInkConfig *c) {
 		}
 	}
 	fb32 = 1;
-	logm("fb32: %dx%d 32bpp shadow (stride %d, RGBA=%u/%u/%u/%u, color=%d)",
-	     w, h, hw_stride, r_off, g_off, b_off, a_off, fb_rgb != NULL);
+	logm("fb32: %dx%d 32bpp shadow (stride %d, RGBA=%u/%u/%u/%u, color=%d, mtk=%d)",
+	     w, h, hw_stride, r_off, g_off, b_off, a_off, fb_rgb != NULL, kobo_mtk);
 	return 0;
 }
 
-static void fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
-	if (!fb32 || !hw_fb || !mem) return;
+/* Blit dirty rect into 32-bpp hardware framebuffer; returns 1 if any pixel in the rect carries chromatic RGB. */
+static int fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
+	if (!fb32 || !hw_fb || !mem) return 0;
 	if (ww == 0) ww = (uint32_t)w;
 	if (hh == 0) hh = (uint32_t)h;
 	uint32_t x0 = left < (uint32_t)w ? left : (uint32_t)w;
@@ -80,6 +127,7 @@ static void fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
 	uint32_t y1 = top + hh < (uint32_t)h ? top + hh : (uint32_t)h;
 	uint32_t amask = 0xFFu << a_off;
 	int has_rgb = fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
+	int saw_color = 0;
 	for (uint32_t y = y0; y < y1; y++) {
 		size_t row_off = (size_t)y * (size_t)w + x0;
 		const unsigned char *src = mem + row_off;
@@ -96,6 +144,7 @@ static void fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
 			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
 				if (tag[x] && src[x] == lum[x]) {
 					const unsigned char *c = rgb + (size_t)x * 3u;
+					if (c[0] != c[1] || c[1] != c[2]) saw_color = 1;
 					dst[x] = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
 				} else {
 					uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
@@ -104,6 +153,7 @@ static void fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
 			}
 		}
 	}
+	return saw_color;
 }
 
 int rb_fbink_open(void) { return fbink_open(); }
@@ -187,6 +237,73 @@ int rb_dark_set(int on) {
 	return 0;
 }
 
+#ifdef __linux__
+static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh,
+			       const FBInkConfig *c, int has_color) {
+	if (ww == 0) ww = (uint32_t)w;
+	if (hh == 0) hh = (uint32_t)h;
+	if ((int)left >= w || (int)top >= h) return 0;
+	if ((int)(left + ww) > w) ww = (uint32_t)(w - (int)left);
+	if ((int)(top + hh) > h) hh = (uint32_t)(h - (int)top);
+	/* HWTCON drops <= 1 px regions; pad 1 px edges inside panel bounds. */
+	if (ww == 1 && w > 1) { if ((int)left + 1 < w) ww = 2; else if (left > 0) { left--; ww = 2; } }
+	if (hh == 1 && h > 1) { if ((int)top + 1 < h) hh = 2; else if (top > 0) { top--; hh = 2; } }
+	if (ww <= 1 || hh <= 1) return 0;
+
+	hwtcon_marker = hwtcon_marker >= 0x7ffffffeu ? 1u : hwtcon_marker + 1u;
+	struct kobo_hwtcon_update_data upd;
+	memset(&upd, 0, sizeof(upd));
+	upd.update_region.top = top;
+	upd.update_region.left = left;
+	upd.update_region.width = ww;
+	upd.update_region.height = hh;
+	upd.update_marker = hwtcon_marker;
+
+	int flash = c->is_flashing ? 1 : 0;
+	WFM_MODE_INDEX_T req = c->wfm_mode;
+	if (req == WFM_A2 || req == WFM_DU) {
+		/* Fast 1-bit waveforms (A2: ~94 ms, DU: ~165 ms): skip Kaleido CFA pass and hardware-dither Y8 -> Y1
+		 * so greys, fades, anti-aliased strokes, and touch highlights crisp-ink instead of stalling or vanishing. */
+		upd.waveform_mode = (req == WFM_A2) ? KOBO_WFM_A2 : KOBO_WFM_DU;
+		upd.update_mode = KOBO_UPD_PARTIAL;
+		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP | KOBO_HWTCON_FLAG_USE_DITHERING;
+		upd.dither_mode = KOBO_DITHER_Y8_Y1_S;
+	} else if (has_color) {
+		/* Rect contains chromatic RGB pixels: run Kaleido 3 CFA color waveforms. */
+		upd.waveform_mode = flash ? KOBO_WFM_GCC16 : KOBO_WFM_GLRC16;
+		upd.update_mode = KOBO_UPD_FULL;
+		upd.flags = 0;
+	} else if (soft_dark) {
+		/* Software dark-mode monochrome rect: Eclipse dark waveforms without CFA overhead. */
+		upd.waveform_mode = flash ? KOBO_WFM_GCK16 : KOBO_WFM_GLKW16;
+		upd.update_mode = KOBO_UPD_FULL;
+		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP;
+	} else {
+		/* Pure monochrome rect: skip Kaleido CFA pass (eliminates cfa_color_mapping CPU pass and 529 ms GCC16
+		 * collision upgrades). Note: Kobo's kernel silently downgrades GC16+PARTIAL to GL16, so non-flashing
+		 * GC16 / REAGL uses GLR16+FULL (271 ms hardware Regal de-ghosting with zero black flash). */
+		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP;
+		if (flash) {
+			upd.waveform_mode = KOBO_WFM_GC16;
+			upd.update_mode = KOBO_UPD_FULL;
+		} else if (req == WFM_GC16 || req == WFM_REAGL) {
+			upd.waveform_mode = KOBO_WFM_GLR16;
+			upd.update_mode = KOBO_UPD_FULL;
+		} else {
+			upd.waveform_mode = KOBO_WFM_GL16;
+			upd.update_mode = KOBO_UPD_PARTIAL;
+		}
+	}
+
+	if (ioctl(fd, KOBO_HWTCON_SEND_UPDATE, &upd) < 0) {
+		logm("hwtcon: send_update(%u,%u %ux%u wfm=%u mode=%u flags=0x%x) failed: %s",
+		     left, top, ww, hh, upd.waveform_mode, upd.update_mode, upd.flags, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+#endif
+
 int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
 	static int first = 1;
 	if (rb_hold_refresh) {
@@ -194,7 +311,16 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 		return 0;
 	}
 	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - cyberslate_t0);
-	if (fb32) fb32_blit(top, left, ww, hh);
+	int has_color = fb32 ? fb32_blit(top, left, ww, hh) : 0;
+#ifdef __linux__
+	if (fb32 && kobo_mtk) {
+		int r = kobo_hwtcon_refresh(fd, top, left, ww, hh, c, has_color);
+		rb_last_refresh_at = now_ms();
+		return r;
+	}
+#else
+	(void)has_color;
+#endif
 	int dk = fb32 ? (soft_dark && !fb_rgb_on) : fb_dark(fd);
 	int r;
 	if (!dk) r = fbink_refresh(fd, top, left, ww, hh, c);
@@ -208,5 +334,21 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 	return r;
 }
 
-int rb_fbink_wait_for_complete(int fd, uint32_t m) { return fbink_wait_for_complete(fd, m); }
-uint32_t rb_fbink_get_last_marker(void) { return fbink_get_last_marker(); }
+int rb_fbink_wait_for_complete(int fd, uint32_t m) {
+#ifdef __linux__
+	if (fb32 && kobo_mtk) {
+		uint32_t target = (m == LAST_MARKER) ? hwtcon_marker : m;
+		if (!target) return 0;
+		struct kobo_hwtcon_marker_data md = { target, 0 };
+		return ioctl(fd, KOBO_HWTCON_WAIT_FOR_UPDATE_COMPLETE, &md) < 0 ? -1 : 0;
+	}
+#endif
+	return fbink_wait_for_complete(fd, m);
+}
+
+uint32_t rb_fbink_get_last_marker(void) {
+#ifdef __linux__
+	if (fb32 && kobo_mtk) return hwtcon_marker;
+#endif
+	return fbink_get_last_marker();
+}

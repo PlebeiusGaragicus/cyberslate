@@ -390,7 +390,18 @@ static void draw_progress(void) {
 	fill_rect(x0 - 20, y - 30, tw + 40, 104, WHITE);
 	ab_prog_shown = prog_key();
 	if (!ab_pb_open) return;
-	double len = ab_pb.f[ab_pb.file].ms, at = scrubbing ? scrub_ms : ab_pb.at, f = len > 0 ? at / len : 0;
+	double len = ab_pb.f[ab_pb.file].ms, at = scrubbing ? scrub_ms : ab_pb.at;
+	if (len <= 0) {
+		line(x0, y, x1, y, 8, BLACK);
+		char a[24], c[96];
+		fmt_clock(at, a, sizeof(a));
+		text_box(SANS, 9, x0, y + 20, 160, 40, LEFT, DARK, a);
+		text_box(SEMI, 9, x1 - 160, y + 20, 160, 40, RIGHT, BLACK, "LIVE");
+		snprintf(c, sizeof(c), "%s", now_ms() < ab_note_until ? ab_note : "Live internet stream");
+		text_box(SANS, 9, x0 + 120, y + 20, tw - 240, 40, CENTRE, now_ms() < ab_note_until ? BLACK : GRAY, c);
+		return;
+	}
+	double f = at / len;
 	if (f > 1) f = 1;
 	double kx = x0 + tw * f;
 	scrub_kx = kx;
@@ -454,10 +465,15 @@ void ab_ret_tick(void) {   /* (ab_tick_all) the circle goes once 5 minutes were 
 	logm("audiobooks: the way back: dropped (5 min listened since the jump)");
 	ab_ret_file = -1;
 }
-static int p_ch_shown = -1;   /* the chapter the title's line shows */
+static int p_ch_shown = -1;     /* the chapter the title's line shows */
+static int p_file_shown = -1;   /* the file index the title's line shows */
 
 void ab_prog_repaint(void) {   /* (the tick) the band, if its times moved on */
-	if (!scrubbing && !redraw_pending() && ab_pb.nch > 0 && ab_ch_now() != p_ch_shown) { redraw(RD_FAST); return; }   /* (a new chapter) */
+	if (!scrubbing && !redraw_pending() &&
+	    ((ab_pb.nch > 0 && ab_ch_now() != p_ch_shown) || (ab_pb.nf > 1 && ab_pb.file != p_file_shown))) {
+		redraw(RD_FAST);
+		return;
+	}
 	if (!scrubbing && !redraw_pending() && sleep_ry > 0 && sleep_mins() != sleep_shown) {   /* (the timer's minute) */
 		sleep_btn(sleep_ry);
 		update(drect(track_x1() - SLEEP_W - 4, sleep_ry - SLEEP_W / 2 - 4, SLEEP_W + 8, SLEEP_W + 8), WF_GL16, 0);
@@ -539,10 +555,14 @@ static void p_draw_landscape(void) {
 
 	/* Centered Episode / Book Title + Show / Author / Chapter below artwork */
 	double tx = P_TRACK_X0, tw = P_TRACK_X1 - P_TRACK_X0, ty0 = cov_y + cov_s + 10.0;
-	int tlines = text_lines(BOLD, 12.2, tw, ab_pb.title);
-	text_wrap(BOLD, 12.2, tx, ty0 + (tlines > 1 ? 0 : 12.0), tw, 2, line_h(BOLD, 12.2) * 0.94, CENTRE, BLACK, ab_pb.title);
+	int is_mqueue = !strncmp(ab_pb.id, "musicqueue", 10) && ab_pb.file >= 0 && ab_pb.file < ab_pb.nf;
+	const char *main_ttl = (is_mqueue && ab_pb.f[ab_pb.file].name[0]) ? ab_pb.f[ab_pb.file].name : ab_pb.title;
+	int tlines = text_lines(BOLD, 12.2, tw, main_ttl);
+	text_wrap(BOLD, 12.2, tx, ty0 + (tlines > 1 ? 0 : 12.0), tw, 2, line_h(BOLD, 12.2) * 0.94, CENTRE, BLACK, main_ttl);
 	char sub[420];
-	if (c >= 0) {
+	if (is_mqueue) {
+		snprintf(sub, sizeof(sub), "%s  \xc2\xb7  %d of %d", ab_pb.title, ab_pb.file + 1, ab_pb.nf);
+	} else if (c >= 0) {
 		char nm[300], tail[32];
 		snprintf(tail, sizeof(tail), "  \xc2\xb7  %d of %d", c + 1, ab_pb.nch);
 		snprintf(nm, sizeof(nm), "%s%s%s", ab_pb.author, ab_pb.author[0] ? " \xc2\xb7 " : "", ab_pb.ch[c].name);
@@ -559,6 +579,7 @@ static void p_draw_landscape(void) {
 	fit_text(sub, sizeof(sub), SANS, 9.8, tw);
 	text_box(c >= 0 ? SEMI : SANS, 9.8, tx, ty0 + 68.0, tw, 34.0, CENTRE, c >= 0 ? BLACK : DARK, sub);
 	p_ch_shown = c;
+	p_file_shown = ab_pb.file;
 
 	/* Scrubber timeline + Volume/Speed/Sleep row right above the bottom button dock */
 	draw_progress();

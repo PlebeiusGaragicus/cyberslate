@@ -94,7 +94,34 @@ void btd_resume_a2dp_after_sco(void) {
 void btd_maybe_open_sco(void) {
 	if (!g_sco_want_slot || g_sco_slot) return;
 	Slot *s = &g_slots[g_sco_want_slot - 1];
-	if (!s->active || !s->hfp_connected || s->hfp_acl == HCI_CON_HANDLE_INVALID) {
+	if (!s->active) {
+		g_sco_want_slot = 0;
+		g_sco_opening_slot = 0;
+		g_sco_cancel_pending = 0;
+		g_sco_want_call = 0;
+		btd_broadcast("event sco err not_connected");
+		btd_resume_a2dp_after_sco();
+		return;
+	}
+	if (!s->hfp_connected || s->hfp_acl == HCI_CON_HANDLE_INVALID) {
+		/* If A2DP is up on a headset whose HFP SLC hasn't completed yet (or failed an earlier SDP collision),
+		 * recover HFP SLC on demand and wait for HFP_SUBEVENT_SERVICE_LEVEL_CONNECTION_ESTABLISHED. */
+		if (s->a2dp_sig_open) {
+			if (!s->hfp_connecting) {
+				s->hfp_connecting = 1;
+				s->hfp_retry_at_ms = 0;
+				uint8_t st = hfp_ag_establish_service_level_connection(s->addr);
+				btd_log("slot %d: on-demand HFP SLC for SCO -> 0x%02x", s->slot_id, st);
+				if (st != ERROR_CODE_SUCCESS && st != ERROR_CODE_COMMAND_DISALLOWED) {
+					s->hfp_connecting = 0;
+				} else {
+					g_sco_opening_ms = btstack_run_loop_get_time_ms();
+					return;
+				}
+			} else {
+				return;
+			}
+		}
 		g_sco_want_slot = 0;
 		g_sco_opening_slot = 0;
 		g_sco_cancel_pending = 0;
@@ -378,7 +405,13 @@ void btd_a2dp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t
 		btd_emit_slot_event(s);
 		btd_emit_state_event();
 		if (!s->avrcp_connected && !s->avrcp_cid) avrcp_connect(addr, &s->avrcp_cid);
-		if (!s->hfp_connected) hfp_ag_establish_service_level_connection(addr);
+		if (!s->hfp_connected && !s->hfp_connecting) {
+			/* Stagger HFP SLC slightly past A2DP stream + AVRCP SDP setup so headsets like Shokz OpenRun
+			 * do not reject concurrent L2CAP/SDP requests with 0x0d (Refused - no resources). */
+			uint32_t t = btstack_run_loop_get_time_ms() + 650u;
+			s->hfp_retries = 0;
+			s->hfp_retry_at_ms = t ? t : 1u;
+		}
 		break;
 	}
 	case A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_SBC_CONFIGURATION: {
@@ -659,20 +692,42 @@ void btd_hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t 
 		hci_con_handle_t acl = hfp_subevent_service_level_connection_established_get_acl_handle(packet);
 		hfp_subevent_service_level_connection_established_get_bd_addr(packet, addr);
 		btd_addr_fmt(addr, astr, sizeof(astr));
+		Slot *s = btd_slot_by_addr(addr);
 		if (st != ERROR_CODE_SUCCESS) {
 			btd_log("HFP SLC failed for %s (0x%02x)", astr, st);
+			if (s) {
+				s->hfp_connecting = 0;
+				if (s->active && s->a2dp_sig_open && s->hfp_retries < 5) {
+					s->hfp_retries++;
+					uint32_t delay = 1200u * (uint32_t)s->hfp_retries;
+					uint32_t next = btstack_run_loop_get_time_ms() + delay;
+					s->hfp_retry_at_ms = next ? next : 1u;
+					btd_log("slot %d: scheduling HFP SLC retry #%d in %u ms",
+						s->slot_id, s->hfp_retries, (unsigned)delay);
+				} else if (g_sco_want_slot == s->slot_id) {
+					g_sco_want_slot = 0;
+					g_sco_opening_slot = 0;
+					g_sco_cancel_pending = 0;
+					g_sco_want_call = 0;
+					btd_broadcast("event sco err status=0x%02x", st);
+					btd_resume_a2dp_after_sco();
+				}
+			}
 			break;
 		}
-		Slot *s = btd_slot_by_addr(addr);
 		if (!s) s = btd_slot_assign(addr, 0);
 		s->hfp_acl = acl;
 		s->hfp_connected = 1;
+		s->hfp_connecting = 0;
+		s->hfp_retries = 0;
+		s->hfp_retry_at_ms = 0;
 		s->hfp_codec = HFP_CODEC_CVSD;
 		s->hfp_only_at_ms = btstack_run_loop_get_time_ms();
 		s->hfp_a2dp_nudged = 0;
 		btd_log("slot %d: HFP SLC established (%s, acl=0x%04x)", s->slot_id, astr, acl);
 		btd_emit_slot_event(s);
 		btd_emit_state_event();
+		if (g_sco_want_slot == s->slot_id) btd_maybe_open_sco();
 		break;
 	}
 	case HFP_SUBEVENT_SERVICE_LEVEL_CONNECTION_RELEASED: {
@@ -680,6 +735,7 @@ void btd_hfp_handler(uint8_t ptype, uint16_t channel, uint8_t *packet, uint16_t 
 		Slot *s = btd_slot_by_hfp_acl(acl);
 		if (!s) break;
 		s->hfp_connected = 0;
+		s->hfp_connecting = 0;
 		s->vra_active = 0;
 		s->vra_closing = 0;
 		s->hfp_acl = HCI_CON_HANDLE_INVALID;

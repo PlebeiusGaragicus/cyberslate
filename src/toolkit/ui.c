@@ -171,7 +171,11 @@ static double *cell_end;
 static unsigned char *cell_want;
 static int cw, chh, track_ink, want_wf = WF_A2;
 static double want_at;   /* the soonest a wanted cell is done (0: none wanted) */
-static double ink_ms(int wf) { return wf == WF_A2 ? 160 : wf == WF_DU ? 260 : wf == WF_GL16 ? 360 : wf == WF_GC16 ? 440 : 480; }
+/* Waveform durations matching Kobo Libra Colour EC070KH2CB LUT @ ~85 Hz (A2: 8f ~94 ms, DU: 14f ~165 ms,
+ * GL16/REAGL: 23f ~271 ms, GC16: 29f ~341 ms). */
+static double ink_ms(int wf) {
+	return wf == WF_A2 ? 95 : wf == WF_DU ? 165 : (wf == WF_GL16 || wf == WF_REAGL) ? 275 : wf == WF_GC16 ? 345 : 380;
+}
 void ui_track_ink(void) {
 	if (track_ink) return;
 	cw = (W + CELL - 1) / CELL, chh = (H + CELL - 1) / CELL;
@@ -190,9 +194,9 @@ static void cells_mark(Rect r, int wf, double now) {   /* an update went out ove
 	double start = now;
 	for (int y = y0; y < y1; y++)
 		for (int x = x0; x < x1; x++)
-			if (cell_end[y * cw + x] > now && cell_end[y * cw + x] + 140 > start) start = cell_end[y * cw + x] + 140;
+			if (cell_end[y * cw + x] > now && cell_end[y * cw + x] + 20 > start) start = cell_end[y * cw + x] + 20;
 	double end = start + ink_ms(wf);
-	if (end > now + 2000) end = now + 2000;
+	if (end > now + 1200) end = now + 1200;
 	for (int y = y0; y < y1; y++)
 		for (int x = x0; x < x1; x++) {
 			if (cell_end[y * cw + x] < end) cell_end[y * cw + x] = end;
@@ -286,6 +290,21 @@ int ink_busy(Rect r) {   /* (ui.h) some of R is still inking, by the cells' esti
  * ~512 updates in a session (dmesg: "Marker Store overflow"), after which marker waits miss and stall for the
  * driver's 5 s timeout ("wait marker[N] update timeout"). */
 int ink_wait_estimated;
+void wait_ink_rect(Rect r) {
+	if (ink_wait_estimated) {
+		r = rect_clamp(r);
+		if (!track_ink || rect_empty(r)) return;
+		int x0, y0, x1, y1;
+		cells_of(r, &x0, &y0, &x1, &y1);
+		double end = 0, now = now_ms();
+		for (int y = y0; y < y1; y++)
+			for (int x = x0; x < x1; x++)
+				if (cell_end[y * cw + x] > end) end = cell_end[y * cw + x];
+		if (end > now) usleep((useconds_t)(fmin(end - now, 1200) * 1000));
+		return;
+	}
+	if (fbink_get_last_marker() != LAST_MARKER) fbink_wait_for_complete(fbfd, LAST_MARKER);
+}
 void wait_ink(void) {
 	if (ink_wait_estimated) {
 		double end = 0, now = now_ms();

@@ -411,14 +411,22 @@ int evdev_touch_open(int scr_w, int scr_h) {
 
 int evdev_touch_step(void) {
 	if (g_touch.fd < 0) return -1;
+	int pend_move = 0, pm_sx = 0, pm_sy = 0, pm_rx = 0, pm_ry = 0;
 	for (;;) {
 		ssize_t n = read(g_touch.fd, g_touch.buf + g_touch.carry, sizeof(g_touch.buf) - g_touch.carry);
 		if (n < 0) {
 			if (errno == EINTR) continue;
-			if (errno == EAGAIN) return 0;
+			if (errno == EAGAIN) {
+				if (pend_move) ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry);
+				return 0;
+			}
+			if (pend_move) ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry);
 			return -1;
 		}
-		if (n == 0) return -1;
+		if (n == 0) {
+			if (pend_move) ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry);
+			return -1;
+		}
 		size_t total = g_touch.carry + (size_t)n;
 		size_t count = total / sizeof(EvRaw);
 		size_t rem = total % sizeof(EvRaw);
@@ -465,6 +473,7 @@ int evdev_touch_step(void) {
 			}
 			if (down == 0) {
 				if (g_touch.active >= 0) {
+					if (pend_move) { ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry); pend_move = 0; }
 					ui_inject_touch("up", g_touch.last_sx, g_touch.last_sy, g_touch.last_rx, g_touch.last_ry);
 					g_touch.active = -1;
 				}
@@ -472,6 +481,7 @@ int evdev_touch_step(void) {
 				continue;
 			}
 			if (g_touch.active >= 0 && g_touch.id[g_touch.active] < 0) {
+				if (pend_move) { ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry); pend_move = 0; }
 				ui_inject_touch("up", g_touch.last_sx, g_touch.last_sy, g_touch.last_rx, g_touch.last_ry);
 				g_touch.active = -1;
 				g_touch.wait_clear = 1;
@@ -479,6 +489,7 @@ int evdev_touch_step(void) {
 			}
 			if (g_touch.wait_clear) continue;
 			if (g_touch.active < 0) {
+				if (pend_move) { ui_inject_touch("move", pm_sx, pm_sy, pm_rx, pm_ry); pend_move = 0; }
 				g_touch.active = first;
 				map_turn_now(&g_touch.tm);
 				int sx, sy;
@@ -492,7 +503,7 @@ int evdev_touch_step(void) {
 				if (sx != g_touch.last_sx || sy != g_touch.last_sy) {
 					g_touch.last_sx = sx, g_touch.last_sy = sy;
 					g_touch.last_rx = g_touch.rx[g_touch.active], g_touch.last_ry = g_touch.ry[g_touch.active];
-					ui_inject_touch("move", sx, sy, g_touch.last_rx, g_touch.last_ry);
+					pend_move = 1, pm_sx = sx, pm_sy = sy, pm_rx = g_touch.last_rx, pm_ry = g_touch.last_ry;
 				}
 			}
 		}

@@ -148,6 +148,9 @@ typedef struct {
 	hci_con_handle_t hfp_acl;
 	hci_con_handle_t sco_handle;
 	int      hfp_connected;
+	int      hfp_connecting;     /* 1 while AG-initiated HFP SLC handshake is in flight */
+	int      hfp_retries;        /* backoff attempts when initial SDP/RFCOMM collides with A2DP/AVRCP */
+	uint32_t hfp_retry_at_ms;    /* scheduled time (0 = none) for staggered / retry HFP SLC connect */
 	int      hfp_codec;          /* 1=CVSD, 2=mSBC */
 	int      call_vol;           /* 0..15, -1 unknown (HFP speaker gain +VGS) */
 	int      vra_active;         /* 1 while HFP voice recognition (AT+BVRA=1) is open on this slot */

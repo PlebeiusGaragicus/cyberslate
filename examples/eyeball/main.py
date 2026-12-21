@@ -24,8 +24,14 @@ import slate
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, HOT_BACK, LEFT, MONO, MONO_BOLD, PALE, RD_FAST,
                    RD_FLASH, RD_QUIET, SANS, SEMI, WHITE, Screen, log)
 
-PA_X, PA_Y, PA_W, PA_H = 30.0, 196.0, 698.0, 664.0   # the play area
-HUD_Y, BTN_Y, BTN_H = 870.0, 906.0, 96.0
+LAND = DW > DH
+PA_X = 30.0
+PA_W = DW - 60.0
+BTN_H = 74.0 if LAND else 96.0
+BTN_Y = DH - BTN_H - (16.0 if LAND else 22.0)
+HUD_Y = BTN_Y - (28.0 if LAND else 36.0)
+PA_Y = HEADER_H + (86.0 if LAND else 112.0)
+PA_H = HUD_Y - PA_Y - (6.0 if LAND else 10.0)
 ROUNDS, NPUZ = 3, 7
 PUZ_NAME = ["Parallelogram", "Midpoint", "Bisect angle", "Triangle centre", "Circle centre", "Right angle", "Convergence"]
 PUZ_HELP = [
@@ -126,7 +132,8 @@ def gen(rng, type):
             p.m = add(p.ans, mul(direction(rng.rnd(0, 2 * math.pi)), rng.rnd(50, 100)))
             if not inside(p.m, 30): continue
         elif type == CIRCLE:
-            p.r = rng.rnd(110, 300)
+            rmax = min(300.0, min(PA_W, PA_H) / 2.0 - 36.0)
+            p.r = rng.rnd(min(110.0, rmax - 20.0), rmax)
             p.ans = rnd_in(p.r + 30)
             p.m = add(p.ans, mul(direction(rng.rnd(0, 2 * math.pi)), p.r * rng.rnd(0.3, 0.6)))
         elif type == RIGHT_:
@@ -297,48 +304,60 @@ class Game(Screen):
         else: d.text_wrap(SANS, 9, PA_X, HEADER_H + 56, PA_W, 2, 30, LEFT, DARK, PUZ_HELP[self.turn % NPUZ])
 
     def draw_intro(self, d):
-        y = HEADER_H + 40
-        y = d.text_wrap(BOLD, 20, 40, y, DW - 80, 0, 0, LEFT, BLACK, "How good is your eye?") + 18
-        y = d.text_wrap(SANS, 10.5, 40, y, DW - 80, 0, 0, LEFT, BLACK,
+        y = HEADER_H + (20 if LAND else 40)
+        y = d.text_wrap(BOLD, 18 if LAND else 20, 40, y, DW - 80, 0, 0, LEFT, BLACK, "How good is your eye?") + (10 if LAND else 18)
+        y = d.text_wrap(SANS, 10 if LAND else 10.5, 40, y, DW - 80, 0, 0, LEFT, BLACK,
                         "Seven geometry puzzles, three rounds each. Drag anywhere on the screen to move the square: it "
                         "follows your finger's movement, so your finger never covers it. Tap Done when it looks right. "
-                        "The exact answer appears in grey.") + 14
-        y = d.text_wrap(SANS, 10.5, 40, y, DW - 80, 0, 0, LEFT, BLACK,
-                        "Score: the average error, in pixels (angles: degrees x 2). Lower is better.") + 22
-        for i in range(NPUZ):
-            d.disc(58, y + 20, 15, BLACK)
-            d.text_box(SEMI, 8, 43, y + 5, 30, 30, CENTRE, WHITE, str(i + 1))
-            d.text_box(SEMI, 10.5, 88, y, DW - 130, 40, LEFT, BLACK, PUZ_NAME[i])
-            y += 44
+                        "The exact answer appears in grey.") + (8 if LAND else 14)
+        y = d.text_wrap(SANS, 10 if LAND else 10.5, 40, y, DW - 80, 0, 0, LEFT, BLACK,
+                        "Score: the average error, in pixels (angles: degrees x 2). Lower is better.") + (14 if LAND else 22)
+        if LAND:
+            col_w = (DW - 80) / 2
+            for i in range(NPUZ):
+                cx = 40 + (i % 2) * col_w
+                ry = y + (i // 2) * 40
+                d.disc(cx + 18, ry + 18, 14, BLACK)
+                d.text_box(SEMI, 8, cx + 3, ry + 3, 30, 30, CENTRE, WHITE, str(i + 1))
+                d.text_box(SEMI, 10, cx + 44, ry, col_w - 52, 36, LEFT, BLACK, PUZ_NAME[i])
+            y += ((NPUZ + 1) // 2) * 40
+        else:
+            for i in range(NPUZ):
+                d.disc(58, y + 20, 15, BLACK)
+                d.text_box(SEMI, 8, 43, y + 5, 30, 30, CENTRE, WHITE, str(i + 1))
+                d.text_box(SEMI, 10.5, 88, y, DW - 130, 40, LEFT, BLACK, PUZ_NAME[i])
+                y += 44
         b = self.best()
-        if b >= 0: d.text_box(SEMI, 10.5, 40, y + 8, DW - 80, 40, LEFT, BLACK, "Best on this Kindle: %.1f" % b)
-        d.footer_note("Python: it redraws only what moved, in A2, the fastest e-ink waveform. After woodgears.ca/eyeball.")
-        d.button(HOT_MAIN, PA_X, BTN_Y - 30, PA_W, BTN_H - 10, self.main_label(), 1)   # (above the footer note)
+        if b >= 0: d.text_box(SEMI, 10 if LAND else 10.5, 40, y + (4 if LAND else 8), DW - 80, 34 if LAND else 40, LEFT, BLACK, "Best on this slate: %.1f" % b)
+        if not LAND:
+            d.footer_note("Python: it redraws only what moved, in A2, the fastest e-ink waveform. After woodgears.ca/eyeball.")
+        d.button(HOT_MAIN, PA_X, BTN_Y if LAND else BTN_Y - 30, PA_W, BTN_H if LAND else BTN_H - 10, self.main_label(), 1)
 
     def draw_results(self, d):
-        y = HEADER_H + 26
-        y = d.text_wrap(SEMI, 12, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Your error by puzzle") + 8
-        cx = [330, 430, 530, 640]
-        for k, h in enumerate(["1", "2", "3", "avg"]): d.text_box(SEMI, 9, cx[k] - 50, y, 100, 36, CENTRE, DARK, h)
-        y += 40
+        y = HEADER_H + (14 if LAND else 26)
+        y = d.text_wrap(SEMI, 11.5 if LAND else 12, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Your error by puzzle") + (4 if LAND else 8)
+        cx = [PA_X + PA_W - 420, PA_X + PA_W - 300, PA_X + PA_W - 180, PA_X + PA_W - 56] if LAND else [330, 430, 530, 640]
+        rh = 32 if LAND else 40
+        for k, h in enumerate(["1", "2", "3", "avg"]): d.text_box(SEMI, 9, cx[k] - 50, y, 100, rh - 4, CENTRE, DARK, h)
+        y += rh
         for i in range(NPUZ):
             a = sum(self.errs[i]) / 3
-            if i % 2 == 0: d.round_rect(PA_X - 8, y - 2, PA_W + 16, 40, 8, PALE)
-            d.text_box(SANS, 9.5, PA_X, y, 280, 36, LEFT, BLACK, PUZ_NAME[i])
-            for r in range(3): d.text_box(MONO, 9, cx[r] - 50, y, 100, 36, CENTRE, BLACK, "%.1f" % self.errs[i][r])
-            d.text_box(MONO_BOLD, 9, cx[3] - 60, y, 120, 36, CENTRE, BLACK, "%.1f%s" % (a, "°" if is_angle(i) else ""))
-            y += 40
-        y += 30
-        y = d.text_wrap(BOLD, 18, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Average error %.1f" % self.avg_all()) + 4
+            if i % 2 == 0: d.round_rect(PA_X - 8, y - 2, PA_W + 16, rh, 8, PALE)
+            d.text_box(SANS, 9.5, PA_X, y, 280, rh - 4, LEFT, BLACK, PUZ_NAME[i])
+            for r in range(3): d.text_box(MONO, 9, cx[r] - 50, y, 100, rh - 4, CENTRE, BLACK, "%.1f" % self.errs[i][r])
+            d.text_box(MONO_BOLD, 9, cx[3] - 60, y, 120, rh - 4, CENTRE, BLACK, "%.1f%s" % (a, "°" if is_angle(i) else ""))
+            y += rh
+        y += 12 if LAND else 30
+        y = d.text_wrap(BOLD, 16 if LAND else 18, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Average error %.1f" % self.avg_all()) + (2 if LAND else 4)
         gs = int(self.game_secs)
-        y = d.text_wrap(SANS, 10.5, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Lower is better. Time %d:%02d.%s" % (
-            gs // 60, gs % 60, " New best on this Kindle!" if self.new_best else "")) + 2
+        y = d.text_wrap(SANS, 10 if LAND else 10.5, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Lower is better. Time %d:%02d.%s" % (
+            gs // 60, gs % 60, " New best!" if self.new_best else "")) + 2
         b = self.best()
         if not self.new_best and b >= 0:
-            y = d.text_wrap(SANS, 10.5, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Best on this Kindle: %.1f" % b) + 2
+            y = d.text_wrap(SANS, 10 if LAND else 10.5, PA_X, y, PA_W, 0, 0, LEFT, BLACK, "Best: %.1f" % b) + 2
         g = self.sess
         if g.frames:
-            d.text_wrap(SANS, 8, PA_X, y + 20, PA_W, 0, 0, LEFT, DARK, "Dragging: %d frames · ink %.0f ms · draw %.0f ms · lag %.0f ms" % (
+            d.text_wrap(SANS, 8, PA_X, y + (6 if LAND else 20), PA_W, 0, 0, LEFT, DARK, "Dragging: %d frames · ink %.0f ms · draw %.0f ms · lag %.0f ms" % (
                 g.frames, g.ink / g.frames, g.draw / g.frames, g.lag / g.frames))
         d.button(HOT_MAIN, PA_X, BTN_Y, PA_W, BTN_H, self.main_label(), 1)
 

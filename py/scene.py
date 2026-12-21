@@ -334,10 +334,10 @@ def _animate_to_transform(a):
 # ---------------------------------------------------------------- drawing a frame with slate's Draw
 
 def draw_frame(d, fr, box, debug=False, only=None):
-    """FR in the design-unit box (x, y, w, h): the scene's 8 units across its width, its centre in the middle.
+    """FR in the design-unit box (x, y, w, h): fitted uniformly inside BOX, its centre in the middle.
     ONLY (scene units x0, y0, x1, y1): just the shapes that touch it (a frame refreshed in that box alone)."""
     x, y, w, h = box
-    u = w / FRAME_W
+    u = min(w / FRAME_W, h / max(1e-6, Scene.frame_h))
     cx, cy = x + w / 2, y + h / 2
     if only: o0, o1, o2, o3 = only[0] - 0.15, only[1] - 0.15, only[2] + 0.15, only[3] + 0.15
     for poly, g, bb in fr.fills:

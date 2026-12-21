@@ -71,6 +71,8 @@ void awake_sleep(const char *who, const char *why);
 
 /* Audiobooks, Podcasts & unified Audio (app_audio.c, app_audiobooks.c, app_podcasts.c) */
 extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen;
+void audio_open_tab(int tab);
+void papers_open_tab(int tab);
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
 extern Screen ab_doze_screen, ab_src_screen;
 extern const char *audiobooks_play_cmd;

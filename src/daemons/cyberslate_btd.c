@@ -1804,6 +1804,21 @@ static void housekeep_cb(btstack_timer_source_t *ts) {
 			uint8_t st = a2dp_source_establish_stream(s->addr, &cid);
 			btd_log("slot %d: incoming A2DP stream open nudge -> 0x%02x", s->slot_id, st);
 		}
+		if (s->active && s->a2dp_sig_open && !s->hfp_connected && !s->hfp_connecting &&
+		    s->hfp_retry_at_ms && (int32_t)(now_ms - s->hfp_retry_at_ms) >= 0) {
+			s->hfp_retry_at_ms = 0;
+			s->hfp_connecting = 1;
+			uint8_t st = hfp_ag_establish_service_level_connection(s->addr);
+			btd_log("slot %d: HFP SLC connect (try #%d) -> 0x%02x", s->slot_id, s->hfp_retries + 1, st);
+			if (st != ERROR_CODE_SUCCESS) {
+				s->hfp_connecting = 0;
+				if (s->hfp_retries < 5) {
+					s->hfp_retries++;
+					uint32_t wait_ms = 1200u * (uint32_t)s->hfp_retries;
+					s->hfp_retry_at_ms = (now_ms + wait_ms) ? (now_ms + wait_ms) : 1;
+				}
+			}
+		}
 		/* If a headset reconnected HFP-only (e.g. after sleep or idle), open A2DP automatically */
 		if (s->active && s->hfp_connected && !s->a2dp_sig_open && !s->a2dp_stream_open &&
 		    !s->a2dp_cid && !s->hfp_a2dp_nudged && s->hfp_only_at_ms && now_ms - s->hfp_only_at_ms >= 2500) {

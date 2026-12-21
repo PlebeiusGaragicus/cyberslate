@@ -27,6 +27,7 @@
 #include "call.h"
 #include "media_session.h"
 #include "os.h"
+#include "papers_files.h"
 #include "cyberslate.h"
 #include "apps_int.h"
 #include "shell.h"
@@ -260,6 +261,13 @@ static const char *app_alias(const char *app) {
 	if (!strcmp(app, "wallet")) return "cashu";
 	if (!strcmp(app, "tickets")) return "vibecode";
 	if (!strcmp(app, "settings")) return "utilities";
+	if (!strcmp(app, "music") || !strcmp(app, "audio:music")) { audio_open_tab(3); return "audio"; }
+	if (!strcmp(app, "audio:podcasts")) { audio_open_tab(0); return "audio"; }
+	if (!strcmp(app, "audio:books")) { audio_open_tab(1); return "audio"; }
+	if (!strcmp(app, "audio:youtube")) { audio_open_tab(2); return "audio"; }
+	if (!strcmp(app, "audio:radio")) { audio_open_tab(4); return "audio"; }
+	if (!strcmp(app, "ocr") || !strcmp(app, "papers:files")) { papers_open_tab(1); return "papers"; }
+	if (!strcmp(app, "papers:arxiv")) { papers_open_tab(0); return "papers"; }
 	if (!strcmp(app, "todo")) return CAL_APP ":todo";
 	if (!strcmp(app, "todo:settings")) return CAL_APP ":todosettings";
 	if (!strncmp(app, "todo:", 5)) { snprintf(b, sizeof(b), CAL_APP ":%s", app + 5); return b; }   /* (todo:item:N) */
@@ -447,7 +455,11 @@ void prog_setup(const Start *st, int shot) {
 	if (runnable(mic)) voice_mic_cmd = mic;
 	if (runnable(play)) voice_play_cmd = play;
 	if (getenv("CYBERSLATE_MIC_CMD")) voice_mic_cmd = strdup(getenv("CYBERSLATE_MIC_CMD"));
-	if (getenv("CYBERSLATE_PLAY_CMD")) voice_play_cmd = strdup(getenv("CYBERSLATE_PLAY_CMD"));
+	if (getenv("CYBERSLATE_PLAY_CMD")) {
+		char *pc = strdup(getenv("CYBERSLATE_PLAY_CMD"));
+		voice_play_cmd = pc;
+		audiobooks_play_cmd = pc;
+	}
 	static char tone[600];
 	snprintf(tone, sizeof(tone), "%s/bin/cyberslate-tone", getenv("CYBERSLATE_DIR"));
 	if (runnable(tone)) tone_cmd = tone;
@@ -530,7 +542,9 @@ void prog_setup_late(void) {
 Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen further in, pushed over APP's */
 	static const struct { const char *name; Screen *s; } LIST[] = {
 		{"book_sheet", &book_sheet_screen}, {"book_info", &book_info_screen},
-		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen}, {"models", &agent_models_screen},
+		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen},
+		{"papers_file", &papers_file_screen}, {"papers_file_pages", &papers_file_pages_screen},
+		{"models", &agent_models_screen},
 		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
 		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
 		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_headphones", &ab_out_screen},
@@ -588,6 +602,11 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 	if (!strcmp(app, "web-config")) return web_config_main(argc, argv);   /* (Web Config's page, a child) */
 	if (!strcmp(app, "piggyback-serve")) return piggyback_serve_main(argc, argv);   /* (Piggyback's page, a child) */
 	if (!strcmp(app, "localsend-serve")) return localsend_serve_main(argc, argv);   /* (LocalSend receiver helper) */
+	if (!strcmp(app, "ocr-req")) {
+		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
+		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
+		return papers_ocr_req_main(argc, argv);
+	}
 	if (!strcmp(app, "cashu-receive-serve")) {
 		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
 		cs_home = env_or("CYBERSLATE_HOME", cs_dir);

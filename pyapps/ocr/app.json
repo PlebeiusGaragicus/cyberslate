@@ -1,8 +1,0 @@
-{
- "name": "OCR",
- "what": "Scan PDFs & photos, read & ask",
- "icon": "icon.svg",
- "after": "music",
- "net": 1,
- "util": 2
-}

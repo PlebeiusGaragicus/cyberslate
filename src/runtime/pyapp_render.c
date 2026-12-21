@@ -432,7 +432,7 @@ void pa_frame_editor(PyApp *a) {
  * {"l":"end","nowait":1} skips waiting for ink (for continuous animations like recording meters that must not block
  * the loop ~160 ms per frame) and drops frames that would collide with wet ink, LAYER_PACE, or a pending redraw,
  * replying with "drawn":0. */
-#define LAYER_PACE 170.0
+#define LAYER_PACE 95.0
 static double layer_next;   /* no unwaited frame before this */
 static unsigned char *scene, *scene_tag, *scene_luma, *scene_rgb;
 static size_t scene_size, scene_npix;
@@ -528,7 +528,7 @@ void pa_layer_update(PyApp *a, long cs, int nowait) {
 	double t1 = now_ms();
 	update(r, WF_A2, 0);
 	if (nowait) layer_next = now_ms() + LAYER_PACE;
-	else wait_ink();
+	else wait_ink_rect(r);
 	double t2 = now_ms(), lag = cs ? (boot_cs() - cs) * 10.0 : 0;
 	if (lag < 0 || lag > 60000) lag = 0;   /* (a touch not stamped by the kernel's clock: tools/drive.py's) */
 	char b[160];

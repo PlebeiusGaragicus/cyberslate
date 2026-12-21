@@ -18,12 +18,12 @@ def pylog(s):
     try: return open(f"{s.home}/logs/pyapp-eyeball.txt", errors="replace").read()
     except OSError: return ""
 
-START, MAIN = (379, 919), (379, 954)   # Start (above the footer note), then Done / Next / Results / Play again
+START, MAIN = (512, 702), (512, 704)   # Start, then Done / Next / Results / Play again (1024x758 landscape)
 s = Slate("eyeball", host=host, wait=2.5)
 check("opens (its first frame)", s.logged("pyapp eyeball: first frame"), s.logtext()[-300:])
 s.tap(*START, wait=1.0)
 check("Start: turn 1, a parallelogram", "turn 1: Parallelogram" in pylog(s), pylog(s)[-300:])
-s.swipe(200, 400, 420, 560, wait=1.5, steps=16)
+s.swipe(300, 320, 520, 480, wait=1.5, steps=16)
 log = pylog(s)
 check("a drag: the square moved, its frames timed", re.search(r"drag: \d+ frames", log) is not None, log[-400:])
 s.tap(*MAIN, wait=1.0)

@@ -16,7 +16,7 @@ Data (app.data): progress.json (per skill: streak, best, right, tries), asked/, 
 import os
 
 import kit
-from slate import BLACK, BOLD, CENTRE, DARK, DW, GRAY, LEFT, MARGIN, SANS, SEMI, Draw, Ev
+from slate import BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, LEFT, MARGIN, SANS, SEMI, Draw, Ev
 
 import skills
 import study
@@ -45,68 +45,76 @@ class Problem(study.ProblemScreen):
 
     def box_h(self) -> float:
         """The argument's box: its lines, the cards, the conclusion."""
-        a, p, w = self.app, self.p, DW - 2 * MARGIN - 2 * PAD
+        land = DW > 900
+        pad = 16.0 if land else PAD
+        card_h = 112.0 if land else CARD_H
+        a, p, w = self.app, self.p, DW - 2 * MARGIN - 2 * pad
         reqs = [(SANS, PT, w, l) for l in p.lines]
         if p.so: reqs.append((BOLD, PT, w - (64 if p.so_label else 0), p.so))
         if reqs: a.text_lines_many(reqs)
         lh = a.line_h(SANS, PT)
-        h = sum(a.text_lines(SANS, PT, w, l) * lh + 8 for l in p.lines)
-        if p.cards: h += CARD_H + 20
-        if p.so: h += (18 if p.lines else 0) + a.text_lines(BOLD, PT, w - (64 if p.so_label else 0), p.so) * a.line_h(BOLD, PT)
-        return h + 2 * PAD - (8 if p.lines and not p.so and not p.cards else 0)
+        h = sum(a.text_lines(SANS, PT, w, l) * lh + (6 if land else 8) for l in p.lines)
+        if p.cards: h += card_h + (14 if land else 20)
+        if p.so: h += (14 if land and p.lines else 18 if p.lines else 0) + a.text_lines(BOLD, PT, w - (64 if p.so_label else 0), p.so) * a.line_h(BOLD, PT)
+        return h + 2 * pad - ((6 if land else 8) if p.lines and not p.so and not p.cards else 0)
 
     def draw_problem(self, d: Draw, y: float) -> float:
+        land = DW > 900
+        pad = 16.0 if land else PAD
+        card_h = 112.0 if land else CARD_H
         p, w = self.p, DW - 2 * MARGIN
-        d.text_box(SANS, 11, MARGIN, y - 6, w, 40, CENTRE, DARK, p.question)
-        y += 46
+        d.text_box(SANS, 11, MARGIN, y - 6, w, 34 if land else 40, CENTRE, DARK, p.question)
+        y += 34 if land else 46
         h = self.box_h()
         d.round_frame(MARGIN, y, w, h, 22, 2.5, BLACK)
-        x, iw, yy = MARGIN + PAD, w - 2 * PAD, y + PAD
+        x, iw, yy = MARGIN + pad, w - 2 * pad, y + pad
         for l in p.lines:
-            yy = d.text_wrap(SANS, PT, x, yy, iw, 0, 0, LEFT, BLACK, l) + 8
+            yy = d.text_wrap(SANS, PT, x, yy, iw, 0, 0, LEFT, BLACK, l) + (6 if land else 8)
         if p.cards:
             gap = (iw - 4 * CARD_W) / 3
             for i, f in enumerate(p.cards):
                 cx = x + i * (CARD_W + gap)
-                d.round_frame(cx, yy + 6, CARD_W, CARD_H, 14, 3, BLACK)
-                d.text_box(BOLD, 13 if len(f) < 6 else 10.5, cx, yy + 6, CARD_W, CARD_H, CENTRE, BLACK, f)
-            yy += CARD_H + 20
+                d.round_frame(cx, yy + 4, CARD_W, card_h, 14, 3, BLACK)
+                d.text_box(BOLD, 13 if len(f) < 6 else 10.5, cx, yy + 4, CARD_W, card_h, CENTRE, BLACK, f)
+            yy += card_h + (14 if land else 20)
         if p.so:
             if p.lines:
                 d.hline(x, x + iw, yy + 4, 1.5, GRAY)
-                yy += 18
+                yy += 14 if land else 18
             if p.so_label:
                 d.text(SANS, PT, x, yy, GRAY, p.so_label)
                 d.text_wrap(BOLD, PT, x + 64, yy, iw - 64, 0, 0, LEFT, BLACK, p.so)
             else: d.text_wrap(BOLD, PT, x, yy, iw, 0, 0, LEFT if p.lines else CENTRE, BLACK, p.so)
-        y += h + 14
-        d.text_box(SANS, 9.5, MARGIN, y, w, 30, CENTRE, GRAY, self.streak_line())
-        return y + 44
+        y += h + (8 if land else 14)
+        d.text_box(SANS, 9.5, MARGIN, y, w, 26 if land else 30, CENTRE, GRAY, self.streak_line())
+        return y + (32 if land else 44)
 
     def side_by_side(self) -> bool:
         cs = self.p.choices
         return len(cs) == 2 and all(len(c) <= 20 for c in cs)
 
     def draw_answer(self, d: Draw, y: float) -> None:
+        land = DW > 900
         a, cs, w = self.app, self.p.choices, DW - 2 * MARGIN
         if self.side_by_side():
-            cw = (w - 20) / 2
+            cw, ch = (w - 20) / 2, (96 if land else 120)
             for i, c in enumerate(cs):
                 x = MARGIN + i * (cw + 20)
-                d.round_frame(x, y, cw, 120, 22, 3, BLACK)
-                d.text_box(SEMI, 13, x, y, cw, 120, CENTRE, BLACK, c)
-                d.hot(HOT_CHOICE0 + i, x, y, cw, 120, 22)
+                d.round_frame(x, y, cw, ch, 22, 3, BLACK)
+                d.text_box(SEMI, 13, x, y, cw, ch, CENTRE, BLACK, c)
+                d.hot(HOT_CHOICE0 + i, x, y, cw, ch, 22)
             return
         counts = a.text_lines_many([(SEMI, 11, w - 2 * PAD, c) for c in cs]) if cs else []
         clh = a.line_h(SEMI, 11)
+        base_h, gap = (58.0, 9.0) if land else (72.0, 12.0)
         for i, c in enumerate(cs):   # (a row each: a choice may be a whole sentence, on two lines)
             n = counts[i]
-            h = 72.0 if n <= 1 else 72.0 + (n - 1) * clh
+            h = base_h if n <= 1 else base_h + (n - 1) * clh
             d.round_frame(MARGIN, y, w, h, 20, 2.5, BLACK)
             if n <= 1: d.text_box(SEMI, 11, MARGIN + PAD, y, w - 2 * PAD, h, LEFT, BLACK, c)
-            else: d.text_wrap(SEMI, 11, MARGIN + PAD, y + 16, w - 2 * PAD, 0, 0, LEFT, BLACK, c)
+            else: d.text_wrap(SEMI, 11, MARGIN + PAD, y + (11 if land else 16), w - 2 * PAD, 0, 0, LEFT, BLACK, c)
             d.hot(HOT_CHOICE0 + i, MARGIN, y, w, h, 20)
-            y += h + 12
+            y += h + gap
 
     def answer_line(self) -> str: return "The answer: %s" % self.p.choices[self.p.right]
     def show_how(self, hints: bool) -> None: self.app.push(Solution, self.p, hints)

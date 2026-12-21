@@ -155,6 +155,7 @@ enum { WF_AUTO, WF_DU, WF_GC16, WF_GL16, WF_A2, WF_REAGL, WF_DU4 };
 void update(Rect r, int wf, int flash);   /* device rect */
 void update_all(int wf, int flash);
 void wait_ink(void);
+void wait_ink_rect(Rect r);
 /* Refreshes that never land on one still inking (ui.c; the Kindle Basic's swipe trail): after ui_track_ink(),
  * update_free sends R where nothing inks and the rest once it's done (1: some of it waits; the loop sends it). */
 void ui_track_ink(void);

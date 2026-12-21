@@ -32,6 +32,7 @@
 
 #include "icons.h"
 #include "json.h"
+#include "papers_files.h"
 #include "reader/reader.h"
 #include "reader/xml.h"
 #include "rich.h"
@@ -98,6 +99,17 @@ static int nsaved;
 
 enum { HOT_REFRESH = 1, HOT_BAR, HOT_SAVE, HOT_READ, HOT_NEWCHAT, HOT_HISTORY, HOT_ROW0 = 100, HOT_TOPIC0 = 200, HOT_CHAT0 = 300 };
 extern Screen papers_topics_screen, paper_screen, paper_chats_screen;
+
+static int p_tab;             /* 0 ArXiv, 1 Files (OCR) */
+static int p_want_tab = -1;   /* deep-link target tab (papers_open_tab) */
+
+void papers_open_tab(int tab) {
+	if (tab == 0 || tab == 1) {
+		p_want_tab = tab;
+		p_tab = tab;
+		if (top() == &papers_screen) redraw(RD_FAST);
+	}
+}
 
 /* ---- small things ------------------------------------------------------------------------------------------------- */
 static void cpath(char *o, size_t n, const char *key, int pg, const char *ext) {   /* cache/papers/<topic>.<page>.<ext> */
@@ -500,8 +512,17 @@ static void refresh_if_stale(int force) {
 static void draw_bar(void) {
 	double y = HEADER_H;
 	fill_rect(0, y, DW, BAR_H, WHITE);
+	static const char *PTABS[2] = {"ArXiv", "Files"};
+	double pw = 236.0, ph = 42.0;
+	segmented_pill(HOT_PTAB0, MARGIN, y + (BAR_H - ph) / 2.0, pw, ph, PTABS, NULL, 2, p_tab);
+	double x0 = MARGIN + pw + 22.0;
+	if (p_tab == 1) {
+		papers_files_draw_bar_right(x0, y, BAR_H);
+		hline(0, DW, y + BAR_H - 1, 1.5, LIGHT);
+		return;
+	}
 	const Topic *t = &TOPICS[topic];
-	double x = MARGIN;
+	double x = x0;
 	if (topic == SAVED) x = text(SEMI, 10.5, x, y + (BAR_H - line_h(SEMI, 10.5)) / 2, BLACK, "★ Saved");
 	else {
 		x = text(SEMI, 10.5, x, y + (BAR_H - line_h(SEMI, 10.5)) / 2, BLACK, t->name);
@@ -509,7 +530,7 @@ static void draw_bar(void) {
 	}
 	text_box(SANS, 9.5, DW - MARGIN - 130, y, 130, BAR_H, RIGHT, DARK, "Topics ›");
 	hline(0, DW, y + BAR_H - 1, 1.5, LIGHT);
-	hot(HOT_BAR, 0, y, DW, BAR_H - 2, 0);
+	hot(HOT_BAR, x0 - 8.0, y, DW - (x0 - 8.0), BAR_H - 2, 0);
 }
 static void status_text(char *o, size_t n) {
 	char when[32] = "", tot[32] = "";
@@ -640,6 +661,13 @@ static void draw_row(const Paper *p, double y, double h, int hot_id) {
 }
 static void list_draw(void) {
 	clear_screen(WHITE);
+	if (p_tab == 1) {
+		header("Papers", papers_files_syncing() ? "Syncing\xe2\x80\xa6" : "Refresh", HOT_REFRESH);
+		draw_bar();
+		papers_files_draw_status(HEADER_H + BAR_H, STATUS_H);
+		papers_files_draw_body(LIST_Y, PAGER_Y);
+		return;
+	}
 	header("Papers", topic == SAVED ? NULL : "Refresh", HOT_REFRESH);
 	draw_bar();
 	draw_status();
@@ -683,7 +711,27 @@ static void show_paper(const Paper *p) {
 	shown.abstract = strdup(p->abstract), shown.comment = strdup(p->comment);
 	push(&paper_screen);
 }
+static char shown_status[160];
 static void list_event(const Ev *e) {
+	if (e->type == EV_TAP && (e->hot == HOT_PTAB0 || e->hot == HOT_PTAB0 + 1)) {
+		int nt = e->hot - HOT_PTAB0;
+		if (nt != p_tab) {
+			p_tab = nt;
+			shown_status[0] = 0;
+			redraw(RD_FAST);
+		}
+		return;
+	}
+	if (p_tab == 1) {
+		if (e->type == EV_TAP && e->hot == HOT_BACK) { pop(); return; }
+		if (e->type == EV_TAP && e->hot == HOT_REFRESH) {
+			papers_files_refresh_tap();
+			redraw(RD_FAST);
+			return;
+		}
+		papers_files_event(e);
+		return;
+	}
 	if (e->type == EV_SWIPE) {
 		if (e->dir == 'l' || e->dir == 'u') go_page(1);
 		else if (e->dir == 'r' || e->dir == 'd') go_page(-1);
@@ -706,8 +754,9 @@ static void list_event(const Ev *e) {
 		if (i >= 0 && i < nlist) show_paper(&list[i]);
 	}
 }
-static char shown_status[160];
 static void list_tick(void) {
+	papers_files_tick();
+	if (p_tab == 1) return;
 	kick_wanted();   /* (Wi-Fi came up, or a previous fetch finished while another was queued) */
 	if (probe_due) probe_page();   /* (the page drawn has papers not known as HTML or PDF yet) */
 	char s[160];
@@ -742,6 +791,13 @@ static void set_topic(int t) {
 	refresh_if_stale(0);
 }
 static void list_enter(void) {
+	p_tab = p_want_tab >= 0 ? p_want_tab : 0;
+	p_want_tab = -1;
+	if (getenv("CYBERSLATE_PAPERS_TAB")) {
+		int t = atoi(getenv("CYBERSLATE_PAPERS_TAB"));
+		if (t == 0 || t == 1) p_tab = t;
+	}
+	papers_files_enter();
 	topics_build();
 	for (int i = 0; i < MAXT; i++) seen_before[i] = -1;   /* (read once a session: the dots last while it's open) */
 	hk_load();
@@ -752,6 +808,7 @@ static void list_enter(void) {
 	logm("papers: %s, %d cached (%d pages)%s", TOPICS[topic].key, nlist, pages_cached, want_fetch ? ", waiting for Wi-Fi" : "");
 }
 static void list_resume(void) {   /* back from a paper (it may have been saved, or opened), or from choosing topics */
+	papers_files_resume();
 	saved_load();
 	if (topics_rev != papers_topics_rev) {   /* (the topics changed: this one kept if it's still there) */
 		char was[24];
@@ -767,7 +824,11 @@ static void list_resume(void) {   /* back from a paper (it may have been saved, 
 	for (int i = 0; i < nlist; i++)
 		if (TOPICS[topic].query[0]) list[i].saved = is_saved(list[i].id);
 }
-static void list_leave(void) { want_fetch = 0; list_free(); }
+static void list_leave(void) {
+	papers_files_leave();
+	want_fetch = 0;
+	list_free();
+}
 Screen papers_screen = {
 	.name = "papers", .enter = list_enter, .draw = list_draw, .event = list_event, .tick = list_tick, .leave = list_leave,
 	.resume = list_resume,

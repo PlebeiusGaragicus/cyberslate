@@ -3,6 +3,7 @@
  * settings, indexing, sleep timer, playback session, and AbHost hooks).
  */
 #include "ab_int.h"
+#include "os.h"
 
 
 const char *audiobooks_play_cmd;   /* cyberslate-play (set by rossini); NULL: the screens draw, nothing plays */
@@ -275,8 +276,15 @@ static int pl_spawn(void) {
 	logm("audiobooks: %s started (pid %d)", audiobooks_play_cmd, (int)pl.pid);
 	return 1;
 }
+static int ab_is_transient_pb(void) {
+	return ab_pb_open && (!strncmp(ab_pb.id, "radiostream", 11) || !strncmp(ab_pb.id, "musicqueue", 10));
+}
+static int ab_is_live_pb(void) {
+	return ab_pb_open && ab_pb.nf > 0 && ab_pb.f[0].path &&
+	       (!strncmp(ab_pb.f[0].path, "http://", 7) || !strncmp(ab_pb.f[0].path, "https://", 8));
+}
 void ab_save_place(int now) {
-	if (!ab_pb_open) return;
+	if (!ab_pb_open || ab_is_transient_pb()) return;
 	if (!now && now_ms() - last_save < 10000) return;
 	last_save = now_ms();
 	if (ab_host) ab_host->place(&ab_pb);
@@ -322,7 +330,8 @@ void ab_play_book(const AbBook *b) {
 	ab_pl_send("go %d %.0f", ab_pb.file, ab_pb.at);
 	ab_playing = 1, paused_at = 0, ab_sess.kindle_sleeping = 0;
 	logm("audiobooks: playing %s, %s at %.0f s", ab_pb.title, ab_pb.f[ab_pb.file].name, ab_pb.at / 1000);
-	player_now_playing(ab_host ? ab_host->dir : "audiobooks", ab_pb.id, ab_pb.title, ab_pb.author, ab_pb.cover);   /* (the last played: the control center, the headphones) */
+	if (!ab_is_transient_pb())
+		player_now_playing(ab_host ? ab_host->dir : "audiobooks", ab_pb.id, ab_pb.title, ab_pb.author, ab_pb.cover);   /* (the last played: the control center, the headphones) */
 	ab_save_place(1);
 	ab_light_sync();
 	ab_powerkey_sync();
@@ -365,6 +374,7 @@ void ab_go(int file, double ms) {   /* to FILE at MS: playing on, or paused stil
 }
 void ab_skip(double d) {   /* D ms on or back, across chapters */
 	if (!ab_pb_open) return;
+	if (ab_pb.nf == 1 && ab_pb.f[0].ms <= 0) return;
 	int f;
 	double at;
 	ab_place_at(&ab_pb, abook_elapsed(&ab_pb) + d, &f, &at);
@@ -428,7 +438,10 @@ static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pau
 	if (c == 0) ab_toggle();
 	else if (c == 1 || c == 2) ab_pause(1);
 	else if (c == 5) { if (ab_playing != 1) ab_toggle(); }
-	else if (c == 3 || c == 4) ab_skip(c == 3 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0);
+	else if (c == 3 || c == 4) {
+		if (ab_pb_open && !strncmp(ab_pb.id, "musicqueue", 10)) ab_chapter(c == 3 ? 1 : -1);
+		else ab_skip(c == 3 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0);
+	}
 	ab_redraw(0);
 }
 int ab_media_button(int b) {
@@ -585,6 +598,13 @@ void ab_sleep_prep(void) {
 void ab_sleep_kindle(const char *why) { awake_sleep("audiobooks", why); }   /* (abook.h) */
 void ab_tick_all(void) {
 	ab_pl_poll();
+	if (ab_playing == 1 && ab_is_live_pb()) {
+		static double last_net_keep;
+		if (now_ms() - last_net_keep >= 15000.0) {
+			last_net_keep = now_ms();
+			os_net_need("Radio", 60000, 0);
+		}
+	}
 	if (end_pending) {
 		end_pending = 0;
 		if (ab_host && ab_host->ended && ab_pb_open) ab_host->ended(&ab_pb);
