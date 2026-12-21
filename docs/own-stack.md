@@ -18,7 +18,7 @@ Each daemon is a static musl binary with a line-oriented UNIX socket (`/var/run/
 mode 0660; `BINARY --cmd …` is a one-shot client) and logs under `/mnt/onboard/cyberslate/logs/`. `cyberslate` polls
 all three subscriber sockets plus evdev touch and `gpio-keys`/keyboard fds directly inside `ui_loop()`
 (`src/shell/watchers.c`, zero forked watcher children and zero runtime input FIFO). Applications under `src/apps/`
-talk only to typed OS services in `src/shell/os.h`. One owner each: `src/boot/light.c` decides brightness and warmth,
+talk only to typed OS services in `src/shell/os.h`. One owner each: `cyberslate-powerd` has the slate's state and its light,
 `src/boot/awake.c` holds named wake leases (`awake_lease_acquire`/`release`), and `src/shell/media_session.c` decides
 which audio plays, AVRCP and Now Playing.
 
@@ -60,9 +60,14 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   screens, renders the chosen sleep face in-shell (`shell_render_sleepscreen`), saves `last-sleep.png` for wake lock
   blur, holds panel refreshes, and sends `sleep_ready`; `powerd` then cuts frontlight to `0` and enters `screenSaver`.
   If a wake cancels `preparing`, `powerd` broadcasts `wake` so Shell releases its refresh hold.
-- Brightness (`0..24` → Kobo perceptual `0..100` LUT) and warmth (`0..10` → inverted `lm3630a_led/color`) persist
-  atomically in `light.conf`; user `light=0` is preserved across reboots. `src/boot/light.c` reconciles layered
-  brightness (`sleep > doze > dim > user`) and warmth (`sleep > color_ref > user`).
+- **The light is `powerd`'s alone.** Brightness (`0..24` → Kobo perceptual `0..100` LUT) and warmth (`0..10` →
+  inverted `lm3630a_led/color`) persist atomically in `light.conf`; user `light=0` is preserved across reboots. Every
+  change fades (`light set`, a sleep, a wake: 400 ms; standby's dark: 1.5 s) and a set made while it is dark waits for
+  the wake. `warmth ref on|off` lights no warmth while an app shows colour, the user's level kept, and is dropped when
+  the shell goes. `src/boot/light.c` only asks and remembers what it heard, to draw by.
+- **Standby's faces** (`src/shell/standby.c`, `StandbyFace` in `src/shell/os.h`): the app in front gives its own (the
+  players: what plays and its artwork); the screen under the face keeps its tick; with something in a player the
+  front buttons pause and play.
 - **Scheduled RTC wakes:** At `readyToSuspend`, Shell arms `rtc +N` when `screensaver_updates() > 0` and Wi-Fi is not
   held off by a radio mode. On `rtc_wake` / `charger_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync`
   in the background, re-renders the sleep face on `rtc_wake`, and releases `unhold sleep-sync`.

@@ -3,11 +3,9 @@
  *
  * The slate's state is cyberslate-powerd's (docs/device-contract.md). This file asks for standby once the slate has
  * been untouched for config/power.conf `sleep_min` (5|10|15|30, default 15; re-read on change), counted from the last
- * input (touch, key, power button, wake), across all screens. It never asks for a sleep by itself: from standby the
- * sleep is the daemon's, 2 minutes after the last thing staying it has gone, and what stays it is told from here
- * (stays_tell: audio, a job, SSH, a connected headset).
- *   A player playing (Podcasts, Audiobooks, Books' Listen, Pink Noise): not standby yet but the player's own sleep
- *     screen, by Auto Sleep, the slate awake under it.
+ * input (touch, key, power button, wake), across all screens, playing or not. It never asks for a sleep by itself:
+ * from standby the sleep is the daemon's, 2 minutes after the last thing staying it has gone, and what stays it is
+ * told from here (stays_tell: audio, a job, SSH, a connected headset).
  *   Job: something asked keep_awake with no touch to explain it. One an app only asks by staying open is given up
  *     after JOB_CAP_MS untouched; a lease (awake_lease_acquire) or Podcasts fetching holds for as long as it runs.
  *   SSH: the developer's mode. While sshd runs (it stops itself after 2 h, or 10 min idle if started by a wake) there
@@ -173,7 +171,7 @@ void (*awake_charger_hook)(int plugged);   /* (cyberslate.h) the charger came or
 /* ---- the one setting (cyberslate.h): config/power.conf, read again when its time changes ------------------------------- */
 static const int SLEEP_MINS[] = {5, 10, 15, 30};
 static long conf_mt = -2;
-static int conf_sleep_min = 15, conf_listen_doze = 1;
+static int conf_sleep_min = 15;
 static void conf_file(char *p, size_t n) { cfg_path(p, n, "power.conf"); }
 static void conf_read(void) {
 	char p[600];
@@ -184,7 +182,6 @@ static void conf_read(void) {
 	conf_mt = mt;
 	long m = cfg_int(p, "sleep_min", 15);
 	conf_sleep_min = 15;
-	conf_listen_doze = cfg_int(p, "listen_doze", 1) != 0;
 	for (size_t i = 0; i < sizeof(SLEEP_MINS) / sizeof(*SLEEP_MINS); i++)
 		if (m == SLEEP_MINS[i]) conf_sleep_min = (int)m;
 }
@@ -195,14 +192,6 @@ void awake_set_sleep_min(int m) {
 	cfg_seti(p, "sleep_min", m);
 	conf_mt = -2;
 	logm("power: standby after %d min untouched", awake_sleep_min());
-}
-int awake_listen_doze(void) { conf_read(); return conf_listen_doze; }   /* (apps.h) Auto Sleep: the players' toggle */
-void awake_set_listen_doze(int on) {
-	char p[600];
-	conf_file(p, sizeof(p));
-	cfg_seti(p, "listen_doze", on != 0);
-	conf_mt = -2;
-	logm("power: while listening, the sleep screen by itself %s", awake_listen_doze() ? "on" : "off");
 }
 int awake_limit_s(void) {   /* the one setting in seconds (CYBERSLATE_IDLE_SLEEP_S: tests) */
 	static int env = -1;
@@ -452,9 +441,7 @@ void awake_woke(void) {
 /* ---- the sleep: every one the CyberSlate asks for (cyberslate.h) ---------------------------------------------------------- */
 void awake_sleep(const char *who, const char *why) {
 	asked_at = now_ms();
-	light_sleep_coming();   /* (light.c: the sleep screens' light back up waits for the wake, no fade racing powerd's off) */
 	power_menu_close();
-	media_sleep_prep();   /* (their sleep screens closed, the button given back) */
 	logm("%s: %s: the slate sleeps", who, why);
 	player_sleep_slate();
 }
@@ -467,10 +454,8 @@ static double last_touch(void) {   /* the last touch, key, button or wake (or ou
 
 /* ---- the watch: every 10 min untouched, awake and nothing playing ---------------------------------------------------- */
 static double played_at = -1e9;   /* when something was last seen playing (now_ms) */
-/* what the setting's time counts from: the last touch; while a player plays (its own sleep screen, by Auto Sleep), that */
-static double idle_from(double touch) { return power_player_wants() && played_at > touch ? played_at : touch; }
 double awake_idle_left(void) {   /* (cyberslate.h) seconds until standby by the setting alone; 0 or less: due */
-	return awake_limit_s() - (now_ms() - idle_from(last_touch())) / 1000;
+	return awake_limit_s() - (now_ms() - last_touch()) / 1000;
 }
 static void watch(int playing) {
 	static int every;
@@ -497,8 +482,7 @@ int awake_holds_text(char (*o)[120], int max) {
 	int n = 0;
 	const char *snd = sounding();
 	if (snd && n < max)
-		snprintf(o[n++], 120, "%s is playing \xc2\xb7 %s", snd, awake_listen_doze() ? "the sleep screen after the setting's time untouched"
-										   : "awake to its end");
+		snprintf(o[n++], 120, "%s is playing \xc2\xb7 it keeps standby from sleeping", snd);
 	if (hd[H_JOB].on && n < max) {
 		double t = last_touch(), since = job_since_ms > t ? job_since_ms : t;
 		long left = (long)((job_cap_ms() - (now_ms() - since)) / 60000) + 1;
@@ -511,21 +495,11 @@ int awake_holds_text(char (*o)[120], int max) {
 }
 
 /* ---- the decision, once a second ----------------------------------------------------------------------------------------- */
-static void decide(int playing, double touch) {
+static void decide(double touch) {
 	if (sleeping || !cyberslate_awake() || lock_showing()) return;   /* (the lock: its own 10 s) */
 	if (slate_standby()) return;   /* (from there the sleep is the daemon's: 2 minutes with nothing staying it) */
-	if (playing && power_player_wants()) {   /* a player playing: after the time untouched, its own sleep screen (Auto
-		Sleep), the slate awake under it */
-		if (awake_listen_doze() && !player_dozing() && now_ms() - touch >= awake_limit_s() * 1000.0) {
-			char d[32];
-			dur(d, sizeof(d), (long)((now_ms() - touch) / 1000));
-			logm("awake: playing, untouched %s: the player's sleep screen (Auto Sleep)", d);
-			power_player_tap();
-		}
-		return;
-	}
 	if (hd[H_SSH].on) return;   /* (the developer's mode: awake) */
-	double from = idle_from(touch);
+	double from = touch;
 	int limit = awake_limit_s();
 	if (now_ms() - from < limit * 1000.0) return;
 	if (now_ms() - asked_at < ASK_AGAIN_MS) return;
@@ -630,7 +604,7 @@ void awake_tick(void) {
 	publish();
 	wake_tick();
 	watch(snd != NULL);
-	decide(snd != NULL, touch);
+	decide(touch);
 }
 void awake_init(void) {   /* (prog_init: every process; the watcher's battlog child asks the columns) */
 	battlog_more_names = "BT LIGHT IDLE_s HOLD";

@@ -56,34 +56,15 @@ int player_vol_top(int own, int up);      /* at the end: nothing more that way *
 void player_vol_told(void);               /* the headset told of a change: the pill on screen, if it shows another level, drawn again */
 void player_speed(double sx, double ry, int rate, int hot_slower, int hot_faster);   /* − 1.2× + */
 
-/* the light (powerd's flIntensity). Playback dimming: dims slowly to 1 while playing (*SAVED >= 0 while dimmed, -1
- * otherwise) and restores on pause, stop, while the Light card is open, or when leaving the player */
+/* the light (cyberslate-powerd's level) */
 int player_light_get(void);
 void player_light_set(int v);
-/* the light while listening (statusrow.c): DIM fades slowly to 1, NORMAL slowly back up, OFF is 0 at once (the
- * players' sleep screen); light_forget: a level set by hand, nothing to come back to */
-enum { LIGHT_NORMAL, LIGHT_DIM, LIGHT_OFF };
-void light_mode(int mode, const char *who), light_forget(void);
-int light_is_dim(void);
-/* each second, whatever is in front (the CyberSlate's prog_tick): Playback Dimming brightens back up while the control
- * center is open or another screen (e.g. a note or another app) covers the player that asked for it, and dims again
- * when the player returns to the front */
-void player_light_front(void);
 int cyberslate_awake(void);   /* (shell.c; as cyberslate.h) 0 while the slate sleeps: the players ignore headphone buttons then */
-void light_restore_stale(void);   /* an app start: a dim an earlier run left (config/light-base): the light back */
-void light_sleeping(void);   /* (power 1) a fade under way: stopped at once, its end level kept for the wake */
-void light_woke(void);       /* (power 0) that level */
-void light_sleep_coming(void);   /* a sleep asked for (awake.c): levels set till power 1 (≤ 3 s) wait for the wake */
-void light_closing(void);   /* (shell.c, the app closing awake) a fade under way: its end level now, no loop left */
-void player_light_hold(int dim, int *saved, const char *who);   /* DIM 1: slowly to 1; 0: slowly back (statusrow.c light_mode) */
+void light_sleeping(void);   /* (power 1) the daemon has put the bezel LED out */
 
-/* the Light card: − level +, "Dim while listening" (OFF_WHILE NULL: no such row), Dark mode (where Amazon has it).
- * The owner's Screen is an overlay with .area; it calls _open in enter (after its light is back on) */
+/* the Light card: − level +, Dark mode. The owner's Screen is an overlay with .area; it calls _open in enter */
 typedef struct {
 	double y;               /* the card's top */
-	int *off_while;         /* the setting (NULL: the row isn't offered) */
-	void (*changed)(void);  /* … was switched: save it */
-	int *saved;             /* player_light_hold's: forgotten when the level is set by hand */
 } LightCard;
 void light_card_open(void);
 Rect light_card_area(const LightCard *c);
@@ -109,30 +90,12 @@ void out_card_auto(const OutCard *c);                 /* auto-connect if HFP is 
 /* the slate put to sleep as by its power button (lockscreen.c; SSH's hold on the screen saver let go first, back at the
  * wake). The CyberSlate's code asks awake.c (awake_sleep), which calls this: when it sleeps by itself is awake.c's */
 void player_sleep_slate(void);
-/* ---- the players' sleep screen (shared by Podcasts, Audiobooks and Books' Listen) ----------------------------------
- * Small buttons along the top (back · ⏯ · forward, the skips as far in from the edges as from ⏯), the picture full
- * width under them, the title centred under it (or a line over it), and the power button's tab: WAKE. In each player,
- * while it plays, the tab says LOCK. The tab: black, rounded at the top, square into the bottom edge, at
- * PLAYER_POWER_X across (the Kindle Basic 2024's button, on its bottom edge right of the middle). */
-#define PLAYER_POWER_X 0.70   /* fraction across the bottom edge where the Kindle Basic 2024's power button sits */
-#define PLAYER_DZ_BH 60.0     /* the buttons' height */
-#define PLAYER_DZ_BY 16.0     /* … their top */
-#define PLAYER_DZ_SKIP_W 150.0
-#define PLAYER_DZ_PLAY_W 210.0
-#define PLAYER_DZ_TOP (PLAYER_DZ_BY + PLAYER_DZ_BH + 16)   /* the picture's top */
-#define PLAYER_DZ_LINES 174.0  /* under it (full width: DH - TOP - DW): two lines of title, centred, and the tab */
-#define PLAYER_DZ_SKIP_MS 15000
-double player_doze_side(void);      /* the picture's square */
-double player_doze_lines_y(void);   /* the lines' top (the picture's foot) */
-void player_power_tab(const char *what);
-void player_doze_buttons(int playing, int hot_back, int back_s, int fwd_s);   /* hots HOT_BACK, +1 ⏯, +2 on; the skips' seconds */
 #define PLAYER_SKIPS_N 5
 extern const int PLAYER_SKIPS[PLAYER_SKIPS_N];   /* the skips' choices in seconds (Apps › Podcasts/Audiobooks' page) */
 void player_skips(const char *conf, int *back, int *fwd);   /* app_audiobooks.c: CONF's (podcasts, audiobooks) skips, s */
 void player_set_skip(const char *conf, int fwd, int secs);
-void player_doze_lines(const char *over, const char *title);   /* OVER NULL: the title alone, centred; the tab WAKE */
-/* the line over the title says what a bookmark made meanwhile saved, for 3 s (the headphones' bookmark;
- * player_doze_note; the players' ticks redraw the lines as player_doze_noting changes) */
+/* standby's face (each player's own, standby.c) says what a bookmark made meanwhile saved, for 3 s (the headphones'
+ * bookmark; the face's look changes with player_doze_noting) */
 void player_doze_note(const char *s);
 int player_doze_noting(void);
 /* Each player keeps its own bookmarks in a tab-separated marks file (with the note as one of the fields), separate from
@@ -153,40 +116,9 @@ typedef struct { char app[16], id[72], title[300], sub[300], cover[600]; } Playe
 void player_now_playing(const char *app, const char *id, const char *title, const char *sub, const char *cover);
 int player_last(PlayerLast *l);   /* 1: there is one */
 void player_last_clear(const char *app, const char *id);   /* played to its end: no last played (if it's this one) */
-/* Playback Dimming toggle in the header, left of the control center's box and matching its height: a ☐/☑ box and two
- * small lines ("Playback\nDimming"). Called after the header; returns its left edge (the title ends 16 before it) */
 #define PLAYER_SIDE_TOP (HEADER_H + 22)   /* the right column's first icon (level with the cover's top) */
-double player_dim_button(int on, int hot_id);
-/* Auto Sleep toggle in the header, left of Playback Dimming (RIGHT: its left edge): when on, playing untouched for the
- * sleep timeout opens the sleep screen automatically (awake.c; config/power.conf listen_doze, also on Utilities ›
- * Power). Its tap: player_auto_tap. The title gets the remaining width, scaled to fit: player_header_title */
-double player_auto_button(int hot_id, double right);
-void player_auto_tap(void);
+/* the player's title in the header, as large as fits left of RIGHT */
 void player_header_title(const char *t, double right);
-
-/* ---- Shared player session lifecycle (Audiobooks/Podcasts, Pink Noise, Books Listen) --------------------------------
- * Owns power-button interception (with 2 s post-tap grace window), playback frontlight dimming, sleep-screen
- * entry/exit, and pre-sleep cleanup (popping the sleep screen so wake returns to the player). */
-typedef struct {
-	const char *who;                   /* log prefix ("audiobooks", "pinknoise", "listen") */
-	const char *player_name;           /* wake target label ("the player", "the mix") */
-	Screen *player_screen;             /* base player screen */
-	Screen *doze_screen;               /* sleep screen */
-	int push_player;                   /* 1: push player_screen before doze_screen if not on top */
-	void (*const *powerkey)(int on);   /* pointer to global hook (e.g. &audiobooks_powerkey) */
-	int dozing;
-	int pk_held;
-	int slate_sleeping;
-	double pk_tap_at;
-	int light_saved;                   /* -1 when not dimmed; init with PLAYER_SESSION_INIT */
-} PlayerSession;
-#define PLAYER_SESSION_INIT(w, pn, ps, ds, pp, pk) {w, pn, ps, ds, pp, pk, 0, 0, 0, 0.0, -1}
-void player_session_pk_sync(PlayerSession *s, int want, int force);
-void player_session_light_sync(PlayerSession *s, int dim_want);
-void player_session_doze_enter(PlayerSession *s, const char *light_who);
-void player_session_doze_leave(PlayerSession *s, int dim_back, const char *light_who);
-void player_session_sleep_prep(PlayerSession *s, int active, int log_close);
-void player_session_power_key(PlayerSession *s, int playing, int can_doze, const char *pause_why);
 
 /* ---- Shared countdown sleep timer and chooser card (Audiobooks/Podcasts, Pink Noise) -------------------------------- */
 typedef struct {

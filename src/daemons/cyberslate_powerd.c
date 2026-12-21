@@ -1,6 +1,10 @@
 /*
  * cyberslate_powerd.c — the power daemon: the slate's own, in place of the stock one.
  *
+ *   - The light is this daemon's alone: the level the user set (kept in light.conf), every change of it faded and
+ *     never snapped (a set, a sleep, a wake, standby's dark), a set made while it is dark held for the wake; the
+ *     warmth beside it, and none of it lit while an app shows colour (`warmth ref on|off`, the shell's to ask and
+ *     dropped when the shell goes).
  *   - Frontlight control via /dev/frontlight ioctls (FL_IOCTL_SET_INTENSITY / GET_INTENSITY / GET_RANGE_MAX,
  *     25-entry perceptual LUTs 0..24 -> 0..100 on the Kobo, 0..2047 on an e-reader) with sysfs fallback and non-blocking smooth fades.
  *   - Power button via BD71828 PMIC uevents (bd7182x_short_push KOBJ_ONLINE, bd7182x_mid_push KOBJ_OFFLINE)
@@ -136,6 +140,7 @@ static int cfg_battlog_s = 60;
 static int cfg_standby_sleep_ms = 120000;   /* standby with nothing staying it this long: the slate sleeps */
 static int cfg_standby_light_ms = 120000;   /* standby this long: the light fades to 0 */
 static int cfg_standby_fade_ms = 1500;      /* that fade, and the one back up at the wake */
+static int cfg_fade_ms = 400;               /* every other change of the light: a set, a sleep, a wake (it never snaps) */
 
 /* ---- Runtime state ----------------------------------------------------------------------------------------------- */
 static volatile sig_atomic_t g_stop = 0;
@@ -171,6 +176,7 @@ static int g_led_blinking = 0;      /* front bezel indicator LED blinking (hot m
 static int g_warm_level = -1;
 static int g_warm_max = 0;
 static int g_warm_inv = 0;
+static int g_warm_ref = 0;          /* an app shows colour: no warmth lit, the user's level kept (the shell's to ask) */
 
 /* Power button state */
 static int g_key_down = 0;
@@ -625,10 +631,10 @@ static void fl_init(void) {
 	}
 }
 
-static int warm_set_level(int level) {
-	if (g_warm_max <= 0 || !cfg_warm_sysfs[0]) return -1;
-	if (level < 0) level = 0;
-	if (level > g_warm_max) level = g_warm_max;
+/* what is lit: the user's warmth, or none while an app shows colour */
+static int warm_apply(void) {
+	if (g_warm_max <= 0 || !cfg_warm_sysfs[0] || g_warm_level < 0) return -1;
+	int level = g_warm_ref ? 0 : g_warm_level;
 	int raw = g_warm_inv ? (g_warm_max - level) : level;
 	char b[24];
 	snprintf(b, sizeof(b), "%d\n", raw);
@@ -636,7 +642,15 @@ static int warm_set_level(int level) {
 		logf("warmth write %s (%d) failed: %s", cfg_warm_sysfs, raw, strerror(errno));
 		return -1;
 	}
+	return 0;
+}
+static int warm_set_level(int level) {
+	if (g_warm_max <= 0 || !cfg_warm_sysfs[0]) return -1;
+	if (level < 0) level = 0;
+	if (level > g_warm_max) level = g_warm_max;
+	int was = g_warm_level;
 	g_warm_level = level;
+	if (warm_apply() != 0) { g_warm_level = was; return -1; }
 	light_conf_save();
 	return 0;
 }
@@ -828,7 +842,7 @@ static void finish_enter_sleep(const char *reason) {
 	g_fade_active = 0;
 	g_standby_dark = 0;
 	if (g_led_blinking) led_set("off");
-	fl_write_raw(0);
+	fl_fade_raw(0, cfg_fade_ms);
 
 	g_state = ST_SCREENSAVER;
 	g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
@@ -906,7 +920,7 @@ static void enter_wake(const char *reason) {
 	g_fl_saved = -1;
 	g_fl_level = restore;
 	int rraw = fl_level_to_raw(restore);
-	fl_write_raw(rraw);
+	fl_fade_raw(rraw, cfg_fade_ms);
 	logf("wake (%s); restored light=%d (raw=%d)", reason, restore, rraw);
 	broadcast("wake %s", reason);
 }
@@ -1347,7 +1361,8 @@ static void handle_cmd(Client *c, char *line) {
 		send_all(c->fd, out);
 	} else if (!strncmp(line, "light set ", 10)) {
 		int lv = atoi(line + 10);
-		fl_set_level(lv, 0);
+		if (cfg_fade_ms > 0) fl_start_fade(lv, cfg_fade_ms);
+		else fl_set_level(lv, 0);
 		snprintf(out, sizeof(out), "ok %d %d\n", g_fl_level, g_fl_raw);
 		send_all(c->fd, out);
 	} else if (!strncmp(line, "light fade ", 11)) {
@@ -1366,8 +1381,11 @@ static void handle_cmd(Client *c, char *line) {
 		snprintf(out, sizeof(out), "ok pulse %d\n", g_led_blinking);
 		send_all(c->fd, out);
 	} else if (!strcmp(line, "warmth get")) {
-		snprintf(out, sizeof(out), "ok %d %d\n", g_warm_level, g_warm_max);
+		snprintf(out, sizeof(out), "ok %d %d %d\n", g_warm_level, g_warm_max, g_warm_ref);
 		send_all(c->fd, out);
+	} else if (!strcmp(line, "warmth ref on") || !strcmp(line, "warmth ref off")) {
+		g_warm_ref = !strcmp(line + 11, "on");
+		send_all(c->fd, warm_apply() == 0 ? "ok\n" : "err unsupported\n");
 	} else if (!strncmp(line, "warmth set ", 11)) {
 		int lv = atoi(line + 11);
 		if (warm_set_level(lv) == 0) {
@@ -1472,6 +1490,7 @@ static void client_close(Client *c) {
 	c->len = 0;
 	hold_drop_owner(fd);
 	if (was_shell && g_led_blinking && !has_shell_subscriber()) led_set("off");
+	if (was_shell && g_warm_ref && !has_shell_subscriber()) g_warm_ref = 0, warm_apply();   /* (its app's colour is gone with it) */
 	if (was_shell && g_nstays && !has_shell_subscriber()) {
 		logf("the shell stopped listening: its %d stay%s dropped", g_nstays, g_nstays == 1 ? "" : "s");
 		g_nstays = 0;
@@ -1620,6 +1639,7 @@ static void load_config(void) {
 	cfg_standby_light_ms = env_int("CYBERSLATE_POWERD_STANDBY_LIGHT_MS", 120000);
 	if (cfg_standby_light_ms < 50) cfg_standby_light_ms = 50;
 	cfg_standby_fade_ms = env_int("CYBERSLATE_POWERD_STANDBY_FADE_MS", 1500);
+	cfg_fade_ms = env_int("CYBERSLATE_POWERD_FADE_MS", 400);
 }
 
 static int run_client_cmd(int argc, char **argv) {

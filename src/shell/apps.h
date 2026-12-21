@@ -38,9 +38,6 @@ int reader_open_at(const char *sha, int ch, int blk, int wi);
 extern int reader_from_chat;   /* set before reader_open_dir by Agent's Read › */
 int reader_progress(const char *sha, long *when);
 extern const char *reader_tts_cmd;
-extern void (*reader_powerkey)(int on);
-void reader_power_key(void);
-extern Screen reader_doze_screen;
 extern void (*reader_bt_open)(void);
 extern const char *(*reader_bt_last)(void);
 extern void (*reader_bt_connect)(void);
@@ -53,8 +50,6 @@ int reader_bookmark_now(int dry);
 const char *reader_open_sha(void);
 void reader_listen_toggle(void);
 int reader_resume_last(const char *sha, const char *author, const char *cover, int play);
-int reader_dozing(void);
-void reader_sleep_prep(void);
 
 /* Radio modes and sleep/awake hooks (wifi.c, radio.c, awake.c) */
 #define RADIO_WIFI 1
@@ -64,9 +59,6 @@ const char *wifi_mode_held(void);
 const char *bt_mode_held(void);
 const char *wifi_off_say(const char *otherwise);
 extern int sleep_ssh_on_wake_file;
-int awake_listen_doze(void);
-void awake_set_listen_doze(int on);
-int player_dozing(void);
 void awake_sleep(const char *who, const char *why);
 
 /* Audiobooks, Podcasts & unified Audio (app_audio.c, app_audiobooks.c, app_podcasts.c) */
@@ -74,9 +66,8 @@ extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_conte
 void audio_open_tab(int tab);
 void papers_open_tab(int tab);
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
-extern Screen ab_doze_screen, ab_src_screen;
+extern Screen ab_src_screen;
 extern const char *audiobooks_play_cmd;
-extern void (*audiobooks_powerkey)(int on);
 extern void (*audiobooks_wifi_on)(void);
 extern void (*audiobooks_qr)(const char *text, double cx, double y, double box);
 int audiobooks_bookmark_now(int dry);

@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "apps.h"
+#include "os.h"
 #include "pyapp.h"
 
 /* datepick.c */
@@ -141,12 +142,11 @@ void srow_on_sync_changed(void (*f)(void));
 void light_read(void), light_set(int n);
 int light_recall(void);                        /* the level as last known, without asking powerd (light.c) */
 void light_read_bg(void (*changed)(void));     /* powerd asked in the background; CHANGED if it differs */
-/* light_mode, light_forget: player_ui.h */
 int light_level(void), light_max(void);
 void light_icon(double cx, double cy, double s);   /* the level as a sun whose rays light up; off: a grey moon */
 /* frontlight warmth (light.c, through cyberslate-powerd): -1 when the hardware has no warm channel */
 int warmth_read(void), warmth_level(void), warmth_max(void), warmth_is_ref(void);
-void warmth_set(int n), warmth_ref(int on, const char *who), warmth_forget(void), warmth_restore_stale(void);
+void warmth_set(int n), warmth_ref(int on, const char *who);
 int wn_unread_count(void);         /* White Noise's unread messages, -1 if it isn't set up */
 void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (BG: the colour around it) */
 
@@ -173,11 +173,8 @@ void power_take_screenshot(void);/* take a screenshot directly (page-turn gestur
 void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */
-int power_player_wants(void);    /* (cyberslate.c) a player, Listen or Pink Noise wants the button: its sleep screen */
-void power_player_tap(void);     /* (cyberslate.c) the tap theirs */
 void power_menu_close(void);     /* (powermenu.c) the shortcuts and the screenshot closed */
 /* standby.c: standby as the shell sees it. The state is cyberslate-powerd's: these ask it and hear from it. */
-int slate_standby(void);                 /* 1 from the daemon's `standby` to its `awake` or its sleep */
 void standby_ask(const char *why);       /* awake → standby (a tap of the power button; the time untouched) */
 void standby_wake(const char *why);      /* standby → awake, done by the time it returns */
 void standby_began(const char *why);     /* (watchers.c) the daemon: `standby WHY` */
@@ -185,6 +182,7 @@ void standby_ended(const char *why);     /* (watchers.c) the daemon: `awake WHY`
 void standby_sleeping(void);             /* (power_state.c) a sleep is coming: the face goes before the sleep face is drawn */
 void standby_init(void);                 /* as the shell starts: a slate already in standby shows its face */
 extern Screen standby_screen;
+extern const StandbyFace ab_standby_face, reader_standby_face, pinknoise_standby_face;   /* the players' (each its own file) */
 int awake_stays_text(char (*o)[120], int max);   /* (awake.c) what keeps a standby from sleeping, a line each */
 /* awake.c: who keeps the slate awake, and the one owner of its sleeping by itself.
  * apps.txt: "hold: NAME on/off (why)", "awake: N min untouched, nothing playing: held by …/sleeps in M min",
@@ -585,16 +583,12 @@ void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: Deb
 void icon_academy(double cx, double cy, double s, int g);   /* (app_apps.c: the Academy's tile, Raphael's Plato) */
 void icon_aristotle(double cx, double cy, double s, int g);   /* (app_apps.c: Logic's tile, Raphael's Aristotle) */
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
-/* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by cyberslate-noise), mixed, a sleep
- * timer, the players' sleep screen on the power button */
-extern Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_doze_screen, pn_out_screen;
+/* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by cyberslate-noise), mixed, a sleep timer */
+extern Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_out_screen;
 extern const char *pinknoise_cmd;            /* cyberslate-noise (set by cyberslate); NULL: nothing plays */
-extern void (*pinknoise_powerkey)(int on);   /* take the power button from powerd (1) or give it back (0); NULL: never */
-void pinknoise_power_key(void);              /* cyberslate's `powerkey` line while it holds the button */
 int pinknoise_hears_buttons(void);           /* its helper runs: the headphones' buttons are its own */
 int pinknoise_media_button(int b);           /* route centralized AVRCP button 0..4 when active; 1 if handled */
 void pinknoise_tick(void);                   /* (Apps' row: each second, whatever is in front) the sleep timer */
-int pinknoise_dozing(void);                  /* its sleep screen is up */
 int pinknoise_playing(void);                 /* its sounds play now (awake.c: a hold) */
 /* the headset's microphone (voice.c) */
 extern const char *voice_mic_cmd, *voice_play_cmd;   /* cyberslate-mic, cyberslate-play (set by cyberslate); NULL: none */
@@ -622,6 +616,5 @@ void radio_mode_set(int m, const char *who);  /* the user's tap: M on (its radio
 void radio_init(void);                        /* (prog_init) the hook every radio-on asks */
 void radio_guard_look(const char *why);       /* enforce radio modes and idle Bluetooth auto-off */
 int radio_look_main(int argc, char **argv);   /* `cyberslate radio-look SECONDS` */
-void pinknoise_sleep_prep(void);             /* (awake.c, before any sleep) its sleep screen closed, the button given back */
 void icon_pinknoise(double cx, double cy, double s, int g);   /* its tile: a moon and waves */
 #endif

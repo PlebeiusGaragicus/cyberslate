@@ -94,6 +94,7 @@ class MockPowerd:
             CYBERSLATE_POWERD_SUSPEND_DELAY_MS="220",
             CYBERSLATE_POWERD_RTS_GRACE_MS="80",
             CYBERSLATE_POWERD_NO_NETLINK="1",
+            CYBERSLATE_POWERD_FADE_MS="0",   # (the light at once, so that a level can be read right after its event; 13 fades)
         )
         if extra_env:
             env.update(extra_env)
@@ -617,7 +618,7 @@ try:
     })
     try:
         check("10a. warmth get reads inverted lm3630a_led/color (raw 6 -> level 4/10)",
-              dw.cmd("warmth get") == "ok 4 10", dw.cmd("warmth get"))
+              dw.cmd("warmth get") == "ok 4 10 0", dw.cmd("warmth get"))
         check("10b. warmth set 10 (warmest) writes raw 0",
               dw.cmd("warmth set 10") == "ok 10 10" and rfile(os.path.join(wdir, "color")) == "0",
               f"raw={rfile(os.path.join(wdir, 'color'))}")
@@ -724,7 +725,7 @@ try:
     })
     try:
         check("11f. Restart restores persisted light=0 (never overwritten by INIT_LIGHT=10) and warmth=7",
-              dk2.cmd("light get").startswith("ok 0 24 0") and dk2.cmd("warmth get") == "ok 7 10",
+              dk2.cmd("light get").startswith("ok 0 24 0") and dk2.cmd("warmth get") == "ok 7 10 0",
               f"light={dk2.cmd('light get')} warmth={dk2.cmd('warmth get')}")
     finally:
         dk2.close()
@@ -845,6 +846,48 @@ try:
           gone and ds.wait_event("sleep", start=e7, secs=2.0) == "sleep standby", ds.cmd("status"))
 finally:
     ds.close()
+
+# ---- 13. The light never snaps; no warmth while an app shows colour ----
+wtmp = tempfile.mkdtemp(prefix="powerd-warm-")
+wfile(os.path.join(wtmp, "color"), "3\n")
+wfile(os.path.join(wtmp, "max_color"), "10\n")
+dl = MockPowerd(extra_env={"CYBERSLATE_POWERD_FADE_MS": "400", "CYBERSLATE_POWERD_SLEEP_PREP_MS": "0",
+                           "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000",
+                           "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wtmp, "color"), "CYBERSLATE_POWERD_WARM_INV": "0"})
+try:
+    def raw():
+        return int(rfile(dl.fl_file) or -1)
+
+    dl.cmd("light set 24")
+    time.sleep(0.15)
+    mid = raw()
+    check("13a. a set fades: partway after 150 ms, there after 600, and `light get` says the new level at once",
+          170 < mid < 2047 and wait_for(lambda: raw() == 2047, 1.5) and dl.cmd("light get").startswith("ok 24 24"), f"mid={mid} end={raw()}")
+    dl.cmd("sleep")
+    time.sleep(0.15)
+    mid = raw()
+    check("13b. a sleep fades the light out", 0 < mid < 2047 and wait_for(lambda: raw() == 0, 1.5), f"mid={mid} end={raw()}")
+    dl.cmd("wake")
+    time.sleep(0.15)
+    mid = raw()
+    check("13c. the wake fades it back to the level", 0 < mid < 2047 and wait_for(lambda: raw() == 2047, 1.5), f"mid={mid} end={raw()}")
+
+    wraw = lambda: rfile(os.path.join(wtmp, "color"))
+    dl.cmd("warmth set 6")
+    sh = dl._connect()
+    assert dl.cmd_on(sh, "subscribe shell") == "ok subscribed"
+    r_on = dl.cmd("warmth ref on")
+    check("13d. an app shows colour: no warmth lit, the user's kept and told",
+          r_on == "ok" and wraw() == "0" and dl.cmd("warmth get") == "ok 6 10 1", f"raw={wraw()} get={dl.cmd('warmth get')}")
+    dl.cmd("warmth ref off")
+    check("13e. the app gone from the front: the user's warmth again", wraw() == "6" and dl.cmd("warmth get") == "ok 6 10 0", wraw())
+    dl.cmd("warmth ref on")
+    sh.close()
+    check("13f. the shell gone while an app showed colour: the user's warmth again",
+          wait_for(lambda: wraw() == "6", 1.5) and dl.cmd("warmth get") == "ok 6 10 0", f"raw={wraw()} get={dl.cmd('warmth get')}")
+finally:
+    dl.close()
+    shutil.rmtree(wtmp, ignore_errors=True)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

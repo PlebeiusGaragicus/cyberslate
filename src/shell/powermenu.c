@@ -2,9 +2,8 @@
  * powermenu.c — what a press of the power button means, and the Shortcuts overlay.
  *
  * A tap (docs/device-contract.md): awake → standby, standby → awake. Asked of cyberslate-powerd, whose state it is
- * (standby.c). Before that, a tap ends what is being recorded or dictated and does nothing more. While a player
- * plays, the tap is still the player's: its own sleep screen, the slate awake under it (the players' face is not yet
- * a standby face). Over the lock a tap sleeps the slate again.
+ * (standby.c). Before that, a tap ends what is being recorded or dictated and does nothing more. Over the lock a tap
+ * sleeps the slate again.
  *
  * The daemon tells every press (`powerkey` → power_tap) and decides nothing itself while a shell is listening to it,
  * except asleep, where the press is the wake; the press that woke it (arriving before `power 0`, plus WOKE_MS) is
@@ -82,11 +81,10 @@ void power_take_screenshot(void) {   /* capture the visible screen directly (pag
 }
 
 
-/* the slate sleeps: a player's sleep screen while one plays, else really (awake.c's awake_sleep) */
+/* the slate sleeps (awake.c's awake_sleep) */
 static void power_sleep(const char *why) {
 	int had = menu_up();
 	menu_close();
-	if (power_player_wants()) { logm("power: %s: the player's sleep screen", why); power_player_tap(); return; }
 	if (had) redraw_now(RD_FAST);
 	awake_sleep("power", why);
 }
@@ -108,11 +106,6 @@ void power_tap(void) {
 		pyapp_power_stop();
 		return;
 	}
-	/* While audio is playing on the player (or its sleep screen is up), the tap is the player's; over Control Center
-	 * or the synced transcript it is the slate's. */
-	Screen *t_now = top();
-	int bypass_player = t_now == &status_screen || (t_now && !strcmp(t_now->name, "audiobook_transcript")) || menu_up();
-	if (power_player_wants() && !bypass_player) { power_player_tap(); return; }
 	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }
 	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); }
 	logm("power button: standby");

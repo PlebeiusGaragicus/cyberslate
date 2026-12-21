@@ -1,6 +1,6 @@
 /*
  * app_pinknoise.c — Pink Noise (`cyberslate pinknoise`, a tile in Apps): ambient sound mixer with per-sound levels,
- * presets, saved mixes, a sleep timer, and the players' sleep screen.
+ * presets, saved mixes, a sleep timer, and its face for standby.
  *
  * The sounds are noise_synth.c's, made as they play by cyberslate-noise (pinknoise_cmd, cyberslate_noise.c), a child with
  * pipes: `mix ID:LEVEL …`, `gain`, `play`, `pause`, `click`; it says `out 0|1` (the headphones) and `button N` (theirs).
@@ -9,18 +9,15 @@
  * The screen: the sixteen sounds in a 4 × 4 grid (a tap adds one to the mix, playing, or takes it out; black: in the
  * mix), the mix under it (up to NS_MAX_ON, each its level as ten steps, a tap sets it, ✕ takes it out; Mixes › beside
  * its name: the built-in ones, NS_PRESETS, and up to MAXSAVED of one's own: Save this mix; delete asks in a popup),
- * and along the bottom the volume, ⏯ and the sleep timer. The header: Playback Dimming (the players' light control).
- * The mix, its name, the volume and Dimming are kept in config/pinknoise.conf; saved mixes in config/pinknoise-mixes.txt
+ * and along the bottom the volume, ⏯ and the sleep timer.
+ * The mix, its name and the volume are kept in config/pinknoise.conf; saved mixes in config/pinknoise-mixes.txt
  * (NAME\tid:level,…).
  *
  * The sleep timer: Off · 15 · 30 · 45 min · 1 · 2 · 4 · 8 hours; the last 30 s fade out, then it pauses and the slate
- * sleeps (the sleep screen closed first, so the wake shows the mix). It counts in the program's tick (pinknoise_tick,
- * Apps' row): the control center over it doesn't stop it.
+ * sleeps. It counts in the program's tick (pinknoise_tick, Apps' row): the control center over it doesn't stop it.
  *
- * The sleep screen, like the players': while it plays the power button is ours (pinknoise_powerkey; the LOCK tab over
- * the button) and a tap of it opens pn_doze_screen: three small buttons along the top (volume −, ⏯, volume +), the
- * mix's sounds drawn large, its name, the WAKE tab; the light off. Power there: back to the mix, playing or paused.
- * Paused outside it, the button is powerd's: the slate really sleeps.
+ * In standby (standby.c) the face is the mix: its sounds drawn large and its name. The front buttons and the headset
+ * pause and play it.
  */
 #include <math.h>
 #include <stdarg.h>
@@ -37,8 +34,7 @@
 #include "cyberslate.h"
 
 const char *pinknoise_cmd;            /* cyberslate-noise (set by cyberslate); NULL: the screens draw, nothing plays */
-void (*pinknoise_powerkey)(int on);   /* the power button taken from powerd (1) or given back (0); NULL: never */
-Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_doze_screen, pn_out_screen;
+Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_out_screen;
 
 /* ---- the 0–100 grid the icons are drawn on -------------------------------------------------------------------- */
 static double gs_, gx_, gy_;
@@ -198,7 +194,7 @@ void icon_pinknoise(double cx, double cy, double s, int g) {
 typedef struct { int n, k[NS_MAX_ON], lv[NS_MAX_ON]; } Mix;
 static Mix mx;
 static char mix_name[64];   /* the built-in or saved mix it came from ("" changed by hand) */
-static int vol = 70, dim;
+static int vol = 70;
 #define MAXSAVED 4
 static struct { char name[64]; Mix m; } saved[MAXSAVED];
 static int nsaved;
@@ -251,7 +247,7 @@ static void save_conf(void) {
 	mkdir(d, 0755);
 	conf_path(p, sizeof(p));
 	mix_str(&mx, s, sizeof(s));
-	snprintf(b, sizeof(b), "mix=%s\nname=%s\nvol=%d\ndim=%d\n", s, mix_name, vol, dim);
+	snprintf(b, sizeof(b), "mix=%s\nname=%s\nvol=%d\n", s, mix_name, vol);
 	write_file(p, b);
 }
 static void load_conf(void) {
@@ -260,7 +256,7 @@ static void load_conf(void) {
 	memset(&mx, 0, sizeof(mx));
 	if (cfg_get(p, "mix", s, sizeof(s))) mix_parse(&mx, s);
 	if (!cfg_get(p, "name", mix_name, sizeof(mix_name))) mix_name[0] = 0;
-	vol = (int)cfg_int(p, "vol", 70), dim = (int)cfg_int(p, "dim", 0) != 0;
+	vol = (int)cfg_int(p, "vol", 70);
 	vol = vol < 0 ? 0 : vol > 100 ? 100 : vol;
 	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_PN_MIX")) mix_parse(&mx, getenv("CYBERSLATE_PN_MIX")), mix_name[0] = 0;   /* (the shots) */
 }
@@ -299,7 +295,6 @@ static int out_state = -1, out_want, out_lost;   /* the headphones: -1 not known
 static double out_asked;
 static char note[120];
 static double note_until;
-static PlayerSession pn_sess = PLAYER_SESSION_INIT("pinknoise", "the mix", &pinknoise_screen, &pn_doze_screen, 0, &pinknoise_powerkey);
 static PlayerTimer pn_timer = {.fade_ms = 30000.0};   /* countdown timer + 30 s fade-out */
 static float vol_gain(void) { return player_vol_gain(vol); }   /* (squared, as the players'; full when the pill sets the headset's own) */
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -315,12 +310,6 @@ static void say(const char *fmt, ...) {
 static void set_note(const char *s) { snprintf(note, sizeof(note), "%s", s), note_until = now_ms() + 4000; }
 static void pn_redraw(void);
 static void out_card(int lost);
-static void powerkey_sync_(int force) {   /* the button: ours while it plays (or its sleep screen is up), else powerd's */
-	player_session_pk_sync(&pn_sess, pn_open && (playing || pn_sess.dozing), force);
-}
-static void light_sync(void) {   /* Playback Dimming: slowly down to 1 while it plays with the mix in front */
-	player_session_light_sync(&pn_sess, dim && playing && pn_open && top_base() == &pinknoise_screen);
-}
 static void send_mix(void) {
 	char b[300];
 	size_t at = 0;
@@ -356,15 +345,13 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 		say("gain %.4f", vol_gain());
 		say("play");
 		if (!playing) logm("pinknoise: playing %d sound%s", mx.n, mx.n == 1 ? "" : "s");
-		playing = 1, pn_sess.slate_sleeping = 0;
+		playing = 1;
 	} else if (playing) {
 		say("pause");
 		playing = 0;
 		if (pn_timer.fading) pn_timer.fading = 0, say("gain %.4f", vol_gain());
 		logm("pinknoise: paused");
 	}
-	light_sync();
-	powerkey_sync_(0);
 }
 static void pn_toggle(void) { pn_play(!playing); }
 /* (cyberslate.h) a call or a recording: the sound stops and its program ends (its audio stream with it) */
@@ -373,8 +360,6 @@ void pinknoise_release(void) {
 	logm("pinknoise: let go of the audio (a call or a recording)");
 	pn_play(0);
 	hp_kill();
-	light_sync();
-	powerkey_sync_(1);
 }
 static void pn_toggle_tap(void) {   /* (a tap on the screen's ⏯: its click, as the players') */
 	int was = playing;
@@ -400,13 +385,6 @@ static void mix_apply(const Mix *m, const char *name) {   /* a built-in or saved
 	send_mix();
 	logm("pinknoise: the mix %s", name ? name : "");
 	pn_play(1);
-}
-/* (cyberslate.h) the slate is about to sleep, whoever asked (awake.c's awake_sleep): the sleep screen closed, the button
- * given back first (the press that follows is powerd's) */
-void pinknoise_sleep_prep(void) {
-	if ((pn_open || pn_sess.pk_held) && !pn_sess.dozing)   /* (a card over the mix, the timer's or the mixes': closed, so the wake shows the mix) */
-		while (top() && top() != &pinknoise_screen && top()->overlay) pop();
-	player_session_sleep_prep(&pn_sess, pn_open, 0);
 }
 static void sleep_slate(const char *why) { awake_sleep("pinknoise", why); }   /* (the timer's end, a press paused) */
 static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause and Stop pause */
@@ -460,10 +438,9 @@ static void hp_poll(void) {
 		helper_stop(&hp);
 		out_state = -1;
 		if (playing) playing = 0, set_note("The sound stopped"), pn_redraw();
-		powerkey_sync_(0);
 	}
 }
-/* (Apps' row tick: each second, whatever is in front) the sleep timer, the button, the light */
+/* (Apps' row tick: each second, whatever is in front) the sleep timer */
 void pinknoise_tick(void) {
 	if (!pn_open) return;
 	double scale = 1.0;
@@ -477,16 +454,9 @@ void pinknoise_tick(void) {
 	} else if (r == 1) {
 		say("gain %.4f", vol_gain() * scale);
 	}
-	powerkey_sync_(0);   /* (playing holds the slate awake: awake.c reads pinknoise_playing) */
-	light_sync();
 }
 int pinknoise_hears_buttons(void) { return helper_running(&hp); }
-int pinknoise_dozing(void) { return pn_sess.dozing; }    /* (cyberslate.h: awake.c's Auto Sleep) */
 int pinknoise_playing(void) { return playing; }   /* (cyberslate.h: awake.c's "playing") */
-/* cyberslate's `powerkey` line while the button is ours */
-void pinknoise_power_key(void) {
-	player_session_power_key(&pn_sess, playing, 1, "the power button, paused");
-}
 
 /* ---- the screen ------------------------------------------------------------------------------------------------- */
 #define G_Y (HEADER_H + 10)       /* the grid */
@@ -529,9 +499,7 @@ static void moon(double cx, double cy, double r, int g, int bg) { icon_moon(cx, 
 static void pn_draw(void) {
 	clear_screen(WHITE);
 	header_n("", NULL, 0);
-	double dim_x = player_dim_button(dim, HOT_DIM);
-	double auto_x = player_auto_button(HOT_AUTO, dim_x);   /* (Auto Sleep beside it: player_ui.h) */
-	player_header_title("Pink Noise", auto_x);
+	player_header_title("Pink Noise", header_right_x() - 12);
 	/* the grid */
 	int full = mx.n >= NS_MAX_ON;
 	for (int k = 0; k < NS_N; k++) {
@@ -581,11 +549,9 @@ static void pn_draw(void) {
 	timer_label(t, sizeof(t));
 	text_box(SEMI, 10, tx + 58, ry - hh / 2, tw - 70, hh, LEFT, tg, t);
 	hot(HOT_TIMER, tx, ry - hh / 2, tw, hh, hh / 2);
-	if (playing && pinknoise_powerkey) player_power_tab("LOCK");   /* (the power button: the sleep screen now) */
 }
 static void pn_redraw(void) {
 	Screen *t = top();
-	if (t == &pn_doze_screen) { if (!redraw_pending()) pn_doze_screen.draw(), present(RD_FAST); return; }
 	if (t == &pinknoise_screen || (t && t->overlay && top_base() == &pinknoise_screen)) redraw(RD_FAST);
 }
 static void tile_tap(int k) {
@@ -626,15 +592,13 @@ static void pn_event(const Ev *e) {
 		return;
 	} else if (h == HOT_TIMER) { push(&pn_timer_screen); return; }
 	else if (h == HOT_MIXES) { push(&pn_mixes_screen); return; }
-	else if (h == HOT_DIM) { dim = !dim, save_conf(), light_sync(); }
-	else if (h == HOT_AUTO) player_auto_tap();
 	else return;
 	redraw(RD_FAST);
 }
 static void pn_enter(void) {
 	load_conf();
 	mixes_load();
-	pn_open = 1, playing = 0, pn_sess.slate_sleeping = 0, pn_sess.light_saved = -1;
+	pn_open = 1, playing = 0;
 	player_timer_clear(&pn_timer);
 	note_until = 0;
 	logm("pinknoise: open (%d sound%s in the mix)", mx.n, mx.n == 1 ? "" : "s");
@@ -652,9 +616,6 @@ static void pn_leave(void) {
 	hp_kill();
 	playing = 0, pn_open = 0;
 	player_timer_clear(&pn_timer);
-	light_sync();
-	if (pn_sess.light_saved >= 0) pn_sess.light_saved = -1, light_mode(LIGHT_NORMAL, "pinknoise");
-	powerkey_sync_(1);
 	save_conf();
 }
 static void pn_tick(void) {
@@ -837,77 +798,28 @@ static void oc_tick(void) {
 Screen pn_out_screen = {.name = "pn_headphones", .draw = oc_draw, .event = oc_event, .overlay = 1, .area = oc_area, .blur = 1,
 			.tick = oc_tick};
 
-/* ---- the sleep screen (as the players': power while it plays) ---------------------------------------------------- */
-enum { HOT_DZ_DOWN = 1, HOT_DZ_PLAY, HOT_DZ_UP };
-static void dz_buttons(void) {   /* volume − · ⏯ · volume +, small, along the top (the players' skips' places) */
-	double y = PLAYER_DZ_BY, cy = y + PLAYER_DZ_BH / 2;
-	fill_rect(0, 0, DW, PLAYER_DZ_TOP, WHITE);
-	double g = ((DW - PLAYER_DZ_PLAY_W) / 2 - PLAYER_DZ_SKIP_W) / 2;
-	for (int k = 0; k < 3; k++) {
-		double w = k == 1 ? PLAYER_DZ_PLAY_W : PLAYER_DZ_SKIP_W, x = k == 0 ? g : k == 1 ? (DW - w) / 2 : DW - g - w, cx = x + w / 2;
-		if (k == 1) {
-			round_rect(x, y, w, PLAYER_DZ_BH, 18, BLACK);
-			if (playing) round_rect(cx - 14, cy - 15, 10, 30, 2, WHITE), round_rect(cx + 4, cy - 15, 10, 30, 2, WHITE);
-			else player_tri(cx - 10, cy, 30, 1, WHITE);
-		} else {
-			int ok = !player_vol_top(vol, k != 0);
-			round_frame(x, y, w, PLAYER_DZ_BH, 18, 3, ok ? BLACK : LIGHT);
-			int gg = ok ? BLACK : LIGHT;
-			hline(cx - 40, cx - 20, cy, 4, gg);   /* − or + and a speaker */
-			if (k == 2) line(cx - 30, cy - 10, cx - 30, cy + 10, 4, gg);
-			double sp[] = {cx + 4, cy - 5, cx + 12, cy - 5, cx + 22, cy - 13, cx + 22, cy + 13, cx + 12, cy + 5, cx + 4, cy + 5};
-			polygon(sp, 6, gg);
-			for (int w = 0; w < (k == 2 ? 2 : 1); w++) arc(cx + 24, cy, 9 + w * 8, 3, -45, 45, gg);   /* (+: a wave more) */
-		}
-		hot(HOT_DZ_DOWN + k, x - 4, y - 4, w + 8, PLAYER_DZ_BH + 8, 18);
-	}
+/* ---- standby's face while the mix is in front (standby.c): its sounds, large, and its name ------------------------ */
+static int dz_on(void) { return pn_open && mx.n > 0; }
+static long dz_key(void) {
+	long k = playing;
+	for (int i = 0; i < mx.n; i++) k = k * 31 + mx.k[i];
+	return k;
 }
-static void dz_lines(void) {
-	char t[120];
-	mix_title(&mx, mix_name, t, sizeof(t));
-	player_doze_lines(NULL, t);
-}
-static void dz_picture(void) {   /* the mix's sounds, large: one a row of up to three */
-	double side = player_doze_side(), top0 = PLAYER_DZ_TOP;
+static void dz_draw(void) {
+	double top0 = 24, lines = 96, side = standby_face_h() - top0 - lines;
 	int n = mx.n;
-	if (!n) return;
 	int rows = n <= 3 ? 1 : 2, per[2] = {n <= 3 ? n : (n + 1) / 2, n <= 3 ? 0 : n / 2};
 	double s = n == 1 ? side * 0.5 : n == 2 ? side * 0.36 : side * 0.27, rh = side / rows;
-	for (int r = 0, i = 0; r < rows; r++)
+	for (int r = 0, i = 0; r < rows; r++)   /* one row of up to three */
 		for (int c = 0; c < per[r]; c++, i++) {
 			double cx = DW / 2 + (c - (per[r] - 1) / 2.0) * (DW - 2 * MARGIN) / (per[r] > 1 ? per[r] : 1) * (per[r] == 2 ? 0.7 : 1);
 			double cy = top0 + rh * r + rh / 2 - 20;
 			sound_icon(mx.k[i], cx, cy, s, BLACK);
 			text_box(SEMI, 11, cx - 150, cy + s / 2 + 6, 300, 36, CENTRE, DARK, ns_sounds[mx.k[i]].name);
 		}
+	char t[160];
+	mix_title(&mx, mix_name, t, sizeof(t));
+	if (!playing) snprintf(t + strlen(t), sizeof(t) - strlen(t), "  \xc2\xb7  Paused");
+	text_wrap(BOLD, 11.5, MARGIN, top0 + side + 14, DW - 2 * MARGIN, 2, 0, CENTRE, BLACK, t);
 }
-static void dz_draw(void) {
-	clear_screen(WHITE);
-	dz_buttons();
-	dz_picture();
-	dz_lines();
-}
-static void dz_strip(void) {   /* (a tap there: only the buttons change) */
-	dz_buttons();
-	update(drect(0, 0, DW, PLAYER_DZ_TOP), WF_GL16, 0);
-}
-static void dz_event(const Ev *e) {
-	if (e->type != EV_TAP) return;
-	switch (e->hot) {
-	case HOT_DZ_PLAY: pn_toggle_tap(); break;
-	case HOT_DZ_DOWN: case HOT_DZ_UP: vol_step(e->hot == HOT_DZ_UP ? 1 : -1); break;
-	default: return;
-	}
-	if (!redraw_pending()) dz_strip();
-}
-static void dz_enter(void) {
-	player_session_doze_enter(&pn_sess, "the sleep screen");
-	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_PN_PLAYING")) playing = 1;
-	logm("pinknoise: the sleep screen");
-}
-static void dz_leave(void) {
-	player_session_doze_leave(&pn_sess, dim && playing, "the sleep screen over");
-	powerkey_sync_(0);
-	logm("pinknoise: the sleep screen: over");
-}
-Screen pn_doze_screen = {.name = "pn_doze", .enter = dz_enter, .leave = dz_leave, .draw = dz_draw, .event = dz_event, .no_home = 1};
+const StandbyFace pinknoise_standby_face = {dz_on, dz_draw, dz_key};

@@ -104,12 +104,6 @@ void media_claim(const char *who, unsigned keep_mask) {
 		if (!(keep_mask & g_engines[i].mask) && g_engines[i].release) g_engines[i].release();
 }
 
-void media_sleep_prep(void) {
-	ab_sleep_prep();
-	reader_sleep_prep();
-	pinknoise_sleep_prep();
-}
-
 void media_back(const char *who) {
 	if (!g_quiet_was) return;
 	if (call_busy() || (pyapp_sound_busy() & 1) || dictate_state() == 1) return;

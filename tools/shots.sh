@@ -50,16 +50,16 @@ LIST="apps apps-page2 apps:utilities chat calendar todo journal day today screen
 	apps:info:calendar apps:info:messages calendar-week calendar-week-next calendar-day-sat todo:item:3 todo:settings calendar:settings blockclock:settings quizme:settings
 	blankslate blankslate:kept blankslate:settings apps:info:chat providers+models
 	reader-page2 reader+book_sheet reader-read reader-picture reader-menu reader-aa reader-jump reader-toc
-	reader-light reader-listen reader-player reader-sleep reader-voice
+	reader-light reader-listen reader-player reader-standby reader-voice
 	audiobooks-page2 audiobooks-playing audiobooks+audiobook audiobooks+audiobook+audiobook_contents
 	audiobooks+audiobook+audiobook_sleep audiobooks+audiobook+audiobook_headphones
-	audiobooks+audiobook_actions audiobook-back audiobook-wayback audiobook-add audiobooks+audiobook_source audiobook-add-own youtube audiobook-doze podcasts-bookmarks
+	audiobooks+audiobook_actions audiobook-back audiobook-wayback audiobook-add audiobooks+audiobook_source audiobook-add-own youtube audiobook-standby podcasts-bookmarks
 	podcasts-shows podcasts-playing podcasts+podcast_show podcasts+podcast_notes podcasts+podcast_actions podcast-search
-	podcasts+audiobook podcasts+audiobook+audiobook_contents podcasts+audiobook+audiobook_effects podcast-doze
+	podcasts+audiobook podcasts+audiobook+audiobook_contents podcasts+audiobook+audiobook_effects podcast-standby
 	podcast-nocontents podcasts+audiobook+player_mark ssh+ssh_share ssh-share-key ssh-share-qr ssh-share-forget bookmark-card-delete
 	storytime:pick storytime:story:st03 photos:album:alb01 photos:album:alb01:1 bitchat+bitchat_name
 	quizme+qdeck quizme+qdeck+qcard quizme+qdeck+qcard+qanswer quizme+qnew apps+lock apps+lock+power_menu apps+power_menu apps+power_menu+power_opts apps+screenshot apps+screenshot+markup button lock-today lock-pattern lock-pin unlock unlock+unlock_set unlock+unlock_check unlock-pin unlock-pin-set unlock-pin-check nightshift vibecode vibecode+ticket vibecode+ticket+ticket_more vibecode-new vibecode-new-shot hidden about providers display wallet example apps:info:example webconfig webconfig-direct piggyback
-	pinknoise pinknoise-mix pinknoise-five pinknoise-mixes pinknoise-timer pinknoise-doze pinknoise-headphones
+	pinknoise pinknoise-mix pinknoise-five pinknoise-mixes pinknoise-timer pinknoise-standby pinknoise-headphones
 	apps:info:bluetooth
 	localsend localsend+localsend_receive localsend+localsend_receive+localsend_ask
 	studio studio-system
@@ -110,19 +110,18 @@ entry() {
 	reader-light) A=reader+reader E="$R CYBERSLATE_READER_LIGHT=1" ;;
 	reader-listen) A=reader+reader E="$R CYBERSLATE_READER_LISTEN=1" ;;
 	reader-player) A=reader+reader E="$R CYBERSLATE_READER_LISTEN=2 CYBERSLATE_READER_PLAYER=1" ;;
-	reader-sleep) A=reader+reader+listen_sleep E="$R CYBERSLATE_READER_LISTEN=1 CYBERSLATE_READER_PLAYER=1" ;;
+	reader-standby) A=reader+reader+standby E="$R CYBERSLATE_READER_LISTEN=1 CYBERSLATE_READER_PLAYER=1" ;;   # (standby's face while the voice reads)
 	reader-voice) A=reader+reader E="$R CYBERSLATE_READER_VOICE=1" ;;
 	audiobooks-page2) A=audiobooks E="CYBERSLATE_PAGE=1" ;;
 	audio-shows) A=audio E="CYBERSLATE_POD_TAB=1" ;;
 	audio-files) A=audio E="CYBERSLATE_AUDIO_TAB=1" ;;
 	audio-clips) A=audio E="CYBERSLATE_AUDIO_TAB=2" ;;
 	audio-playing) A=audio E="CYBERSLATE_POD_NOW=1" ;;
-	audio-doze) A=audio+podcast_sleep E="CYBERSLATE_POD_NOW=1 CYBERSLATE_DOZE_PLAYING=1" ;;
 	pinknoise-mix) A=pinknoise E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1 CYBERSLATE_PN_TIMER=45" ;;   # (Pink Noise: a mix playing, the timer set)
 	pinknoise-five) A=pinknoise E="CYBERSLATE_PN_MIX=rain:80,thunder:60,ocean:40,birds:30,cafe:100" ;;   # (… the most: the rest grey)
 	pinknoise-mixes) A=pinknoise+pn_mixes E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1" ;;
 	pinknoise-timer) A=pinknoise+pn_timer E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1 CYBERSLATE_PN_TIMER=45" ;;
-	pinknoise-doze) A=pinknoise+pn_doze E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1" ;;
+	pinknoise-standby) A=pinknoise+standby E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1" ;;
 	pinknoise-headphones) A=pinknoise+pn_headphones E="CYBERSLATE_PN_MIX=fire:70,crickets:50,wind:20 CYBERSLATE_PN_PLAYING=1" ;;
 	audiobooks-playing) A=audiobooks E="CYBERSLATE_AB_NOW=1" ;;
 	audiobook-back) A=audiobooks+audiobook E="CYBERSLATE_AB_RET=300" ;;
@@ -130,11 +129,11 @@ entry() {
 	podcasts-bookmarks) A=podcasts E="CYBERSLATE_POD_TAB=2" ;;   # (every episode's bookmarks: one here, one a clip, one from before)
 	audiobook-add) A=audiobooks+audiobook_add E="CYBERSLATE_AB_ADD_DEMO=1" ;;
 	audiobook-add-own) A=audiobooks+audiobook_add E="CYBERSLATE_AB_ADD_DEMO=1 CYBERSLATE_AB_ADD_OWN=1" ;;   # (+ › Over the slate's own network: its made-up name and password)
-	audiobook-doze) A=audiobooks+audiobook+podcast_sleep E="CYBERSLATE_DOZE_PLAYING=1" ;;
+	audiobook-standby) A=audiobooks+audiobook+standby E="CYBERSLATE_AB_PLAYING=1" ;;   # (standby's face: a book playing)
 	podcasts-shows) A=podcasts E="CYBERSLATE_POD_TAB=1" ;;
 	podcasts-playing) A=podcasts E="CYBERSLATE_POD_NOW=1" ;;
 	podcast-search) A=podcasts+podcast_search E="CYBERSLATE_POD_SEARCH=tide" ;;
-	podcast-doze) A=podcasts+audiobook+podcast_sleep E="CYBERSLATE_POD_NOW=1 CYBERSLATE_DOZE_PLAYING=1" ;;
+	podcast-standby) A=podcasts+audiobook+standby E="CYBERSLATE_POD_NOW=1 CYBERSLATE_AB_PLAYING=1" ;;
 	podcast-nocontents) A=podcasts+audiobook E="CYBERSLATE_AB_CPOP=1" ;;   # (no chapters, no bookmarks: Contents struck, its popover)
 	ssh-share-key) A=ssh+ssh_share E="CYBERSLATE_SSH_SHARE_DEMO=1" ;;   # (a made-up key: the screen with one)
 	ssh-share-qr) A=ssh+ssh_share E="CYBERSLATE_SSH_SHARE_DEMO=2" ;;    # (… its QR code shown)

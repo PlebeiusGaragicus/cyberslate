@@ -116,6 +116,7 @@ try:
         CYBERSLATE_POWERD_SLEEP_PREP_MS="4000",
         CYBERSLATE_POWERD_STAY_SS_ON_RESUME="1",
         CYBERSLATE_POWERD_BATT_WATCH_S="0",
+        CYBERSLATE_POWERD_FADE_MS="0",   # (the light at once: its level is read right after each event)
     )
     # Keep write ends of powerd FIFOs open so powerd never sees EOF
     p_key_w = os.open(key_fifo, os.O_RDWR | os.O_NONBLOCK)
@@ -167,9 +168,9 @@ try:
             )
             shell_proc = subprocess.Popen([HOST, "apps"], env=senv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
-                check("shell starts and subscribes to powerd",
-                      wait_for(lambda: "loaded " in rfile(cs_log) and "powerkey" in pd_cmd(sock_path, "holds"), 6.0),
-                      f"holds={pd_cmd(sock_path, 'holds')}")
+                check("shell starts and tells powerd what stays a standby",
+                      wait_for(lambda: "loaded " in rfile(cs_log) and "standby: stayed by" in rfile(cs_log), 6.0),
+                      rfile(cs_log)[-300:])
                 time.sleep(0.3)
 
                 # 1. Trigger sleep with mode=none: Shell grabs live fb -> renders blurred sleep frame -> saves last-sleep.png -> sleep_ready

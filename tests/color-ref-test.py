@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 """
 tests/color-ref-test.py — Color UI and Images Color Reference Mode tests on Mac host:
-  1. Images Color Reference Mode (real cyberslate-powerd-host with mock warmth sysfs):
-     - entering Images saves current warmth (7/10) to config/warmth-base and zeros warmth (0/10);
-     - opening Control Center over Images keeps warmth at 0 (Ref) and renders warmth row in color;
-     - leaving Images restores warmth back to 7/10 and removes config/warmth-base;
-     - manually adjusting warmth in Control Center while in Images overrides and sticks after leaving;
-     - stale config/warmth-base left from an earlier crash/restart is restored on next startup.
+  1. No warmth while an app shows colour (real cyberslate-powerd-host with a stand-in warmth file): Images in front
+     asks the daemon for none, the daemon keeps the user's level and gives it back when the shell is gone.
   2. Color rendering (CYBERSLATE_COLOR=1):
      - Podcasts player renders a real color cover JPEG in RGB (non-zero chroma in cover rect);
      - Apps home renders distinct colored app tiles and red top-bar trash button on Blank Slate.
@@ -181,72 +177,27 @@ try:
         if os.path.exists(sock_path):
             break
         time.sleep(0.05)
-    check("powerd reports initial warmth 7/10", powerd_cmd(sock_path, "warmth get") == "ok 7 10",
+    check("powerd reports initial warmth 7/10", powerd_cmd(sock_path, "warmth get") == "ok 7 10 0",
           powerd_cmd(sock_path, "warmth get"))
 
-    s = Slate("apps", host=host, env={"CYBERSLATE_POWERD_SOCK": sock_path, "CYBERSLATE_COLOR": "1"}, wait=1.0)
-    # Open Control Center on Apps first so we can capture a color shot with the warmth row at 7/10
-    s.tap(680, 44, wait=0.6)
-    shot_dir = os.environ.get("COLOR_SHOT_OUT", "")
-    if shot_dir:
-        s.shot(os.path.join(shot_dir, "cc-warmth-7.png"))
-    # Close Control Center (tap below panel)
-    s.tap(380, 900, wait=0.4)
+    def warmth_is(get, raw, secs=4.0):
+        end = time.time() + secs
+        while time.time() < end:
+            if powerd_cmd(sock_path, "warmth get") == get and rfile(warm_file) == raw:
+                return True
+            time.sleep(0.1)
+        return False
 
-    # Open Images (row 4, col 1 on Apps page 1: x ≈ 117, y ≈ 680)
-    s.tap(117, 680, wait=1.2)
-    check("entering Images zeros warmth to 0/10",
-          powerd_cmd(sock_path, "warmth get") == "ok 0 10" and rfile(warm_file) == "0",
+    # Images in front: no warmth lit, the user's 7 kept by the daemon (nothing kept on the storage)
+    s = Slate("photos", host=host, env={"CYBERSLATE_POWERD_SOCK": sock_path, "CYBERSLATE_COLOR": "1"}, wait=1.5)
+    check("Images in front: no warmth lit, the user's 7 kept",
+          warmth_is("ok 7 10 1", "0") and not os.path.exists(os.path.join(s.home, "config", "warmth-base")),
           f"get={powerd_cmd(sock_path, 'warmth get')} file={rfile(warm_file)}")
-    wbase = os.path.join(s.home, "config", "warmth-base")
-    check("entering Images persists config/warmth-base=7", rfile(wbase) == "7", f"got={rfile(wbase)!r}")
-
-    # Open Control Center while inside Images (shows Ref & 0/10)
-    s.tap(680, 44, wait=0.6)
-    if shot_dir:
-        s.shot(os.path.join(shot_dir, "cc-warmth-ref.png"))
-    s.tap(380, 900, wait=0.4)
-
-    # Leave Images via header X (x=44, y=44) -> warmth restores to 7/10
-    s.tap(44, 44, wait=1.0)
-    check("leaving Images restores warmth to 7/10",
-          powerd_cmd(sock_path, "warmth get") == "ok 7 10" and rfile(warm_file) == "7",
-          f"get={powerd_cmd(sock_path, 'warmth get')} file={rfile(warm_file)}")
-    check("leaving Images removes config/warmth-base", not os.path.exists(wbase))
-
-    # Re-enter Images -> warmth drops to 0/10 again; then manually tap Warm in Control Center -> sticks after leave
-    s.tap(117, 680, wait=1.2)
-    check("re-entering Images zeros warmth again", powerd_cmd(sock_path, "warmth get") == "ok 0 10")
-    s.tap(680, 44, wait=0.6)
-    # Warm button is at right of warmth row: x ≈ 690, y ≈ 148
-    s.tap(690, 148, wait=0.4)
-    check("manual Warm tap in Control Center overrides to 10/10",
-          powerd_cmd(sock_path, "warmth get") == "ok 10 10" and not os.path.exists(wbase),
-          f"get={powerd_cmd(sock_path, 'warmth get')} base_exists={os.path.exists(wbase)}")
-    s.tap(380, 900, wait=0.4)   # close Control Center
-    s.tap(44, 44, wait=1.0)     # leave Images
-    check("leaving Images after manual override keeps 10/10",
-          powerd_cmd(sock_path, "warmth get") == "ok 10 10",
-          powerd_cmd(sock_path, "warmth get"))
     s.close()
-
-    # Stale config/warmth-base recovery on startup (crash while in Images)
-    powerd_cmd(sock_path, "warmth set 0")
-    s2 = Slate("apps", host=host, env={"CYBERSLATE_POWERD_SOCK": sock_path, "CYBERSLATE_COLOR": "1"},
-               seed=None, wait=0.1)
-    s2.close()
-    # Prepare a home with config/warmth-base = 6 before launch
-    rec_home = os.path.join(tmp, "rec-home")
-    wfile(os.path.join(rec_home, "config", "warmth-base"), "6\n")
-    s3 = Slate("apps", host=host, env={"CYBERSLATE_POWERD_SOCK": sock_path, "CYBERSLATE_COLOR": "1"},
-               seed=rec_home, wait=1.0)
-    check("stale config/warmth-base=6 restored on startup",
-          powerd_cmd(sock_path, "warmth get") == "ok 6 10" and rfile(warm_file) == "6",
+    check("Images gone, and the shell with it: the user's warmth again", warmth_is("ok 7 10 0", "7"),
           f"get={powerd_cmd(sock_path, 'warmth get')} file={rfile(warm_file)}")
-    check("stale config/warmth-base unlinked after recovery",
-          not os.path.exists(os.path.join(s3.home, "config", "warmth-base")))
-    s3.close()
 
+    shot_dir = os.environ.get("COLOR_SHOT_OUT", "")
     # ---- 2. Podcasts Player real color cover rendering ----
     import drive as _drv
     pod_home = os.path.join(tmp, "pod-home")

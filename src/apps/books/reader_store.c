@@ -46,9 +46,9 @@ void rd_save_settings(void) {   /* KEY=value (cfg.h); load_settings also reads l
 	char p[1400], b[400];
 	settings_path(p, sizeof(p));
 	snprintf(b, sizeof(b),
-		 "pt=%.2f\nserif=%d\nspacing=%d\nmargin=%d\njustify=%d\nbold=%d\nrate=%d\nexpression=%d\nlight_off=%d\nvoice=%d\n"
+		 "pt=%.2f\nserif=%d\nspacing=%d\nmargin=%d\njustify=%d\nbold=%d\nrate=%d\nexpression=%d\nvoice=%d\n"
 		 "character=%d\nnarrator_deep=%d\ncharacter_deep=%d\nvolume=%d\n",
-		 rd_rs.pt, rd_rs.serif, rd_rs.spacing, rd_rs.margin, rd_rs.justify, rd_rs.bold, rd_rs.rate, rd_rs.expr, rd_rs.dark, rd_rs.voice, rd_rs.chr, rd_rs.ndeep,
+		 rd_rs.pt, rd_rs.serif, rd_rs.spacing, rd_rs.margin, rd_rs.justify, rd_rs.bold, rd_rs.rate, rd_rs.expr, rd_rs.voice, rd_rs.chr, rd_rs.ndeep,
 		 rd_rs.cdeep, rd_rs.vol);
 	write_file(p, b);
 }
@@ -81,7 +81,7 @@ void rd_load_settings(void) {
 		if (cfg_get(p, "pt", v, sizeof(v))) pt = (float)atof(v);
 		se = (int)cfg_int(p, "serif", se), sp = (int)cfg_int(p, "spacing", sp), ma = (int)cfg_int(p, "margin", ma);
 		ju = (int)cfg_int(p, "justify", ju), bo = (int)cfg_int(p, "bold", bo), ra = (int)cfg_int(p, "rate", ra);
-		ex = (int)cfg_int(p, "expression", ex), dk = (int)cfg_int(p, "light_off", dk), vo = (int)cfg_int(p, "voice", vo);
+		ex = (int)cfg_int(p, "expression", ex), vo = (int)cfg_int(p, "voice", vo);
 		ch = (int)cfg_int(p, "character", ch), nd = (int)cfg_int(p, "narrator_deep", nd);
 		cd = (int)cfg_int(p, "character_deep", cd), vl = (int)cfg_int(p, "volume", vl);
 		n = 15;
@@ -92,7 +92,6 @@ void rd_load_settings(void) {
 	rd_rs.vol = vl >= 0 && vl <= 100 ? vl : 100;
 	if (n == 11) cd = ch == 3, ch = ch == 0 ? vo == 1 : ch == 2;   /* 11-field format: 0 Same 1 Joanna 2 Salli 3 Deep */
 	rd_rs.chr = ch == 1, rd_rs.ndeep = !!nd, rd_rs.cdeep = !!cd;
-	rd_rs.dark = !!dk;
 	rd_rs.voice = vo == 1;
 	if (n == 14 && ra > 0) ra--;   /* 14-field format: speed index started at 0.4 instead of 0.6 */
 	if (n < 14 && ra >= 0 && ra < 10) {   /* <14-field format: speed was an index into OLD[] */

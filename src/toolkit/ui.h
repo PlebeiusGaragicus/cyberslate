@@ -301,9 +301,6 @@ void header_n(const char *title, const HeaderBtn *b, int n);
  * its width. header_end(LABEL) places this pill (HOT_BACK) in the next header in place of ‹ or ✕, before the title. */
 double end_pill(int id, double x, double y, double h, const char *label);
 void header_end(const char *label);
-/* a checkbox button in the header (Playback Dimming, Push to talk), its right edge at RIGHT: a ☐ (☑ ON) and two small
- * lines L1, L2; returns its left edge */
-double header_toggle(int on, const char *l1, const char *l2, int hot_id, double right);
 void button(int id, double x, double y, double w, double h, const char *label, int primary);
 void small_button(int id, double x, double y, double w, double h, const char *label, int primary);
 void footer_note(const char *s);
@@ -460,6 +457,7 @@ double ui_last_input(void);
  * to anyone's clock. Off again counts as a touch. */
 extern int ui_input_off;
 void ui_input_set_off(int off);
+extern void (*ui_on_pagebtn_off)(int which);   /* a front button pressed meanwhile (0 left, 1 right): standby's own few uses */
 void ui_run_jobs(double ms);  /* wait for background jobs (screenshots) */
 /* a screen that wants its own job's answer before its first draw: `unsigned m = spawn_mark(); ask(); ui_run_since(m, MS);`
  * waits (input unread!) for the jobs started after M only, MS at most. Keep MS short, or draw first and redraw */

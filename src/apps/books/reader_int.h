@@ -21,6 +21,7 @@
 
 #include "cfg.h"
 #include "apps.h"
+#include "os.h"
 #include "helper.h"
 #include "icons.h"
 #include "player_ui.h"
@@ -32,7 +33,7 @@
 typedef struct { int level, chapter, off; double cf; char title[220]; } TocE;
 typedef struct { int on, ch, page, blk, pct, keep; } RdBack;
 typedef struct { int on, ch, blk, wi; } RdOpenMark;
-typedef struct { double pt; int serif, spacing, margin, justify, bold, rate, expr, dark, voice, chr, ndeep, cdeep, vol; } RdConf;
+typedef struct { double pt; int serif, spacing, margin, justify, bold, rate, expr, voice, chr, ndeep, cdeep, vol; } RdConf;
 typedef struct { int on; char nar[64], chr[64]; } RdStv;
 typedef struct { const char *id, *name; } StVoice;
 typedef struct { char id[64], name[48]; int group, rank; } PVoice;
@@ -93,7 +94,6 @@ extern int rd_player_dirty, rd_pl_from_books_next;
 /* Screens */
 extern Screen reader_screen, reader_toc_screen;
 extern Screen rd_player_screen, rd_marks_screen, rd_voice_screen, rd_pick_screen, rd_light_screen, rd_audio_screen;
-extern Screen reader_doze_screen;
 
 /* Core reader page & UI helpers (app_reader.c) */
 float rd_vol_gain(void);
@@ -193,8 +193,6 @@ void rd_out_card_check(void);
 int rd_listen_tick_ms(void);
 
 /* Listen player, doze screen, bookmarks, Light, Voice panel & No headphones (reader_player.c) */
-extern PlayerSession rd_rz_sess;
-void rd_pl_light_sync(void);
 void rd_listen_bg_tick(void);
 void rd_listen_button(int code);
 void rd_voice_icon_button(int id, double x, double y, double s);

@@ -35,7 +35,7 @@ const double RD_PT_STEPS[NPT] = {8.0, 9.0, 10.0, 10.5, 11.0, 12.0, 13.0, 14.0, 1
 const double RD_SPACINGS[3] = {1.05, 1.18, 1.4};
 const double RD_MARGINS[3] = {18.0, 34.0, 60.0};
 RdConf rd_rs = {
-	10.5, 1, 1, 1, 1, 0, 2, 1, 0, 0, 0, 0, 1, 100};
+	10.5, 1, 1, 1, 1, 0, 2, 1, 0, 0, 0, 1, 100};
 float rd_vol_gain(void) { return player_vol_gain(rd_rs.vol); }   /* (the player's volume: vol_set; full when the headset's own is what the pill sets) */
 
 
@@ -942,8 +942,6 @@ enum {
 	HOT_RDS_MARGIN0  = SETTING_HOT0 + 10,
 	HOT_RDS_ALIGN0   = SETTING_HOT0 + 15,
 	HOT_RDS_EXPR     = SETTING_HOT0 + 20,
-	HOT_RDS_DIM      = SETTING_HOT0 + 21,
-	HOT_RDS_AUTO     = SETTING_HOT0 + 22,
 };
 double reader_settings(double y) {
 	static const char *const FL[] = {"Sans", "Serif"};
@@ -956,10 +954,8 @@ double reader_settings(double y) {
 	y = setting_choice(y, "Line spacing", SL, 3, rd_rs.spacing, HOT_RDS_SPACE0);
 	y = setting_choice(y, "Margins", ML, 3, rd_rs.margin, HOT_RDS_MARGIN0);
 	y = setting_choice(y, "Alignment", JL, 2, rd_rs.justify, HOT_RDS_ALIGN0);
-	y = setting_section(y, "LISTEN & DISPLAY");
+	y = setting_section(y, "LISTEN");
 	y = setting_switch(y, HOT_RDS_EXPR, "Expressive voices", "Natural pauses, tone, and character voices", rd_rs.expr);
-	y = setting_switch(y, HOT_RDS_DIM, "Playback dimming", "Fades frontlight down while listening", rd_rs.dark);
-	y = setting_switch(y, HOT_RDS_AUTO, "Auto sleep screen", "Locks touch onto the sleep screen after idle timeout", awake_listen_doze());
 	return y;
 }
 int reader_settings_tap(const Ev *e) {
@@ -969,8 +965,6 @@ int reader_settings_tap(const Ev *e) {
 	else if (e->hot >= HOT_RDS_MARGIN0 && e->hot < HOT_RDS_MARGIN0 + 3) rd_rs.margin = e->hot - HOT_RDS_MARGIN0, relayout = 1;
 	else if (e->hot >= HOT_RDS_ALIGN0 && e->hot < HOT_RDS_ALIGN0 + 2) rd_rs.justify = e->hot - HOT_RDS_ALIGN0, relayout = 1;
 	else if (e->hot == HOT_RDS_EXPR) rd_rs.expr = !rd_rs.expr;
-	else if (e->hot == HOT_RDS_DIM) rd_rs.dark = !rd_rs.dark, rd_pl_light_sync();
-	else if (e->hot == HOT_RDS_AUTO) { awake_set_listen_doze(!awake_listen_doze()); redraw(RD_FAST); return 1; }
 	else return 0;
 	rd_save_settings();
 	if (relayout && rd_rlay) rd_relayout();

@@ -401,7 +401,6 @@ int main(int argc, char **argv) {
 	if (t && t->leave) t->leave();
 	logm("%s exit %d", app, exit_code);
 	prog_closed();
-	light_closing();
 	wifi_off_later();
 	watchers_kill_all();
 	ui_close();

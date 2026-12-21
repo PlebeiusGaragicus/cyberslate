@@ -581,8 +581,7 @@ static void h_ended(const AbBook *b) {
 	logm("podcasts: finished %s: stopped (nothing next)", e->title);
 	pod_save(&P);
 	ab_close();
-	if (ab_dozing()) ab_sleep_slate("podcast sleep: the episode ended");   /* (its sleep screen closed first) */
-	if (top() == &audiobook_screen) pop();   /* (Episodes; the wake shows it) */
+	if (top() == &audiobook_screen) pop();   /* (Episodes) */
 	pod_redraw();
 }
 static char nt_sid[17], nt_eid[17];
@@ -687,7 +686,7 @@ static const AbHost HOST = {.name = "Podcasts", .url = h_url, .conf = "podcasts"
 			    .notes = h_notes, .saved = h_saved, .saved_all = h_saved_all, .tick = h_tick, .busy = h_busy,
 			    .add_title = "Import podcasts",
 			    .add_hint = "On that page, choose Overcast's OPML export (overcast.fm › Account) or paste feed addresses.",
-			    .add_dir = h_add_dir, .added = h_added, .doze = 1, .doze_art = h_doze_art};
+			    .add_dir = h_add_dir, .added = h_added, .doze_art = h_doze_art};
 
 /* ---- shared drawing: tabs, the status line, rows ---------------------------------------------------------------------- */
 #define TAB_Y (HEADER_H + 14)

@@ -1128,7 +1128,6 @@ static void au_enter(void) {
 	if (getenv("CYBERSLATE_PREVIEW")) ui_run_jobs(8000);
 	if (!ab_pb_open) ab_use(podcasts_host());
 	au_cue_initial();
-	ab_light_sync();
 }
 
 static void au_resume(void) {
@@ -1159,8 +1158,6 @@ enum {
 	HOT_AUS_FWD0  = SETTING_HOT0 + 10,
 	HOT_AUS_SMART = SETTING_HOT0 + 20,
 	HOT_AUS_BOOST = SETTING_HOT0 + 21,
-	HOT_AUS_DIM   = SETTING_HOT0 + 22,
-	HOT_AUS_AUTO  = SETTING_HOT0 + 23,
 };
 double audio_settings(double y) {
 	static const char *const L[PLAYER_SKIPS_N] = {"10 s", "15 s", "30 s", "45 s", "60 s"};
@@ -1173,11 +1170,9 @@ double audio_settings(double y) {
 	y = setting_section(y, "SKIP INTERVALS (<< AND >>)");
 	y = setting_choice(y, "Skip back (<<)", L, PLAYER_SKIPS_N, bi, HOT_AUS_BACK0);
 	y = setting_choice(y, "Skip forward (>>)", L, PLAYER_SKIPS_N, fi, HOT_AUS_FWD0);
-	y = setting_section(y, "AUDIO EFFECTS & DISPLAY");
+	y = setting_section(y, "AUDIO EFFECTS");
 	y = setting_switch(y, HOT_AUS_SMART, "Smart Speed", "Shortens long pauses without changing pitch", ab_as.smart);
 	y = setting_switch(y, HOT_AUS_BOOST, "Voice Boost", "Evens out loudness so quiet voices are clear", ab_as.boost);
-	y = setting_switch(y, HOT_AUS_DIM, "Playback dimming", "Fades frontlight down while listening", ab_as.dark);
-	y = setting_switch(y, HOT_AUS_AUTO, "Auto sleep screen", "Locks touch onto the sleep screen after idle timeout", awake_listen_doze());
 	return y;
 }
 int audio_settings_tap(const Ev *e) {
@@ -1196,12 +1191,6 @@ int audio_settings_tap(const Ev *e) {
 		*v = !*v;
 		ab_save_conf();
 		ab_pl_send("%s %d", e->hot == HOT_AUS_SMART ? "smart" : "boost", *v);
-	} else if (e->hot == HOT_AUS_DIM) {
-		ab_as.dark = !ab_as.dark;
-		ab_save_conf();
-		ab_light_sync();
-	} else if (e->hot == HOT_AUS_AUTO) {
-		awake_set_listen_doze(!awake_listen_doze());
 	} else {
 		return 0;
 	}

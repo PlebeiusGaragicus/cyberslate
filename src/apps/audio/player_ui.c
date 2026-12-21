@@ -234,31 +234,15 @@ void player_light_set(int v) {
 	if (v < 0) v = 0;
 	light_set(v);
 }
-/* (dims slowly to 1 and restores slowly via statusrow.c's light_mode) */
-/* status_screen declared in cyberslate.h */
-static int *held;              /* the player's flag for the dim it asked for, and the screen it was on */
-static Screen *held_base;
-void player_light_hold(int dim, int *saved, const char *who) {
-	if (stack_has(&status_screen)) dim = 0;   /* (never under the control center: a player's background tick asks too) */
-	if (dim && *saved < 0) *saved = 1, held = saved, held_base = top_base(), light_mode(LIGHT_DIM, who);
-	else if (!dim && *saved >= 0) *saved = -1, light_mode(LIGHT_NORMAL, who);
-}
-void player_light_front(void) {   /* (player_ui.h) */
-	if (!held || *held < 0 || !light_is_dim()) return;   /* (not dimmed; or off, on a sleep screen: theirs) */
-	if (!stack_has(&status_screen) && top_base() == held_base) return;
-	*held = -1;
-	light_mode(LIGHT_NORMAL, "the player isn't in front");
-}
-
 /* the Light card */
 #define LP_W 440.0
 #define LP_ROW 80.0
 #define LP_X (DW - MARGIN - LP_W + 10)
-enum { HOT_LP_DOWN = 1, HOT_LP_UP, HOT_LP_DARK, HOT_LP_NIGHT, HOT_LP_CARD };
+enum { HOT_LP_DOWN = 1, HOT_LP_UP, HOT_LP_NIGHT, HOT_LP_CARD };
 static int lp_night = -1;   /* dark mode as the card opened: 1 on, 0 off, -1 none on this device */
 static int lp_lv = -1;      /* optimistic light level for 300 ms after a tap so we never block on powerd */
 static double lp_lv_until;
-static double lp_h(const LightCard *c) { return 170.0 + ((c->off_while != NULL) + (lp_night >= 0)) * LP_ROW; }
+static double lp_h(const LightCard *c) { (void)c; return 170.0 + (lp_night >= 0) * LP_ROW; }
 void light_card_open(void) { lp_night = ui_dark_get(); lp_lv = -1; lp_lv_until = 0; }
 Rect light_card_area(const LightCard *c) { return drect(LP_X - 8, c->y - 8, LP_W + 16, lp_h(c) + 16); }
 void light_card_draw(const LightCard *c) {
@@ -283,18 +267,16 @@ void light_card_draw(const LightCard *c) {
 	double bx = LP_X + 24 + b + 20;
 	progress_bar(bx, cy - 7, ux - 20 - bx, 14, (double)(lv < 0 ? 0 : lv) / mx);
 	double ry = y0 + 160;
-	for (int r = 0; r < 2; r++) {   /* the switches: Dim while listening; Dark mode (where Amazon has it) */
-		int show = r ? lp_night >= 0 : c->off_while != NULL, on = r ? lp_night == 1 : c->off_while && *c->off_while;
-		if (!show) continue;
+	if (lp_night >= 0) {   /* the switch: Dark mode */
 		hline(LP_X + 20, LP_X + LP_W - 20, ry, 1.5, LIGHT);
-		text_box(SEMI, 10, LP_X + 26, ry + 12, LP_W - 180, 60, LEFT, BLACK, r ? "Dark mode" : "Dim while listening");
+		text_box(SEMI, 10, LP_X + 26, ry + 12, LP_W - 180, 60, LEFT, BLACK, "Dark mode");
 		double tx = LP_X + LP_W - 26 - SWITCH_W, ty = ry + (LP_ROW - SWITCH_H) / 2;
-		switch_pill(tx, ty, on, BLACK);
-		hot_shape(r ? HOT_LP_NIGHT : HOT_LP_DARK, tx - 8, ty - 6, SWITCH_W + 16, SWITCH_H + 12, tx, ty, SWITCH_W, SWITCH_H, SWITCH_H / 2);
-		ry += LP_ROW;
+		switch_pill(tx, ty, lp_night == 1, BLACK);
+		hot_shape(HOT_LP_NIGHT, tx - 8, ty - 6, SWITCH_W + 16, SWITCH_H + 12, tx, ty, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 	}
 }
 int light_card_event(const LightCard *c, const Ev *e) {
+	(void)c;
 	if (e->type != EV_TAP) return 1;
 	if (e->hot == HOT_LP_DOWN || e->hot == HOT_LP_UP) {
 		int mx = light_max();
@@ -304,8 +286,6 @@ int light_card_event(const LightCard *c, const Ev *e) {
 		player_light_set(n);
 		lp_lv = n;
 		lp_lv_until = now_ms() + 300.0;
-		if (c->saved) *c->saved = -1;   /* (set by hand: that is the level now) */
-		light_forget();
 		redraw(RD_FAST);
 		return 1;
 	}
@@ -313,12 +293,6 @@ int light_card_event(const LightCard *c, const Ev *e) {
 		lp_night = !lp_night;
 		ui_dark_set(lp_night);
 		redraw(RD_FAST);   /* (the switch moves; the driver's inversion and Amazon's flash follow) */
-		return 1;
-	}
-	if (e->hot == HOT_LP_DARK && c->off_while) {   /* (the light stays on while the card is open: the owner's sync as it goes) */
-		*c->off_while = !*c->off_while;
-		if (c->changed) c->changed();
-		redraw(RD_FAST);
 		return 1;
 	}
 	if (e->hot == HOT_LP_CARD) return 1;
@@ -384,45 +358,6 @@ void out_card_auto(const OutCard *c) {
 	reader_bt_connect();
 }
 
-/* ---- the players' sleep screen (player_ui.h) ------------------------------------------------------------------------ */
-double player_doze_side(void) {
-	double s = DH - PLAYER_DZ_TOP - PLAYER_DZ_LINES;
-	return s < DW ? s : DW;
-}
-double player_doze_lines_y(void) { return PLAYER_DZ_TOP + player_doze_side(); }
-/* black tab with white text, rounded at the top and flush with the bottom edge to point at the power button */
-void player_power_tab(const char *what) {
-	double cx = DW * PLAYER_POWER_X, w = 92, h = 36, r = 12;
-	if (dev_turns()) {   /* (on rotating devices like the Oasis 3 the power button moves with orientation, so a
-		fixed tab can't point at it; show a text hint instead) */
-		char t[40];
-		snprintf(t, sizeof(t), "Press power to %s", !strcmp(what, "WAKE") ? "wake" : !strcmp(what, "LOCK") ? "lock" : what);
-		text_box(SANS, 9, cx - 150, DH - h - 4, 300, h, CENTRE, DARK, t);
-		return;
-	}
-	round_rect(cx - w / 2, DH - h, w, h + r + 4, r, BLACK);   /* (its lower corners past the edge: square there) */
-	text_box(BOLD, 8, cx - w / 2, DH - h, w, h - 2, CENTRE, WHITE, what);
-}
-void player_doze_buttons(int playing, int hot_back, int back_s, int fwd_s) {   /* back · ⏯ · on: small, along the top */
-	double y = PLAYER_DZ_BY, cy = y + PLAYER_DZ_BH / 2;
-	fill_rect(0, 0, DW, PLAYER_DZ_TOP, WHITE);
-	/* inset the skip buttons from the screen edges (as far from the edges as from ⏯) to avoid accidental palm taps */
-	double g = ((DW - PLAYER_DZ_PLAY_W) / 2 - PLAYER_DZ_SKIP_W) / 2;
-	for (int k = 0; k < 3; k++) {
-		double w = k == 1 ? PLAYER_DZ_PLAY_W : PLAYER_DZ_SKIP_W, x = k == 0 ? g : k == 1 ? (DW - w) / 2 : DW - g - w, cx = x + w / 2;
-		if (k == 1) {
-			round_rect(x, y, w, PLAYER_DZ_BH, 18, BLACK);
-			if (playing) round_rect(cx - 14, cy - 15, 10, 30, 2, WHITE), round_rect(cx + 4, cy - 15, 10, 30, 2, WHITE);
-			else player_tri(cx - 10, cy, 30, 1, WHITE);
-		} else {
-			round_frame(x, y, w, PLAYER_DZ_BH, 18, 3, BLACK);
-			char t[8];
-			snprintf(t, sizeof(t), "%d", k == 2 ? fwd_s : back_s);
-			player_skip_icon(cx, cy + 3, 20, k == 2, t);
-		}
-		hot_shape(hot_back + k, x - 4, y - 4, w + 8, PLAYER_DZ_BH + 8, x, y, w, PLAYER_DZ_BH, 18);
-	}
-}
 int player_marks_drop(const char *path, const char *prefix) {   /* (player_ui.h) the newest line starting with PREFIX gone */
 	static char b[65536];
 	int n = read_file(path, b, sizeof(b));
@@ -590,32 +525,6 @@ static char dz_note[160];
 static double dz_note_until;
 void player_doze_note(const char *s) { snprintf(dz_note, sizeof(dz_note), "%s", s), dz_note_until = now_ms() + 3000; }
 int player_doze_noting(void) { return dz_note_until > 0 && now_ms() < dz_note_until; }
-/* sleep screen footer: only the title (plus a transient OVER status line when set) and the WAKE tab */
-void player_doze_lines(const char *over, const char *title) {
-	double s = player_doze_lines_y(), tw = DW - 2 * MARGIN, room = DH - 36 - s;   /* (to the tab's top) */
-	if (player_doze_noting()) over = dz_note;   /* (a bookmark just saved: what, for 3 s) */
-	fill_rect(0, s, DW, DH - s, WHITE);
-	if (over && over[0]) {
-		char o[400];
-		snprintf(o, sizeof(o), "%s", over);
-		fit_text(o, sizeof(o), SANS, 9.5, tw);
-		text_box(SANS, 9.5, MARGIN, s + 14, tw, 32, CENTRE, DARK, o);
-		text_wrap(BOLD, 11.5, MARGIN, s + 48, tw, 2, 0, CENTRE, BLACK, title);
-	} else {
-		double h = (text_lines(BOLD, 11.5, tw, title) > 1 ? 2 : 1) * line_h(BOLD, 11.5);
-		text_wrap(BOLD, 11.5, MARGIN, s + (room - h) / 2, tw, 2, 0, CENTRE, BLACK, title);
-	}
-	player_power_tab("WAKE");   /* (power there: always back to the player, playing or paused) */
-}
-
-double player_dim_button(int on, int hot_id) { return header_toggle(on, "Playback", "Dimming", hot_id, header_right_x() - 12); }   /* (player_ui.h) */
-double player_auto_button(int hot_id, double right) {   /* (player_ui.h) */
-	return header_toggle(awake_listen_doze(), "Auto", "Sleep", hot_id, right - 10);
-}
-void player_auto_tap(void) {   /* (player_ui.h) */
-	awake_set_listen_doze(!awake_listen_doze());
-	redraw(RD_FAST);
-}
 void player_header_title(const char *t, double right) {   /* (player_ui.h) */
 	double w = right - 76 - 16, fs = 15;
 	while (fs > 9.5 && text_w(SEMI, fs, t) > w) fs -= 0.5;
@@ -633,7 +542,7 @@ static double skip_settings(double y, const char *conf) {
 	y = setting_choice(y, "Back", L, PLAYER_SKIPS_N, bi, HOT_SET_SKIPB0);
 	y = setting_choice(y, "Forward", L, PLAYER_SKIPS_N, fi, HOT_SET_SKIPF0);
 	text_wrap(SANS, 8.5, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, GRAY,
-		  "The player's buttons, the sleep screen's and your headphones' Previous and Next.");
+		  "The player's buttons and your headphones' Previous and Next.");
 	return y;
 }
 static int skip_settings_tap(const Ev *e, const char *conf) {
@@ -647,67 +556,6 @@ double podcasts_settings(double y) { return skip_settings(y, "podcasts"); }
 int podcasts_settings_tap(const Ev *e) { return skip_settings_tap(e, "podcasts"); }
 double audiobooks_settings(double y) { return skip_settings(y, "audiobooks"); }
 int audiobooks_settings_tap(const Ev *e) { return skip_settings_tap(e, "audiobooks"); }
-
-/* ---- Shared player session lifecycle (player_ui.h) ------------------------------------------------------------------ */
-void player_session_pk_sync(PlayerSession *s, int want, int force) {
-	if (!s || !s->powerkey || !*s->powerkey) return;
-	int w = want && !s->slate_sleeping;
-	if (w == s->pk_held) return;
-	if (!w && !force && now_ms() - s->pk_tap_at < 2000) return;   /* (keep key 2 s after our tap; a tick returns it) */
-	s->pk_held = w;
-	(*s->powerkey)(w);
-}
-void player_session_light_sync(PlayerSession *s, int dim_want) {
-	if (!s || s->dozing) return;   /* (the sleep screen owns the light while up) */
-	player_light_hold(dim_want, &s->light_saved, s->who);
-}
-void player_session_doze_enter(PlayerSession *s, const char *light_who) {
-	if (!s) return;
-	s->dozing = 1;
-	light_mode(LIGHT_OFF, light_who);
-}
-void player_session_doze_leave(PlayerSession *s, int dim_back, const char *light_who) {
-	if (!s) return;
-	s->dozing = 0;
-	s->light_saved = -1;
-	if (dim_back) s->light_saved = 1, light_mode(LIGHT_DIM, light_who);
-	else light_mode(LIGHT_NORMAL, light_who);
-}
-void player_session_sleep_prep(PlayerSession *s, int active, int log_close) {
-	if (!s || (!active && !s->dozing && !s->pk_held)) return;
-	s->slate_sleeping = 1;
-	if (s->dozing) {
-		while (top() && top() != s->doze_screen && top()->overlay) pop();
-		if (top() == s->doze_screen) {
-			pop();
-			if (log_close) logm("%s: the sleep screen closed first: the wake shows the player", s->who);
-		}
-	}
-	player_session_pk_sync(s, 0, 1);
-}
-void player_session_power_key(PlayerSession *s, int playing, int can_doze, const char *pause_why) {
-	if (!s) return;
-	if (!s->pk_held) { logm("%s: power button: not ours now", s->who); return; }
-	s->pk_tap_at = now_ms();
-	if (s->dozing) {   /* on the sleep screen, power always exits back to the player whether playing or paused */
-		if (top() != s->doze_screen) return;
-		logm("%s: power button: back to %s%s", s->who, s->player_name, playing ? "" : " (paused)");
-		pop();
-		redraw(RD_FLASH);
-		return;
-	}
-	if (!playing || !can_doze) {
-		awake_sleep(s->who, pause_why);
-		return;
-	}
-	logm("%s: power button: the sleep screen", s->who);
-	while (top() && top()->overlay) pop();
-	if (s->push_player) {
-		if (top() != s->player_screen && (!top() || strcmp(top()->name, "audio") != 0)) push(s->player_screen);
-	} else if (top() != s->player_screen) return;
-	push(s->doze_screen);
-	redraw(RD_FLASH);
-}
 
 /* ---- Shared countdown sleep timer and chooser card (player_ui.h) ---------------------------------------------------- */
 void player_timer_set(PlayerTimer *t, int mins) {

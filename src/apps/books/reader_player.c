@@ -16,7 +16,7 @@ static int pl_from_books;   /* opened by Books' Listen: ‹ goes back to the Lib
 static char pl_note[80];
 static double pl_note_until;
 enum { HOT_PL_READ = 1, HOT_PL_PREVCH, HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_PAUSE, HOT_PL_FWD30, HOT_PL_NEXTCH, HOT_PL_SLOWER, HOT_PL_FASTER,
-       HOT_PL_MARK, HOT_PL_MARKS, HOT_PL_EXPR, HOT_PL_LIGHT, HOT_PL_AUTO, HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_VOLBAR };
+       HOT_PL_MARK, HOT_PL_MARKS, HOT_PL_EXPR, HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_VOLBAR };
 static const RowHots PL_ROW = {HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_SLOWER, HOT_PL_FASTER, HOT_PL_EXPR, 0, 0};
 #define PL_COVER_Y (HEADER_H + 30)
 #define PL_COVER_H (DW > 900 ? 310.0 : 390.0)
@@ -68,14 +68,9 @@ static void pl_draw_progress(void) {
 	snprintf(c, sizeof(c), "%d%% of the book", (int)(rd_book_frac() * 100 + 0.5));
 	text_box(SANS, 9, x0 + 130, py + 24, w - 260, 40, CENTRE, st[0] ? DARK : GRAY, st[0] ? st : c);
 }
-/* frontlight control: powerd's flIntensity 0–flMaxIntensity (24 on the Basic). With "Dim while listening"
- * (reader.conf's `light_off`; slow fade to 1 via statusrow.c light_mode), the light dims while the player is open and
- * playing, and restores on pause, stop, while the Light panel is open, or on player_leave (decided by pl_light_sync) */
 #define LIGHT_X (DW - MARGIN - 34)
 #define LIGHT_Y (HEADER_H / 2)
 Screen rd_player_screen;
-PlayerSession rd_rz_sess = PLAYER_SESSION_INIT("listen", "the player", &rd_player_screen, &reader_doze_screen, 0, &reader_powerkey);
-static void pl_dark_restore(void) { player_light_hold(0, &rd_rz_sess.light_saved, "listen"); }
 /* left of the cover: Contents | Bookmarks and Add Bookmark */
 #define PL_SIDE_X (MARGIN + 34)
 #define PL_SIDE_Y (PL_COVER_Y + 28)
@@ -120,25 +115,9 @@ static void pl_draw_read_page(void) {
 	hot(HOT_PL_READ, x0 - 14, y0 - 14, w + 28, h + 30, 16);
 }
 static int pl_open;   /* the player is open (perhaps under its panels) */
-int reader_dozing(void) { return rd_rz_sess.dozing; }   /* (apps.h) */
-static void rz_pk_sync(void) {   /* the power button: ours while the player is open and the voice reads, or the sleep screen is up */
-	/* (given back at once, not after the session's 2 s: the player has no tick while it is paused to give it back
-	 * later, and the key would stay ours until the voice read again) */
-	player_session_pk_sync(&rd_rz_sess, (pl_open && rd_listening == 1) || rd_rz_sess.dozing, 1);
-}
-void rd_pl_light_sync(void) {
-	rz_pk_sync();
-	player_session_light_sync(&rd_rz_sess, rd_rs.dark && pl_open && rd_listening == 1 && top() != &rd_light_screen);
-}
-/* Idle sleep is handled globally by awake.c (offline saving calls keep_awake). Called before system sleep: */
-void reader_sleep_prep(void) {   /* (apps.h) close the sleep screen so wake returns to the player, and release the power key */
-	player_session_sleep_prep(&rd_rz_sess, pl_open, 1);
-}
 void rd_listen_bg_tick(void) { rd_tts_poll(); rd_ofl_tick(); }
 static void player_draw_landscape(void) {
-	double dim_x = player_dim_button(rd_rs.dark, HOT_PL_LIGHT);
-	double auto_x = player_auto_button(HOT_PL_AUTO, dim_x);
-	player_header_title(rd_rtitle[0] ? rd_rtitle : "Listening", auto_x);
+	player_header_title(rd_rtitle[0] ? rd_rtitle : "Listening", header_right_x() - 12);
 
 	/* Left column: color book cover + Contents / Bookmark+ / Read page pill */
 	double lx = MARGIN + 48.0, ly = HEADER_H + 22.0;
@@ -185,9 +164,7 @@ static void player_draw(void) {
 	rd_play_drawn = rd_listening;
 	header("", NULL, 0);   /* title is drawn below beside the header controls; header() draws back and status indicators */
 	if (DW > 900) { player_draw_landscape(); return; }
-	double dim_x = player_dim_button(rd_rs.dark, HOT_PL_LIGHT);   /* (Playback Dimming, in the header) */
-	double auto_x = player_auto_button(HOT_PL_AUTO, dim_x);    /* (Auto Sleep beside it: player_ui.h) */
-	player_header_title(rd_rtitle[0] ? rd_rtitle : "Listening", auto_x);
+	player_header_title(rd_rtitle[0] ? rd_rtitle : "Listening", header_right_x() - 12);
 	/* the cover */
 	if (pl_cover.px) {
 		double cw = pl_cover.w / U, ch = pl_cover.h / U, x = (DW - cw) / 2, y = PL_COVER_Y + (PL_COVER_H - ch) / 2;
@@ -212,7 +189,6 @@ static void player_draw(void) {
 	/* ⏮ 30 ⏯ 30 ⏭ */
 	static const PlayerHots TH = {HOT_PL_PREVCH, HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_FWD30, HOT_PL_NEXTCH, 30, 30};
 	player_transport(PL_CTRL_Y, rd_listening, BLACK, &TH);
-	if (rd_listening == 1 && reader_powerkey) player_power_tab("LOCK");   /* power button opens the sleep screen while playing */
 	/* Bookmark and Contents | Bookmarks: left of the cover (the light is on its right) */
 	player_contents_icon(PL_SIDE_X, PL_SIDE_Y, HOT_PL_MARKS);
 	player_bookmark_icon(PL_SIDE_X, PL_SIDE_Y + PL_SIDE_GAP, HOT_PL_MARK);   /* a ribbon with a + in it: add a bookmark */
@@ -285,7 +261,7 @@ static void bookmark_add(int ask) {   /* ASK: the player's + (a card: a note?), 
 	rd_lp_ch = keep_ch, rd_lp_blk = keep_b, rd_lp_wi = keep_w;
 	if (rd_cur_a >= 0) rd_lp_set(rd_cur_a);
 	pl_note_set("Bookmarked");
-	if (rd_rz_sess.dozing) player_doze_note("Bookmarked");
+	if (slate_standby()) player_doze_note("Bookmarked");   /* (on standby's face, for 3 s) */
 	else if (ask) {   /* (the card: "Bookmarked at" the section) */
 		char sec[300];
 		rz_section(sec, sizeof(sec));
@@ -363,13 +339,6 @@ static void player_event(const Ev *e) {
 	case HOT_PL_EXPR: push(&rd_voice_screen); return;
 	case HOT_PL_MARK: bookmark_add(1); break;
 	case HOT_PL_MARKS: push(&rd_marks_screen); return;
-	case HOT_PL_AUTO: player_auto_tap(); return;   /* Auto Sleep, on or off */
-	case HOT_PL_LIGHT:   /* Dim while listening, on or off */
-		rd_rs.dark = !rd_rs.dark, rd_save_settings();
-		logm("listen: dim while listening %s", rd_rs.dark ? "on" : "off");
-		rd_pl_light_sync();
-		redraw(RD_FAST);
-		return;
 	default: return;
 	}
 	redraw(RD_FAST);
@@ -398,105 +367,56 @@ static void player_tick(void) {
 static void player_enter(void) {
 	pl_from_books = rd_pl_from_books_next, rd_pl_from_books_next = 0;
 	pl_open = 1;
-	rd_pl_light_sync();
 	if (reader_cover[0]) pl_cover = image_load(reader_cover, px(PL_COVER_W), px(PL_COVER_H));
 	rd_player_screen.tick_ms = 200;
 	if (!rd_listening) rd_listen_start();
 }
-static void player_leave(void) { gray_free(&pl_cover); pl_open = 0; pl_dark_restore(); player_session_pk_sync(&rd_rz_sess, 0, 1); }
+static void player_leave(void) { gray_free(&pl_cover); pl_open = 0; }
 static void player_resume(void) { rd_player_dirty = 0; }   /* (back from Bookmarks or Light) */
 Screen rd_player_screen = {.name = "player", .enter = player_enter, .draw = player_draw, .event = player_event,
 			       .tick = player_tick, .leave = player_leave, .resume = player_resume};
 
-/* ---- Listen's sleep screen ---------------------------------------------------------------------------------------
- * Shared layout with Podcasts and Audiobooks (player_ui.c): while playing, we intercept the power button
- * (reader_powerkey) to open this screen (three small transport buttons, full-width cover, section title, WAKE).
- * Pressing power here returns to the player; when paused, the power button belongs to powerd and sleeps the slate.
- * The frontlight turns off here and restores (or dims if "Dim while listening" is enabled) on leaving. */
-enum { HOT_RZ_BACK = 1, HOT_RZ_PLAY, HOT_RZ_FWD, HOT_RZ_PAUSE };
+/* ---- standby's face while the voice reads (standby.c) ---------------------------------------------------------------
+ * The book over the section being read ("Paused" beside the book; "Bookmarked" for 3 s after the headset's
+ * bookmark), and the cover as large as the room allows. */
 static Gray rz_art;
-static int rz_shown = -1;
-Screen reader_doze_screen;
+static char rz_art_for[600];
 static const char *rz_section(char *b, size_t n) {
 	int s = sec_heard();
 	if (s >= 0 && rd_toc[s].title[0]) snprintf(b, n, "%s", rd_toc[s].title);
 	else snprintf(b, n, "Section %d of %d", rd_rchapter + 1, rd_nchapters);
 	return b;
 }
+static int rz_on(void) { return rd_listening != 0 && (stack_has(&rd_player_screen) || stack_has(&reader_screen)); }
+static long rz_key(void) { return rd_listening * 32 + player_doze_noting() + (long)sec_heard() * 64; }
 static void rz_draw(void) {
-	clear_screen(WHITE);
 	char sec[300];
 	rz_section(sec, sizeof(sec));
-	if (DW > 900) {
-		double head_h = 92.0, ah = DH - head_h - 10.0, tw = DW - 2 * MARGIN;
-		char t1[320], t2[320];
-		snprintf(t1, sizeof(t1), "%s%s", rd_rtitle, rd_listening == 1 ? "" : "  \xc2\xb7  Paused");
-		snprintf(t2, sizeof(t2), "%s", player_doze_noting() ? "Bookmarked" : sec);
-		fit_text(t1, sizeof(t1), SANS, 9.6, tw);
-		fit_text(t2, sizeof(t2), BOLD, 12.6, tw);
-		text_box(SANS, 9.6, MARGIN, 8, tw, 30, CENTRE, DARK, t1);
-		text_box(BOLD, 12.6, MARGIN, 38, tw, 44, CENTRE, BLACK, t2);
-
-		if (!rz_art.px && reader_cover[0]) rz_art = image_load(reader_cover, px(tw), px(ah));
-		if (rz_art.px) {
-			double cw = rz_art.w / U, ch = rz_art.h / U;
-			double ix = (DW - cw) / 2.0, iy = head_h + (ah - ch) / 2.0;
-			image_draw(&rz_art, (int)lround(X(ix)), (int)lround(Y(iy)));
-			round_frame(ix - 1, iy - 1, cw + 2, ch + 2, 3, 1.5, BLACK);
-		} else {
-			double bw = 440.0, bh = 580.0, bx = (DW - bw) / 2.0, by = head_h + (ah - bh) / 2.0;
-			round_frame(bx, by, bw, bh, 12, 3, BLACK);
-			text_wrap(SEMI, 18, bx + 28, by + 120, bw - 56, 5, 0, CENTRE, BLACK, rd_rtitle);
-		}
-		rz_shown = rd_listening * 32 + player_doze_noting();
-		return;
+	double head_h = 92.0, ah = standby_face_h() - head_h - 10.0, tw = DW - 2 * MARGIN;
+	char t1[320], t2[320];
+	snprintf(t1, sizeof(t1), "%s%s", rd_rtitle, rd_listening == 1 ? "" : "  \xc2\xb7  Paused");
+	snprintf(t2, sizeof(t2), "%s", player_doze_noting() ? "Bookmarked" : sec);
+	fit_text(t1, sizeof(t1), SANS, 9.6, tw);
+	fit_text(t2, sizeof(t2), BOLD, 12.6, tw);
+	text_box(SANS, 9.6, MARGIN, 8, tw, 30, CENTRE, DARK, t1);
+	text_box(BOLD, 12.6, MARGIN, 38, tw, 44, CENTRE, BLACK, t2);
+	if (strcmp(rz_art_for, reader_cover)) {
+		gray_free(&rz_art);
+		snprintf(rz_art_for, sizeof(rz_art_for), "%s", reader_cover);
+		if (reader_cover[0]) rz_art = image_load(reader_cover, px(tw), px(ah));
 	}
-	double side = player_doze_side();
-	if (!rz_art.px && reader_cover[0]) rz_art = image_load(reader_cover, px(DW), px(side));
-	if (rz_art.px) image_draw(&rz_art, (int)lround(X((DW - rz_art.w / U) / 2)), (int)lround(Y(PLAYER_DZ_TOP + (side - rz_art.h / U) / 2)));
-	else text_wrap(SEMI, 18, MARGIN + 30, PLAYER_DZ_TOP + side / 3, DW - 2 * MARGIN - 60, 5, 0, CENTRE, BLACK, rd_rtitle);
-	player_doze_lines(rd_rtitle, sec);
-	player_doze_buttons(rd_listening == 1, HOT_RZ_BACK, PLAYER_DZ_SKIP_MS / 1000, PLAYER_DZ_SKIP_MS / 1000);
-	rz_shown = rd_listening * 32 + player_doze_noting();
+	if (rz_art.px) {
+		double cw = rz_art.w / U, ch = rz_art.h / U;
+		double ix = (DW - cw) / 2.0, iy = head_h + (ah - ch) / 2.0;
+		image_draw(&rz_art, (int)lround(X(ix)), (int)lround(Y(iy)));
+		round_frame(ix - 1, iy - 1, cw + 2, ch + 2, 3, 1.5, BLACK);
+	} else {
+		double bh = ah - 20, bw = bh * 0.76, bx = (DW - bw) / 2.0, by = head_h + (ah - bh) / 2.0;
+		round_frame(bx, by, bw, bh, 12, 3, BLACK);
+		text_wrap(SEMI, 18, bx + 28, by + bh * 0.2, bw - 56, 5, 0, CENTRE, BLACK, rd_rtitle);
+	}
 }
-static void rz_event(const Ev *e) {
-	if (e->type != EV_TAP) return;
-	if (e->hot == HOT_RZ_PAUSE) {
-		if (rd_listening == 1) { rd_listen_pause(1); rd_tts_send("click pause"); }
-	} else if (e->hot == HOT_RZ_PLAY) {
-		if (DW > 900) {
-			if (!rd_listening) rd_listen_start();
-			else if (rd_listening != 1) { rd_listen_pause(0); rd_tts_send("click play"); }
-		} else pl_toggle_tap();
-	} else if (e->hot == HOT_RZ_BACK || e->hot == HOT_RZ_FWD) {
-		pl_skip_tap(e->hot == HOT_RZ_FWD ? 1 : -1, PLAYER_DZ_SKIP_MS / 1000);
-	} else return;
-	redraw(RD_FAST);
-}
-static void rz_tick(void) {   /* (the headphones' buttons: ⏯ as it is now; the voice stopped: back to the player) */
-	rd_listen_bg_tick();
-	if (!rd_listening) { pop(); return; }
-	if (rz_shown != rd_listening * 32 + player_doze_noting() && !redraw_pending()) redraw(RD_FAST);
-}
-static void rz_enter(void) {
-	player_session_doze_enter(&rd_rz_sess, "listen's sleep screen");
-	rz_pk_sync();
-	logm("listen: the sleep screen");
-}
-static void rz_leave(void) {
-	player_session_doze_leave(&rd_rz_sess, rd_rs.dark && pl_open && rd_listening == 1, "listen's sleep screen over");
-	gray_free(&rz_art);
-	rz_pk_sync();
-	logm("listen: the sleep screen: over");
-}
-Screen reader_doze_screen = {.name = "listen_sleep", .enter = rz_enter, .leave = rz_leave, .draw = rz_draw, .event = rz_event,
-			     .tick = rz_tick, .tick_ms = 500, .no_home = 1};
-/* main.c's `powerkey` line while it's ours (reader_powerkey): the sleep screen from the player while the voice reads;
- * back from it, always; paused (a press just after the pause): the slate sleeps */
-void (*reader_powerkey)(int on);
-void reader_power_key(void) {
-	player_session_power_key(&rd_rz_sess, rd_listening == 1, pl_open, "power button, not reading");
-}
+const StandbyFace reader_standby_face = {rz_on, rz_draw, rz_key};
 
 /* ---- Contents | Bookmarks ----------------------------------------------------------------------------------------
  * Two tabs: Contents lists the book's sections (current marked; tap plays from its heading); Bookmarks lists saved
@@ -670,19 +590,16 @@ int reader_media_button(int b) {
 	return 1;
 }
 
-/* ---- Light: a panel by the player's light icon: − level +, and "Dim while listening" ------------------------------ */
-static LightCard light_card(void) {   /* (Dim while listening: the player's only) */
-	return (LightCard){.y = LIGHT_Y + 46, .off_while = pl_open ? &rd_rs.dark : NULL, .changed = rd_save_settings, .saved = &rd_rz_sess.light_saved};
-}
+/* ---- Light: a panel by the player's light icon: − level + ----------------------------------------------------------- */
+static LightCard light_card(void) { return (LightCard){.y = LIGHT_Y + 46}; }
 static Rect light_area(void) { LightCard c = light_card(); return light_card_area(&c); }
 static void light_draw(void) { LightCard c = light_card(); light_card_draw(&c); }
 static void light_event(const Ev *e) {
 	LightCard c = light_card();
 	if (!light_card_event(&c, e)) pop();   /* (outside: closed) */
 }
-static void light_enter(void) { rd_pl_light_sync(); light_card_open(); }   /* (on while it's open: what's adjusted is seen) */
-static void light_leave(void) { rd_pl_light_sync(); }   /* (pop: the player is on top again) */
-Screen rd_light_screen = {.name = "light", .enter = light_enter, .leave = light_leave, .draw = light_draw,
+static void light_enter(void) { light_card_open(); }
+Screen rd_light_screen = {.name = "light", .enter = light_enter, .draw = light_draw,
 			      .event = light_event, .overlay = 1, .area = light_area, .tick = rd_listen_bg_tick, .tick_ms = 200};
 
 /* ---- the Voice panel ---------------------------------------------------------------------------------------------

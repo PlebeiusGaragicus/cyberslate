@@ -78,6 +78,19 @@ int os_bt_swap(void);
 int os_bt_pin(int slot, const char *addr_or_none);
 int os_bt_dump(char *out, size_t n);
 
+/* ---- Standby (src/shell/standby.c; docs/device-contract.md) ---- */
+int slate_standby(void);                 /* 1 while the slate is in standby: a face is up, a finger does nothing */
+/* The face of the app in front (a player, a timer), in place of the system's: used while ON() says so. DRAW fills the
+ * screen down to standby_face_h() (under it are the front buttons' labels, the system's); LOOK changes when it should
+ * be drawn again. Given once, as the app is set up. */
+typedef struct {
+	int (*on)(void);
+	void (*draw)(void);
+	long (*look)(void);
+} StandbyFace;
+void standby_face(const StandbyFace *f);
+double standby_face_h(void);
+
 /* ---- Navigation (src/shell/cyberslate.c) ---- */
 void os_open(const char *target);
 

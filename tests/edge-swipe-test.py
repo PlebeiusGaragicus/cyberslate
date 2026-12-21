@@ -55,15 +55,6 @@ edge_down(s, x=300, wait=1.5)
 check("blockclock: swipe down left of status slot goes Home", homes(s) == 1, s.logtext()[-300:])
 s.close()
 
-# player pseudo-sleep screen (ab_doze_screen): neither swipe up nor swipe down leaves it
-s = Slate("audiobooks", host=host, env={"CYBERSLATE_PREVIEW": "1", "CYBERSLATE_DOZE_OPEN": "1", "CYBERSLATE_DOZE_PLAYING": "1"}, wait=2.0)
-s.tap(190, 260, wait=1.8)   # first audiobook opens player -> pushes podcast_sleep on tick
-check("player pseudo-sleep screen opened", s.logged("open podcast_sleep"), s.logtext()[-300:])
-edge_up(s)
-edge_down(s)
-check("player pseudo-sleep screen ignores swipe up and swipe down",
-      homes(s) == 0 and panels(s) == 0 and not s.logged("the sleep screen: over"), s.logtext()[-300:])
-s.close()
 
 PLUS, DONE = (534, 44), (40, 44)   # (+; the note's ‹, which keeps it)
 s = Slate("journal", host=host, wait=2.5)

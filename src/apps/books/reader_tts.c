@@ -321,7 +321,6 @@ void rd_listen_restart(int word) {   /* forget what the voice has and read from 
 	serial++, unit_k = 0, next_word = word, rd_cur_a = rd_cur_b = -1;
 	if (rd_listening == 2) rd_tts_send("pause");   /* `stop` unpauses cyberslate-tts; re-pause so page turns, skips or
 						 * speed/voice changes while paused wait for Play */
-	rd_pl_light_sync();
 	listen_fill();
 }
 void rd_listen_from_page(void) { rd_listen_restart(rd_page_first_word(rd_rpage + 1)); }
@@ -332,11 +331,9 @@ void rd_listen_start(void) {
 	rd_tts_err[0] = 0;
 	if (!rd_tts_spawn()) { snprintf(rd_tts_err, sizeof(rd_tts_err), "The voice didn't start"); return; }
 	rd_listening = 1;
-	rd_rz_sess.slate_sleeping = 0;
 	player_now_playing("reader", rd_rsha, rd_rtitle, reader_author, reader_cover);   /* (the last played: the control center, the headphones) */
 	rd_ofl_listen();   /* (the voice program is Listen's now: it stays when a saving ends) */
 	reader_screen.tick_ms = 100;
-	rd_pl_light_sync();
 	/* resume where Listen stopped if that sentence is on this page; otherwise start from this page's top */
 	int w = rd_lp_word();
 	LayoutWord x;
@@ -349,7 +346,6 @@ void rd_listen_start(void) {
 	if (rd_out_state == 0) {   /* (no headphones, known already: ready and paused, the card says why) */
 		rd_tts_send("pause");
 		rd_listening = 2, rd_out_want = 1;
-		rd_pl_light_sync();
 		rd_out_card(0);
 	}
 }
@@ -362,7 +358,6 @@ void rd_listen_stop(void) {
 	rd_listening = 0, rd_cur_a = rd_cur_b = -1, next_word = -1, rd_out_want = 0;
 	reader_screen.tick_ms = 0;
 	rd_lp_view = rd_rpage + 1;
-	rd_pl_light_sync();
 	logm("listen: stopped");
 }
 /* (cyberslate.h) a call or a recording is about to use the headset: Listen stops (its place kept so Listen can resume
@@ -379,8 +374,6 @@ void rd_listen_pause(int on) {
 	if (!on) audio_claim("reader", AUDIO_READER);
 	rd_tts_send(on ? "pause" : "resume");
 	rd_listening = on ? 2 : 1;
-	if (!on) rd_rz_sess.slate_sleeping = 0;
-	rd_pl_light_sync();
 }
 void rd_listen_rate(int d) {   /* a step slower or faster; re-read from the word being heard */
 	int r = rd_rs.rate + d;
@@ -783,7 +776,7 @@ void rd_tts_poll(void) {   /* the voice's lines (the loop's watch as they come; 
 	if (helper_poll(&rd_tts_h, tts_line) < 0) {   /* it died */
 		logm("listen: the voice program ended");
 		rd_tts_kill();
-		if (rd_listening) rd_listening = 0, rd_cur_a = rd_cur_b = -1, snprintf(rd_tts_err, sizeof(rd_tts_err), "The voice stopped"), rd_pl_light_sync(), redraw(RD_FAST);
+		if (rd_listening) rd_listening = 0, rd_cur_a = rd_cur_b = -1, snprintf(rd_tts_err, sizeof(rd_tts_err), "The voice stopped"), redraw(RD_FAST);
 	}
 }
 void rd_out_card_check(void) {   /* (the page's or the player's tick: a card held back while a panel was open) */

@@ -295,20 +295,7 @@ void cyberslate_open(const char *app) {
 		push(a->screen);
 	}
 }
-static int pk_want_ab, pk_want_rd, pk_want_pn;   /* the power button wanted by the player, by Listen, by Pink Noise */
-/* A tap of the power button is standby (powermenu.c); while a player (Podcasts/Audiobooks, Books Listen, or Pink
- * Noise) claims it, the tap goes to that player's sleep screen instead. */
-int power_player_wants(void) { return pk_want_ab || pk_want_rd || pk_want_pn; }
-int player_dozing(void) { return ab_dozing() || reader_dozing() || pinknoise_dozing(); }   /* (apps.h) */
-static void powerkey_ab(int on) { pk_want_ab = on; }
-static void powerkey_rd(int on) { pk_want_rd = on; }
-static void powerkey_pn(int on) { pk_want_pn = on; }
 void prog_powerkey(void) { power_tap(); }
-void power_player_tap(void) {   /* (whose: Listen's, Pink Noise's or the player's) */
-	if (pk_want_rd) reader_power_key();
-	else if (pk_want_pn) pinknoise_power_key();
-	else ab_power_key();
-}
 /* `cyberslate sleep-sync [--force]`: periodic sync during a sleep-screen wake (sleepscreen.c: 00, 06, 12, 18 o'clock)
  * before redrawing the sleep screen. Turns Wi-Fi on if it was off, waits up to WAKE_WIFI_S for wifid to connect
  * (sleepscreen.c's abortSuspend wakes it), runs Python apps' syncs (pyapp_sync_wait) and the active sleep face's sync
@@ -405,8 +392,6 @@ int prog_start_parse(const char *app, Start *st) {
 	return st->first != NULL;
 }
 void prog_start_push(const Start *st) {
-	light_restore_stale();   /* (a dim an earlier run of the app left: the light back first) */
-	warmth_restore_stale();  /* (a color-reference warmth override left by an earlier run) */
 	push(st->first);
 	if (st->open) cyberslate_open(st->open);
 	/* restore state after a deploy (tools/deploy.sh passes CYBERSLATE_RESUME for the screen on top): reopen the
@@ -470,7 +455,7 @@ void prog_setup(const Start *st, int shot) {
 	snprintf(duplex, sizeof(duplex), "%s/bin/cyberslate-duplex", getenv("CYBERSLATE_DIR"));
 	if (runnable(duplex)) talk_cmd = duplex;
 	if (getenv("CYBERSLATE_DUPLEX_CMD")) talk_cmd = strdup(getenv("CYBERSLATE_DUPLEX_CMD"));
-	pinknoise_powerkey = powerkey_pn;
+	standby_face(&ab_standby_face), standby_face(&reader_standby_face), standby_face(&pinknoise_standby_face);
 	static char bitchat[600];
 	snprintf(bitchat, sizeof(bitchat), "%s/bin/cyberslate-bitchat", getenv("CYBERSLATE_DIR"));
 	if (runnable(bitchat)) bitchat_cmd = bitchat;
@@ -478,7 +463,6 @@ void prog_setup(const Start *st, int shot) {
 	bitchat_allowed = messages_bitchat_on;
 	bitchat_switch = messages_menu;
 	audiobooks_wifi_on = wifi_auto_on, audiobooks_qr = qr_draw;
-	audiobooks_powerkey = powerkey_ab, reader_powerkey = powerkey_rd;
 	podcasts_wifi_on = pod_wifi_on, podcasts_wifi_user = pod_wifi_user;
 	reader_bt_open = bt_listen_open, reader_bt_last = bt_last_name, reader_bt_connect = bt_connect_last;
 	from_apps = st->first == &apps_screen;
@@ -547,11 +531,11 @@ Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen furthe
 		{"localsend_receive", &localsend_screen}, {"localsend_ask", &localsend_ask},
 		{"audiobook_actions", &ab_actions_screen}, {"audiobook_add", &ab_add_screen}, {"audiobook_source", &ab_src_screen}, {"audiobook_effects", &ab_fx_screen},
 		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
-		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen}, {"podcast_sleep", &ab_doze_screen}, {"player_mark", &player_mark_screen}, {"ssh_share", &ssh_share_screen}, {"ssh_forget", &ssh_forget_screen}, {"listen_sleep", &reader_doze_screen},
+		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen}, {"player_mark", &player_mark_screen}, {"ssh_share", &ssh_share_screen}, {"ssh_forget", &ssh_forget_screen}, 
 		{"bitchat_dm", &bitchat_dm_screen}, {"bitchat_name", &bitchat_name_screen},
 		{"utilities", &settings_screen}, {"settings", &settings_screen}, {"experiments", &experiments_screen}, {"status", &status_screen},
 		{"lock", &lock_screen}, {"power_menu", &power_menu_screen}, {"power_opts", &power_opts_screen}, {"power_going", &power_going_screen}, {"screenshot", &screenshot_screen}, {"markup", &markup_screen}, {"button", &button_screen}, {"unlock_set", &unlock_set_screen}, {"unlock_check", &unlock_check_screen}, {"ticket", &ticket_screen}, {"ticket_more", &ticket_more_screen}, {"vibecode_new", &tickets_new_screen}, {"tickets_new", &tickets_new_screen}, {"vibecode_filed", &tickets_filed_screen}, {"tickets_filed", &tickets_filed_screen}, {"wifinet", &wifinet_screen},
-		{"pn_mixes", &pn_mixes_screen}, {"pn_timer", &pn_timer_screen}, {"pn_doze", &pn_doze_screen}, {"pn_headphones", &pn_out_screen},
+		{"pn_mixes", &pn_mixes_screen}, {"pn_timer", &pn_timer_screen}, {"pn_headphones", &pn_out_screen},
 		{"confirm", &confirm_screen},
 	};
 	for (size_t i = 0; i < sizeof(LIST) / sizeof(LIST[0]); i++)
@@ -585,7 +569,6 @@ void prog_tick(void) {
 	srow_sync_tick();    /* (Apps' sync: on while an app is in front of it) */
 	wifi_need_tick();    /* (Wi-Fi off when nothing needs it: wifi_need.c) */
 	piggyback_tick();    /* (Piggyback, if it is up: its network, its phone, its requests: piggyback.c) */
-	player_light_front();   /* (Playback Dimming given up under the control center or another screen: player_ui.h) */
 	call_tick();         /* (a call's helper that won't end after `end`: stopped, call.c) */
 	os_mic_sync();       /* (frontlight tally pulse whenever the mic is hot) */
 	awake_tick();        /* (after it: who keeps the slate awake, seen and logged; decides nothing: awake.c) */

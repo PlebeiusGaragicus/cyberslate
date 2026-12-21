@@ -18,6 +18,7 @@
 
 #include "cfg.h"
 #include "abook.h"
+#include "os.h"
 #include "apps.h"
 #include "helper.h"
 #include "icons.h"
@@ -25,7 +26,7 @@
 #include "pod.h"
 #include "transcript.h"
 
-typedef struct { int rate, vol, dark, smart, boost, back, fwd; } AbSettings;
+typedef struct { int rate, vol, smart, boost, back, fwd; } AbSettings;
 
 #define P_COVER 360.0
 #define P_COVER_Y (HEADER_H + 22)
@@ -40,7 +41,7 @@ enum { HOT_MINI = AB_HOT_MINI, HOT_MINI_PLAY = AB_HOT_MINI_PLAY };
 int wifi_held(void);
 
 extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
-extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_doze_screen, ab_src_screen;
+extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_src_screen;
 extern Screen ab_ai_screen;
 
 /* Engine state (ab_engine.c) */
@@ -57,8 +58,6 @@ extern char ab_note[160];
 extern double ab_note_until;
 extern PlayerTimer ab_timer;
 extern int ab_sleep_eoc;
-extern PlayerSession ab_sess;
-extern int ab_dz_preview_open, ab_dz_chapter, ab_dz_ended;
 extern double ab_saved_book;
 extern int ab_ret_file, ab_ret_kept;
 extern double ab_ret_ms, ab_ret_landed;
@@ -83,14 +82,11 @@ void ab_index_start(void);
 int ab_want_try(void);
 void ab_fmt_long(double ms, char *o, size_t n);
 void ab_place_at(const AbBook *b, double ms, int *file, double *at);
-void ab_powerkey_sync_(int force);
-void ab_powerkey_sync(void);
 void ab_pl_send(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void ab_pl_kill(void);
 void ab_pl_poll(void);
 void ab_sleep_tick(void);
 void ab_save_place(int now);
-void ab_light_sync(void);
 void ab_play_book(const AbBook *b);
 void ab_pause(int on);
 void ab_toggle(void);
@@ -112,7 +108,7 @@ int ab_ai_dir(char *dir, size_t n, int prepare);
 void ab_out_card(int lost);
 int ab_marks_load(void);
 
-/* Player UI, library grid, and doze screen (app_audiobooks.c) */
+/* Player UI, library grid, and standby's face (app_audiobooks.c) */
 void ab_icon_moon(double cx, double cy, double s, int g);
 void ab_cassette(const AbBook *b, double x, double y, double w, double h);
 void ab_book_line(const AbBook *b, char *o, size_t n);
@@ -121,7 +117,6 @@ void ab_ret_tick(void);
 void ab_marks_path(char *p, size_t n);
 void ab_clip_drop(const char *dir, const char *clip);
 int ab_is_playing_book(const AbBook *b);
-void ab_dz_strip(void);
 void ab_say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 int ab_lib_added_flag(int set);
 

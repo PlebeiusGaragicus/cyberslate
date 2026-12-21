@@ -24,7 +24,6 @@ void media_register(const MediaEngine *eng);
 void media_claim(const char *who, unsigned keep_mask);
 void media_quiet(const char *who);
 void media_back(const char *who);
-void media_sleep_prep(void);
 
 /* Queries (used by awake.c, app_button.c, status.c, cyberslate.c) */
 const char *media_sounding(void);       /* NULL if nothing playing/recording/in-call; else human label */

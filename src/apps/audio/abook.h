@@ -55,11 +55,7 @@ typedef struct {
 	const char *add_title, *add_hint;
 	void (*add_dir)(char *o, size_t n);      /* where the files go */
 	const char *(*added)(const char *path);  /* a file came: what became of it (a line for the screen) */
-	/* podcast sleep (ab_doze_screen; Audiobooks has it always): while it plays, the power button opens a screen of the
-	 * artwork and three buttons instead of sleeping; again, back to the player. The host's `ended` sees ab_dozing() and
-	 * lets the slate sleep */
-	int doze;
-	void (*doze_art)(const AbBook *b, char *o, size_t n);   /* the picture, as wide as the screen ("": the cover) */
+	void (*doze_art)(const AbBook *b, char *o, size_t n);   /* standby's face: the picture, as large as it goes ("": the cover) */
 	void (*url)(const AbBook *b, char *o, size_t n);        /* its address on the web ("" none: the AI button's transcript is
 								 * then sent from here) */
 } AbHost;
@@ -68,10 +64,7 @@ void ab_use(const AbHost *h);         /* the app opening: its host (NULL: Audiob
 void ab_play(const AbBook *b);        /* B (copied) playing from its place */
 void ab_cue(const AbBook *b);         /* B (copied) in the player, not playing: its pill offers ▶ */
 void ab_play_at(const AbBook *b, int file, double ms);   /* jump to FILE at MS in B (e.g. bookmark/transcript), keeping return target */
-int ab_dozing(void);                  /* the sleep screen (podcast sleep) is up */
-void ab_power_key(void);              /* a tap of the power button (cyberslate): the sleep screen in, or out */
 void ab_sleep_slate(const char *why);   /* the slate sleeps (awake_sleep: "audiobooks: WHY: the slate sleeps") */
-void ab_sleep_prep(void);                 /* (awake.c, before any sleep) the button given back, the sleep screen closed */
 const AbBook *ab_now(void);           /* the book in the player (NULL: none) */
 int ab_state(void);                   /* 0 stopped, 1 playing, 2 paused */
 void ab_toggle_play(void);

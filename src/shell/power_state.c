@@ -173,7 +173,6 @@ void on_power(const char *what, int value) {
 			if (sync_running && powerd_active()) powerd_cmd("unhold sleep-sync", NULL, 0);
 			radio_off_at = 0;
 			hold_release("power 0");
-			light_woke();
 			lock_woke();
 			if (prog_woke) prog_woke();
 			int wifi_back = radio_cut & 1, bt_back = radio_cut & 2;

@@ -679,24 +679,6 @@ double end_pill(int id, double x, double y, double h, const char *label) {
 static const char *end_label;   /* (header_end: the next header's ‹ is this pill) */
 static char end_buf[64];         /* (its words, kept: a caller's buffer may be used again before the header) */
 void header_end(const char *label) { snprintf(end_buf, sizeof(end_buf), "%s", label ? label : "End"), end_label = end_buf; }
-/* a checkbox button in the header, its right edge at RIGHT: a ☐ (☑ on) and two small lines (ui.h) */
-double header_toggle(int on, const char *l1, const char *l2, int hot_id, double right) {
-	double fs = 8.5, box = 26, pad = 14, gap = 10;
-	double tw = fmax(text_w(SEMI, fs, l1), text_w(SEMI, fs, l2));
-	double w = pad + box + gap + tw + pad, h = HEADER_H - 16, y = 8, x = right - w, cy = y + h / 2;
-	round_rect(x, y, w, h, 18, WHITE);
-	round_frame(x, y, w, h, 18, 3, BLACK);
-	double bx = x + pad, by = cy - box / 2;
-	if (on) {
-		round_rect(bx, by, box, box, 5, BLACK);
-		line(bx + 6, by + 13.5, bx + 11, by + 19, 3.5, WHITE), line(bx + 11, by + 19, bx + 20.5, by + 7.5, 3.5, WHITE);   /* ✓ */
-	} else round_frame(bx, by, box, box, 5, 3, BLACK);
-	double lh = line_h(SEMI, fs), tx = bx + box + gap;
-	text_box(SEMI, fs, tx, cy - lh, tw + 4, lh, LEFT, BLACK, l1);
-	text_box(SEMI, fs, tx, cy, tw + 4, lh, LEFT, BLACK, l2);
-	hot(hot_id, x, y, w, h, 18);
-	return x;
-}
 void header_n(const char *title, const HeaderBtn *b, int n) {
 	fill_rect(0, 0, DW, HEADER_H, WHITE);
 	double tx = 76;   /* (the title's left edge: past ‹, or past the end pill) */
@@ -1269,6 +1251,7 @@ void ui_inject_wake(void) {
 }
 
 int ui_input_off;   /* (ui.h) */
+void (*ui_on_pagebtn_off)(int which);
 void ui_input_set_off(int off) {
 	off = off != 0;
 	if (off == ui_input_off) return;
@@ -1289,7 +1272,10 @@ void ui_inject_kbd(int present) {
 void ui_inject_pagebtn(int which, int down) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pagebtn %s %d", cs, which == 0 ? "top" : "bot", down ? 1 : 0);
-	if (ui_input_off) return;
+	if (ui_input_off) {
+		if (down && ui_on_pagebtn_off) ui_on_pagebtn_off(which ? 1 : 0);
+		return;
+	}
 	if (down) {
 		last_input_ms = now_ms();
 		keep_awake();
@@ -1408,7 +1394,11 @@ static void handle_line(char *line) {
 		on_power(what, atoi(a));
 		return;
 	}
-	if (ui_input_off) return;
+	if (ui_input_off) {
+		if (!strcmp(what, "pagebtn") && b && ui_on_pagebtn_off)
+			ui_on_pagebtn_off((!strcmp(a, "top") || !strcmp(a, "left") || !strcmp(a, "0")) ? 0 : 1);
+		return;
+	}
 	if (!strcmp(what, "pagebtn")) {
 		if (b) {
 			last_input_ms = now_ms();

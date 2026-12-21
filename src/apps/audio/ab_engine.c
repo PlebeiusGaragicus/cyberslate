@@ -9,7 +9,6 @@
 const char *audiobooks_play_cmd;   /* cyberslate-play (set by cyberslate); NULL: the screens draw, nothing plays */
 void (*audiobooks_wifi_on)(void);    /* Wi-Fi on, if it's off (cyberslate's wifi_auto_on); NULL: no Add audiobooks */
 void (*audiobooks_qr)(const char *text, double cx, double y, double box);   /* a QR code (cyberslate's qrcodegen) */
-void (*audiobooks_powerkey)(int on);   /* the power button taken from powerd, or given back (cyberslate's); NULL: never */
 void (*audiobooks_localsend)(void);          /* Audiobooks › + › From the LocalSend app (cyberslate's: localsend.c's card, audio only) */
 void (*audiobooks_youtube)(void);            /* Audiobooks › + › Search YouTube (cyberslate's: the Python app `youtube`) */
 void (*audiobooks_ownnet)(int on);           /* … › Over the slate's own network (cyberslate's ownnet.c) */
@@ -19,7 +18,7 @@ const AbHost *ab_host;   /* another app's player (Podcasts), NULL: Audiobooks' o
 /* ---- settings (CYBERSLATE_HOME/config/audiobooks.conf, or the host's) -------------------------------------------------- */
 /* skip_back/skip_fwd: skip intervals in seconds for the player's ⏪ ⏩ buttons, the sleep screen, and headphone
  * Prev/Next (configured in Apps › Podcasts or Audiobooks from PLAYER_SKIPS; 30 s by default) */
-AbSettings ab_as = {2, 100, 0, 1, 1, 30, 30};
+AbSettings ab_as = {2, 100, 1, 1, 30, 30};
 static int skip_ok(long s) {
 	for (int k = 0; k < PLAYER_SKIPS_N; k++)
 		if (PLAYER_SKIPS[k] == s) return 1;
@@ -31,7 +30,7 @@ void ab_load_conf(void) {
 	conf_path(p, sizeof(p));
 	long r = cfg_int(p, "rate", 2), v = cfg_int(p, "volume", 100);
 	ab_as.rate = r >= 0 && r < PLAYER_NRATES ? (int)r : 2, ab_as.vol = v >= 0 && v <= 100 ? (int)v : 100;
-	ab_as.dark = !!cfg_int(p, "light_off", 0), ab_as.smart = !!cfg_int(p, "smart_speed", 1), ab_as.boost = !!cfg_int(p, "voice_boost", 1);
+	ab_as.smart = !!cfg_int(p, "smart_speed", 1), ab_as.boost = !!cfg_int(p, "voice_boost", 1);
 	long b = cfg_int(p, "skip_back", 30), f = cfg_int(p, "skip_fwd", 30);
 	ab_as.back = skip_ok(b) ? (int)b : 30, ab_as.fwd = skip_ok(f) ? (int)f : 30;
 }
@@ -40,8 +39,8 @@ void ab_save_conf(void) {
 	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);
 	conf_path(p, sizeof(p));
-	int n = snprintf(b, sizeof(b), "rate=%d\nvolume=%d\nlight_off=%d\nskip_back=%d\nskip_fwd=%d\nsmart_speed=%d\nvoice_boost=%d\n",
-			 ab_as.rate, ab_as.vol, ab_as.dark, ab_as.back, ab_as.fwd, ab_as.smart, ab_as.boost);
+	int n = snprintf(b, sizeof(b), "rate=%d\nvolume=%d\nskip_back=%d\nskip_fwd=%d\nsmart_speed=%d\nvoice_boost=%d\n",
+			 ab_as.rate, ab_as.vol, ab_as.back, ab_as.fwd, ab_as.smart, ab_as.boost);
 	(void)n;
 	write_file(p, b);
 }
@@ -238,17 +237,6 @@ char ab_note[160];
 double ab_note_until;
 PlayerTimer ab_timer = {.fade_ms = 10000.0};   /* countdown timer + 10 s fade-out */
 int ab_sleep_eoc = -1;   /* … or at the end of this chapter (its file; -1 off) */
-PlayerSession ab_sess = PLAYER_SESSION_INIT("audiobooks", "the player", &audiobook_screen, &ab_doze_screen, 1, &audiobooks_powerkey);
-int ab_dz_preview_open;   /* (previews: the sleep screen over the player at its first tick) */
-int ab_dz_chapter;       /* (Audiobooks') the chapter it plays to the end of, there */
-int ab_dz_ended;         /* … which ended: the slate sleeps now */
-/* Audiobooks, or a host with podcast sleep, playing or its screen up: the power button is ours; otherwise powerd's (it
- * sleeps). FORCE: given back now (the app closing, the slate told to sleep), not after the tap's 2 s */
-void ab_powerkey_sync_(int force) {
-	int want = (!ab_host || ab_host->doze) && ab_pb_open && (ab_playing == 1 || ab_sess.dozing);
-	player_session_pk_sync(&ab_sess, want, force);
-}
-void ab_powerkey_sync(void) { ab_powerkey_sync_(0); }
 static void timer_slept(const char *why);   /* (below: the sleep timer ran out) */
 void ab_pl_send(const char *fmt, ...) {
 	if (pl.wfd < 0) return;
@@ -290,14 +278,6 @@ void ab_save_place(int now) {
 	if (ab_host) ab_host->place(&ab_pb);
 	else abook_save_place(&ab_pb);
 }
-/* frontlight dimming: fades slowly to 1 while playing with Playback Dimming enabled and the player screen (or an
- * overlay card over it) is in front; turns fully off on the sleep screen regardless of the setting; fades back up on
- * pause, stop, leaving the player for the list/Apps/Home, opening the Light card, or closing the app. Checked each tick
- * (ab_tick_all) so every exit path restores brightness. */
-void ab_light_sync(void) {
-	player_session_light_sync(&ab_sess, ab_as.dark && ab_playing == 1 &&
-					    (top_base() == &audiobook_screen || top_base() == &audio_screen));
-}
 /* the book playing: from its place (or the start, if it was finished) */
 void ab_play_book(const AbBook *b) {
 	audio_claim(ab_host ? ab_host->dir : "audiobooks", AUDIO_ABOOK);
@@ -328,13 +308,11 @@ void ab_play_book(const AbBook *b) {
 		else ab_pl_send("add %s", ab_pb.f[i].path);
 	}
 	ab_pl_send("go %d %.0f", ab_pb.file, ab_pb.at);
-	ab_playing = 1, paused_at = 0, ab_sess.slate_sleeping = 0;
+	ab_playing = 1, paused_at = 0;
 	logm("audiobooks: playing %s, %s at %.0f s", ab_pb.title, ab_pb.f[ab_pb.file].name, ab_pb.at / 1000);
 	if (!ab_is_transient_pb())
 		player_now_playing(ab_host ? ab_host->dir : "audiobooks", ab_pb.id, ab_pb.title, ab_pb.author, ab_pb.cover);   /* (the last played: the control center, the headphones) */
 	ab_save_place(1);
-	ab_light_sync();
-	ab_powerkey_sync();
 	if (ab_out_state == 0) ab_out_card(0);
 }
 void ab_pause(int on) {
@@ -353,10 +331,8 @@ void ab_pause(int on) {
 			ab_place_at(&ab_pb, e, &f, &at);
 			ab_go(f, at);
 		}
-		ab_pl_send("resume"), ab_playing = 1, paused_at = 0, ab_sess.slate_sleeping = 0;
+		ab_pl_send("resume"), ab_playing = 1, paused_at = 0;
 	}
-	ab_light_sync();
-	ab_powerkey_sync();
 }
 void ab_toggle(void) {
 	if (!ab_pb_open) return;
@@ -368,7 +344,6 @@ void ab_go(int file, double ms) {   /* to FILE at MS: playing on, or paused stil
 	if (ms < 0) ms = 0;
 	ab_pb.file = file, ab_pb.at = ms, ab_pb.finished = 0;
 	if (ab_sleep_eoc >= 0) ab_sleep_eoc = ab_pb.nch > 0 ? ab_ch_now() : file;   /* (the end of the chapter it went to) */
-	if (ab_sess.dozing) ab_dz_chapter = file;
 	if (ab_playing) ab_pl_send("go %d %.0f", file, ms);
 	ab_save_place(1);
 }
@@ -410,8 +385,6 @@ void ab_stop(void) {   /* (leaving the app) */
 	ab_save_place(1);
 	ab_pl_kill();
 	ab_playing = 0;
-	ab_light_sync();
-	ab_powerkey_sync();
 }
 /* (cyberslate.h) called by Voice Memo before opening the headset mic: stop and exit the player so its A2DP stream closes
  * completely (a headset sends nothing on SCO while an A2DP stream is open, even a paused one). Playing again restarts
@@ -423,10 +396,7 @@ void audiobooks_release(void) {
 }
 void ab_redraw(int full) {   /* (the player, or a list with its pill: Audiobooks', or the host's) */
 	Screen *t = top();
-	if (t == &ab_doze_screen) {   /* (the sleep screen: only the buttons and the line over them change) */
-		if (!redraw_pending() && !ab_sess.slate_sleeping) ab_dz_strip();
-		return;
-	}
+	if (slate_standby()) return;   /* (standby's face is drawn again by its own look: ab_standby_face) */
 	if (t == &audiobook_screen || t == &audiobooks_screen || t == &audio_screen || (ab_host && t && !t->overlay && t != &ab_add_screen))
 		redraw(full ? RD_FULL : RD_FAST);
 }
@@ -479,16 +449,6 @@ static void pl_line(char *l) {
 		}
 		int changed = n != ab_pb.file;
 		if (changed) ab_pb.file = n, ab_pb.at = 0;   /* (the next chapter; a `go` is announced too, at the place it went to) */
-		if (!ab_host && ab_sess.dozing && n != ab_dz_chapter && ab_playing == 1) {   /* (Audiobooks' sleep screen: the chapter is over) */
-			ab_sleep_eoc = -1, player_timer_clear(&ab_timer);
-			ab_pause(1);
-			ab_go(n, 0);
-			ab_dz_ended = 1;
-			ab_save_place(1);
-			ab_redraw(0);
-			ab_sleep_slate("the sleep screen: the end of the chapter");
-			return;
-		}
 		if (ab_sleep_eoc >= 0 && n != ab_sleep_eoc && ab_playing == 1) {   /* (the sleep timer: this chapter is over) */
 			logm("audiobooks: sleep timer: the end of the chapter");
 			ab_sleep_eoc = -1, ab_timer.mins = 0;
@@ -517,14 +477,9 @@ static void pl_line(char *l) {
 		ab_pb.finished = 1, ab_pb.file = ab_pb.nf - 1, ab_pb.at = ab_pb.f[ab_pb.nf - 1].ms, ab_playing = 0;
 		player_last_clear(ab_host ? ab_host->dir : "audiobooks", ab_pb.id);   /* (stops there: nothing next, no last played) */
 		ab_save_place(1);
-		ab_light_sync();
-		ab_powerkey_sync();
 		if (ab_host) end_pending = 1;
 		ab_redraw(0);
-		if (!ab_host && ab_sess.dozing) {
-			ab_sleep_eoc = -1, player_timer_clear(&ab_timer);
-			ab_sleep_slate("the sleep screen: the end of the book");
-		} else if (ab_sleep_eoc >= 0) {
+		if (ab_sleep_eoc >= 0) {
 			ab_sleep_eoc = -1, ab_timer.mins = 0;
 			timer_slept("the sleep timer: the end of the chapter");
 		}
@@ -568,7 +523,6 @@ void ab_pl_poll(void) {
 		logm("audiobooks: the player ended");
 		ab_pl_kill();
 		if (ab_playing) ab_playing = 0, snprintf(ab_note, sizeof(ab_note), "The player stopped"), ab_note_until = now_ms() + 5000, ab_redraw(0);
-		ab_powerkey_sync();
 	}
 }
 
@@ -592,11 +546,6 @@ void ab_sleep_tick(void) {
 		ab_pl_send("gain %.4f", ab_vol_gain() * scale);
 	}
 }
-/* (abook.h) called by awake_sleep before the slate sleeps: close the sleep screen and hand the power button back to
- * powerd */
-void ab_sleep_prep(void) {
-	player_session_sleep_prep(&ab_sess, ab_pb_open, 1);
-}
 void ab_sleep_slate(const char *why) { awake_sleep("audiobooks", why); }   /* (abook.h) */
 void ab_tick_all(void) {
 	ab_pl_poll();
@@ -613,8 +562,6 @@ void ab_tick_all(void) {
 	}
 	ab_sleep_tick();
 	ab_ret_tick();
-	ab_powerkey_sync();
-	ab_light_sync();   /* (the player left for the list, or come back to: the light follows) */
 	if (ab_host && ab_host->tick) ab_host->tick();
 	if (top() == &audiobook_screen) ab_prog_repaint();
 	else if (top() == &audio_screen) audio_prog_repaint();
@@ -630,11 +577,6 @@ int ab_tick_ms(void) {
 	return 0;
 }
 void ab_tick(void) {
-	if (ab_dz_preview_open && ab_pb_open && (top() == &audiobook_screen || top() == &audio_screen)) {
-		ab_dz_preview_open = 0;
-		push(&ab_doze_screen);
-		return;
-	}
 	ab_tick_all();
 	Screen *t = top();
 	if (ab_cpop_until > 0 && now_ms() >= ab_cpop_until) {   /* (the popover's time up) */
@@ -655,7 +597,6 @@ AbBook *ab_act_bk(void) {
 /* ---- for a host (Podcasts) ---------------------------------------------------------------------------------------- */
 void ab_use(const AbHost *h) {
 	ab_host = h;
-	ab_sess.slate_sleeping = 0;
 	ab_load_conf();
 }
 void ab_play(const AbBook *b) { ab_play_book(b); }
@@ -703,18 +644,11 @@ const AbBook *ab_now(void) { return ab_pb_open ? &ab_pb : NULL; }
 int ab_state(void) { return ab_pb_open ? ab_playing : 0; }
 void ab_toggle_play(void) { ab_toggle(); }
 void ab_toggle_play_tap(void) { ab_toggle_tap(); }
-int ab_dozing(void) { return ab_sess.dozing; }
-/* cyberslate's `powerkey` line: a tap powerd ignored because we hold it (not ours now: a press a moment after we gave it
- * back, which powerd had) */
-void ab_power_key(void) {
-	player_session_power_key(&ab_sess, ab_playing == 1, 1, "the power button, paused");
-}
 void ab_close(void) {
 	ab_stop();
 	ab_free_pb();
 	player_timer_clear(&ab_timer);
 	ab_sleep_eoc = -1, end_pending = 0;
-	ab_powerkey_sync_(1);
 }
 
 /* (abook.h) B from S seconds of the whole: the file it falls in found */
