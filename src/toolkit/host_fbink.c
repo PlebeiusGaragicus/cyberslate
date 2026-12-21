@@ -14,7 +14,7 @@
 #include "ui.h"
 
 static unsigned char *mem;
-static int w = 1024, h = 758, dpi = 212, str, host_rot = 2;
+static int w = 1024, h = 758, dpi = 212, str, host_rot = 0;
 
 const char *fbink_version(void) { return "host"; }
 int fbink_open(void) { return 3; }
@@ -45,7 +45,7 @@ int fbink_init(int fd, const FBInkConfig *c) {
 	(void)fd, (void)c;
 	const char *s = getenv("CYBERSLATE_SCREEN");
 	if (s) sscanf(s, "%dx%d@%d", &w, &h, &dpi);
-	host_rot = w >= h ? 2 : 1;
+	host_rot = w >= h ? 0 : 1;
 	return host_alloc();
 }
 int host_fbink_set_rotate(int rot) {

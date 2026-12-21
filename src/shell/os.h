@@ -11,8 +11,8 @@
 
 /* ---- Display & Orientation (src/toolkit/ui.c) ---- */
 enum {
+	OS_ORIENT_LANDSCAPE   = 0,   /* buttons on bottom edge (1680x1264, primary OS mode) */
 	OS_ORIENT_PORTRAIT_RH = 1,   /* buttons on right edge (1264x1680) */
-	OS_ORIENT_LANDSCAPE   = 2,   /* buttons on bottom edge (1680x1264, primary OS mode) */
 	OS_ORIENT_PORTRAIT_LH = 3,   /* buttons on left edge (1264x1680) */
 };
 int os_display_orient(void);

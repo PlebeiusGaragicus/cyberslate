@@ -81,6 +81,7 @@ typedef struct {
 	int ymin, ymax;
 	int scr_w, scr_h;
 	int rot_base;
+	int rot_ccw;
 	int rel;
 	int rot_fixed;
 } TouchMap;
@@ -96,13 +97,14 @@ static void map_turn_now(TouchMap *m) {
 	m->rel = 0;
 	if (m->rot_base < 0) return;
 	char b[16] = "";
-	int fb_rot = (m->rot_base == 2) ? 2 : 0;   /* fallback landscape rotate=2 when sysfs unavailable */
+	int fb_rot = 0;
 	FILE *f = fopen("/sys/class/graphics/fb0/rotate", "r");
 	if (f) {
 		if (fgets(b, sizeof(b), f) && b[0] >= '0' && b[0] <= '9') fb_rot = atoi(b);
 		fclose(f);
 	}
-	m->rel = ((fb_rot - m->rot_base) % 4 + 4) % 4;
+	int d = m->rot_ccw ? (m->rot_base - fb_rot) : (fb_rot - m->rot_base);
+	m->rel = (d % 4 + 4) % 4;
 }
 
 static void map_point(const TouchMap *m, int rx, int ry, int *sx, int *sy) {
@@ -200,10 +202,11 @@ static void map_init(TouchMap *m, int dev_fd, int scr_w, int scr_h) {
 			m->rot_base = atoi(rb);
 		} else if ((m->xmax - m->xmin) > (m->ymax - m->ymin) &&
 			   (m->scr_w < m->scr_h || access("/sys/class/graphics/fb0/rotate", R_OK) == 0)) {
-			/* Landscape raw touch panel on rotatable Kobo Monza (Elan 1680x1264):
-			 * rot_base=2 maps rotate=2 -> rel=0 (1:1 landscape, buttons on bottom),
-			 * rotate=1 -> rel=3 (RH portrait), and rotate=3 -> rel=1 (LH portrait). */
-			m->rot_base = 2;
+			/* Landscape raw touch panel on rotatable Kobo Monza (Elan 1680x1264, fb0/rotate is CCW):
+			 * rot_base=0, rot_ccw=1 maps rotate=0 -> rel=0 (1:1 landscape, buttons on bottom),
+			 * rotate=1 -> rel=3 (RH portrait), rotate=2 -> rel=2 (buttons on top), rotate=3 -> rel=1 (LH portrait). */
+			m->rot_base = 0;
+			m->rot_ccw = 1;
 		} else {
 			m->rot_base = dev_input("", "bma2x2", NULL) ? 0 : -1;
 		}

@@ -191,9 +191,9 @@ void hwkbd_ctx_step_pk(void) {
 			else if (ev[i].code == KEY_F23 || ev[i].code == KEY_F24) {
 				int *slot = ev[i].code == KEY_F23 ? &g_hk.f23_top : &g_hk.f24_top;
 				int rot = fb0_rotate();
-				/* rotate=2 (buttons on bottom): F24 is physical Left (btn 0), F23 is physical Right (btn 1).
+				/* rotate=0 (buttons on bottom): F24 is physical Left (btn 0), F23 is physical Right (btn 1).
 				 * rotate=1 (RH portrait): F23 is Top (btn 0), F24 is Lower (btn 1); rotate=3 flips 180 deg. */
-				if (down) *slot = (ev[i].code == KEY_F23) ^ (rot == 2 || rot == 3);
+				if (down) *slot = (ev[i].code == KEY_F23) ^ (rot == 0 || rot == 3);
 				ui_inject_pagebtn(*slot ? 0 : 1, down);
 			}
 		}

@@ -1429,7 +1429,7 @@ int ui_init(void) {
 #ifdef __linux__
 	if (!getenv("CYBERSLATE_KEEP_ROTATE")) {
 		const char *want_r = getenv("CYBERSLATE_ROTATE");
-		int target_rot = (want_r && *want_r) ? (atoi(want_r) & 3) : 2;   /* landscape, buttons on bottom */
+		int target_rot = (want_r && *want_r) ? (atoi(want_r) & 3) : 0;   /* landscape, buttons on bottom */
 		struct fb_var_screeninfo v;
 		if (ioctl(fbfd, FBIOGET_VSCREENINFO, &v) == 0 && (int)(v.rotate & 3) != target_rot) {
 			v.rotate = (uint32_t)target_rot;

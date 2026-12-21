@@ -45,8 +45,8 @@ def press_btn(s, which, hold_s=0.06, wait=0.50):
 # 1. Home launcher (3x2 first-draft grid), Control Center, Hold Left button, Split-View Settings, Audio, Read Along
 s = Slate("apps", host=host, world=True)
 try:
-    check("1. Landscape 1680x1264@300 rotate 2 initialized",
-          wait_for(lambda: s.logged("1680x1264") and s.logged("rotate 2")), s.logtext()[-300:])
+    check("1. Landscape 1680x1264@300 rotate 0 initialized",
+          wait_for(lambda: s.logged("1680x1264") and s.logged("rotate 0")), s.logtext()[-300:])
 
     # Hold Left physical button (~0.55s) -> opens unified Control Center
     press_btn(s, 0, hold_s=0.58, wait=0.5)
