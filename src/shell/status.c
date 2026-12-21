@@ -229,7 +229,7 @@ static Screen *wifi_own(const char **says) {
 enum {
 	HOT_P_WIFI = 1, HOT_P_BT, HOT_P_WIFI_APP, HOT_P_BT_APP, HOT_P_BATT,
 	HOT_P_DOWN, HOT_P_UP, HOT_P_COOL, HOT_P_WARM,
-	HOT_P_HOME, HOT_P_SHOT, HOT_P_TICKET, HOT_P_DARK, HOT_P_PWR, HOT_P_SLEEP,
+	HOT_P_HOME, HOT_P_SHOT, HOT_P_TICKET, HOT_P_SYNC, HOT_P_DARK, HOT_P_PWR, HOT_P_SLEEP,
 	HOT_P_PLAY, HOT_P_PLAYROW,
 	HOT_P_DOT0 = 100, HOT_P_WDOT0 = 200, HOT_P_HEAD0 = 320
 };
@@ -449,7 +449,7 @@ static int look_now(void) {
 	return own_look() * 61 + wifi_look() * 7 + cap * 3 + chg + (int)strlen(ssid) + bt_look() * 11 + bt_linked() * 19 +
 	       light_level() * 23 + warmth_level() * 29 + p_dark * 31 + play_look() * 37 +
 	       (wifi_mode_held() != NULL) * 43 + (bt_mode_held() != NULL) * 47 +
-	       (head_shown() ? status_head.look() * 53 + 59 : 0);
+	       (head_shown() ? status_head.look() * 53 + 59 : 0) + (status_sync ? status_sync->busy() * 67 : 0);
 }
 static void got_ssid(int st, const char *out, void *ctx) {
 	(void)st, (void)ctx;
@@ -600,17 +600,18 @@ static void c_draw(void) {
 	text_box(SANS, 8.5, ax0 + 16, ly0 + 96, cw - 28, 24, LEFT, DARK, bt_sub);
 	hot(HOT_P_BATT, ax0, ly0, cw, CC_ROW1_H, 18);
 
-	/* Row 2: Action & Power Strip (Home · Screenshot · Ticket · Dark mode · ⏻ · Sleep) */
+	/* Row 2: Action & Power Strip (Home · Screenshot · Ticket · Sync · Dark mode · ⏻ · Sleep) */
 	double ay = CC_ROW2_Y, ah = CC_ROW2_H, g2 = 10.0;
 	int locked = lock_showing(), sec = stack_has_secure();
 	if (!locked && !sec) {
-		double avail = inner - 5 * g2;
-		double w_home = floor(avail * 0.13);
-		double w_shot = floor(avail * 0.195);
-		double w_tick = floor(avail * 0.14);
+		double avail = inner - 6 * g2;
+		double w_home = floor(avail * 0.10);
+		double w_shot = floor(avail * 0.20);
+		double w_tick = floor(avail * 0.11);
+		double w_sync = floor(avail * 0.10);
 		double w_dark = floor(avail * 0.195);
 		double w_pwr  = 72.0;
-		double w_slp  = avail - w_home - w_shot - w_tick - w_dark - w_pwr;
+		double w_slp  = avail - w_home - w_shot - w_tick - w_sync - w_dark - w_pwr;
 		double cx = CC_PAD;
 		int at_home = owner == &apps_screen;
 		round_frame(cx, ay, w_home, ah, ah / 2, 2.5, at_home ? LIGHT : BLACK);
@@ -623,6 +624,11 @@ static void c_draw(void) {
 
 		small_button(HOT_P_TICKET, cx, ay, w_tick, ah, "Ticket", 0);
 		cx += w_tick + g2;
+
+		/* Sync: everything, for every app, when the owner taps it (statusrow.c); black while it runs */
+		int syncing = status_sync && status_sync->busy();
+		small_button(HOT_P_SYNC, cx, ay, w_sync, ah, syncing ? "Syncing" : "Sync", syncing);
+		cx += w_sync + g2;
 
 		small_button(HOT_P_DARK, cx, ay, w_dark, ah, "Dark mode", p_dark == 1);
 		cx += w_dark + g2;
@@ -761,6 +767,9 @@ static void c_event(const Ev *e) {
 		int b = bt_state();
 		if (b == 0) bt_set(1);
 		else if (b == 1 || b == 2) bt_set(0);
+	} else if (h == HOT_P_SYNC && status_sync) {
+		if (!status_sync->busy()) status_sync->now();
+		redraw_overlay();
 	} else if (h == HOT_P_DARK) {
 		p_dark = !p_dark, ui_dark_set(p_dark);
 	} else if (h == HOT_P_HOME) {

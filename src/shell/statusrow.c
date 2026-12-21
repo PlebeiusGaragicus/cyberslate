@@ -1,11 +1,14 @@
 /*
- * statusrow.c — the CyberSlate's background sync, backing the control center's Sync tile (status.c's status_sync).
+ * statusrow.c — the system's sync (docs/device-contract.md), behind the control center's Sync button (status.c's
+ * status_sync).
  *
- * Runs the Python apps' syncs (pyapp_sync_now: Calendar's feeds and To-do), White Noise (`wnkit.sh check`: start, catch
- * up, unread count, stop), and Podcasts' feeds (podcasts_sync, whose downloads continue in the background) side by side
- * with a 75 s cap. Wi-Fi is held via wifi_need.c for a minute after sync ends unless something else holds it. Runs
- * automatically when Apps or a synced app opens AUTO_SYNC_S (6 h) after the last sync unless Wi-Fi is held off
- * (srow_sync_if_stale), or on demand from the control center's Sync button (overrides Wi-Fi hold). Writes
+ * The core sync is what the owner never thinks of: Messages (White Noise: `wnkit.sh check`: start, catch up, unread
+ * count, stop), the to-do list and calendar and the recordings waiting (the Python apps in CORE: their own syncs,
+ * pyapp_sync_now), and the sleep face's data. It runs by itself when Apps or a synced app opens AUTO_SYNC_S (6 h)
+ * after the last one, and at the charger, unless Wi-Fi is held off (srow_sync_if_stale, srow_sync_charger).
+ * The control center's Sync, and only it, pulls everything: every Python app with a sync of its own and Podcasts'
+ * feeds (podcasts_sync, whose downloads go on in the background), for before a trip; it overrides a Wi-Fi hold.
+ * Either runs side by side with a 75 s cap; Wi-Fi is held via wifi_need.c for a minute after. Writes
  * cache/today-synced as "EPOCH ok|failed" (read by the Today sleep screen). Driven by cyberslate.c's prog_tick via
  * srow_sync_tick so sync continues regardless of which app is in front.
  */
@@ -27,6 +30,13 @@
 #define BURST_MAX_MS 75000.0      /* a sync gives up after this (Wi-Fi never came, a relay hung) */
 
 static int burst, cal_started, cal_done, wn_started, wn_done, burst_bad, burst_gen;   /* the sync */
+static int burst_all;   /* this one is the owner's: everything, not the core alone */
+static const char *const CORE[] = {"calendar", "journal"};   /* the to-do list and calendar; the recordings waiting */
+static int is_core(const char *id) {
+	for (size_t i = 0; i < sizeof(CORE) / sizeof(*CORE); i++)
+		if (!strcmp(id, CORE[i])) return 1;
+	return !strcmp(id, screensaver_mode());   /* (the sleep face's data) */
+}
 static int sync_result = -1;   /* the last sync: 1 good, 0 bad, -1 none yet (the arrows' ✓ / !) */
 static double burst_t0;
 static void (*sync_changed)(void);   /* (status.c: the panel redraws) */
@@ -100,7 +110,8 @@ static void sync_start(int user) {
 	if (burst) return;
 	if (wifi_mode_held()) { logm("sync: not started: %s holds Wi-Fi off (the schedule waits)", wifi_mode_held()); return; }
 	burst = 1, cal_started = cal_done = wn_started = wn_done = pod_started = burst_bad = 0, burst_t0 = now_ms();
-	logm("sync: starting%s", user ? " (the user's)" : "");
+	burst_all = user;
+	logm("sync: starting (%s)", user ? "the owner's: everything" : "the core");
 	wifi_need_on("the sync", user, 60000);   /* (on for it, even held off if the user asked: wifi_need.c) */
 	if (sync_changed) sync_changed();
 }
@@ -137,6 +148,12 @@ void srow_sync_tick(void) {
 		}
 		nids = 0;
 		if (ids && capids > 0) pyapp_sync_ids(ids, &nids, capids);
+		if (!burst_all) {   /* (the core alone: the rest sync when they are opened) */
+			int k = 0;
+			for (int i = 0; i < nids; i++)
+				if (is_core(ids[i])) ids[k++] = ids[i];
+			nids = k;
+		}
 		for (int i = 0; i < nids; i++) pyapp_sync_now(ids[i]);
 		if (!nids) cal_done = 1;
 	} else if (!cal_done && now_ms() - asked > 1500) {
@@ -147,9 +164,9 @@ void srow_sync_tick(void) {
 		}
 		if (!busy) cal_synced(!bad);
 	}
-	if (!pod_started) {   /* (Podcasts' feeds too, open or closed: its own fetching keeps Wi-Fi; not waited for) */
+	if (!pod_started) {   /* (the owner's: Podcasts' feeds too, open or closed: its own fetching keeps Wi-Fi; not waited for) */
 		pod_started = 1;
-		podcasts_sync();
+		if (burst_all) podcasts_sync();
 	}
 	if (!wn_started) {
 		wn_started = 1;

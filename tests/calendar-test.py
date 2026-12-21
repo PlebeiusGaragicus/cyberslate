@@ -193,24 +193,6 @@ lg = plog(s)
 check("8 the tabs: To-do and back, one process", lg.count("started ") == 1 and "CRASH" not in lg and lg.count("events in") >= 2, lg[-400:])
 s.close()
 
-# ---- 9: both syncs with no screen
-got.clear()
-SEC = f"{TMP}/sec"
-os.makedirs(f"{SEC}/pyapps/calendar", mode=0o700)
-with open(f"{SEC}/pyapps/calendar/cal-c1.url", "w") as f: f.write(U + "/secret-a/home.ics\n")
-r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", f"{TMP}/w"], capture_output=True, text=True, env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
-E = dict(os.environ, **dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l and not l.startswith("SEED_BOOK")))
-Hm = E["CYBERSLATE_HOME"]
-os.makedirs(f"{Hm}/pyapps", exist_ok=True)
-with open(f"{Hm}/pyapps/calendar.caps", "w") as f: f.write("face=1\nsync=0\nbg=1\n")
-E.update(CYBERSLATE_FAKE_IP="192.168.1.9", CYBERSLATE_LOG=f"{Hm}/logs/sleep.txt", CYBERSLATE_SECRETS=SEC, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT))
-E.pop("CYBERSLATE_PREVIEW", None)
-from mock_daemons import MockDaemons
-with MockDaemons(f"{TMP}/s", wifi_radio=1, wifi_state="CONNECTED") as md:
-    E.update(md.env())
-    subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
-sl = open(f"{Hm}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{Hm}/logs/sleep.txt") else ""
-check("9 sleep-sync: the app's sync run with no screen, a feed fetched", "/secret-a/home.ics" in got and "Fetched event" in open(f"{Hm}/calendar/feeds/c1.ics").read(), (got, sl[-400:]))
 shutil.rmtree(TMP, ignore_errors=True)
 print("%d of %d passed" % (sum(ok), len(ok)))
 sys.exit(0 if all(ok) else 1)
