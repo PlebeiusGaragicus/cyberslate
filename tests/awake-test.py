@@ -5,7 +5,7 @@ sys.c's logs by month), on the Mac:
   - hold: NAME on/off lines for SSH, Stay on, charger, Bluetooth, job, lock
   - awake: … held by SSH / sleeps in 10 min
   - wake: by power button / cover / RTC from `wakesrc N` and `resumed N`
-  - battery.tsv's line (`cyberslate-host battlog-line`): BT LIGHT IDLE_s HOLD (Kobo 0..100 brightness linear map)
+  - what it publishes for the daemon's battery.tsv line (CYBERSLATE_AWAKE_FILE): HOLD letters, BT
   - monthly log rotation (`logs/YYYY-MM/`) and 8 MB touch.txt rotation
 Usage: python3 -I tests/awake-test.py [BUILD_DIR/cyberslate-host]
 """
@@ -47,10 +47,12 @@ env = {
 }
 
 
-def battline(s, since=None):
-    e = dict(os.environ, CYBERSLATE_HOME=s.home, CYBERSLATE_DIR=drive.cs_dir(ROOT), **env)
-    r = subprocess.run([host, "battlog-line"] + ([str(since)] if since is not None else []), env=e, capture_output=True, text=True)
-    return r.stdout.splitlines()
+def pubf():
+    """what awake.c publishes for the daemon's battery.tsv line: [PID, TOUCH_EPOCH, HOLD letters, BT]"""
+    try:
+        return open(pub).read().split()
+    except OSError:
+        return []
 
 
 def lines(s, has):
@@ -69,26 +71,16 @@ check("SSH and Stay on found at the start",
       and s.logged("hold: Stay on on (sshd/stay-on is there"))
 s.wait(7)
 check("the watch: held by SSH", s.logged("awake: 0 min untouched, nothing playing: held by SSH"))
-b = battline(s)
-f = b[1].split() if len(b) > 1 else []
-check("battery.tsv: 13 columns named, BT LIGHT IDLE_s HOLD after ASLEEP",
-      b and b[0] == "# EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP BT LIGHT IDLE_s HOLD (battlog.c)" and len(f) == 13)
-check("… BT -1, LIGHT 0 (sysfs 0), IDLE_s seconds untouched, HOLD SD",
-      len(f) == 13 and f[9] == "-1" and f[10] == "0" and 7 <= int(f[11]) <= 13 and f[12] == "SD")
-put(light, "100\n")
-s.tap(300, 500)
-s.wait(6)
-f = battline(s)[1].split()
-check("… a touch: IDLE_s from it; lit: LIGHT the level our app set (12)", 5 <= int(f[11]) <= 9 and f[10] == "12")
-os.remove(level)
-check("… lit and no level of ours: Kobo sysfs 100 -> 24", battline(s)[1].split()[10] == "24")
+f = pubf()
+check("published for battery.tsv: our pid, the last touch, HOLD SD, BT not known",
+      len(f) == 4 and f[2] == "SD" and f[3] == "-1" and abs(int(f[1]) - time.time()) < 30)
 os.remove(pidf)
 os.remove(stay)
 s.wait(10)
 check("SSH and Stay on gone: said, with how long",
       lines(s, "hold: SSH off (sshd stopped, after ") and lines(s, "hold: Stay on off (sshd/stay-on is gone, after "))
 check("the watch: nothing holds it: sleeps in 10 min", s.logged("nothing playing: sleeps in 10 min"))
-check("… HOLD -", battline(s)[1].split()[12] == "-")
+check("… HOLD -", pubf()[2] == "-")
 put(f"{tmp}/batt/status", "Charging\n")
 s.wait(6)
 check("the charger: on", s.logged("hold: charger on (Charging at 72%)"))
@@ -97,13 +89,13 @@ s.wait(6)
 check("the charger: off, after how long", lines(s, "hold: charger off (unplugged at 72%, after "))
 s._line("radio 401 0 0 0")
 s.wait(1.5)
-check("Bluetooth on: said", s.logged("hold: Bluetooth on (nothing connected)") and battline(s)[1].split()[9] == "1")
+check("Bluetooth on: said", s.logged("hold: Bluetooth on (nothing connected)") and pubf()[3] == "1")
 s._line("radio 402 0 0 0")
 s.wait(1.5)
-check("… connected: BT 2", battline(s)[1].split()[9] == "2")
+check("… connected: BT 2", pubf()[3] == "2")
 s._line("radio 400 0 0 0")
 s.wait(1.5)
-check("… off: said", lines(s, "hold: Bluetooth off (turned off, after ") and battline(s)[1].split()[9] == "0")
+check("… off: said", lines(s, "hold: Bluetooth off (turned off, after ") and pubf()[3] == "0")
 
 # ---- what woke it
 s._line("power 1 0 0 0")
@@ -135,7 +127,7 @@ s.wait(9)
 check("a job (keep_awake asked, no touch): said, watch names it, HOLD J",
       s.logged("hold: job on (keep_awake asked, webconfig in front)")
       and s.logged("nothing playing: held by job")
-      and "J" in battline(s)[1].split()[12])
+      and "J" in pubf()[2])
 s.close()
 s = Slate("todo", host=host, env=dict(env, CYBERSLATE_IDLE_SLEEP_S="5"), seed=seed)
 s.wait(9)
@@ -169,11 +161,9 @@ put(f"{seed}/config/startup.conf", "lock=pattern\n")
 s = Slate("todo", host=host, env=dict(env, CYBERSLATE_SECRETS=_sec), seed=seed)
 s._line("power 1 0 0 0")
 s.wait(2.5)
-check("the lock armed at the sleep: said, HOLD L", s.logged("hold: lock on (armed for the sleep)") and "L" in battline(s)[1].split()[12])
+check("the lock armed at the sleep: said, HOLD L", s.logged("hold: lock on (armed for the sleep)") and "L" in pubf()[2])
 s.close()
 os.remove(f"{_sec}/unlock-pattern")
-b = battline(s)
-check("our app not up: IDLE_s -1, BT -1", len(b) > 1 and b[1].split()[9] == "-1" and b[1].split()[11] == "-1")
 
 # ---- monthly log rotation & 8 MB touch.txt rotation
 put(f"{seed}/config/startup.conf", "lock=none\n")
@@ -203,9 +193,6 @@ check("… battery.tsv.1 stays, the new cyberslate.txt says what moved",
       and "an old line" not in s.logtext())
 check("… the touch recorder records again (a new touch.txt)",
       os.path.exists(f"{H}/touch.txt") and os.path.getsize(f"{H}/touch.txt") < 1024 * 1024 and not s.logged("not recording"))
-put(f"{H}/battery.tsv", f"{t0 + 86400} 88 920 19 D apps 0 0 0 0 6 12 -\n")
-b = battline(s, 0)
-check("… read back: the month's, battery.tsv.1, battery.tsv, by time", b and b[-1] == f"loaded 4 rows {t0}..{t0 + 86400}")
 home2 = f"{tmp}/home2"
 shutil.copytree(s.home, home2)
 s.close()

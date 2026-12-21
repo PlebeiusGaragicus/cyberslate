@@ -130,7 +130,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	kb_caps_keys = 1;   /* (the keys always capital; shift shows the state) */
 }
 const char *const prog_usage =
-	" | sleep-sync [--force] | paper-ingest DIR | reader-ingest BOOK [CACHE] | abook-index | battlog-line [SINCE]\n"
+	" | sleep-sync [--force] | paper-ingest DIR | reader-ingest BOOK [CACHE] | abook-index\n"
 	"sleepscreen modes: today, photo, none, or a Python app with a sleep face (blockclock)\n"
 	"deep links: storytime:new|pick|story:ID|read:ID, photos:album:ID[:N], apps:status|utilities|info:ID, day, tomorrow, "
 	"journal, todo:item:N, wordmark";
@@ -596,23 +596,6 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 		return r;
 	}
 	if (!strcmp(app, "sleep-sync")) return sleep_sync(argc, argv);
-	if (!strcmp(app, "battlog-line")) {   /* (tests, tools/awake-test.py: the names and this minute's line as battlog.c's child
-		in the watcher would write them, and with SINCE (an epoch) what battlog_load reads back; nothing is written) */
-		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
-		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
-		char l[300];
-		battlog_head(l, sizeof(l)), fputs(l, stdout);
-		battlog_line(l, sizeof(l), 0, 0), fputs(l, stdout);
-		if (argc > 2) {
-			BattRow *rows;
-			int n = battlog_load(atol(argv[2]), &rows);
-			printf("loaded %d rows", n);
-			if (n) printf(" %ld..%ld", rows[0].t, rows[n - 1].t);
-			printf("\n");
-			free(rows);
-		}
-		return 0;
-	}
 	if (!strcmp(app, "reader-ingest") || !strcmp(app, "reader-info") || !strcmp(app, "paper-ingest")) {   /* (no window: a child of
 		the Agent's book picker, and of Papers: a book or an arXiv paper made into the Reader's cache) */
 		defenv("CYBERSLATE_HOME", env_or("CYBERSLATE_DIR", prog_dir));

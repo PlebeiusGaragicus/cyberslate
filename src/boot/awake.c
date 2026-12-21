@@ -42,23 +42,14 @@
  *       `wake WHY`, passed by watchers.c as `wakesrc` before `power 0`), else "RTC / kernel resume"; RAW: "resumed after
  *       N s" (the daemon's `resumed N`) or "not suspended". A resume that leaves the sleep screen up (the sleep face's
  *       clock, the battery watch) gets its line too, "…; still asleep", STILL_MS after it.
- *   /tmp/cyberslate/awake, for battlog.c's child in the watcher (another process): "PID TOUCH_EPOCH HOLD BT", one line,
- *     rewritten (whole, atomically; RAM) when HOLD or BT change and at most every PUB_MS when the last touch did: so
- *     nothing while it lies untouched. TOUCH_EPOCH is the last input our app saw (a touch, a key, the power button, a
- *     wake's `power 0`) as wall-clock seconds; time suspended since doesn't count (the loop's clock stands still).
- *   logs/battery.tsv's four columns after ASLEEP (awake_cols, asked by battlog.c each minute, in the watcher):
- *     BT     0 off, 1 on with nothing connected, 2 connected; -1 not known (our app isn't up, or hasn't heard yet)
- *     LIGHT  the front light's level 0-24: what our app last set or read (/tmp/cyberslate/light, light.c's), but 0 when
- *            the light's own sysfs number (/sys/class/backlight/…/brightness, raw 0-2047) is 0, and a level worked out
- *            from that number when it is lit and our app says off or nothing (an estimate: 7 is level 1, 2047 level
- *            24, even steps of the logarithm between); -1 neither known
- *     IDLE_s whole seconds since TOUCH_EPOCH; -1 our app isn't up
- *     HOLD   the letters above that are on, in that order, no separator; "-" none. Our app not up: S and D only
- *            (their files are looked at here)
- * Tests (tools/awake-test.py): CYBERSLATE_AWAKE_WATCH_S (the watch's seconds),
- * CYBERSLATE_SSH_PID (sshd's pid file), CYBERSLATE_STAY_FILE (cyberslate.c: Stay on's file),
- * CYBERSLATE_BACKLIGHT (the light's sysfs file), CYBERSLATE_LIGHT_FILE (light.c's level), CYBERSLATE_AWAKE_FILE (the file
- * above), CYBERSLATE_BATT (sys.c: the gauge's folder); `cyberslate battlog-line [SINCE]` prints battery.tsv's names and line.
+ *   /tmp/cyberslate/awake, for cyberslate-powerd's battery.tsv line (its BT, IDLE_s and HOLD columns):
+ *     "PID TOUCH_EPOCH HOLD BT", one line, rewritten (whole, atomically; RAM) when HOLD or BT change and at most every
+ *     PUB_MS when the last touch did: so nothing while it lies untouched. TOUCH_EPOCH is the last input our app saw (a
+ *     touch, a key, the power button, a wake's `power 0`) as wall-clock seconds. HOLD: the letters above that are on,
+ *     in that order, no separator; "-" none. BT: 0 off, 1 on with nothing connected, 2 connected; -1 not known.
+ * Tests (tests/awake-test.py): CYBERSLATE_AWAKE_WATCH_S (the watch's seconds), CYBERSLATE_SSH_PID (sshd's pid file),
+ * CYBERSLATE_STAY_FILE (cyberslate.c: Stay on's file), CYBERSLATE_AWAKE_FILE (the file above), CYBERSLATE_BATT (sys.c:
+ * the gauge's folder), CYBERSLATE_PROC (/proc: a live login).
  */
 #include <dirent.h>
 #include <math.h>
@@ -79,7 +70,6 @@
 
 #define PUB env_or("CYBERSLATE_AWAKE_FILE", run_path("awake"))
 #define PUB_MS 5000.0
-#define LIGHT_LAST env_or("CYBERSLATE_LIGHT_FILE", run_path("light"))   /* (light.c's: "LEVEL MAX"; the variable: tests) */
 #define JOB_MS 30000.0        /* a job: keep_awake asked this recently */
 static double job_at = -1e9;   /* a job was last seen asking (keep_awake, Podcasts fetching) */
 static double job_since_ms;     /* … since (0: no job now) */
@@ -351,64 +341,6 @@ static void publish(void) {
 	if (write_file(PUB, b) != 0) return;
 	snprintf(said, sizeof(said), "%s", now_s), said_touch = touch, said_at = now_ms();
 }
-static int backlight_raw(int *max_out) {
-	static char path[300], max_path[300];
-	static int tried;
-	char b[32];
-	if (!tried) {
-		tried = 1;
-		const char *e = getenv("CYBERSLATE_BACKLIGHT");
-		if (e && *e) {
-			snprintf(path, sizeof(path), "%s", e);
-			char *sl = strrchr(path, '/');
-			if (sl) snprintf(max_path, sizeof(max_path), "%.*s/max_brightness", (int)(sl - path), path);
-		} else if (exists("/sys/class/backlight/mxc_msp430.0/brightness")) {
-			snprintf(path, sizeof(path), "/sys/class/backlight/mxc_msp430.0/brightness");
-			snprintf(max_path, sizeof(max_path), "/sys/class/backlight/mxc_msp430.0/max_brightness");
-		} else {
-			DIR *d = opendir("/sys/class/backlight");
-			struct dirent *de;
-			while (d && !path[0] && (de = readdir(d)))
-				if (de->d_name[0] != '.' && !strstr(de->d_name, "lm3630a")) {
-					snprintf(path, sizeof(path), "/sys/class/backlight/%s/brightness", de->d_name);
-					snprintf(max_path, sizeof(max_path), "/sys/class/backlight/%s/max_brightness", de->d_name);
-				}
-			if (d) closedir(d);
-		}
-	}
-	if (max_out) {
-		int m = max_path[0] && read_file(max_path, b, sizeof(b)) > 0 ? atoi(b) : 0;
-		*max_out = m > 0 ? m : 100;
-	}
-	return path[0] && read_file(path, b, sizeof(b)) > 0 ? atoi(b) : -1;
-}
-static void awake_cols(char *o, size_t n) {
-	char b[96], holds[16] = "-";
-	int pid = 0, bt = -1, lv = -1, mx = 24, raw_max = 100;
-	long touch = 0, idle = -1;
-	if (read_file(PUB, b, sizeof(b)) > 0 && sscanf(b, "%d %ld %15s %d", &pid, &touch, holds, &bt) == 4 && pid > 0 && kill(pid, 0) == 0) {
-		idle = (long)time(NULL) - touch;
-		if (idle < 0) idle = 0;
-	} else {
-		int k = 0;
-		bt = -1;
-		if (exists(awake_ssh_pidfile())) holds[k++] = 'S';
-		if (ssh_stay_on()) holds[k++] = 'D';
-		if (!k) holds[k++] = '-';
-		holds[k] = 0;
-	}
-	int raw = backlight_raw(&raw_max);
-	if (read_file(LIGHT_LAST, b, sizeof(b)) > 0 && sscanf(b, "%d %d", &lv, &mx) < 1) lv = -1;
-	if (lv > 0 && mx > 0 && mx != 24) lv = (lv * 24 + mx / 2) / mx, lv = lv < 1 ? 1 : lv;
-	if (raw == 0) lv = 0;
-	else if (raw > 0 && lv <= 0) {
-		if (raw_max <= 100) lv = (raw * 24 + raw_max / 2) / raw_max;
-		else lv = 1 + (int)lround(23 * log(raw / 7.0) / log((double)raw_max / 7.0));
-		lv = lv < 1 ? 1 : lv > 24 ? 24 : lv;
-	}
-	snprintf(o, n, " %d %d %ld %s", bt, lv, idle, holds);
-}
-
 /* ---- what woke it --------------------------------------------------------------------------------------------------- */
 static int res_pending, res_secs, out_pending, out_src;
 static double res_at, out_at;
@@ -606,7 +538,5 @@ void awake_tick(void) {
 	decide(touch);
 }
 void awake_init(void) {   /* (prog_init: every process; the watcher's battlog child asks the columns) */
-	battlog_more_names = "BT LIGHT IDLE_s HOLD";
-	battlog_more = awake_cols;
 	prog_resumed = resumed;
 }

@@ -552,15 +552,7 @@ extern Screen hotspot_screen;    /* app_hotspot.c: Hotspot Hunt, the Spin (Wi-Fi
 extern Screen keyboard_screen;   /* app_keyboard.c: the on-screen keyboard's style and swipe typing; Apps › Settings */
 void icon_keyboard_tile(double cx, double cy, double s, int g);
 
-/* battlog.c: the battery's log: a child of the gesture watcher writes a line a minute while awake to
- * logs/battery.tsv ("EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP"; ~2 weeks, then battery.tsv.1) */
-void battlog_start(void);
-/* the program's own columns after ASLEEP (awake.c's BT LIGHT IDLE_s HOLD; NULL: none):
- * their names for the "# …" line, and the minute's values, each after a space, asked in the watcher's child */
-extern const char *battlog_more_names;
-extern void (*battlog_more)(char *o, size_t n);
-void battlog_head(char *o, size_t n);                        /* the "# …" line naming the columns */
-void battlog_line(char *o, size_t n, long ma, int audio);    /* this minute's line (`cyberslate battlog-line` prints both: tests) */
+/* battlog.c: logs/battery.tsv (cyberslate-powerd writes a line a minute) read back */
 typedef struct { long t; int cap, mah, ma; char st; char app[24]; int wifi, audio, asleep; } BattRow;
 /* on the charger that minute: Charging, Full or Not charging (N), or next to nothing drawn from the battery
  * (a D with 0–1 mA is read as Not charging: gauge noise; on battery the slate draws ~15 mA and up even with the
