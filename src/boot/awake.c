@@ -246,9 +246,28 @@ static int ssh_on, ssh_alive, ssh_counts, stay_on, plugged, batt_pct;   /* the f
 static time_t ssh_since, stay_since, login_at;
 static int stay_expired;   /* Stay on went by itself: the SSH still running holds nothing (it is being stopped) */
 static char plug_word[16], ssh_why[120];
-/* a Kindle's sshd.sh record of the last login (an epoch in sshd/last-login, beside stay-on: on the storage, so the 24 h outlive
- * a restart): its watchdog writes it every 30 s while a connection is live or one ended since (the listener's reaped
- * children's CPU moved). 0: none known */
+/* A login is live: a process whose parent is sshd's listener (one a connection; nothing on this device keeps a record of
+ * logins). One pass over /proc, asked for at most every LOGIN_LOOK_S and only while sshd runs under Stay on. */
+#define LOGIN_LOOK_S 30
+static int ssh_login_live(void) {
+	char b[32], p[300], st[256];
+	if (read_file(awake_ssh_pidfile(), b, sizeof(b)) <= 0) return 0;
+	int listener = atoi(b), live = 0;
+	DIR *d = listener > 0 ? opendir(env_or("CYBERSLATE_PROC", "/proc")) : NULL;
+	struct dirent *de;
+	while (d && !live && (de = readdir(d))) {
+		if (de->d_name[0] < '1' || de->d_name[0] > '9') continue;
+		snprintf(p, sizeof(p), "%s/%s/stat", env_or("CYBERSLATE_PROC", "/proc"), de->d_name);
+		if (read_file(p, st, sizeof(st)) <= 0) continue;
+		const char *r = strrchr(st, ')');   /* (PID (COMM) STATE PPID …: the name may hold spaces and brackets) */
+		int ppid = 0;
+		if (r && sscanf(r + 1, " %*c %d", &ppid) == 1 && ppid == listener) live = 1;
+	}
+	if (d) closedir(d);
+	return live;
+}
+/* the last login (an epoch in last-login, beside Stay on's file: on the storage, so the 24 h outlive a restart), written
+ * here while one is live. 0: none known */
 static time_t last_login(void) {
 	char p[300], b[32];
 	if (!ssh_stay_file) return 0;
@@ -273,10 +292,23 @@ static void look_files(void) {
 	ssh_since = ssh_on && stat(pf, &st) == 0 ? st.st_mtime : 0;
 	stay_on = ssh_stay_on();
 	stay_since = stay_on && ssh_stay_file && stat(ssh_stay_file, &st) == 0 ? st.st_mtime : 0;
+	time_t now = time(NULL);
+	static time_t looked_at;
+	if (ssh_alive && stay_on && now - looked_at >= LOGIN_LOOK_S) {
+		looked_at = now;
+		if (ssh_login_live()) {
+			char lp[300], lb[32];
+			snprintf(lp, sizeof(lp), "%s", ssh_stay_file);
+			char *sl = strrchr(lp, '/');
+			snprintf(sl ? sl + 1 : lp, sizeof(lp) - (size_t)(sl ? sl + 1 - lp : 0), "last-login");
+			snprintf(lb, sizeof(lb), "%ld\n", (long)now);
+			write_file(lp, lb);
+		}
+	}
 	login_at = last_login();
-	time_t now = time(NULL), seen = login_at > stay_since ? login_at : stay_since;
+	time_t seen = login_at > stay_since ? login_at : stay_since;
 	if (stay_on && now - seen > STAY_OFF_S && unlink(ssh_stay_file) == 0) {   /* (24 h with no login: off by itself, and SSH
-		with it: nobody has used it for a day; a Kindle's sshd.sh watchdog does the same when our app isn't up) */
+		with it: nobody has used it for a day) */
 		logm("ssh: Stay on switched off by itself: no SSH login for %ld h; SSH stopped", (long)((now - seen) / 3600));
 		stay_on = 0, stay_since = 0, stay_expired = 1;
 		char scmd[600];

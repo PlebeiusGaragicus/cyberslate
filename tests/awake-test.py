@@ -143,6 +143,23 @@ check("past the limit: standby asked for, never a sleep",
       s.logged("awake: untouched 5 s: standby") and not s.logged("the slate sleeps"))
 s.close()
 
+# ---- Stay on with a login two hours old holds nothing; a login live now (a child of sshd's listener) does
+put(pidf, f"{os.getpid()}\n")
+put(stay, "on\n")
+put(f"{tmp}/last-login", f"{int(time.time()) - 7200}\n")
+s = Slate("todo", host=host, env=dict(env, CYBERSLATE_PROC=f"{tmp}/proc"), seed=seed)
+s.wait(7)
+check("Stay on, the last login 2 h ago: SSH holds nothing", not lines(s, "hold: SSH on"))
+s.close()
+os.makedirs(f"{tmp}/proc/4242")
+put(f"{tmp}/proc/4242/stat", f"4242 (sshd: root@notty) S {os.getpid()} 4242 4242 0 -1\n")
+s = Slate("todo", host=host, env=dict(env, CYBERSLATE_PROC=f"{tmp}/proc"), seed=seed)
+s.wait(7)
+check("a login live now: seen, written down, and SSH holds",
+      lines(s, "hold: SSH on (Stay on: a login 0 min ago") and int(open(f"{tmp}/last-login").read()) > time.time() - 60)
+s.close()
+os.remove(pidf), os.remove(stay)
+
 # ---- the lock
 import hashlib as _hashlib
 _sec = f"{seed}/.sec-lock"
