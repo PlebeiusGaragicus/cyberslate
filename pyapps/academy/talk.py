@@ -24,6 +24,7 @@ import agentkit
 import booklook
 import kit
 import slate
+from spoken import sentences
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, PALE, SANS, SEMI, WHITE, Draw, Ev)
 
 import visuals
@@ -436,16 +437,6 @@ def parse_reply(text: str, mode: str, kind: str = "", rung: int = 1) -> "tuple[s
                 verdict = "partial"
 
     return spoken, verdict, misc, later
-
-
-def sentences(text: str) -> "list[str]":
-    """TEXT in sentences to be said one at a time (short ones joined to the next)."""
-    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", " ".join(text.split())) if p.strip()]
-    out = []
-    for p in parts:
-        if out and len(out[-1]) < 40: out[-1] += " " + p
-        else: out.append(p)
-    return out
 
 
 class Talk(kit.KitScreen):

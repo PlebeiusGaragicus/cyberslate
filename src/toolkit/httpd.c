@@ -19,6 +19,7 @@
 #endif
 
 #include "httpd.h"
+#include "json.h"
 
 volatile sig_atomic_t httpd_done;
 static void on_term(int sig) { (void)sig, httpd_done = 1; }
@@ -295,4 +296,11 @@ int httpd_form(char *body, const char *key, char *out, size_t n) {
 		p = amp ? amp + 1 : NULL;
 	}
 	return 0;
+}
+
+void httpd_html_put(char **o, size_t *ol, size_t *oc, const char *s) {
+	for (; s && *s; s++) {
+		const char *e = *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : *s == '\'' ? "&#39;" : NULL;
+		json_put(o, ol, oc, e ? e : s, e ? strlen(e) : 1);
+	}
 }

@@ -47,13 +47,7 @@ static void say(const char *fmt, ...) {
 static char *o;
 static size_t ol, oc;
 static void put(const char *s) { json_put(&o, &ol, &oc, s, strlen(s)); }
-static void esc(const char *s) {   /* HTML text and attribute values */
-	for (; s && *s; s++) {
-		const char *e = *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : *s == '\'' ? "&#39;" : NULL;
-		if (e) put(e);
-		else json_put(&o, &ol, &oc, s, 1);
-	}
-}
+static void esc(const char *s) { httpd_html_put(&o, &ol, &oc, s); }   /* HTML text and attribute values */
 static void field(const char *label, const char *name, const char *file, const char *key, const char *hint) {
 	char v[1200];
 	secret_get(file, key, v, sizeof(v));

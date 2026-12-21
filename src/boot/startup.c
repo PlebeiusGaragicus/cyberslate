@@ -52,7 +52,7 @@ static void startup_script(char *p, size_t n) {
 	else snprintf(p, n, "%s/kobo-startup.sh", env_or("CYBERSLATE_DIR", "/opt/cyberslate"));
 }
 
-static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/startup.conf", cs_home); }
+static void conf_path(char *p, size_t n) { cfg_path(p, n, "startup.conf"); }
 static int startup_mode(void) {
 	char p[600], v[24];
 	conf_path(p, sizeof(p));

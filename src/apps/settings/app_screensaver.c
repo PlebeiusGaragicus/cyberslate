@@ -57,7 +57,7 @@ static void modes_load(void) {   /* the apps' faces now (an app says so at each 
 }
 #define SS_DEFAULT "today blockclock photo none"
 int screensaver_cols = 3;   /* (cyberslate.h) */
-static void conf_path(char *p, size_t n) { snprintf(p, n, "%s/config/screensaver.conf", cs_home); }
+static void conf_path(char *p, size_t n) { cfg_path(p, n, "screensaver.conf"); }
 void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", cs_home); }
 Screen *screensaver_photos;      /* (cyberslate.h) Photos, to pick the photo */
 static int have_photo(void) {

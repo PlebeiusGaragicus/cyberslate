@@ -24,6 +24,7 @@ enum { BF_KEEP = 1, BF_NOINDENT = 2, BF_BULLET = 4, BF_AFTER_IMG = 8 /* html.c's
  *   \x1f<f>  a style run: f is r (regular), b (bold), i (italic), m (mono),
  *            s (superscript) or u (subscript); the style lasts until the next mark
  *   \x1e     a hard line break inside the block (verse, pre, <br>) */
+int reader_words(const char *s);   /* (ingest.c) the words in a block's text, its markers left out */
 typedef struct {
 	int kind, align, indent, space_before, space_after, flags;
 	char *text;

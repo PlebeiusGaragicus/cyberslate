@@ -842,16 +842,6 @@ static int class_has(const XNode *n, const char *part) {   /* any class containi
 	const char *v = xml_attr(n, "class");
 	return v && strstr(v, part);
 }
-static int count_words(const char *s) {
-	int n = 0, in = 0;
-	for (; *s; s++) {
-		if (*s == '\x1f') { if (s[1]) s++; continue; }
-		if (*s == '\x1e' || isspace((unsigned char)*s)) in = 0;
-		else if (!in) in = 1, n++;
-	}
-	return n;
-}
-
 /* text into the block (whitespace collapsed unless raw) and into the Markdown */
 static void tput(P *g, const char *s, size_t n) {
 	for (size_t i = 0; i < n;) {
@@ -936,7 +926,7 @@ static void bend(P *g) {
 	Block *b = &g->c->b[g->curi];
 	while (g->t.n && g->t.s[g->t.n - 1] == ' ') g->t.s[--g->t.n] = 0;
 	if (g->style != 'r' && g->t.n) sputs(&g->t, "\x1fr");
-	int w = g->t.s ? count_words(g->t.s) : 0;
+	int w = g->t.s ? reader_words(g->t.s) : 0;
 	if (!w) {   /* (nothing in it: no block) */
 		free(b->text);
 		g->c->n--;
@@ -1065,7 +1055,7 @@ static void equation_out(P *g, const char *tex, const char *tag, const char *ext
 	int in_para = g->cur != NULL;
 	if (in_para) bend(g);
 	char *txt = tex_to_text(tex, 1);
-	if (count_words(txt) || (extra && *extra)) {
+	if (reader_words(txt) || (extra && *extra)) {
 		Block *b = bstart(g, BK_P);
 		b->align = AL_CENTER, b->flags |= BF_NOINDENT;
 		b->space_before = 300, b->space_after = 300;
@@ -1216,7 +1206,7 @@ static void table_row(P *g, XNode *x, int *rows) {   /* one <tr>: "a | b | c" (s
 	g->cur = NULL;   /* (closed here, not by bend: no blank line before the next row) */
 	Block *last = &g->c->b[g->curi];
 	while (g->t.n && g->t.s[g->t.n - 1] == ' ') g->t.s[--g->t.n] = 0;
-	if (count_words(g->t.s ? g->t.s : "")) { free(last->text); last->text = strdup(g->t.s); g->cwords += count_words(g->t.s); }
+	if (reader_words(g->t.s ? g->t.s : "")) { free(last->text); last->text = strdup(g->t.s); g->cwords += reader_words(g->t.s); }
 	else { free(last->text); g->c->n--; }
 }
 static void table_rows(P *g, XNode *x, int *rows) {   /* every <tr>, in order (xml.c caps the depth) */

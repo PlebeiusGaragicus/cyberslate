@@ -42,7 +42,7 @@ enum {
 int os_media_is_playing(void);
 int os_media_route_button(int avrcp_code);
 
-/* ---- Wi-Fi Network & Radio Policy (src/boot/{netd_cli,wifi,wifi_need,radio}.c) ---- */
+/* ---- Wi-Fi Network & Radio Policy (src/boot/{daemon_cli,wifi,wifi_need,radio}.c) ---- */
 int os_net_available(void);
 int os_net_status(int *radio_out);
 int os_net_online(void);
@@ -63,7 +63,7 @@ int os_radio_mode(void);
 long os_radio_mode_since(void);
 void os_radio_mode_set(int mode, const char *who);
 
-/* ---- Bluetooth Service (src/boot/btd_cli.c) ---- */
+/* ---- Bluetooth Service (src/boot/daemon_cli.c) ---- */
 int os_bt_available(void);
 const char *os_bt_mode_held(void);
 int os_bt_set_radio(int on);

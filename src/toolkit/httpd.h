@@ -38,6 +38,8 @@ void httpd_redirect(int fd, const char *to);   /* 303 See Other */
 int httpd_url_decode(char *s);                 /* in place, '+' as a space too if FORM; 0 if malformed */
 int httpd_form(char *body, const char *key, char *out, size_t n);   /* a urlencoded field's value: 1 if there */
 void httpd_firewall(int port, int open);
+/* S as HTML text or an attribute's value (< > & " ' as entities), appended to a json_put buffer */
+void httpd_html_put(char **o, size_t *ol, size_t *oc, const char *s);
 /* httpd_loop, but SERVE runs in a child that is nobody (setuid, no new privileges; only S and the way back open);
  * this process stays root and answers the child's httpd_priv_call with PRIV (REQ NUL-terminated; it must check REQ
  * itself: the child isn't trusted), the length of OUT. Until a signal or the child ends; then the hole closed. */

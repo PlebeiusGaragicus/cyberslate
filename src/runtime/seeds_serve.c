@@ -44,13 +44,7 @@ static void say(const char *fmt, ...) {
 static char *pg_buf;
 static size_t pg_len, pg_cap;
 static void put(const char *s) { json_put(&pg_buf, &pg_len, &pg_cap, s, strlen(s)); }
-static void esc(const char *s) {
-	for (; s && *s; s++) {
-		const char *e = *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : NULL;
-		if (e) put(e);
-		else json_put(&pg_buf, &pg_len, &pg_cap, s, 1);
-	}
-}
+static void esc(const char *s) { httpd_html_put(&pg_buf, &pg_len, &pg_cap, s); }
 
 static void page(int fd, int code, const char *msg, int form) {
 	pg_len = 0;

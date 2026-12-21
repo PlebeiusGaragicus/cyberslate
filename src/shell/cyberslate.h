@@ -287,20 +287,20 @@ int web_config_main(int argc, char **argv);
 int rb_dark_get(void);
 int rb_dark_set(int on);
 
-/* powerd_cli.c: standalone cyberslate-powerd UNIX socket client (opt-in when socket exists) */
+/* daemon_cli.c: the daemons' socket clients (-1 when a daemon's socket isn't there): cyberslate-powerd */
 int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
 int powerd_subscribe_shell_fd(void);
 
-/* netd_cli.c: standalone cyberslate-netd UNIX socket client (opt-in when socket exists) */
+/* … cyberslate-netd */
 int netd_active(void);
 int netd_cmd(const char *cmd, char *reply, size_t n);
 int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t ssidn, char *ip, size_t ipn);
 int netd_dump(char *out, size_t n);
 int netd_subscribe_fd(void);
 
-/* btd_cli.c: standalone cyberslate-btd UNIX socket client (opt-in when socket exists) */
+/* … cyberslate-btd */
 typedef struct {
 	char addr[20], pin[20], name[64];
 	int connected, a2dp, hfp, vol, batt, chg;

@@ -30,6 +30,7 @@ from typing import Any
 import agentkit
 import kit
 import slate
+from spoken import sentences
 from slate import (
     BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, RD_FAST, SANS, SEMI, WHITE, Draw, Ev,
 )
@@ -95,15 +96,6 @@ def extract_brief(text: str) -> "dict | None":
     except ValueError:
         pass
     return None
-
-
-def sentences(text: str) -> "list[str]":
-    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", " ".join((text or "").split())) if p.strip()]
-    out: "list[str]" = []
-    for p in parts:
-        if out and len(out[-1]) < 40: out[-1] += " " + p
-        else: out.append(p)
-    return out
 
 
 class AskScreen(kit.KitScreen):

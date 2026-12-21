@@ -310,10 +310,10 @@ static void ncx_walk(XNode *np, int level, const char *base, Item *items, int ni
 }
 
 /* ---- word counting -------------------------------------------------------------- */
-static int count_words(const char *s) {
+int reader_words(const char *s) {
 	int n = 0, in = 0;
 	for (; *s; s++) {
-		if (*s == '\x1f') { s++; continue; }
+		if (*s == '\x1f') { if (s[1]) s++; continue; }
 		if (*s == '\x1e' || isspace((unsigned char)*s)) in = 0;
 		else if (!in) in = 1, n++;
 	}
@@ -404,7 +404,7 @@ static int ingest_docs(const char *src, const char *out_dir, const char *kind, d
 		int npics = 0;
 		pictures(c, NULL, NULL, out_dir, &npics, log, logn);
 		int w = 0;
-		for (int i = 0; i < c->n; i++) w += count_words(c->b[i].text);
+		for (int i = 0; i < c->n; i++) w += reader_words(c->b[i].text);
 		if (w) {   /* (a cover or an image-only page: no chapter) */
 			words += w, written++;
 			snprintf(path, sizeof(path), "%s/ch/%04d.blk", out_dir, written);
@@ -597,7 +597,7 @@ int reader_ingest(const char *epub_path, const char *out_dir, char *log, size_t 
 		Chapter *c = chapter_new();
 		html_to_blocks(root, c, log, logn);
 		pictures(c, z, it->href, out_dir, &npics, log, logn);
-		for (int i = 0; i < c->n; i++) if (c->b[i].kind != BK_IMG) words += count_words(c->b[i].text);
+		for (int i = 0; i < c->n; i++) if (c->b[i].kind != BK_IMG) words += reader_words(c->b[i].text);
 		written++;
 		snprintf(path, sizeof(path), "%s/ch/%04d.blk", out_dir, written);
 		if (chapter_write(c, path) != 0) logf(log, logn, "  cannot write %s\n", path);

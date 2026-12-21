@@ -13,6 +13,7 @@ import time
 
 import kit
 import slate
+from spoken import sentences as _sentences
 from slate import (
     BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN,
     RIGHT, SANS, SEMI, WHITE, Draw, Ev,
@@ -33,16 +34,7 @@ PREOPEN_S = 90
 
 
 def sentences(text: str) -> "list[str]":
-    """Split TEXT into speakable sentences, joining very short fragments onto the previous one."""
-    cleaned = " ".join(re.sub(r"[*_#`]+", "", text or "").split())
-    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", cleaned) if p.strip()]
-    out: "list[str]" = []
-    for p in parts:
-        if out and len(out[-1]) < 40:
-            out[-1] += " " + p
-        else:
-            out.append(p)
-    return out
+    return _sentences(text, plain=True)
 
 
 def md_escape(t: str) -> str:

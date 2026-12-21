@@ -329,11 +329,6 @@ def time_label(hm):   # "9:14 PM"
 def now_stamp(): return time.strftime("%Y-%m-%d"), time.strftime("%H:%M")
 
 
-def clock_label(secs):   # "0:12", "12:05"
-    s = int(round(secs))
-    return "%d:%02d" % (s // 60, s % 60)
-
-
 def auto_transcribe():   # (app.json's switch "auto", on Journal's page in Apps: hold its tile)
     return app.setting("auto", True)
 
@@ -459,7 +454,7 @@ def mend(a, entries=None):
             change(e, e.line() if e.text or e.image else None)
         else:
             if e.num <= 0: e.num = next_num()
-            a.logm("journal: a voice memo cut short, mended (%s, %s)" % (os.path.basename(p), clock_label(secs)))
+            a.logm("journal: a voice memo cut short, mended (%s, %s)" % (os.path.basename(p), kit.clock(secs)))
             change(e, e.line())
         changed = True
     return changed
@@ -559,7 +554,7 @@ class List(kit.ListScreen):
             d.text_wrap(SANS, TEXT_PT, TEXT_X, ty + lh, w, ENTRY_LINES - 1, 0, LEFT, DARK, row_text(j))
         elif j.text or not (j.image or j.audio): d.text_wrap(SANS, TEXT_PT, TEXT_X, ty, w, ENTRY_LINES, 0, LEFT, BLACK, row_text(j))
         elif j.audio:   # (no words yet: what it is, and whether they are on their way)
-            d.text(SANS, TEXT_PT, TEXT_X, ty, GRAY, "Recording…" if j.rec else "Voice memo · %s%s" % (clock_label(j.secs), " · transcribing…" if j.audio in a.transcribing else " · no words heard" if j.blank else ""))
+            d.text(SANS, TEXT_PT, TEXT_X, ty, GRAY, "Recording…" if j.rec else "Voice memo · %s%s" % (kit.clock(j.secs), " · transcribing…" if j.audio in a.transcribing else " · no words heard" if j.blank else ""))
         else: d.text(SANS, TEXT_PT, TEXT_X, ty, BLACK, "A screenshot")
         if j.audio:
             mic_glyph(d, MARGIN + 18, ty + lh + 26, 42, DARK)   # (a voice memo)
@@ -1384,7 +1379,7 @@ def _bubble_word_lines(app, sents, tw):
 
 
 def rec_label(secs):   # "Recording · 1:20"
-    return "Recording · %s" % clock_label(int(secs) // 5 * 5)
+    return "Recording · %s" % kit.clock(int(secs) // 5 * 5)
 
 
 class NotebookScreen(Screen):
@@ -2494,9 +2489,9 @@ class JournalApp(kit.App):
                 self.live = None
             change(e, e.line())
             if stream_complete:
-                self.logm("journal: a voice memo saved (%s, %s, single-pass %d sentences)" % (e.audio, clock_label(e.secs), len(stream_sents)))
+                self.logm("journal: a voice memo saved (%s, %s, single-pass %d sentences)" % (e.audio, kit.clock(e.secs), len(stream_sents)))
             else:
-                self.logm("journal: a voice memo saved (%s, %s)" % (e.audio, clock_label(e.secs)))
+                self.logm("journal: a voice memo saved (%s, %s)" % (e.audio, kit.clock(e.secs)))
             if not stream_text:
                 self.live_finish(e)
             elif stream_complete:

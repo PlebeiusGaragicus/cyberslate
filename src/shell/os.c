@@ -1,7 +1,7 @@
 /*
  * os.c — Typed OS service boundary implementation (src/shell/os.h).
  *
- * Wraps display orientation, the mic light, MediaSession, netd_cli/wifi/radio, btd_cli and navigation so
+ * Wraps display orientation, the mic light, MediaSession, the daemons' clients, wifi/radio and navigation so
  * application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
  */
 #include <stdio.h>

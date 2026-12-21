@@ -37,6 +37,7 @@ from typing import Any, Callable
 
 import kit
 import slate
+from spoken import sentences as _sentences
 from slate import (
     BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, PALE, RD_FAST, RD_FLASH, RD_FULL,
     RICH_LOOSE, RICH_SERIF, RICH_TIGHT, RIGHT, SANS, SEMI, WHITE, Draw, Ev,
@@ -70,16 +71,6 @@ def done_unit_set(m: dict) -> "set[int]":
         return set(range(du))
     return set()
 
-
-def _slug(s: str, n: int = 40) -> str:
-    t = s or ""
-    if not t.isascii():
-        import unicodedata
-        t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
-    t = re.sub(r"[^a-z0-9]+", "-", t.lower()).strip("-")
-    if len(t) > n:
-        t = t[:n + 1].rsplit("-", 1)[0] if "-" in t[:n + 1] else t[:n]
-    return t or "book"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEBATE = "debate"                     # Debate's app id (Oral exam / Socrates)
@@ -228,14 +219,7 @@ HEARD = [t for t in os.environ.get("ACADEMY_HEARD", "").split("|") if t]
 # ---- helpers ----
 
 def sentences(text: str) -> "list[str]":
-    """Split TEXT into spoken sentences (short ones joined to the next so audio feels natural)."""
-    clean = " ".join(re.sub(r"[*_#`]+", "", text or "").split())
-    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", clean) if p.strip()]
-    out: "list[str]" = []
-    for p in parts:
-        if out and len(out[-1]) < 40: out[-1] += " " + p
-        else: out.append(p)
-    return out
+    return _sentences(text, plain=True)
 
 
 def listed_rows(s: dict) -> "list[str]":
@@ -4142,7 +4126,8 @@ class AcademyApp(kit.App):
 
     def clear_deleted_for_book(self, title: str) -> None:
         """Clear tombstones matching a book slug when the user explicitly rebuilds that book."""
-        pref = _slug(title or "", 28)
+        from builder import slug
+        pref = slug(title or "", 28)
         if not pref: return
         cur = self.deleted_ids()
         kept = {x for x in cur if not x.startswith(pref)}
@@ -4158,7 +4143,8 @@ class AcademyApp(kit.App):
             return
         cdir = os.path.join(self.data, "covers")
         if not os.path.isdir(cdir): return
-        cand_slugs = {_slug(title, 28)}
+        from builder import slug
+        cand_slugs = {slug(title, 28)}
         for n in list(os.listdir(cdir)):
             stem = os.path.splitext(n)[0]
             if stem in cand_slugs or norm_book_key(stem) == nkey:

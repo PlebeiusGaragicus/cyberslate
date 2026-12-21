@@ -24,6 +24,7 @@ import time
 
 import kit
 import slate
+from spoken import sentences as _sentences
 from slate import (BLACK, BOLD, CENTRE, DARK, DH, DW, GRAY, HEADER_H, LEFT, LIGHT, MARGIN, RIGHT, SANS, SEMI, WHITE, Draw, Ev)
 from typing import Any
 
@@ -55,13 +56,7 @@ def spoken_stream(text: str) -> str:
 
 
 def sentences(text: str) -> "list[str]":
-    """TEXT in sentences to be said one at a time (short ones joined to the next)."""
-    parts = [p.strip() for p in re.split(r"(?<=[.!?…])\s+", " ".join(re.sub(r"[*_#`]+", "", text).split())) if p.strip()]
-    out: "list[str]" = []
-    for p in parts:
-        if out and len(out[-1]) < 40: out[-1] += " " + p
-        else: out.append(p)
-    return out
+    return _sentences(text, plain=True)
 
 
 def md_escape(t: str) -> str:

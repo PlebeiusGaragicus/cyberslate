@@ -216,13 +216,7 @@ static int take_body(const char *body, size_t n, long *got, char *why, size_t wn
 static char *pb;
 static size_t pl, pc;
 static void put(const char *s) { json_put(&pb, &pl, &pc, s, strlen(s)); }
-static void esc(const char *s) {
-	for (; s && *s; s++) {
-		const char *e = *s == '<' ? "&lt;" : *s == '>' ? "&gt;" : *s == '&' ? "&amp;" : *s == '"' ? "&quot;" : NULL;
-		if (e) put(e);
-		else json_put(&pb, &pl, &pc, s, 1);
-	}
-}
+static void esc(const char *s) { httpd_html_put(&pb, &pl, &pc, s); }
 static void page_head(void) {
 	pl = 0;
 	put("<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
