@@ -118,8 +118,7 @@ and a player it is a large label.
 | Awake: nothing marked | nothing | nothing |
 | Standby: audio playing | pause | play |
 | Standby: nothing playing | start recording | nothing |
-| Recording | stop and save | send to the agent: it becomes a chat |
-| Recording in Journal | continuous recording on or off | |
+| Recording | mute, and unmute: muted, it is still the owner's turn | save; pressed again within 5 seconds, sent to an agent: it becomes a chat |
 | No microphone connected | a short message saying so | |
 
 Two holds are the system's, the same over every app, and need no mark: the left button held opens the control
@@ -147,10 +146,14 @@ button are each app's to use.
 
 ## Quick entry
 
-A recording begun from the headset and the pen's quick note are laid over the app in front, which is paused; ending
+A recording begun from the headset (a quick voice recording) and the pen's quick note are laid over the app in front,
+which is paused. In standby both stay in standby: nothing on the screen answers a finger, in a pocket or in the rain,
+and the front buttons are all there is. Ending
 one returns to where it was begun, the standby face included. A recording pauses audio that was playing and the audio
-goes on after it. Sent to the agent by the right button, a recording becomes a chat and the answer is spoken in the
-headset as soon as it is ready. The
+goes on after it. Sent to an agent by the right button, a recording becomes a chat and the answer is spoken in the
+headset as soon as it is ready; it is kept as a Journal entry all the same, so that nothing said is lost. Sending asks
+which agent: the Assistant, which is personal and whose settings stay as they are, or a one-off question that is
+thrown away when it is answered. The
 quick note ends by "‹ Save" or delete (pen or finger) or by a finger's swipe Home or to the control center; a finger
 does nothing else on it.
 
@@ -224,4 +227,5 @@ Only Messages lights the LED, for now.
 | Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
 | The system's two holds in standby, where a finger does nothing | the right one records; the left one does nothing |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
+| Sending a recording from standby, where a finger can't answer the card that asks which agent | the Assistant |
 | Lifting the slate to wake it | off; more ideas later |
