@@ -41,8 +41,9 @@ enum {
 };
 int os_media_is_playing(void);
 /* One of the slate's own front buttons, for whichever player has the audio (OS_MEDIA_…; 1: a player took it). The
- * player answers with its click, as it does a tap on its own screen, so that the press is heard to have been taken
- * (the headset's buttons make their own sound): its button handler reads os_media_by_hand. */
+ * player answers with its click, as it does a tap on its own screen, when the press changed something (not Play while
+ * it plays), so that it is heard to have taken effect (the headset's buttons make their own sound): its button
+ * handler reads os_media_by_hand. */
 int os_media_press(int avrcp_code);
 extern int os_media_by_hand;
 

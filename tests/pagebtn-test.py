@@ -110,6 +110,14 @@ try:
           up and paused and "the right one: play" in since() and "headphone button 5" in since()
           and "click pause" in told() and "click play" in told(), since()[-300:] + told()[-200:])
     n = len(s.logtext())
+    button("right"); button("right")
+    silent = told().count("click play") == 1
+    button("left"); button("left")
+    check("5b. Play while it plays and Pause while it is paused change nothing, and make no sound",
+          since().count("the right one: play") == 2 and since().count("the left one: pause") == 2 and silent
+          and told().count("click pause") == 2 and told().count("click play") == 1, told()[-300:])
+    button("right")
+    n = len(s.logtext())
     twice("right"); twice("left")
     check("6. pressed twice, unhurried: a skip forward, a skip back, heard, and neither pauses nor plays",
           "the right one twice: skip forward" in since() and "headphone button 6" in since() and "the left one twice: skip back" in since()

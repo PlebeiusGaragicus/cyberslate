@@ -405,6 +405,7 @@ static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pau
 	 * stray Play press would otherwise start audio under the sleep screen) */
 	if (!cyberslate_awake()) { logm("audiobooks: headphone button %d: the slate sleeps: nothing", c); return; }
 	logm("audiobooks: headphone button %d", c);
+	int was = ab_playing;
 	if (c == 0) ab_toggle();
 	else if (c == 1 || c == 2) ab_pause(1);
 	else if (c == 5) { if (ab_playing != 1) ab_toggle(); }
@@ -414,7 +415,9 @@ static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pau
 		if (ab_pb_open && !strncmp(ab_pb.id, "musicqueue", 10) && ab_pb.nf > 1) ab_chapter(c == 3 ? 1 : -1);
 		else ab_skip(c == 3 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0);
 	}
-	if (os_media_by_hand)   /* (a front button of the slate's: heard, as a tap on the screen is) */
+	/* A front button of the slate's is heard, as a tap on the screen is, when it did something: Play while it plays
+	 * and Pause while it is paused change nothing, and say nothing. */
+	if (os_media_by_hand && (c == 3 || c == 4 || c == 6 || c == 7 || ab_playing != was))
 		ab_pl_send("click %s", c == 3 || c == 6 ? "fwd" : c == 4 || c == 7 ? "back" : ab_playing == 1 ? "play" : "pause");
 	ab_redraw(0);
 }

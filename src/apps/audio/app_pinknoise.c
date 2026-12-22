@@ -390,10 +390,11 @@ static void sleep_slate(const char *why) { awake_sleep("pinknoise", why); }   /*
 static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause and Stop pause */
 	if (!cyberslate_awake()) { logm("pinknoise: headphone button %d: the slate sleeps: nothing", c); return; }
 	logm("pinknoise: headphone button %d", c);
+	int was = playing;
 	if (c == 0) pn_toggle();
 	else if (c == 1 || c == 2) pn_play(0);
 	else if (c == 5) pn_play(1);   /* (Play, from a front button: playing stays playing) */
-	if (os_media_by_hand && helper_running(&hp)) say("click %s", playing ? "play" : "pause");
+	if (os_media_by_hand && playing != was && helper_running(&hp)) say("click %s", playing ? "play" : "pause");
 	pn_redraw();
 }
 int pinknoise_media_button(int b) {
