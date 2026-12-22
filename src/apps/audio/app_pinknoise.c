@@ -30,7 +30,6 @@
 #include "cfg.h"
 #include "helper.h"
 #include "noise_synth.h"
-#include "player_ui.h"
 #include "cyberslate.h"
 
 const char *pinknoise_cmd;            /* cyberslate-noise (set by cyberslate); NULL: the screens draw, nothing plays */

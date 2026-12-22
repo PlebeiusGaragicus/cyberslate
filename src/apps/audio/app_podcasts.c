@@ -24,7 +24,6 @@
 #include "icons.h"
 #include "json.h"
 #include "keyboard.h"
-#include "player_ui.h"
 #include "pod.h"
 #include "reader/xml.h"
 

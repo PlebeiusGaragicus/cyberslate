@@ -22,7 +22,6 @@
 #include "apps.h"
 #include "helper.h"
 #include "icons.h"
-#include "player_ui.h"
 #include "pod.h"
 #include "transcript.h"
 
