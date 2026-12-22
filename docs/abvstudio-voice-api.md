@@ -170,8 +170,14 @@ and the conversation are read while the rest is said) and again every 6 words; o
 turns; a turn that comes while one is out waits 1.5 s for it and then cuts it, so the two never run side by side in
 two of the server's slots. Each is in the log: `call: read ahead: 18 words, 22 of 3104 tokens new to the model, 310 ms`.
 
-What it saves is the reading alone. A model that thinks still thinks before its first word, and that is most of the
-wait. Not done for Claude's models, whose cache is by marked blocks and is paid for by the
+What it saves is the reading alone. Measured from the slate against the Studio's default model with requests made
+by hand (1,800 words of instructions, a 65-word turn, one token asked for): read cold, 2,330 tokens took 4.0 s; with
+the instructions and the turn's first 6 words read ahead (3.3 s, while the rest would be said), the next readings
+and the turn's own request took 0.65 to 0.70 s each, 2,232 of their tokens already read. That is about 700 tokens a
+second cold and little but the connection after. In a call that has been going on the conversation is usually
+still in the server from the turn before, so the gain is at a call's first turn, after another app has used the
+model, and on a long turn. A model that thinks still thinks before its first word, and that is most of the wait. Not
+done for Claude's models, whose cache is by marked blocks and is paid for by the
 write, nor for a call's first message handed over whole by an app (a recording sent from Journal: nothing of that
 call exists while it is being said).
 
