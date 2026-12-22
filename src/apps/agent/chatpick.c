@@ -14,7 +14,6 @@
 #include "abook.h"
 #include "apps.h"
 #include "cfg.h"
-#include "chatdoor.h"
 #include "cyberslate.h"
 #include "helper.h"
 #include "icons.h"

@@ -21,4 +21,5 @@ int bookctx_load_many(const char *const *dirs, int n, const char *home, int voic
 int bookctx_fits(const char *dir, const char *home, long context, long *tokens);   /* the book whole fits CONTEXT; TOKENS: its size */
 /* the book's tools as [{"name", "description", "input_schema"}, …] (malloc'd) */
 char *bookctx_tools(void);
+int book_tool_main(int argc, char **argv);   /* `cyberslate book-tool` (bookctx.c) */
 #endif

@@ -1,7 +1,7 @@
 """
 booklook.py — the book a lesson was made from, for the teacher (talk.py) and the player: its paragraphs under the
 compiler's own ids (bookmaker.BookIndex's "c9.p011": what a lesson's `from` and `para_id` hold), kept per book, and
-three tools over them with the names and the output shape of the Agent's book chat (src/apps/books/booktools.c): ls,
+three tools over them with the names and the output shape of the Agent's book chat (src/runtime/booktools.c): ls,
 read, grep, search. A chapter is `ch/09-no-small-amazement.md`, a paragraph is a line of it: `ch/09-….md:11` is
 c9.p011.
 

@@ -22,7 +22,7 @@ T=$R/toolkit
 D=$R/daemons
 A=$R/audio
 S=$R/sidecars
-SRC_DIRS="$T $R/boot $R/shell $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/calendar $R/apps/messages $R/apps/settings $R/apps/example $D $A $S"
+SRC_DIRS="$T $R/boot $R/shell $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/messages $R/apps/settings $R/apps/example $D $A $S"
 w() {
 	for d in $SRC_DIRS; do [ -f "$d/$1" ] && { echo "$d/$1"; return 0; }; done
 	echo "build.sh: no source named $1" >&2; echo "/nonexistent/$1"

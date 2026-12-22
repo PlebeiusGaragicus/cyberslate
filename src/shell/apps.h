@@ -1,8 +1,8 @@
 #ifndef CYBERSLATE_APPS_H
 #define CYBERSLATE_APPS_H
-#include "agent.h"
 #include "chatdoor.h"
 #include "ical.h"
+#include "models.h"
 #include "ui.h"
 
 /* Screens shared between the shell and app modules */

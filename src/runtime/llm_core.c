@@ -6,7 +6,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "agent.h"
+#include "models.h"
 #include "cfg.h"
 #include "json.h"
 #include "llm_core.h"

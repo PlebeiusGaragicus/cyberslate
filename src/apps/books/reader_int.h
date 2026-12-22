@@ -25,7 +25,6 @@
 #include "helper.h"
 #include "icons.h"
 #include "player_ui.h"
-#include "speak.h"
 #include "json.h"
 #include "reader/bookcache.h"
 #include "reader/reader.h"

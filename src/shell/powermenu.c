@@ -19,7 +19,7 @@
 #include <string.h>
 
 #include "player_ui.h"
-#include "agent.h"
+#include "models.h"
 #include "cyberslate.h"
 #include "shell.h"
 

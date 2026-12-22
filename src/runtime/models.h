@@ -1,0 +1,33 @@
+/*
+ * models.h — the models the slate asks (models.c, llm_core.c) and the voice and speed answers are read aloud in
+ * (readaloud.c): the system's, for a call, the Python apps (app.models, app.voice) and the settings that choose them.
+ */
+#ifndef CYBERSLATE_MODELS_H
+#define CYBERSLATE_MODELS_H
+#include <stddef.h>
+#include "ui.h"
+
+extern Screen agent_models_screen;       /* the screen that chooses the default model */
+
+/* the voice and speed answers are read aloud in, by a call and by the Python apps that speak (bot-voice.conf) */
+void readaloud_apply(void);
+const char *readaloud_voice(void);
+int readaloud_rate(void), readaloud_nrates(void);
+double readaloud_rate_x(int i);
+void readaloud_rate_set(int r);
+void readaloud_pick(void (*after)(void));
+
+/* models (models.c, llm_core.c) */
+int agent_models_main(int argc, char **argv);
+void agent_models_refresh(void);         /* cache/models.txt asked for again, once in ten minutes at most */
+void agent_default_model_open(void);     /* the screen that chooses the default */
+int llm_models(char *def, size_t dn, char *cur, size_t cn);   /* the default model, twice; 0 = an endpoint is set up */
+void studio_default_model(char *o, size_t n);
+void studio_chosen_default(char *o, size_t n);
+int studio_set_default(const char *id);
+typedef struct { char name[160], efforts[120], def[24]; long context; int thinks; } LlmModel;
+int llm_model_meta(const char *id, LlmModel *m);
+int llm_effort_rank(const char *e);
+const char *llm_effort_for(const LlmModel *m, const char *choice);
+extern const char *const LLM_EFFORT_NAMES[7];   /* none … max, lowest first (llm_core.c) */
+#endif

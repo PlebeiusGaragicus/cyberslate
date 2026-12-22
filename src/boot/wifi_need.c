@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "agent.h"
+#include "models.h"
 #include "apps.h"
 #include "cfg.h"
 #include "cyberslate.h"

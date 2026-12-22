@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""layers.py [--write] — the layers of docs/device-contract.md, checked by what each file includes.
+"""layers.py [--write | --prune] — the layers of docs/device-contract.md, checked by what each file includes.
 
 An app (src/apps/) reaches the system through src/shell/os.h and draws with the toolkit; the system (src/shell/,
 src/runtime/, src/boot/), the toolkit, the services and the libraries name no app, but for the app table
 (src/shell/app_apps.c), whose rows name each C app's screen through that app's own header. An `#include "x.h"` that
 crosses either way is allowed only while it is a line of tools/layers.txt, the list of the ones that were there when the
 check was made. The list only shrinks: a crossing not on it fails, and so does a line whose crossing is gone (delete
-the line with the include). --write makes the list from the tree as it is: for the first day, not for a new include.
+the line with the include, or --prune, which drops the lines that are gone and adds none). --write makes the list
+from the tree as it is: for the first day, not for a new include.
 """
 import os
 import re
@@ -67,6 +68,11 @@ def main():
         return 0
     with open(LIST) as fh:
         listed = {x.strip() for x in fh if x.strip() and not x.startswith("#")}
+    if "--prune" in sys.argv[1:]:
+        with open(LIST, "w") as fh:
+            fh.write("".join(x + "\n" for x in sorted(listed & now)))
+        print("layers: %d lines whose include is gone taken off tools/layers.txt" % len(listed - now))
+        listed &= now
     new, gone = sorted(now - listed), sorted(listed - now)
     for x in new:
         print("FAIL a new include across the line: %s -> %s" % tuple(x.split()))

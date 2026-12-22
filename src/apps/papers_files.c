@@ -21,7 +21,6 @@
 
 #include "apps.h"
 #include "cfg.h"
-#include "chatdoor.h"
 #include "cyberslate.h"
 #include "icons.h"
 #include "json.h"

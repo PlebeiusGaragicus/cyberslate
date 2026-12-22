@@ -32,6 +32,7 @@
 #include "apps_int.h"
 #include "shell.h"
 #include "editor.h"
+#include "bookctx.h"
 #include "speak.h"
 #include "vault.h"
 

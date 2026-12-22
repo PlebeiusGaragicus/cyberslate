@@ -141,6 +141,10 @@ void dock_cells(const DockSpec cells[2][3], const char *between);
  * what the right button would do with what was said ("Send", "Save"), or "" when there is nothing to do it with. */
 void standby_dock(const char *turn, const char *act);
 
+/* ---- Speech, and the way to a chat (src/runtime/speak.c, chatdoor.c): each service's own header ---- */
+#include "chatdoor.h"
+#include "speak.h"
+
 /* ---- Navigation (src/shell/cyberslate.c) ---- */
 void os_open(const char *target);
 
