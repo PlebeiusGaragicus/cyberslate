@@ -26,6 +26,7 @@
 #define BTN_HOLD_MS 500.0
 #define AGAIN_MS 350.0
 #define FILL_MS 60.0   /* standby: a frame of a hold's place filling */
+#define FILL_WAIT_MS 150.0   /* … the first of them, after the button went down */
 static struct {
 	double down_at;    /* down since (0: up, or its press belongs to a state that is over) */
 	double tap_at;     /* a press where two mean something, waiting to be the first of them */
@@ -81,7 +82,8 @@ void pagebtn_event(int w, int down) {   /* (ui.c: ui_on_pagebtn) */
 	if (!slate_standby() && (!cyberslate_awake() || lock_showing())) { b[w].down_at = 0; return; }
 	if (down) {
 		if (b[1 - w].tap_at) b[1 - w].tap_at = 0, act(1 - w, BTN_TAP);   /* (the other one's press was not the first of two) */
-		b[w].down_at = b[w].drawn_at = now_ms(), b[w].held = 0;
+		b[w].down_at = now_ms(), b[w].held = 0;
+		b[w].drawn_at = b[w].down_at + FILL_WAIT_MS - FILL_MS;   /* (a plain press is over before anything fills) */
 		return;
 	}
 	if (!b[w].down_at) return;
@@ -97,7 +99,8 @@ int pagebtn_timeout(void) {   /* (ui.c's loop) ms until the reader next has some
 	for (int w = 0; w < 2; w++) {
 		double d = b[w].tap_at ? b[w].tap_at + AGAIN_MS : -1;
 		if (b[w].down_at && !b[w].held && has(w, BTN_HOLD)) {
-			double h = slate_standby() ? b[w].drawn_at + FILL_MS : b[w].down_at + BTN_HOLD_MS;
+			double h = b[w].down_at + BTN_HOLD_MS;
+			if (slate_standby() && b[w].drawn_at + FILL_MS < h) h = b[w].drawn_at + FILL_MS;
 			if (d < 0 || h < d) d = h;
 		}
 		if (d >= 0 && (at < 0 || d < at)) at = d;

@@ -276,6 +276,29 @@ void evdev_touch_close(void) {
 	g_touch.fd = -1;
 }
 
+/* The kernel reports a slot's value only when it changes, and it remembers each slot across readers. A pen that comes
+ * down in the slot it last used is not said to be a pen again; a shell started since (every deploy) took it for a
+ * finger, which draws nothing, until a tool of another kind had been in that slot once (the pen with its side button
+ * held). So what the kernel holds for every slot is read as the device is opened. */
+static void slots_read(int fd) {
+#ifdef __linux__
+	static const int CODES[] = {ABS_MT_TOOL_TYPE, ABS_MT_PRESSURE, ABS_MT_DISTANCE};
+	int *const TO[] = {g_touch.tool, g_touch.press, g_touch.dist};
+	struct { uint32_t code; int32_t v[MAX_SLOTS]; } q;
+	int pens = 0;
+	for (int k = 0; k < 3; k++) {
+		memset(&q, 0, sizeof(q));
+		q.code = (uint32_t)CODES[k];
+		if (ioctl(fd, EVIOCGMTSLOTS(sizeof(q)), &q) < 0) return;   /* (not a multi-touch device) */
+		for (int i = 0; i < MAX_SLOTS; i++) TO[k][i] = q.v[i];
+	}
+	for (int i = 0; i < MAX_SLOTS; i++) pens += g_touch.tool[i] == MT_TOOL_PEN;
+	if (pens) logm("evdev: %d slot%s last held a pen", pens, pens == 1 ? "" : "s");
+#else
+	(void)fd;
+#endif
+}
+
 int evdev_touch_open(int scr_w, int scr_h) {
 	evdev_touch_close();
 	const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix elan", "/dev/input/event1");
@@ -310,6 +333,7 @@ int evdev_touch_open(int scr_w, int scr_h) {
 	g_touch.pen_down = g_touch.pen_prox = g_touch.pen_btns = g_touch.tilt_x = g_touch.tilt_y = 0;
 	g_touch.pen_sx = g_touch.pen_sy = -1, g_touch.pen_p = 0, g_touch.pen_prox_ms = 0;
 	g_touch.carry = 0;
+	if (g_touch.is_chr) slots_read(fd);
 	logm("evdev: reading %s (%dx%d%s)", dev, scr_w, scr_h, g_touch.want_grab && g_touch.is_chr ? ", grabbed" : "");
 	return fd;
 }
