@@ -7,15 +7,20 @@ front buttons"; src/shell/buttons.c). cyberslate-host with the buttons as input 
   On a player's own screen left pauses and right plays, and pressed twice they skip without pausing; each is heard
   (the player's click); on its list a press is a page again, playing or not.
   In standby with that player the dock does the same, and its pressed-twice places are the skips.
+  A screen with pages has them on the same dock awake (‹ Page, Page ›), a page turned is heard in the headset (the
+  slate's own click to the Bluetooth daemon), a finger on a place does what the button does, and both buttons held 2 s
+  take a screenshot, heard too. An app's screen gives a place a key of its own (Journal's memo: Share on the right
+  one held).
 Usage: python3 -I tests/pagebtn-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, shutil, sys, tempfile, time
+import json, os, shutil, socket, struct, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 sys.argv = [sys.argv[0], HOST]
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import drive
+from mock_daemons import MockDaemons
 
 src = open(os.path.join(ROOT, "tests/powerd-test.py")).read()   # (the daemon's stand-in device: powerd-test.py's)
 ns = {"__name__": "powerd_fixture", "__file__": os.path.join(ROOT, "tests/powerd-test.py")}
@@ -38,13 +43,46 @@ def since():
     return s.logtext()[n:]
 
 
-# ---- awake, on Apps ----
-s = drive.Slate("apps", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=1.5)
+# ---- awake, on Apps (a headset connected, and a stand-in for the daemon's sound socket: what clicks it is sent) ----
+tmp0 = tempfile.mkdtemp(prefix="pagebtn-snd-")
+clicks = []
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(f"{tmp0}/a2dp.pcm"); srv.listen(2)
+def heard():
+    while True:
+        try: c, _ = srv.accept()
+        except OSError: return
+        while True:
+            h = c.recv(8, socket.MSG_WAITALL)
+            if len(h) < 8: break
+            cmd, ln = struct.unpack("<II", h)
+            got = 0
+            while got < ln:
+                b = c.recv(min(65536, ln - got))
+                if not b: break
+                got += len(b)
+            clicks.append((cmd, ln // 4))   # (the command, and how many frames of 48 kHz stereo)
+threading.Thread(target=heard, daemon=True).start()
+md = MockDaemons(f"{tmp0}/socks", bt_state=2,
+                 bt_slots=[{"addr": "AA:BB:CC:DD:EE:FF", "conn": 1, "a2dp": 1, "hfp": 1, "vol": 60, "batt": 80, "name": "Test Buds"}])
+s = drive.Slate("apps", host=HOST, env=dict(md.env(), CYBERSLATE_PAGEKEYS="1", CYBERSLATE_HEADSET="60 100 1 6", CYBERSLATE_BTD_PCM=f"{tmp0}/a2dp.pcm"), wait=2.5)
 try:
     n = len(s.logtext())
     button("right"); button("left")
-    check("1. a press is the screen's: right the next page of Apps, left the one before",
-          since().count("apps: page ") == 2 and "the right one: pagedown" in since() and "the left one: pageup" in since(), since()[-300:])
+    check("1. a press is the screen's: right the next page of Apps, left the one before, each heard",
+          since().count("apps: page ") == 2 and "the right one: pagedown" in since() and "the left one: pageup" in since()
+          and [c[0] for c in clicks] == [5, 5], since()[-300:] + str(clicks))
+    n = len(s.logtext())
+    s.tap(634, 720, wait=0.8)   # (a finger on the dock's Page ›)
+    check("1b. the pages are on the dock, and a finger on its place turns one", "the right one: pagedown" in since() and "apps: page " in since(), since()[-300:])
+    n, k = len(s.logtext()), len(clicks)
+    s._line("pagebtn left 1 0 0"); s._line("pagebtn right 1 0 0"); time.sleep(2.4)
+    s._line("pagebtn left 0 0 0"); s._line("pagebtn right 0 0 0"); time.sleep(1.0)
+    check("1c. both held 2 s: a screenshot, heard, and neither a memo nor the control center",
+          "both held: a screenshot" in since() and "open screenshot" in since() and "a voice memo" not in since() and "open status" not in since()
+          and len(clicks) == k + 1 and clicks[-1][1] > clicks[0][1], since()[-300:] + str(clicks))
+    s.tap(40, 44, wait=0.8)
+    n = len(s.logtext())
     n = len(s.logtext())
     button("right", secs=0.8)
     opened = "the right one held: the control center" in since() and "open status" in since() and "apps: page " not in since()
@@ -54,7 +92,8 @@ try:
     button("left", secs=0.8, wait=3.0)
     check("3. the left one held: a voice memo", "the left one held: a voice memo" in since() and "open journal" in since(), since()[-300:])
 finally:
-    s.close()
+    s.close(); md.close(); srv.close()
+    shutil.rmtree(tmp0, ignore_errors=True)
 
 s = drive.Slate("journal", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=2.5)
 try:
@@ -137,6 +176,28 @@ try:
 finally:
     s.close(); d.close()
     shutil.rmtree(tmp, ignore_errors=True)
+
+# ---- an app's own dock: Journal's voice memo (its Pause, Play and skips, + New, Share) ----
+seed = tempfile.mkdtemp(prefix="pagebtn-seed-")
+shutil.rmtree(seed); shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), seed)
+os.makedirs(f"{seed}/journal/audio")
+frames = 16000 * 40
+open(f"{seed}/journal/audio/V-20261112-101500.wav", "wb").write(
+    b"RIFF" + struct.pack("<I", 36 + 2 * frames) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, 16000, 32000, 2, 16)
+    + b"data" + struct.pack("<I", 2 * frames) + bytes(2 * frames))
+memo = {"n": 99, "date": "2026-11-12", "time": "10:15", "text": "It was low tide and the herons were out.", "audio": "V-20261112-101500.wav", "secs": 40.0, "heard": 1}
+old = open(f"{seed}/journal/journal.jsonl").read()
+open(f"{seed}/journal/journal.jsonl", "w").write(json.dumps(memo) + "\n" + old)
+s = drive.Slate("journal", host=HOST, seed=seed, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=3.0)
+try:
+    s.tap(500, 185, wait=1.5)   # (the memo, the newest of the list)
+    n = len(s.logtext())
+    button("right"); button("right", secs=0.8, wait=1.5)
+    check("9. Journal's memo: its dock's places are its own (Play by the right button; held, the memo goes to the Agent)",
+          "the right one: Play (dock_play)" in since() and "the right one held: Share (dock_share)" in since()
+          and "journal: shared with Blank Slate" in since() and "open status" not in since(), since()[-500:])
+finally:
+    s.close(); shutil.rmtree(seed, ignore_errors=True)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

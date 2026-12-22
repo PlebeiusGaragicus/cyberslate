@@ -268,6 +268,33 @@ class Draw:
         call or recording asked for with wave=True it moves with the voice by itself: the A2 frames are drawn by the system."""
         self._op("vglyph", x, y, rows, cols)
 
+    def dock(self, left: "tuple", right: "tuple", between: str = "") -> None:
+        """The front buttons' dock, in the lowest 86 units of the screen (drawn last; the screen is laid out above
+        DH - 86): what the two buttons do here, each place where standby has it, and awake a finger on a place does
+        what the button does. LEFT and RIGHT: (press, two quick presses, hold), each None or (label, icon, now, key).
+        icon: "r" record · "p" pause · "t" play · "b" "f" skips · "<" ">" a page · "u" send · "x" end · "+" new · "".
+        now: 0 grey, not at the moment · 1 · 2 the press expected next. key: the screen is sent that key when the
+        button is pressed so; None: what the button does everywhere (a page's keys, the system's holds: left held is
+        a voice memo). BETWEEN: "2/7", the page of how many, shown between the buttons."""
+        self._op("dock", [list(c) if c else None for c in left], [list(c) if c else None for c in right], between)
+
+    def dock_pages(self, page: int, pages: int, hold: str = "Record") -> None:
+        """The dock of a screen with pages: ‹ Page, Page › (the keys "pageup" and "pagedown", as ever), where it is of
+        how many, and the system's hold (HOLD names it here: "+ New" where it makes something of this app's)."""
+        on = 1 if pages > 1 else 0
+        self.dock((("Page", "<", on, None), None, (hold, "" if hold.startswith("+") else "r", 1, None)),
+                  (("Page", ">", on, None), None, None), "%d/%d" % (page + 1, pages))
+
+    def dock_player(self, playing: bool, back_s: int = 15, fwd_s: int = 15, hold: str = "Record",
+                    right_hold: "tuple[str, str] | None" = None) -> None:
+        """The dock of a screen that plays something: Pause and Play, the skips pressed twice, the system's hold at
+        the left (HOLD names it) and, at the right, a hold of the screen's own: RIGHT_HOLD (label, key). The screen
+        is sent the keys "dock_pause", "dock_play", "dock_back", "dock_fwd" (kit.Player.key takes them)."""
+        self.dock((("Pause", "p", 2 if playing else 0, "dock_pause"), ("%ds" % back_s, "b", 1, "dock_back") if back_s else None,
+                   (hold, "" if hold.startswith("+") else "r", 1, None)),
+                  (("Play", "t", 0 if playing else 2, "dock_play"), ("%ds" % fwd_s, "f", 1, "dock_fwd") if fwd_s else None,
+                   (right_hold[0], "u", 1, right_hold[1]) if right_hold else None))
+
     def standby_dock(self, turn: str, act: str = "") -> None:
         """A voice session shown in standby (the slate's front buttons run it; no finger is answered): the system's dock
         in the lowest 86 units of the screen, what each of the two buttons does now. TURN: "rec" (the microphone is

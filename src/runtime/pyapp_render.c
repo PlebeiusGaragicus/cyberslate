@@ -252,6 +252,26 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 	case 'd':
 		if (!strcmp(op, "disc")) disc(N(1), N(2), N(3), (int)N(4));
 		else if (!strcmp(op, "dashed_line")) dashed_line(N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7));
+		else if (!strcmp(op, "dock")) {   /* ["dock", [left's 3 places], [right's 3], between]; a place: [label, icon, now, key] | null (os.h) */
+			DockSpec c[2][3];
+			static char lab[2][3][24], key[2][3][16];
+			memset(c, 0, sizeof(c));
+			for (int w = 0; w < 2; w++) {
+				int side = json_at(t, 0, 1 + w);
+				for (int n = 0; side >= 0 && t[side].type == J_ARR && n < 3 && n < t[side].size; n++) {
+					int e = json_at(t, side, n);
+					if (e < 0 || t[e].type != J_ARR || t[e].size < 3) continue;
+					int e0 = json_at(t, e, 0), e1 = json_at(t, e, 1), e2 = json_at(t, e, 2), e3 = t[e].size > 3 ? json_at(t, e, 3) : -1;
+					char ic[8] = "";
+					json_str(l, t, e0, lab[w][n], sizeof(lab[w][n]));
+					if (e1 >= 0 && t[e1].type == J_STR) json_str(l, t, e1, ic, sizeof(ic));
+					key[w][n][0] = 0;
+					if (e3 >= 0 && t[e3].type == J_STR) json_str(l, t, e3, key[w][n], sizeof(key[w][n]));
+					c[w][n] = (DockSpec){lab[w][n], ic[0], (char)strtol(l + t[e2].start, NULL, 10), key[w][n][0] ? key[w][n] : NULL};
+				}
+			}
+			dock_cells(c, S(3, s1) ? s1 : NULL);
+		}
 		break;
 	case 'e':
 		if (!strcmp(op, "editor") && a->ed_on) ed_draw();   /* (opened by frame_editor) */

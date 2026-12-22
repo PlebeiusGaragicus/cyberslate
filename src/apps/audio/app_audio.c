@@ -25,8 +25,7 @@
 #define AU_SUB_Y     (AU_TAB_Y + AU_TAB_H + 10.0)
 #define AU_SUB_H     40.0
 #define AU_LIST_Y    (AU_SUB_Y + AU_SUB_H + 8.0)
-#define AU_PAGER_Y   (DH - 54.0)
-#define AU_ROW_H     96.0
+#define AU_ROW_H     92.0   /* (five rows from AU_LIST_Y to the dock) */
 #define AU_PER       5
 #define AU_SHOW_COLS 5
 #define AU_SHOW_ROWS 2
@@ -50,8 +49,6 @@ enum {
 	HOT_AU_REFRESH = 37,
 	HOT_AU_ACTION = 38,        /* Tab-specific action button (+ Search YouTube, Shuffle, etc.) */
 	HOT_AU_ACTION2 = 39,       /* Secondary tab action (+ Receive songs in Music) */
-	HOT_AU_LPREV = 40,
-	HOT_AU_LNEXT = 41,
 
 	HOT_AU_ROW0 = 1000,
 	HOT_AU_DL0  = 2000,
@@ -481,15 +478,8 @@ static int cur_total_pages(void) {
 	return n > 0 ? (n + per - 1) / per : 1;
 }
 
-static void draw_full_pager(int page, int pages) {
-	if (pages <= 1) return;
-	double y = AU_PAGER_Y, h = 42.0, bw = 136.0;
-	if (page > 0) small_button(HOT_AU_LPREV, AU_X, y, bw, h, "\xe2\x80\xb9 Previous", 0);
-	char pg[32];
-	snprintf(pg, sizeof(pg), "Page %d of %d", page + 1, pages);
-	text_box(SANS, 9.2, AU_X + bw, y, AU_W - 2 * bw, h, CENTRE, DARK, pg);
-	if (page + 1 < pages) small_button(HOT_AU_LNEXT, DW - MARGIN - bw, y, bw, h, "Next \xe2\x80\xba", 0);
-}
+/* the list's pages: on the front buttons' dock at the foot (the buttons turn them, and a finger on its places) */
+static void draw_full_pager(int page, int pages) { dock_pages(page, pages, NULL); }
 
 /* ---- Tab 1: Podcasts --------------------------------------------------------------------------------------------- */
 static void draw_pod_status(void) {
@@ -953,10 +943,6 @@ static void au_event(const Ev *e) {
 	}
 	if (e->hot == HOT_AU_ACTION2 && au_tab == TAB_MUSIC) {
 		music_receive_tap();
-		return;
-	}
-	if (e->hot == HOT_AU_LPREV || e->hot == HOT_AU_LNEXT) {
-		au_page_step(e->hot == HOT_AU_LNEXT ? 1 : -1);
 		return;
 	}
 

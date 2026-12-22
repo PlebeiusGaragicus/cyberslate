@@ -40,6 +40,11 @@ enum {
 	OS_MEDIA_SEEK_BACK = 7,   /* << time skip back (never changes tracks) */
 };
 int os_media_is_playing(void);
+/* A sound of the slate's own in the headset, over whatever plays or by itself: a page turned by a front button, a
+ * screenshot taken. Nothing without a headset, and nothing while a microphone session has its link (that has cues of
+ * its own). */
+enum { OS_CLICK_PAGE, OS_CLICK_SHOT };
+void os_click(int kind);
 /* One of the slate's own front buttons, for whichever player has the audio (OS_MEDIA_…; 1: a player took it). The
  * player answers with its click, as it does a tap on its own screen, when the press changed something (not Play while
  * it plays), so that it is heard to have taken effect (the headset's buttons make their own sound): its button
@@ -99,6 +104,21 @@ double standby_face_h(void);
 /* Work that goes on with nobody touching (a download, an upload, a relay): said while it runs, at least every 30 s, it
  * stays a standby from sleeping for as long as it runs (src/boot/awake.c: a job). Not for a screen that is only open. */
 void awake_working(const char *why);
+/* ---- The dock (src/shell/standby.c): what the two front buttons do on this screen, drawn over them ----
+ * A screen whose pages or player the front buttons work draws the dock as the last thing of its draw and lays itself
+ * out above dock_top(). It is the dock standby shows, in the same place, so going to standby and back moves nothing
+ * of it; awake a place also answers a finger. Over each button, from the middle out: a press, two quick presses (one
+ * pill), and at the edge a hold (a pill of its own). Left held is the system's everywhere, a voice memo: HOLD names
+ * it on this screen ("Record" if NULL; "+ New" in Journal, where it makes an entry). */
+double dock_top(void);
+void dock_pages(int page, int pages, const char *hold);                 /* ‹ Page · the page of how many · Page › */
+void dock_player(int playing, int back_s, int fwd_s, const char *hold); /* Pause, Play; pressed twice, the skips (0: none) */
+/* … or place by place ([left | right][press | two presses | hold]; no label: no place). KEY: the place is the screen's
+ * own, and the button pressed so sends it that key (NULL: what the button does everywhere: a page, the player's
+ * pause and play, the system's holds). ICON: r record · p pause · t play · b f skips · < > a page · u send · x end ·
+ * + new · 0 none. NOW: 0 grey, not at the moment · 1 · 2 the press expected next. BETWEEN: "2/7", the page. */
+typedef struct { const char *label; char icon, now; const char *key; } DockSpec;
+void dock_cells(const DockSpec cells[2][3], const char *between);
 /* A voice session shown in standby draws the system's dock at the foot of its screen (the lowest 86 units): what the two
  * front buttons do now. TURN: "rec" (the microphone is open), "ans" (the agent is answering), "idle"; ACT: one word for
  * what the right button would do with what was said ("Send", "Save"), or "" when there is nothing to do it with. */

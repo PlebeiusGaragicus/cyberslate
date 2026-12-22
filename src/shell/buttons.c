@@ -13,9 +13,14 @@
  *             screen in front is sent the key "pageup" or "pagedown": a page, a place in a list, or nothing.
  *             A hold is the system's, the same over every app: left a voice memo (as in standby, where the left one
  *             held records), right the control center (open or shut).
- *   standby   The dock's (standby.c): what it shows over a button is what that button does, and while a button with a
- *             hold there is down, that place fills. Nothing is a Screen of its own for it: whatever opens meanwhile
- *             opens over what was there.
+ *             A screen that draws the dock at its foot (os.h: its pages, its player) shows these same things there,
+ *             in the places standby has them, and may give a place a key of its own (an app's Share on the right
+ *             one held); a finger on a place does what the button does.
+ *   standby   The dock's (standby.c): what it shows over a button is what that button does.
+ *   In both, while a button whose hold has a place on the screen is down, that place fills. Nothing is a Screen of its
+ *   own for it: whatever opens meanwhile opens over what was there.
+ *   awake, both held BOTH_MS: a screenshot, with its sound. (The second goes down while the first is still only a
+ *             press: neither is then a press or a hold of its own.)
  *   asleep, or the lock up: nothing.
  */
 #include <string.h>
@@ -29,6 +34,8 @@
 #define AGAIN_MS 350.0
 #define FILL_MS 60.0   /* standby: a frame of a hold's place filling */
 #define FILL_WAIT_MS 150.0   /* … the first of them, after the button went down */
+#define BOTH_MS 2000.0
+static double both_at;       /* both are down since (0: not, or one was let go) */
 static struct {
 	double down_at;    /* down since (0: up, or its press belongs to a state that is over) */
 	double tap_at;     /* a press where two mean something, waiting to be the first of them */
@@ -36,7 +43,7 @@ static struct {
 	int held;          /* its hold was done: letting go does nothing */
 } b[2];                    /* 0 left, 1 right */
 
-void pagebtn_reset(void) { memset(b, 0, sizeof(b)); }
+void pagebtn_reset(void) { memset(b, 0, sizeof(b)), both_at = 0; }
 
 int pagebtn_swapped(void) {
 	char p[700];
@@ -53,13 +60,18 @@ void pagebtn_swap(int on) {
 static const char *side(int w) { return w ? "right" : "left"; }
 static int on_player(void) {
 	Screen *t = top();
-	return t && (t->player || (pyapp_has(t) && pyapp_play_hears_buttons()));
+	return t && (t->player || dock_awake_plays() || (pyapp_has(t) && pyapp_play_hears_buttons()));
 }
 static int has(int w, int how) {   /* the button does something by a press, two, or a hold (BTN_…), where the slate is now */
-	return slate_standby() ? standby_button_has(w, how) : how != BTN_TWICE || on_player();
+	if (slate_standby()) return standby_button_has(w, how);
+	int d = dock_awake_has(w, how);   /* (two presses: what the screen's dock shows, if it drew one) */
+	return how != BTN_TWICE ? 1 : d >= 0 ? d : on_player();
 }
+/* the hold's place is on the screen, to be drawn filling */
+static int fills(int w) { return slate_standby() ? standby_button_has(w, BTN_HOLD) : dock_awake_has(w, BTN_HOLD) == 1; }
 static void act(int w, int how) {
 	if (slate_standby()) { standby_button(w, how); return; }
+	if (dock_awake_key(w, how)) return;   /* (the place is the screen's own) */
 	if (how == BTN_HOLD) {
 		logm("front buttons: the %s one held: %s", side(w), w ? "the control center" : "a voice memo");
 		if (w) power_menu_toggle();
@@ -75,10 +87,15 @@ static void act(int w, int how) {
 		/* (a voice session's are its turns, left to take one and right to end it: never swapped) */
 		int back = (w == 0) ^ (pagebtn_swapped() && pyapp_voice_session() != 1);
 		logm("front buttons: the %s one: %s", side(w), back ? "pageup" : "pagedown");
+		if (dock_awake_live(w, BTN_TAP)) os_click(OS_CLICK_PAGE);   /* (a page the screen's dock says there is: heard) */
 		ui_send_key(back ? "pageup" : "pagedown");
 	}
 }
 
+void pagebtn_do(int w, int how) {   /* (a finger's tap on a place of the awake dock: ui_dock_tap) */
+	if (w < 0 || w > 1 || slate_standby() || !cyberslate_awake() || lock_showing()) return;
+	act(w, how);
+}
 void pagebtn_event(int w, int down) {   /* (ui.c: ui_on_pagebtn) */
 	if (w < 0 || w > 1) return;
 	if (!slate_standby() && (!cyberslate_awake() || lock_showing())) { b[w].down_at = 0; return; }
@@ -89,12 +106,16 @@ void pagebtn_event(int w, int down) {   /* (ui.c: ui_on_pagebtn) */
 		if (b[w].tap_at) {   /* the second of two: done now, and nothing more comes of this press */
 			b[w].tap_at = 0, b[w].held = 1;
 			act(w, BTN_TWICE);
+		} else if (!slate_standby() && b[1 - w].down_at && !b[1 - w].held) {   /* both: no press or hold of either */
+			both_at = b[w].down_at, b[0].held = b[1].held = 1;
+			dock_fill(1 - w, 0);
 		}
 		return;
 	}
+	both_at = 0;
 	if (!b[w].down_at) return;
 	b[w].down_at = 0;
-	if (slate_standby()) standby_button_fill(w, 0);
+	dock_fill(w, 0);
 	if (b[w].held) return;
 	if (has(w, BTN_TWICE)) b[w].tap_at = now_ms();
 	else act(w, BTN_TAP);
@@ -105,24 +126,30 @@ int pagebtn_timeout(void) {   /* (ui.c's loop) ms until the reader next has some
 		double d = b[w].tap_at ? b[w].tap_at + AGAIN_MS : -1;
 		if (b[w].down_at && !b[w].held && has(w, BTN_HOLD)) {
 			double h = b[w].down_at + BTN_HOLD_MS;
-			if (slate_standby() && b[w].drawn_at + FILL_MS < h) h = b[w].drawn_at + FILL_MS;
+			if (fills(w) && b[w].drawn_at + FILL_MS < h) h = b[w].drawn_at + FILL_MS;
 			if (d < 0 || h < d) d = h;
 		}
 		if (d >= 0 && (at < 0 || d < at)) at = d;
 	}
+	if (both_at && (at < 0 || both_at + BOTH_MS < at)) at = both_at + BOTH_MS;
 	return at < 0 ? -1 : at <= t ? 0 : (int)(at - t) + 1;
 }
 void pagebtn_tick(void) {   /* (ui.c's loop) */
 	double t = now_ms();
+	if (both_at && t >= both_at + BOTH_MS) {
+		both_at = 0;
+		logm("front buttons: both held: a screenshot");
+		power_take_screenshot();
+	}
 	for (int w = 0; w < 2; w++) {
 		if (b[w].tap_at && t >= b[w].tap_at + AGAIN_MS) b[w].tap_at = 0, act(w, BTN_TAP);
 		if (!b[w].down_at || b[w].held || !has(w, BTN_HOLD)) continue;
 		if (t >= b[w].down_at + BTN_HOLD_MS) {
 			b[w].held = 1;
 			act(w, BTN_HOLD);
-		} else if (slate_standby() && t >= b[w].drawn_at + FILL_MS) {
+		} else if (fills(w) && t >= b[w].drawn_at + FILL_MS) {
 			b[w].drawn_at = t;
-			standby_button_fill(w, (t - b[w].down_at) / BTN_HOLD_MS);
+			dock_fill(w, (t - b[w].down_at) / BTN_HOLD_MS);
 		}
 	}
 }

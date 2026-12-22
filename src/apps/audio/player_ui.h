@@ -22,13 +22,6 @@ typedef struct { int prev, back, play, fwd, next, back_s, fwd_s; } PlayerHots;  
 void player_transport(double cy, int playing, int next_g, const PlayerHots *h);
 void player_transport_small(double x0, double x1, double cy, int playing, const PlayerHots *h);   /* BACK_S ⏯ FWD_S in X0…X1 */
 
-/* Stateless spatial bottom dock aligned directly above the physical Left & Right bezel buttons:
- * Left pill: [ « BACK_S | ⏸ Pause ] (above Left button), Right pill: [ ▶ Play | FWD_S » ] (above Right button).
- * Highlights the actionable CTA solid black: PLAYING == 1 highlights Pause, PLAYING == 0/2 highlights Play, <0 disabled. */
-#define PLAYER_DOCK_H 86.0
-typedef struct { int back, pause, play, fwd, back_s, fwd_s; } SpatialDockHots;
-void player_spatial_dock(double y, int playing, const SpatialDockHots *h);
-
 /* beside the cover, centred on (MX, MY): Contents (three bars), Bookmark (a ribbon with a +) */
 void player_contents_icon(double mx, double my, int hot);
 void player_bookmark_icon(double mx, double my, int hot);

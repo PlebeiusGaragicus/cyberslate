@@ -506,6 +506,7 @@ void prog_setup_late(void) {
 	pop_root = root_to_apps;
 	ui_home = home_swipe;
 	ui_on_pagebtn = pagebtn_event;   /* (buttons.c: awake and in standby) */
+	ui_dock_tap = pagebtn_do;        /* (… and a finger on the dock's place) */
 	ui_pagebtn_timeout = pagebtn_timeout;
 	ui_pagebtn_tick = pagebtn_tick;
 	awake_charger_hook = on_charger;

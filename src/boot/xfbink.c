@@ -214,6 +214,21 @@ static BlitInfo fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh)
 			}
 		}
 	}
+	/* Much of what was asked for changed (a page turned in a list): one refresh for all of it. The panel takes bands
+	 * one after another, and a list's rows, each a band with its picture, came up in turn: a wave down the screen. */
+	if (nb > 1) {
+		uint32_t rows = 0;
+		for (int i = 0; i < nb; i++) rows += by1[i] - by0[i] + 1;
+		if (rows * 3 >= y1 - y0) {
+			for (int i = 1; i < nb; i++) {
+				if (bx0[i] < bx0[0]) bx0[0] = bx0[i];
+				if (bx1[i] > bx1[0]) bx1[0] = bx1[i];
+				by1[0] = by1[i];
+				bcol[0] |= bcol[i];
+			}
+			nb = 1;
+		}
+	}
 	bi.nbands = nb;
 	for (int i = 0; i < nb; i++) {
 		uint32_t px0 = bx0[i] > x0 + 2 ? bx0[i] - 2 : x0;

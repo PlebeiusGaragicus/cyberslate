@@ -335,15 +335,10 @@ static void apps_page_fit(void) {   /* the page shown is one there is */
 	int n = apps_pages();
 	apps_page = apps_page >= n ? n - 1 : apps_page < 0 ? 0 : apps_page;
 }
-static void page_dots(void) {
+static void page_dots(void) {   /* the pages, on the front buttons' dock: they turn them */
 	int n = apps_pages();
-	if (n <= 1) return;
 	apps_page_fit();
-	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2, y = DH - 28;
-	for (int i = 0; i < n; i++) {
-		if (i == apps_page) disc(x0 + i * gap, y, 7, BLACK);
-		else ring(x0 + i * gap, y, 7, 2.5, GRAY);
-	}
+	dock_pages(apps_page, n, NULL);
 }
 static void making_ring(double cx, double cy, double r, double p) {   /* how far an app's writing is: a ring, black from the top */
 	ring(cx, cy, r, 5, LIGHT);
@@ -569,11 +564,7 @@ static void util_draw(void) {
 	int n = util_pages();
 	if (util_page >= n) util_page = n - 1;
 	grid(folder, GRID_Y);
-	double gap = 34, x0 = DW / 2 - (n - 1) * gap / 2;
-	for (int i = 0; n > 1 && i < n; i++) {
-		if (i == util_page) disc(x0 + i * gap, DH - 28, 7, BLACK);
-		else ring(x0 + i * gap, DH - 28, 7, 2.5, GRAY);
-	}
+	dock_pages(util_page, n, NULL);
 }
 static void util_event(const Ev *e) {
 	if (app_event(e)) return;

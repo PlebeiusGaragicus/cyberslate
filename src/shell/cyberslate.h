@@ -175,6 +175,7 @@ void power_released(void);       /* … and let go */
 void power_glyph(double cx, double cy, double s, int g);   /* ⏻, S across */
 void power_menu_toggle(void);    /* open or close Shortcuts overlay directly (page-turn gesture) */
 void power_go_home(void);        /* return straight to Apps Home */
+void power_take_screenshot(void);/* what is on the screen, taken at once, with its sound (both front buttons held) */
 void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */
@@ -189,7 +190,12 @@ void standby_lower(void), standby_raise(void);   /* around opening a screen in s
 enum { BTN_TAP, BTN_TWICE, BTN_HOLD };   /* how a front button is pressed: once, twice quickly, held (buttons.c) */
 int standby_button_has(int w, int how);  /* (buttons.c) the dock has something for front button W pressed so, now */
 void standby_button(int w, int how);     /* … and it is done */
-void standby_button_fill(int w, double f);   /* … its hold's place drawn F full (0: let go) */
+void dock_fill(int w, double f);         /* … its hold's place on the dock drawn F full (0: let go), awake or in standby */
+int dock_awake_has(int w, int how);      /* awake: the dock of the screen in front has a place for it (-1: that screen drew no dock) */
+int dock_awake_live(int w, int how);     /* … and that place is not grey: pressed so, something comes of it */
+int dock_awake_plays(void);              /* … and is a player's */
+int dock_awake_key(int w, int how);      /* … its place names a key of the screen's own: sent, 1 */
+void pagebtn_do(int w, int how);         /* a finger on a place of the awake dock: what the button does pressed so */
 void standby_tick(void);                 /* (prog_tick) the face back when a voice session shown in standby has closed */
 void standby_init(void);                 /* as the shell starts: a slate already in standby shows its face */
 void display_conf_apply(void);           /* (app_display.c) config/display.conf's tap and flash settings, to the toolkit */

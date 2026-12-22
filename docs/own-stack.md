@@ -81,7 +81,11 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   with every event (`sb`: `app.standby`), has the front buttons as the keys `sb_left` (take a turn) and `sb_right`
   (end it, then send: decided by the session's own state as the press arrives), and draws the dock with
   `Draw.standby_dock(turn, act)`; a header in standby is its title alone (`header_n`, `src/toolkit/ui.c`). Hanging up,
-  and a sleep, close every session in front (`sessions_close`).
+  and a sleep, close every session in front (`sessions_close`). Awake, a screen draws the same dock at its foot
+  (`dock_pages`, `dock_player`, `dock_cells` in `src/shell/os.h`; `Draw.dock…` for a Python app, `kit.Player.dock`):
+  Apps and its folders, the Audio library and its player, Books' Listen, Journal's memo. A place may name a key of
+  the screen's own; a finger on a place is the button's press (`ui_dock_tap`). A page turned and a screenshot (both
+  buttons held 2 s) are heard through the shell's own click to the Bluetooth daemon (`os_click`).
 - **Scheduled RTC wakes:** At `readyToSuspend`, Shell arms `rtc +N` when `screensaver_updates() > 0` and Wi-Fi is not
   held off by a radio mode. On `rtc_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync` in the background
   (the sleep face's own fetch, which needs no key, and nothing else), draws the face again, and releases

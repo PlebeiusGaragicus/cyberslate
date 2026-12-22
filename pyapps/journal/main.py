@@ -863,7 +863,8 @@ class VoiceEntryScreen(Screen):
 
     def enter(self):
         a = self.app
-        self.player = kit.Player(a, play_path(self.e.audio), self.e.secs, busy=lambda: "A recording is on" if a.rec_voice else None, compact=True)
+        self.player = kit.Player(a, play_path(self.e.audio), self.e.secs, busy=lambda: "A recording is on" if a.rec_voice else None,
+                                 compact=True, docked=True)
         self.player.on_pos = self.heard_at
         if brief.ready(load_brief(self.e.audio)) and not self.e.seen:   # (its brief read: its row isn't bold any more)
             self.e.seen = True
@@ -920,8 +921,10 @@ class VoiceEntryScreen(Screen):
         y = self.draw_words(d, y) + 18
         if not brief_on():
             d.text_box(SEMI, 9.5, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
-            draw_foot(d, bool(e.text.strip()), bin=False); return
-        self.draw_brief(d, y)
+        else: self.draw_brief(d, y)
+        # The front buttons' dock: the memo's Pause, Play and skips; the left one held makes a new entry (the system's
+        # voice memo), the right one held gives this one to the Agent.
+        self.player.dock(d, "+ New", ("Share", "dock_share") if e.text.strip() else None)
 
     def draw_words(self, d, y):
         """The words' box from Y (or why there are none, and Transcribe); the y under it."""
@@ -973,7 +976,7 @@ class VoiceEntryScreen(Screen):
             y += 72
             md = brief.markdown(b, "%s · %s" % (a.date_label(e.date), time_label(e.time)))
             c = a.rich_cuts(w, md, BRIEF_PT, 1.0)
-            room = DH - 4 - y   # (to the screen's foot: "Continue reading ›" the last line's own height under it)
+            room = DH - kit.SB_DOCK_H - 6 - y   # (to the dock: "Continue reading ›" the last line's own height under it)
             if c[0] <= room: d.rich(x, y, w, md, BRIEF_PT); d.hot_plain(HOT_MORE, x, y, w, c[0])
             else:   # (what fits, cut at a line; the rest a tap away)
                 cut = max([t for t in c[1:] if t <= room - 30] or [room - 30])
@@ -997,7 +1000,6 @@ class VoiceEntryScreen(Screen):
         if why: d.text_wrap(SANS, 10, x, y + 4, w, 2, 0, LEFT, GRAY, why)
         if a.briefing != e.audio and e.heard and len(e.text.split()) >= brief.MIN_WORDS and (not recent(e) or (b and b.get("tries", 0) >= brief.MAX_TRIES)):
             d.small_button(HOT_MAKE, x, y + 92, 260, 64, "Make a brief")
-        if e.text.strip(): draw_foot(d, True, bin=False)
 
     def event(self, e):
         a = self.app
@@ -1007,13 +1009,10 @@ class VoiceEntryScreen(Screen):
             lst = a.stack[0] if a.stack and isinstance(a.stack[0], List) else None
             if lst: lst.reveal = self.e
             a.redraw(RD_FAST); return
-        if e.type == "key" and e.key in ("pageup", "pagedown"):
-            if e.key == "pageup":
-                self.player.pause_only()
-            else:
-                self.player.play_only()
-            a.redraw(RD_FAST)
+        if e.type == "key" and e.key == "dock_share":   # (the right button held, or a finger on its place)
+            if self.e.text.strip(): self.player.stop(); talk(a, self.e, None)
             return
+        if self.player.key(e): a.redraw(RD_FAST); return
         if e.type != "tap": return
         if e.hot == HOT_BACK: a.pop(); return
         if e.hot == HOT_DATE: a.datepick(self.e.date); return
@@ -1030,7 +1029,6 @@ class VoiceEntryScreen(Screen):
             if os.path.exists(p): os.unlink(p)   # (given up on: tried again from nothing)
             BRIEFS.pop(self.e.audio, None)
             a.brief_all(asked=self.e.audio); a.redraw(RD_FAST); return
-        if e.hot == HOT_SHARE and self.e.text.strip(): self.player.stop(); talk(a, self.e, e); return
         if e.hot == HOT_DEL: self.player.stop(); ask_delete(self, e)
 
 

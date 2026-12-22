@@ -15,7 +15,7 @@ static Gray pl_cover;
 static int pl_from_books;   /* opened by Books' Listen: ‹ goes back to the Library */
 static char pl_note[80];
 static double pl_note_until;
-enum { HOT_PL_READ = 1, HOT_PL_PREVCH, HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_PAUSE, HOT_PL_FWD30, HOT_PL_NEXTCH, HOT_PL_SLOWER, HOT_PL_FASTER,
+enum { HOT_PL_READ = 1, HOT_PL_PREVCH, HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_FWD30, HOT_PL_NEXTCH, HOT_PL_SLOWER, HOT_PL_FASTER,
        HOT_PL_MARK, HOT_PL_MARKS, HOT_PL_EXPR, HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_VOLBAR };
 static const RowHots PL_ROW = {HOT_PL_VOLDOWN, HOT_PL_VOLUP, HOT_PL_SLOWER, HOT_PL_FASTER, HOT_PL_EXPR, 0, 0};
 #define PL_COVER_Y (HEADER_H + 30)
@@ -156,8 +156,7 @@ static void player_draw_landscape(void) {
 	player_speed(sx, ry, rd_rs.rate, HOT_PL_SLOWER, HOT_PL_FASTER);
 	rd_voice_icon_button(HOT_PL_EXPR, DW - MARGIN - 72.0, ry - 36.0, 72.0);
 
-	SpatialDockHots dh = {HOT_PL_BACK30, HOT_PL_PAUSE, HOT_PL_PLAY, HOT_PL_FWD30, 30, 30};
-	player_spatial_dock(DH - PLAYER_DOCK_H, rd_listening ? rd_listening : 2, &dh);
+	dock_player(rd_listening == 1, 30, 30, NULL);   /* (the front buttons' places: standby shows the same) */
 }
 static void player_draw(void) {
 	clear_screen(WHITE);
@@ -311,9 +310,6 @@ static void player_event(const Ev *e) {
 		else pop();
 		return;
 	case HOT_PL_READ: pl_from_books = 0; pop(); return;   /* (the page being read; the voice goes on) */
-	case HOT_PL_PAUSE:
-		if (rd_listening == 1) { rd_listen_pause(1); rd_tts_send("click pause"); }
-		break;
 	case HOT_PL_PLAY:
 		if (DW > 900) {
 			if (!rd_listening) rd_listen_start();

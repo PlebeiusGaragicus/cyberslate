@@ -369,6 +369,10 @@ Rect header_extra_rect(void);
 void header_extra_mark(double x, double y, double w, double h);   /* mark a custom control-center slot rect for this frame */
 /* optional Genie / per-app Settings button immediately left of header_extra */
 enum { HOT_HEADER_GENIE = 9005 };
+/* the front buttons' dock at a screen's foot (the shell's): a tap on one of its places (HOT_DOCK0 + button * 3 + press,
+ * two presses, hold) is not the screen's but this hook's */
+enum { HOT_DOCK0 = 9010 };
+extern void (*ui_dock_tap)(int which, int how);
 extern int (*header_genie_show)(void);
 extern void (*header_genie_tap)(void);
 /* optional second header slot, immediately left of Genie / header_extra (e.g. Calendar's sync icon) */

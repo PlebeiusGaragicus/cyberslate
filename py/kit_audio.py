@@ -39,9 +39,10 @@ class Player:
     SIDE_Y = H - 46
     H_COMPACT = 118.0
 
-    def __init__(self, app, path, secs, busy=None, compact=False):
+    def __init__(self, app, path, secs, busy=None, compact=False, docked=False):
         self.app, self.path, self.secs, self.busy, self.compact = app, path, secs, busy, compact
-        self.tx0, self.tx1 = (TRACK_X0, MARGIN + (DW - 2 * MARGIN) * 0.48 - 8) if compact else (TRACK_X0, TRACK_X1)
+        self.docked = docked   # its Pause, Play and skips are the dock's (the screen draws self.dock(d)): none here
+        self.tx0, self.tx1 = (TRACK_X0, MARGIN + (DW - 2 * MARGIN) * 0.48 - 8) if compact and not docked else (TRACK_X0, TRACK_X1)
         self.playing, self.paused, self.ms, self.y = False, False, 0.0, 0.0
         self.shown = True
         self.on_pos: "Callable[[float], None] | None" = None
@@ -182,11 +183,25 @@ class Player:
         d.text_box(SANS, 8.8, MARGIN, tty, 150, 36, LEFT, DARK, clock(self.ms / 1000))
         d.text_box(SANS, 8.8, x1 - 150, tty, 150, 36, slate.RIGHT, DARK, "-" + clock(max(0, self.secs - self.ms / 1000)))
         if self.compact:
-            self._draw_spatial_pills(d, x1 + 20, DW - MARGIN, y + self.H_COMPACT / 2 - 4, 62.0)
+            if not self.docked: self._draw_spatial_pills(d, x1 + 20, DW - MARGIN, y + self.H_COMPACT / 2 - 4, 62.0)
             d.pspeed((x0 + x1) / 2 - 95, tty + 18, self.rate, HOT_PSLOWER, HOT_PFASTER)
             return
         self._draw_spatial_pills(d, MARGIN + 48, DW - MARGIN - 48, y + 132, 68.0)
         d.pspeed(MARGIN, y + self.SIDE_Y, self.rate, HOT_PSLOWER, HOT_PFASTER)
+
+    def dock(self, d, hold="Record", right_hold=None):
+        """Its Pause, Play and skips as the front buttons' dock at the screen's foot (docked=True; see key)."""
+        d.dock_player(self.playing and not self.paused, 15, 15, hold, right_hold)
+
+    def key(self, e):
+        """A key of the dock's (d.dock_player): done, True (draw again); not its: False."""
+        if e.type != "key" or not e.key.startswith("dock_"): return False
+        if e.key == "dock_pause": self.pause_only()
+        elif e.key == "dock_play": self.play_only()
+        elif e.key in ("dock_back", "dock_fwd"):
+            if self.playing: self.play(self.ms + (15000 if e.key == "dock_fwd" else -15000))
+        else: return False
+        return True
 
     def tap(self, e):
         """A tap on one of its controls: done, True (draw again); not its: False."""

@@ -31,7 +31,7 @@ static double track_x1(void) { return DW > 900 ? P_LAND_X1 : (DW - MARGIN); }
 static double speed_x(void) { return track_x1() - SLEEP_W - PLAYER_ROW_GAP - PLAYER_SPEED_W; }
 static double vol_w(void) { return speed_x() - PLAYER_ROW_GAP - (DW > 900 ? P_LAND_X0 : PLAYER_VOL_X); }
 enum {
-	HOT_ROW0 = 100, HOT_ADD = AB_HOT_MINI_PLAY + 1, HOT_PLAY, HOT_PAUSE, HOT_BACK30, HOT_FWD30,
+	HOT_ROW0 = 100, HOT_ADD = AB_HOT_MINI_PLAY + 1, HOT_PLAY, HOT_BACK30, HOT_FWD30,
 	HOT_PREVCH, HOT_NEXTCH, HOT_VOLDOWN, HOT_VOLUP, HOT_SLOWER, HOT_FASTER, HOT_SLEEP, HOT_MARKS, HOT_MARK,
 	HOT_SCRUB, HOT_NOTES, HOT_FX, HOT_RET, HOT_RETPILL, HOT_MARKS_NONE, HOT_CPOP, HOT_AI,
 };
@@ -583,8 +583,7 @@ static void p_draw_landscape(void) {
 	draw_progress();
 	bottom_row(P_CUR_ROW_Y);
 
-	SpatialDockHots dh = {HOT_BACK30, HOT_PAUSE, HOT_PLAY, HOT_FWD30, ab_as.back, ab_as.fwd};
-	player_spatial_dock(DH - PLAYER_DOCK_H, ab_playing, &dh);
+	dock_player(ab_playing == 1, ab_as.back, ab_as.fwd, NULL);   /* (the front buttons' places: standby shows the same) */
 
 	if (c_none && now_ms() < ab_cpop_until) {
 		double bx = lcx + 48, by = cov_y + 10, bw = 360, bh = 116;
@@ -842,9 +841,6 @@ static void p_event(const Ev *e) {
 	}
 	switch (e->hot) {
 	case HOT_BACK: pop(); return;
-	case HOT_PAUSE:
-		if (ab_playing == 1) ab_toggle_tap();
-		break;
 	case HOT_PLAY:
 		if (DW > 900) {
 			if (ab_playing != 1) ab_toggle_tap();

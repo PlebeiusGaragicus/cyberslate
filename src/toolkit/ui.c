@@ -643,6 +643,7 @@ int (*header_is_close)(void);
 int (*header_no_back)(void);
 int (*header_genie_show)(void);
 void (*header_genie_tap)(void);
+void (*ui_dock_tap)(int which, int how);
 double header_extra2_w;
 void (*header_extra2_draw)(double x, double y, double w, double h);
 void (*header_extra2_tap)(void);
@@ -1235,6 +1236,7 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 		if (top() != t) return;   /* (screen changed under us) */
 		if (e.hot == HOT_HEADER_EXTRA && header_extra_tap) { header_extra_tap(); return; }
 		if (e.hot == HOT_HEADER_GENIE && header_genie_tap) { header_genie_tap(); return; }
+		if (e.hot >= HOT_DOCK0 && e.hot < HOT_DOCK0 + 6 && ui_dock_tap) { ui_dock_tap((e.hot - HOT_DOCK0) / 3, (e.hot - HOT_DOCK0) % 3); return; }
 		if (e.hot == HOT_HEADER_EXTRA2 && header_extra2_tap) { header_extra2_tap(); return; }
 		deliver(&e);
 		if (was && pending == RD_NONE && press_dirty.w > 0) update(press_dirty, WF_GL16, 0), press_dirty.w = 0;

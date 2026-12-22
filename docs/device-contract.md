@@ -112,26 +112,33 @@ power button sleep.
 
 ### The front buttons (left, right)
 
-A button that does something has a mark on the screen above it. For pages and lists (Books, Papers, Scratch) the mark
-is minimal, on the edge, and is also where the page or the place in the list is shown. For recording, the Assistant
-and a player it is a large label.
+A button that does something has a mark on the screen above it: the dock, at the foot of the screen. It is one
+dock, the same awake and in standby and in the same place, so that a tap of the power button moves nothing of it.
+Over each button, from the middle of the screen out: what a press does and beside it, in the same outline, what two
+quick presses do; and at the edge, in an outline of its own since it is another matter, what a hold does. Each has
+its mark (a dot, two dots, a bar). A place is drawn only where the button does that now, so the dock changes with
+what is going on: while a recording runs it is Done alone, and Send and Hang up appear when the recording has ended.
+Grey is a press that has nothing to do at this moment (Pause, with nothing playing). While a button is held, its
+hold's place fills from the edge towards the button, and the hold is done when it is full. No sentence explains a
+button: what the dock shows is what the button does.
 
-In standby the mark is a dock at the foot of the screen, under a face and under a voice session alike. Over each
-button, from the middle of the screen out: what a press does and beside it, in the same outline, what two quick
-presses do; and at the edge, in an outline of its own since it is another matter, what a hold does. Each has its
-mark (a dot, two dots, a bar). A place is drawn only where the button does that
-now, so the dock changes with what is going on: while a recording runs it is Done alone, and Send and Hang up appear
-when the recording has ended. Grey is a press that has nothing to do at this moment (Pause, with nothing playing).
-While a button is held, its hold's place fills from the edge towards the button, and the hold is done when it is
-full. The dock is drawn, never touched, and no sentence explains a button: what the dock shows is what the button
-does.
+- A screen with pages (Apps, a list): ‹ Page and Page ›, and between them where it is of how many (dots up to four
+  pages, the number beyond).
+- A player's own screen, and standby's face over it: Pause and Play, and its skips pressed twice.
+- At the left edge always the hold, Record: a voice memo, awake as in standby. In Journal it reads "+ New", since
+  there it makes an entry.
+- An app may give a place a use of its own: on a Journal memo the right button held is Share, which gives the memo
+  to the Agent.
+
+Awake a place also answers a finger, doing what the button does; in standby it is drawn and never touched.
 
 The buttons are read one way everywhere. Let go within half a second it is a press; still down at half a second it
 is a hold, done then and not when it is let go. Where two presses mean something (a player's skips), a press waits
 a third of a second after it is let go, and a button that goes down again in that time is the second of two: so a
 skip never pauses, and the pair need not be hurried. A press that changes what a player does is heard in the
 headset (the player's click, as for a tap on its screen), so that it is known to have taken effect; one that
-changes nothing (Play while it plays, Pause while it is paused) is silent. Nothing about them is set but
+changes nothing (Play while it plays, Pause while it is paused) is silent. A page turned on a screen whose dock
+shows its pages is heard too, a tick, and so is a screenshot, two notes. Nothing about them is set but
 which side turns to the next page (Settings › Buttons, which otherwise only shows these rules).
 
 | Where | Left | Right |
@@ -139,6 +146,7 @@ which side turns to the next page (Settings › Buttons, which otherwise only sh
 | Awake: pages or a list | previous | next |
 | Awake: a player's own screen (not its list) | pause; twice: skip back | play; twice: skip forward |
 | Awake: nothing marked | nothing | nothing |
+| Awake: both held 2 seconds | a screenshot | |
 | Standby: something in a player | pause; twice: skip back; held: a recording starts | play; twice: skip forward |
 | Standby: nothing in a player | held: a recording starts | nothing |
 | Standby: recording | | a press ends it (Done): what was said is kept |
@@ -154,9 +162,9 @@ So two quick presses of the right button while recording are Done and Send. Hang
 the chat and the recording it began from: what was recorded is saved, the chat is kept in the agent's history, and
 the face is standby's own again.
 
-Awake, two holds are the system's, the same over every app, and need no mark: the left button held starts a voice
-memo, the right button held opens the control center. In standby the holds are the dock's: the left one records, as
-awake, and the right one hangs up.
+Awake, two holds are the system's, the same over every app: the left button held starts a voice memo (the dock's
+Record, where a screen draws the dock), the right button held opens the control center, which has no mark. In
+standby the holds are the dock's: the left one records, as awake, and the right one hangs up.
 
 ### The headset's button
 

@@ -104,7 +104,14 @@ typedef struct {
 	char now;            /* 0: not at the moment · 1: yes · 2: the one expected next */
 	void (*act)(void);   /* (with no label: a press the dock doesn't show, the session's all the same) */
 } DockCell;
-static DockCell dock[2][3];   /* [left | right][D_…] */
+static DockCell dock[2][3];   /* [left | right][D_…]: standby's, set anew at each look (dock_set) */
+/* Awake, the screen in front draws the same dock at its foot (dock_cells and what is made of it: os.h): the buttons'
+ * places are where they are in standby, so going there and back moves nothing of them. Its table is kept as that
+ * screen last drew it, for the hold's fill and for what a place that names a key of the screen's own does. */
+static DockCell adock[2][3];
+static char alabel[2][3][24], akey[2][3][16], amid[16];   /* (amid: between the two buttons, the page of how many) */
+static Screen *adock_on;      /* the screen that drew the awake dock last (NULL: none has) */
+static int adock_plays;       /* … and it is a player's: Pause and Play, by the audio's own player */
 static char sess_turn;        /* a session's turn as its last draw said (standby_dock): r, a, i; 0: not said yet */
 static char sess_act[12];     /* … and what its right button would do with what was said ("Send"); "": nothing to */
 static int fill_w = -1;       /* the button whose hold's place is drawn filling (-1: none) … */
@@ -183,16 +190,22 @@ static void cell_ink(const DockCell *c, int n, double x, double by, int g) {
 			line(ax - d * 4, cy - 7, ax + d * 3, cy, 2.8, g), line(ax + d * 3, cy, ax - d * 4, cy + 7, 2.8, g);
 		}
 		break;
+	case '<': line(ix + 13, cy - 8, ix + 5, cy, 2.8, g), line(ix + 5, cy, ix + 13, cy + 8, 2.8, g); break;
+	case '+': line(ix + 2, cy, ix + 17, cy, 2.8, g), line(ix + 9.5, cy - 7.5, ix + 9.5, cy + 7.5, 2.8, g); break;
+	case '>': {   /* (after its label: the way the page goes) */
+		double ax = ix + tw + 14;
+		line(ax, cy - 8, ax + 8, cy, 2.8, g), line(ax + 8, cy, ax, cy + 8, 2.8, g);
+		text_box(SEMI, 9.5, ix, by, tw + 8, DOCK_BH - 10, LEFT, g, c->label);
+	} break;
 	}
-	text_box(SEMI, 9.5, ix + 26, by, tw + 8, DOCK_BH - 10, LEFT, g, c->label);
+	if (c->icon != '>') text_box(SEMI, 9.5, ix + (c->icon ? 26 : 13), by, tw + 8, DOCK_BH - 10, LEFT, g, c->label);
 	double px = x + w / 2, py = by + DOCK_BH - 10;   /* how it is pressed: once, twice, held */
 	if (n == D_TAP) disc(px, py, 2.6, g);
 	else if (n == D_TWICE) disc(px - 5, py, 2.6, g), disc(px + 5, py, 2.6, g);
 	else round_rect(px - 11, py - 2.6, 22, 5.2, 2.6, g);
 }
 /* one button's places: its press and its two presses a pill, its hold another; FILL: how far the hold has come (0…1) */
-static void dock_side(int side, double fill) {
-	const DockCell *c = dock[side];
+static void dock_side(const DockCell *c, int side, double fill) {
 	double by = DH - DOCK_H + (DOCK_H - DOCK_BH) / 2, r = DOCK_BH / 2;
 	for (int a = 0, b; a < 3; a = b + 1) {
 		for (b = a; b < D_TWICE && c[a].label && c[b + 1].label; b++) {}
@@ -222,10 +235,26 @@ static void power_mark(void) {
 	disc(cx, cy, rad + 3, WHITE), disc(cx, cy, rad, LIGHT);
 	power_glyph(cx, cy, 42, BLACK);
 }
-static void dock_draw(void) {
+/* the whole dock: both buttons' places and, between them, where the screen is in its pages ("1/3": dots up to four,
+ * the page's number of how many beyond). HOTS: awake, a place answers a finger as it answers its button. */
+static void dock_draw(const DockCell t[2][3], const char *between, int hots) {
+	double by = DH - DOCK_H + (DOCK_H - DOCK_BH) / 2;
 	fill_rect(0, DH - DOCK_H, DW, DOCK_H, WHITE);
-	for (int w = 0; w < 2; w++) dock_side(w, w == fill_w && dock[w][D_HOLD].label ? fill_f : 0);
-	power_mark();
+	for (int w = 0; w < 2; w++) {
+		dock_side(t[w], w, w == fill_w && t[w][D_HOLD].label ? fill_f : 0);
+		for (int n = 0; hots && n < 3; n++)
+			if (t[w][n].label && t[w][n].now) hot(HOT_DOCK0 + w * 3 + n, cell_x(w, n) + 3, by + 3, dock_w[n] - 6, DOCK_BH - 6, 14);
+	}
+	int page = 0, pages = 0;
+	if (between && sscanf(between, "%d/%d", &page, &pages) == 2 && pages > 1) {
+		if (pages <= 4) {
+			double gap = 15, x0 = DW / 2 - (pages - 1) * gap / 2, cy = by + DOCK_BH / 2;
+			for (int i = 0; i < pages; i++) {
+				if (i + 1 == page) disc(x0 + i * gap, cy, 5, BLACK);
+				else ring(x0 + i * gap, cy, 5, 2, GRAY);
+			}
+		} else text_box(SEMI, 8.2, DW / 2 - DOCK_GAP / 2, by, DOCK_GAP, DOCK_BH, CENTRE, BLACK, between);
+	}
 }
 void standby_dock(const char *turn, const char *act) {   /* (os.h) a session draws its screen: the dock at its foot */
 	char t = turn && *turn ? *turn : 'i';
@@ -235,7 +264,61 @@ void standby_dock(const char *turn, const char *act) {   /* (os.h) a session dra
 		     t == 'i' && act[0] ? ", to " : "", t == 'i' ? act : "");
 	sess_turn = t, snprintf(sess_act, sizeof(sess_act), "%s", act);
 	dock_set(1);
-	dock_draw();
+	dock_draw(dock, NULL, 0);
+	power_mark();
+}
+
+/* ---- the dock awake (os.h) ------------------------------------------------------------------------------------------- */
+double dock_top(void) { return DH - DOCK_H; }
+void dock_cells(const DockSpec spec[2][3], const char *between) {
+	memset(adock, 0, sizeof(adock)), memset(akey, 0, sizeof(akey));
+	for (int w = 0; w < 2; w++)
+		for (int n = 0; n < 3; n++) {
+			const DockSpec *c = &spec[w][n];
+			if (!c->label || !c->label[0]) continue;
+			snprintf(alabel[w][n], sizeof(alabel[w][n]), "%s", c->label);
+			adock[w][n] = (DockCell){alabel[w][n], c->icon, c->now, NULL};
+			if (c->key) snprintf(akey[w][n], sizeof(akey[w][n]), "%s", c->key);
+		}
+	snprintf(amid, sizeof(amid), "%s", between ? between : "");
+	adock_on = top_drawn(), adock_plays = 0;
+	dock_draw(adock, amid, !on);
+}
+void dock_pages(int page, int pages, const char *hold) {
+	int back = !pagebtn_swapped(), turns = pages > 1 ? 1 : 0;
+	char at[16];
+	snprintf(at, sizeof(at), "%d/%d", page + 1, pages);
+	DockSpec c[2][3] = {{{0}}};
+	c[0][D_TAP] = (DockSpec){"Page", back ? '<' : '>', turns, NULL};
+	c[1][D_TAP] = (DockSpec){"Page", back ? '>' : '<', turns, NULL};
+	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Record", hold && *hold == '+' ? 0 : 'r', 1, NULL};
+	dock_cells(c, at);
+}
+void dock_player(int playing, int back_s, int fwd_s, const char *hold) {
+	char skip[2][8];
+	snprintf(skip[0], sizeof(skip[0]), "%ds", back_s), snprintf(skip[1], sizeof(skip[1]), "%ds", fwd_s);
+	DockSpec c[2][3] = {{{0}}};
+	c[0][D_TAP] = (DockSpec){"Pause", 'p', playing ? 2 : 0, NULL};
+	c[1][D_TAP] = (DockSpec){"Play", 't', playing ? 0 : 2, NULL};
+	if (back_s > 0) c[0][D_TWICE] = (DockSpec){skip[0], 'b', 1, NULL};
+	if (fwd_s > 0) c[1][D_TWICE] = (DockSpec){skip[1], 'f', 1, NULL};
+	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Record", hold && *hold == '+' ? 0 : 'r', 1, NULL};
+	dock_cells(c, NULL);
+	adock_plays = 1;
+}
+/* (buttons.c) What the awake dock of the screen in front has for button W pressed so: -1 that screen drew none (the
+ * buttons do what they do everywhere), 0 nothing, 1 a place · that it is a player's · and, where the place names a
+ * key of the screen's own, the key sent: 1 */
+static int adock_here(void) { return !on && adock_on && adock_on == top(); }
+int dock_awake_has(int w, int how) { return !adock_here() ? -1 : adock[w][how].label != NULL; }
+int dock_awake_live(int w, int how) { return adock_here() && adock[w][how].label && adock[w][how].now; }
+int dock_awake_plays(void) { return adock_here() && adock_plays; }
+int dock_awake_key(int w, int how) {
+	if (!adock_here() || !akey[w][how][0]) return 0;
+	logm("front buttons: the %s one%s: %s (%s)", w ? "right" : "left", how == BTN_HOLD ? " held" : how == BTN_TWICE ? " twice" : "",
+	     alabel[w][how], akey[w][how]);
+	ui_send_key(akey[w][how]);
+	return 1;
 }
 
 /* what is on the face, as text: a change of it is a redraw */
@@ -253,7 +336,8 @@ static void look_now(char *o, size_t n) {
 }
 static void foot_draw(void) {   /* the foot of a face: the dock, or a line said for a few seconds */
 	dock_set(0);
-	dock_draw();
+	dock_draw(dock, NULL, 0);
+	power_mark();
 	if (now_ms() < note_until) fill_rect(0, DH - DOCK_H, DW, DOCK_H, WHITE), text_box(SEMI, 10.5, 0, DH - DOCK_H, DW, DOCK_H, CENTRE, BLACK, note);
 }
 static void sb_enter(void) {
@@ -320,16 +404,17 @@ void standby_button(int w, int how) {
 	c->act();
 	if (top() == &standby_screen) redraw(RD_FAST);
 }
-/* Its hold's place drawn F full (0: as it is with no button down), over the face or a session alike, and that part of
- * the panel alone refreshed. Not a Screen: a session that opens another meanwhile (a recording sent to an agent)
- * opens it over itself, with nothing of the dock's left in between. */
-void standby_button_fill(int w, double f) {
-	if (!on || (f <= 0 && fill_w != w)) return;
+/* A button's hold's place drawn F full (0: as it is with no button down), in standby over the face or a session, awake
+ * over the screen that drew the dock, and that part of the panel alone refreshed. Not a Screen: a session that opens
+ * another meanwhile (a recording sent to an agent) opens it over itself, with nothing of the dock's left in between. */
+void dock_fill(int w, double f) {
+	if ((!on && !adock_here()) || (f <= 0 && fill_w != w)) return;
 	fill_w = f > 0 ? w : -1, fill_f = f > 1 ? 1 : f;
 	if (redraw_pending()) return;   /* (the screen is about to be drawn, the dock with it) */
-	dock_set(session_top());
-	if (!dock[w][D_HOLD].label) return;
-	dock_side(w, fill_w == w ? fill_f : 0);
+	if (on) dock_set(session_top());
+	const DockCell *c = on ? dock[w] : adock[w];
+	if (!c[D_HOLD].label) return;
+	dock_side(c, w, fill_w == w ? fill_f : 0);
 	update(drect(cell_x(w, D_HOLD) - 4, DH - DOCK_H, dock_w[D_HOLD] + 8, DOCK_H), WF_GL16, 0);
 }
 

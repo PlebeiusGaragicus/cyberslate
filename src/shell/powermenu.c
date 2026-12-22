@@ -55,6 +55,16 @@ void power_go_home(void) {   /* straight to Apps Home (the control center's Home
 	logm("page button: Home");
 	cyberslate_close_app();
 }
+void power_take_screenshot(void) {   /* what is on the screen, taken at once (both front buttons held: buttons.c) */
+	if (going || !cyberslate_awake() || lock_showing() || stack_has_secure()) return;
+	dictate_cancel("a screenshot");
+	if (menu_up()) menu_close(), redraw_now(RD_FAST);
+	screenshot_stage();
+	if (screenshot_take() == 0) {
+		os_click(OS_CLICK_SHOT);
+		push(&screenshot_screen);
+	}
+}
 
 /* the slate sleeps (awake.c's awake_sleep) */
 static void power_sleep(const char *why) {

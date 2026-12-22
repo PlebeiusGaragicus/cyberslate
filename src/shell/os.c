@@ -4,9 +4,13 @@
  * Wraps display orientation, the mic light, MediaSession, the daemons' clients, wifi/radio and navigation so
  * application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
  */
+#include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include "call.h"
@@ -33,6 +37,46 @@ static int mic_hot(void) {
 }
 
 void os_mic_sync(void) { light_mic_pulse(mic_hot()); }
+
+/* ---- A sound of the slate's own (os.h: os_click) -----------------------------------------------------------------
+ * The Bluetooth daemon mixes a client's click over whatever it is playing, and plays it by itself when nothing is
+ * (the players' helpers make theirs so: src/daemons/btd_pcm.h). The shell is such a client, for the presses no player
+ * answers: 48 kHz stereo, one command and its samples. Sent without waiting: a daemon that does not take it is no
+ * reason to hold the screen. */
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
+void os_click(int kind) {
+	static const struct { double hz[2]; int ms; } S[] = {
+		[OS_CLICK_PAGE] = {{1100, 0}, 24},      /* a tick */
+		[OS_CLICK_SHOT] = {{1760, 1175}, 40},   /* two notes falling: a shutter */
+	};
+	static int fd = -1;
+	static int16_t pcm[2 * 4800];
+	if (kind < 0 || kind > OS_CLICK_SHOT || bt_state() != 2 || call_busy() || mic_hot()) return;
+	int n = 0, per = 48 * S[kind].ms, fade = 48 * 6;
+	for (int k = 0; k < 2 && S[kind].hz[k] > 0; k++)
+		for (int i = 0; i < per && n < 4800; i++, n++) {
+			double e = i < fade ? (double)i / fade : i > per - fade ? (double)(per - i) / fade : 1;
+			pcm[2 * n] = pcm[2 * n + 1] = (int16_t)(7000 * e * sin(2 * M_PI * S[kind].hz[k] * i / 48000.0));
+		}
+	struct { uint32_t cmd, len; } hdr = {5, (uint32_t)n * 4u};   /* (BTD_PCM_CMD_CLICK) */
+	for (int tries = 0; tries < 2; tries++) {
+		if (fd < 0) {
+			struct sockaddr_un sa = {.sun_family = AF_UNIX};
+			snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", env_or("CYBERSLATE_BTD_PCM", "/var/run/cyberslate/a2dp.pcm"));
+			fd = socket(AF_UNIX, SOCK_STREAM, 0);
+			if (fd < 0 || connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
+				if (fd >= 0) close(fd), fd = -1;
+				return;
+			}
+		}
+		if (send(fd, &hdr, sizeof(hdr), MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)sizeof(hdr) &&
+		    send(fd, pcm, (size_t)n * 4, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)n * 4)
+			return;
+		close(fd), fd = -1;   /* (the daemon began again: once more, on a new connection) */
+	}
+}
 
 /* ---- Accelerometer (KX122 / Linux input sysfs) ------------------------------------------------------------------ */
 int os_accel_read(double *gx, double *gy, double *gz) {
