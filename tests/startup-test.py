@@ -284,6 +284,34 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
     kill_sandbox_bg(sb_g2)
     check("5b. guard heartbeat stall falls back to stock Kobo UI", ok_g2)
 
+    # A wake from a sleep: the heartbeat is as old as the sleep was at the guard's first look, and the shell beats
+    # again right after. That is not a stall (it sent a slate that had slept 12 minutes back to stock Kobo).
+    sb_g3 = make_sandbox(f"{td}/sb-guard-wake")
+    app_pid3 = int(subprocess.check_output(["/bin/sh", "-c", "sleep 30 >/dev/null 2>&1 & echo $!"], text=True).strip())
+    open(sb_g3["env"]["CYBERSLATE_APP_PID"], "w").write(f"{app_pid3}\n")
+    hb3 = sb_g3["env"]["CYBERSLATE_HEARTBEAT"]
+    open(hb3, "w").write("asleep\n")
+    old_t = time.time() - 735
+    os.utime(hb3, (old_t, old_t))
+    g3 = subprocess.Popen(["/bin/sh", f"{sb_g3['dir']}/kobo-startup.sh", "guard"], env=sb_g3["env"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    slog = lambda: open(sb_g3["env"]["CYBERSLATE_STARTUP_LOG"]).read() if os.path.exists(sb_g3["env"]["CYBERSLATE_STARTUP_LOG"]) else ""
+    looked = wait_for(lambda: "looking once more" in slog(), timeout=5.0)
+    open(hb3, "w").write("awake\n")   # (the shell's first beat after the wake)
+    time.sleep(3.5)                    # three more looks of the guard
+    ok_g3 = looked and not os.path.exists(sb_g3["env"]["CYBERSLATE_BOOT_FALLBACK"]) and "mock-stock-kobo" not in events(sb_g3) and g3.poll() is None
+    g3.terminate()
+    try:
+        os.kill(app_pid3, 15)
+    except OSError:
+        pass
+    try:
+        g3.wait(3)
+    except subprocess.TimeoutExpired:
+        g3.kill()
+    kill_sandbox_bg(sb_g3)
+    check("5c. a heartbeat as old as a sleep, beating again after the wake: looked at twice, no fallback", ok_g3, slog()[-300:])
+
     # ---- 6. kobo / poweroff / reboot actions & nickel-hardware-status FIFO lifecycle -------------------------------
     sb_act = make_sandbox(f"{td}/sb-act")
     nf = sb_act["env"]["CYBERSLATE_NICKEL_FIFO"]

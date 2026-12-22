@@ -1,0 +1,3 @@
+# CyberSlate, once: turns on its boot hook with no network (/opt/cyberslate/hook-once.sh, which deletes this file).
+KERNEL=="loop0", RUN+="/bin/sh /opt/cyberslate/hook-once.sh"
+KERNEL=="bd71827_bat", RUN+="/bin/sh /opt/cyberslate/hook-once.sh"

@@ -34,7 +34,13 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   on next boot.
 - **The guard** (`kobo-startup.sh guard`, every 15 s while awake): restarts a crashed daemon or Shell (after >3 crashes
   in a row, or 180 s frozen `/tmp/cyberslate/heartbeat`, stops CyberSlate — skipping its own PID `$$` — and launches
-  stock Nickel cleanly with `PATH`/`HOME`/`PRODUCT=monza` restored and `/var/run/dbus/system_bus_socket` ready).
+  stock Nickel cleanly with `PATH`/`HOME`/`PRODUCT=monza` restored and `/var/run/dbus/system_bus_socket` ready). The
+  shell does not beat asleep, so in the second after a wake the heartbeat is as old as the sleep was: a stall is one
+  seen at two looks in a row.
+- **The hook with no network** (`tools/usb-hook.py /Volumes/KOBOeReader`): for a Kobo that starts into stock Kobo
+  and cannot be reached by SSH, the hook is turned on through the Kobo's own `.kobo/KoboRoot.tgz`, which carries a
+  one-time udev rule and `device/hook-once.sh`; that runs `kobo-startup.sh on`, deletes itself and its rule, and
+  restarts into CyberSlate. `--startup` sends a mended `kobo-startup.sh` the same way.
 - **Settings › Kobo** runs `kobo-startup.sh kobo` after a `ui_confirm()` popup, tearing down CyberSlate daemons and
   starting stock Nickel. **Power menu › Turn off / Restart** runs `kobo-startup.sh poweroff|reboot`.
 - **Untouched recovery:** `mmcblk0p11` factory recovery partition is never modified.

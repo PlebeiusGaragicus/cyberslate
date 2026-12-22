@@ -25,7 +25,8 @@
 #      so rcS boots stock Kobo UI untouched.
 #   2. USB escape hatches checked before holding anything back: /mnt/onboard/KOBO, /mnt/onboard/cyberslate/KOBO,
 #      /tmp/cyberslate/kobo-chosen, or missing /opt/cyberslate/bin/cyberslate.
-#   3. Watchdog guard: >3 consecutive crashes or a 180 s heartbeat stall falls back to stock Kobo UI.
+#   3. Watchdog guard: >3 consecutive crashes or a 180 s heartbeat stall (seen at two looks in a row, since the
+#      second after a wake from a sleep looks like one) falls back to stock Kobo UI.
 #   4. Hardware recovery: untouched mmcblk0p11 recovery partition stays intact.
 
 DIR=${CYBERSLATE_DIR:-/opt/cyberslate}
@@ -354,6 +355,7 @@ start_stock_kobo() {
 run_guard() {
 	echo $$ > "$GUARD_PID"
 	crashes=0
+	stalled=0
 	note "guard: watching (poll=${GUARD_POLL}s stall=${GUARD_STALL}s max_crash=${GUARD_MAX_CRASH})"
 	while [ ! -f "$CHOSEN" ] && [ ! -f "$FALLBACK" ]; do
 		sleep "$GUARD_POLL"
@@ -379,15 +381,24 @@ run_guard() {
 			start_app
 			continue
 		fi
+		# A heartbeat as old as a sleep is not a stall: the shell does not beat asleep, and a look in the second after
+		# the wake finds the file as the sleep left it. So a stall is one seen at two looks in a row, a poll apart,
+		# which a frozen shell still is and a shell just woken is not (it beats within a second of the wake).
 		if [ -f "$HEARTBEAT" ]; then
 			now=$(date +%s 2>/dev/null || echo 0)
 			hb=$(mtime_of "$HEARTBEAT")
 			if [ "$now" -gt 0 ] && [ $((now - hb)) -gt "$GUARD_STALL" ]; then
-				note "guard: heartbeat stalled $((now - hb))s -> falling back to stock Kobo UI"
-				do_fallback "heartbeat-stall"
-				exit 0
+				if [ "$stalled" = 1 ]; then
+					note "guard: heartbeat stalled $((now - hb))s, at two looks -> falling back to stock Kobo UI"
+					do_fallback "heartbeat-stall"
+					exit 0
+				fi
+				stalled=1
+				note "guard: no heartbeat for $((now - hb))s: looking once more in ${GUARD_POLL}s (a wake from a sleep looks so)"
+				continue
 			fi
 		fi
+		stalled=0
 		crashes=0
 	done
 }
