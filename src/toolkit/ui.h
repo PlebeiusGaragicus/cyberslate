@@ -431,8 +431,6 @@ int ui_dark_get(void);      /* dark mode: 1 on, 0 off, -1 unsupported */
 void ui_dark_set(int on);
 extern int (*ui_dark_direct_get)(void);   /* direct /dev/fb0 dark-mode hooks */
 extern int (*ui_dark_direct_set)(int on);
-void keep_awake(void);                        /* note non-input activity (for awake.c) */
-double keep_awake_at(void);                    /* when keep_awake was last asked (now_ms) */
 int wifi_ip(char *out, size_t n);             /* wlan0's IPv4, 0 if none */
 void commas(char *out, size_t n, long v);
 void sh_quote(char *out, size_t n, const char *s);

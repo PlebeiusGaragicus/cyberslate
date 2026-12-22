@@ -593,7 +593,7 @@ void rd_ofl_tick(void) {   /* (the page's and the panels' ticks, after the voice
 		if (rd_ofl.own && !rd_listening && !rd_ofl.on && rd_tts_h.rfd >= 0) rd_tts_kill(), logm("listen: offline: the voice program ended");
 	}
 	if (!rd_ofl.on) return;
-	keep_awake();   /* (it may run for half an hour untouched) */
+	awake_working("Books is making a voice to read with");   /* (it may run for half an hour untouched) */
 	ofl_step();
 }
 void rd_stv_changed(void) {   /* another of the Studio's voices: read on in it from the sentence heard */
@@ -729,7 +729,7 @@ static void tts_line(char *l) {
 		while (u > 0) unit_drop(0), u--;   /* (the ones before it are over) */
 		int oa = rd_cur_a, ob = rd_cur_b;
 		rd_cur_a = sent[0].a, rd_cur_b = sent[0].b;
-		rd_lp_set(rd_cur_a);  /* (listening holds the Kindle awake: awake.c reads reader_listen_state; no keep_awake) */
+		rd_lp_set(rd_cur_a);  /* (listening stays a standby: awake.c reads what sounds) */
 		  /* (the place Start comes back to; saved with the page below or here) */
 		rd_player_dirty = 1;
 		rd_save_state();

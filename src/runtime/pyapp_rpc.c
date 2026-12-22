@@ -640,9 +640,6 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "cashu_rx_stop")) pa_cashu_rx_stop(a);
 	else if (json_eq(l, t, c, "seeds_watch_start")) pa_seeds_watch_start(a, l, t);
 	else if (json_eq(l, t, c, "seeds_watch_stop")) pa_seeds_watch_stop(a);
-	else if (json_eq(l, t, c, "keep_awake")) {
-		if (a->visible) keep_awake();
-	}
 	else if (json_eq(l, t, c, "sync_state")) {   /* {"c":"sync_state","busy":0|1,"result":1|0|-1|2}: its own sync, as it goes */
 		int b = json_get(l, t, 0, "busy"), r = json_get(l, t, 0, "result");
 		if (b >= 0) a->sync_busy = (int)json_int(l, t, b);

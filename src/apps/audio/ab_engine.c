@@ -427,7 +427,7 @@ static void pl_line(char *l) {
 	double ms = 0;
 	if (!strncmp(l, "pos ", 4) && sscanf(l + 4, "%d %lf", &n, &ms) == 2) {
 		if (!ab_pb_open || n < 0 || n >= ab_pb.nf) return;
-		ab_pb.file = n, ab_pb.at = ms;   /* (playing holds the slate awake: awake.c reads ab_state; no keep_awake) */
+		ab_pb.file = n, ab_pb.at = ms;   /* (playing stays a standby: awake.c reads what sounds) */
 		if (ab_sleep_eoc >= 0 && ab_pb.nch > 0 && ab_playing == 1 && ab_sleep_eoc + 1 < ab_pb.nch && ab_pb.at >= ab_pb.ch[ab_sleep_eoc + 1].ms) {
 			int next_c = ab_ch_at(ab_pb.at);
 			logm("audiobooks: sleep timer: the end of the chapter");

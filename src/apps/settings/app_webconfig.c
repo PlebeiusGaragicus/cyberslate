@@ -27,6 +27,9 @@ static char token[40], ip[64], ssid[64], psk[32], note[200];
 static char saved[6][100];
 static int nsaved;
 
+static double used_at;   /* the page was opened, or last saved something: it holds a standby for USED_MS after */
+#define USED_MS (30 * 60000.0)
+
 static void new_token(void) { random_token(token); }   /* (none: "", and the page refuses to start) */
 static void add_saved(const char *what) {
 	if (nsaved == 6) memmove(saved, saved + 1, sizeof(saved[0]) * 5), nsaved = 5;
@@ -34,7 +37,7 @@ static void add_saved(const char *what) {
 }
 static void sv_line(char *l) {
 	if (!strncmp(l, "ready ", 6)) ready = 1, logm("webconfig: the page is up (%s)", mode == M_DIRECT ? "direct" : "home Wi-Fi");
-	else if (!strncmp(l, "saved ", 6)) add_saved(l + 6), logm("webconfig: saved %s", l + 6);
+	else if (!strncmp(l, "saved ", 6)) add_saved(l + 6), used_at = now_ms(), logm("webconfig: saved %s", l + 6);
 	else if (!strncmp(l, "wifi ", 5)) {
 		char w[100];
 		snprintf(w, sizeof(w), "Wi-Fi \"%.60s\" (joined after this)", l + 5);
@@ -161,7 +164,8 @@ static void wc_event(const Ev *e) {
 }
 static void wc_tick(void) {
 	if (mode == M_OFF) return;
-	keep_awake();   /* (the phone is typing: the slate mustn't sleep under it) */
+	if (now_ms() - used_at < USED_MS) awake_working("Web Config is open");   /* (the phone is typing: the slate mustn't sleep
+		under it; left open and forgotten, it holds nothing after half an hour) */
 	if (mode == M_DIRECT && !exists(HN_STATE) && !getenv("CYBERSLATE_PREVIEW")) {
 		mode = M_STOPPED, ready = 0;
 		helper_stop(&sv);
@@ -170,7 +174,7 @@ static void wc_tick(void) {
 	}
 }
 static void wc_enter(void) {
-	nsaved = 0, note[0] = 0, ip[0] = 0;
+	nsaved = 0, note[0] = 0, ip[0] = 0, used_at = now_ms();
 	new_token();
 	if (getenv("CYBERSLATE_PREVIEW")) {   /* (previews: nothing started; the home Wi-Fi's look, or the direct one's) */
 		snprintf(token, sizeof(token), "0123456789abcdef0123456789abcdef");

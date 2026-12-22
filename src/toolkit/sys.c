@@ -633,10 +633,6 @@ void ui_dark_set(int on) {
 	if (ui_dark_direct_set) ui_dark_direct_set(on);
 }
 
-/* Record non-input activity so awake.c tracks active jobs. */
-static double awake_asked = -1e9;
-double keep_awake_at(void) { return awake_asked; }
-void keep_awake(void) { awake_asked = now_ms(); }
 
 int wifi_ip(char *out, size_t n) {
 	out[0] = 0;

@@ -1082,7 +1082,6 @@ static void finger_ev(int type, int finger, int devx, int devy, long cs) {
 	Ev e = {.type = type, .cs = cs, .hot = -1, .finger = finger, .devx = devx, .devy = devy, .rawx = devx, .rawy = devy};
 	e.x = e.x0 = ux(devx), e.y = e.y0 = uy(devy);
 	last_input_ms = now_ms();
-	if (type != EV_FMOVE) keep_awake();
 	deliver(&e);
 }
 static void fingers_read(void) {
@@ -1220,7 +1219,6 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 	if (strcmp(what, "up") != 0) return;
 	touching = 0;
 	hold_armed = 0;
-	keep_awake();
 	if (ui_on_input) ui_on_input();
 	if (t && t->moves) {
 		e.type = EV_UP;
@@ -1296,7 +1294,6 @@ void ui_inject_pagebtn(int which, int down) {
 	}
 	if (down) {
 		last_input_ms = now_ms();
-		keep_awake();
 		if (ui_on_input) ui_on_input();
 	}
 	if (ui_on_pagebtn) ui_on_pagebtn(which ? 1 : 0, down ? 1 : 0);
@@ -1306,7 +1303,6 @@ void ui_inject_type(const char *key) {
 	long cs = boot_cs();
 	if (cs < accept_cs || ui_input_off) return;
 	last_input_ms = now_ms();
-	keep_awake();
 	if (ui_on_input) ui_on_input();
 	typed(cs, !strcmp(key, "space") ? " " : key);
 }
@@ -1317,7 +1313,6 @@ void ui_inject_key(const char *key) {
 	last_input_ms = now_ms();
 	Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
 	snprintf(e.key, sizeof(e.key), "%s", key);
-	keep_awake();
 	if (ui_on_input) ui_on_input();
 	deliver(&e);
 }
@@ -1340,7 +1335,6 @@ void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns,
 	int ty = !strcmp(what, "down") ? EV_PEN_DOWN : !strcmp(what, "move") ? EV_PEN_MOVE : !strcmp(what, "up") ? EV_PEN_UP : 0;
 	if (!ty) return;
 	if (ty == EV_PEN_DOWN || ty == EV_PEN_UP) {
-		keep_awake();
 		if (ui_on_input) ui_on_input();
 	}
 	Screen *t = top();
@@ -1420,7 +1414,6 @@ static void handle_line(char *line) {
 	if (!strcmp(what, "pagebtn")) {
 		if (b) {
 			last_input_ms = now_ms();
-			keep_awake();
 			if (ui_on_input) ui_on_input();
 		}
 		if (ui_on_pagebtn) ui_on_pagebtn((!strcmp(a, "top") || !strcmp(a, "left") || !strcmp(a, "0")) ? 0 : 1, b);
@@ -1429,7 +1422,6 @@ static void handle_line(char *line) {
 	if (cs < accept_cs) return;
 	last_input_ms = now_ms();
 	if (!strcmp(what, "type")) {
-		keep_awake();
 		if (ui_on_input) ui_on_input();
 		typed(cs, !strcmp(a, "space") ? " " : a);
 		return;
@@ -1437,7 +1429,6 @@ static void handle_line(char *line) {
 	if (!strcmp(what, "key")) {
 		Ev e = {.type = EV_KEY, .cs = cs, .hot = -1};
 		snprintf(e.key, sizeof(e.key), "%s", a);
-		keep_awake();
 		if (ui_on_input) ui_on_input();
 		deliver(&e);
 		return;
@@ -1480,7 +1471,6 @@ static void read_input(void) {
 void ui_send_key(const char *k) {
 	Ev e = {.type = EV_KEY, .cs = boot_cs(), .hot = -1};
 	snprintf(e.key, sizeof(e.key), "%s", k);
-	keep_awake();
 	deliver(&e);
 }
 

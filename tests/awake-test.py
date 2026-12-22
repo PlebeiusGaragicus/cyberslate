@@ -121,11 +121,11 @@ check("an alarm's wake under the sleep screen: still asleep",
 check("asleep: no watch line", not [l for l in lines(s, "awake: ") if "still asleep" in l])
 s.close()
 
-# ---- a job (Web Config), and the time untouched
+# ---- a job (Web Config's page, open for the phone: it says it works), and the time untouched
 s = Slate("webconfig", host=host, env=dict(env, CYBERSLATE_IDLE_SLEEP_S="5"), seed=seed)
 s.wait(9)
-check("a job (keep_awake asked, no touch): said, watch names it, HOLD J",
-      s.logged("hold: job on (keep_awake asked, webconfig in front)")
+check("a job (work said, no touch): said, watch names it, HOLD J",
+      s.logged("hold: job on (Web Config is open)")
       and s.logged("nothing playing: held by job")
       and "J" in pubf()[2])
 s.close()

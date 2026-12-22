@@ -605,14 +605,12 @@ static void h_tick(void) {
 	if (!pod_open) return;
 	if (dl_retry_at && now_ms() >= dl_retry_at) dl_retry_at = 0, net_kick();
 	else if (net_since) net_kick();
-	if (dl_busy || rf_busy) keep_awake();   /* (nothing touched while it downloads: powerd mustn't think we're idle) */
 }
 /* closed, downloading (podcasts_background): the host's tick, each second, whatever is in front */
 void podcasts_bg_tick(void) {
 	if (!pod_bg) return;
 	if (dl_retry_at && now_ms() >= dl_retry_at) dl_retry_at = 0, net_kick();
 	else if (net_since) net_kick();
-	if (pod_bg && (dl_busy || rf_busy)) keep_awake();
 }
 int podcasts_net_busy(void) { return (pod_open || pod_bg) && (dl_busy || rf_busy || art_busy); }   /* (fetching now) */
 /* called by the shared sync: check due feeds and download their new episodes, whether open or closed (when closed,

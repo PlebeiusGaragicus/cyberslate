@@ -402,7 +402,6 @@ class ReceiveScreen(kit.KitScreen):
 
     def tick(self) -> None:
         if self.rx_active:
-            self.app.keep_awake()
             if self.rx_stop_at > 0 and time.time() >= self.rx_stop_at:
                 self.rx_stop_at = 0.0
                 self.app.cashu_rx_stop()
@@ -413,7 +412,6 @@ class ReceiveScreen(kit.KitScreen):
             self._try_auto_claim()
 
         if self.tab == 1 and self.ln_quote:
-            self.app.keep_awake()
             if not self.ln_busy and not self.app.preview:
                 self.ln_tick_n += 1
                 if self.ln_tick_n % 4 == 0:

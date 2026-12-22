@@ -472,7 +472,7 @@ static void h_tick(void) {
 		return;
 	}
 	if (st == S_READY || st == S_RESULT) return;
-	keep_awake();
+	awake_working("measuring the hotspot");
 	double e = spin_ms();
 	if (st == S_COUNT && e >= 0) st = S_SPIN;
 	if (st == S_SPIN && e >= TURNS * SPIN_S * 1000) {

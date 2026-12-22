@@ -15,7 +15,6 @@ Physical bottom buttons:
 import json
 import math
 import os
-import time
 
 import kit
 from slate import (
@@ -59,15 +58,9 @@ class LevelScreen(kit.KitScreen):
     app: "BubbleLevelApp"
 
     def enter(self) -> None:
-        self.app.last_wake = time.monotonic()
-        self.app.keep_awake()
         self.app.sample(force=True)
 
     def tick(self) -> None:
-        now = time.monotonic()
-        if now - self.app.last_wake >= 15.0:
-            self.app.last_wake = now
-            self.app.keep_awake()
         if not self.app.held and self.app.sample(force=False):
             self.app.redraw(RD_FAST)
 
@@ -348,7 +341,6 @@ class BubbleLevelApp(kit.App):
     shown_x: float
     shown_y: float
     shown_z: float
-    last_wake: float
 
     def setup(self) -> None:
         self.has_sensor = False
@@ -357,7 +349,6 @@ class BubbleLevelApp(kit.App):
         self.filt_x, self.filt_y, self.filt_z = 0.0, 0.0, -1.0
         self.shown_x, self.shown_y, self.shown_z = 0.0, 0.0, -1.0
         self.tare_x, self.tare_y = 0.0, 0.0
-        self.last_wake = time.monotonic()
         try:
             with open(os.path.join(self.data, "tare.json")) as f:
                 t = json.load(f)

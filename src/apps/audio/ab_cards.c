@@ -436,7 +436,7 @@ static void sv_line(char *l) {
 	int k = 0;
 	if (!strncmp(l, "ready ", 6)) sv_ready = 1;
 	else if (sscanf(l, "file %lld %n", &a, &k) == 1 && k) snprintf(sv_cur, sizeof(sv_cur), "%s", l + k), sv_size = a, sv_done = 0;
-	else if (sscanf(l, "prog %lld %lld %n", &a, &b, &k) == 2 && k) sv_done = a, sv_size = b;
+	else if (sscanf(l, "prog %lld %lld %n", &a, &b, &k) == 2 && k) sv_done = a, sv_size = b, awake_working("a book is coming in");
 	else if (sscanf(l, "got %lld %n", &a, &k) == 1 && k) {
 		memmove(sv_last[1], sv_last[0], sizeof(sv_last[0]) * 2);
 		snprintf(sv_last[0], sizeof(sv_last[0]), "%s", l + k);
@@ -574,7 +574,6 @@ static void add_draw(void) {
 static void add_tick(void) {   /* (a book may be playing under it: its lines and the sleep timer; not the idle sleep) */
 	ab_pl_poll();
 	ab_sleep_tick();
-	keep_awake();   /* (uploads take minutes, untouched: a job, awake.c's 30 min cap) */
 	char ip[64];
 	int has_ip = add_ip(ip, sizeof(ip));
 	static int own_was = -9;   /* (the slate's network starting, up or failed: the whole screen) */

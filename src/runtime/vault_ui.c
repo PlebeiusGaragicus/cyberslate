@@ -703,9 +703,6 @@ static void py_draw(void) {
 		text_box(SANS, 9, MARGIN, DH - 64, DW - 2 * MARGIN, 36, CENTRE, GRAY,
 		         "Bearer ecash — anyone who scans this can claim it");
 }
-static void py_tick(void) {
-	if (py_stage == 2) keep_awake();
-}
 static void py_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (py_stage == 3) {
@@ -753,7 +750,7 @@ static void py_event(const Ev *e) {
 	}
 }
 static Screen vault_pay_screen = {
-	.name = "vault_pay", .enter = py_enter, .draw = py_draw, .event = py_event, .tick = py_tick, .leave = py_leave,
+	.name = "vault_pay", .enter = py_enter, .draw = py_draw, .event = py_event, .leave = py_leave,
 	.deghost = 1, .no_home = 1, .secure = 1,
 };
 

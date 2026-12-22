@@ -124,7 +124,6 @@ static void crx_leases_look(void) {
 }
 static void crx_check_ap(void) {
 	if (!crx_owner || !pa_alive(crx_owner)) return;
-	keep_awake();
 	if (!crx_want_ap) return;
 	const AbNet *n = ownnet_state();
 	if (!crx_ap_sent) {
@@ -293,5 +292,4 @@ void pa_seeds_watch_start(PyApp *a, const char *l, const jtok *t) {
 
 void pa_vault_bridge_tick(void) {
 	crx_check_ap();
-	if (sw_owner && pa_alive(sw_owner)) keep_awake();
 }

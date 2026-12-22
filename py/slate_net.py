@@ -80,8 +80,8 @@ class _AppNetMixin:
         self._send({"c": "seeds_watch_stop"})
 
     def keep_awake(self) -> None:
-        """Reset powerd's idle sleep timer while this visible screen is waiting (e.g. QR payment / receive)."""
-        self._send({"c": "keep_awake"})
+        """Does nothing: an app holds the slate neither awake nor in standby (the time untouched is the owner's setting;
+        a request an app has running stays a standby by itself). Kept for apps on a slate that still call it."""
 
     def inbox_items(self):
         """What the system handed the app (pyapp.c's pyapp_inbox), oldest first: [(path, item dict)]. File each, then

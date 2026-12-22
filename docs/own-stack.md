@@ -19,8 +19,8 @@ mode 0660; `BINARY --cmd …` is a one-shot client) and logs under `/mnt/onboard
 all three subscriber sockets plus evdev touch and `gpio-keys`/keyboard fds directly inside `ui_loop()`
 (`src/shell/watchers.c`, zero forked watcher children and zero runtime input FIFO). Applications under `src/apps/`
 talk only to typed OS services in `src/shell/os.h`. One owner each: `cyberslate-powerd` has the slate's state and its light,
-`src/boot/awake.c` holds named wake leases (`awake_lease_acquire`/`release`), and `src/shell/media_session.c` decides
-which audio plays, AVRCP and Now Playing.
+`src/boot/awake.c` has what stays a standby from sleeping (a job is said by whoever runs it, while it runs:
+`awake_working`), and `src/shell/media_session.c` decides which audio plays, AVRCP and Now Playing.
 
 Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvram_daemon`, `wmt_loader`/`wmt_launcher`
 (MT8113T/CONSYS_8512 wireless firmware), `dbus-daemon`, and OpenSSH `/usr/sbin/sshd` (toggled via `kobo-ssh.sh`).

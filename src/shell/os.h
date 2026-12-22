@@ -90,6 +90,9 @@ typedef struct {
 } StandbyFace;
 void standby_face(const StandbyFace *f);
 double standby_face_h(void);
+/* Work that goes on with nobody touching (a download, an upload, a relay): said while it runs, at least every 30 s, it
+ * stays a standby from sleeping for as long as it runs (src/boot/awake.c: a job). Not for a screen that is only open. */
+void awake_working(const char *why);
 /* A voice session shown in standby draws the system's dock at the foot of its screen (the lowest 86 units): what the two
  * front buttons do now. TURN: "rec" (the microphone is open), "ans" (the agent is answering), "idle"; CAN_SEND: there is
  * an agent to send to. */

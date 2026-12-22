@@ -501,7 +501,7 @@ void pyapp_tick(void) {
 	pa_media_tick();
 	pa_vault_bridge_tick();
 	pa_zygote_tick();
-	if (pa_turns_running() || pyapp_net_busy()) keep_awake();   /* (an answer streaming, a download: powerd would sleep, and Wi-Fi with it) */
+	if (pa_turns_running()) awake_working("an agent is answering");   /* (a standby would sleep, and Wi-Fi with it) */
 	pa_late_kills();
 	pa_preload_tick();
 	for (int i = 0; i < pa_npa(); i++) {

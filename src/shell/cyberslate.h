@@ -203,8 +203,6 @@ void srow_sync_charger(void);   /* a sync of everything now, not the user's (sta
 void awake_tick(void);       /* (prog_tick, once a second) */
 void awake_sleeping(void);   /* (prog_sleeping, `power 1`) */
 void awake_woke(void);       /* (prog_woke, `power 0`) */
-void awake_lease_acquire(const char *name, const char *why, double ttl_ms); /* explicit scoped wake lease */
-void awake_lease_release(const char *name);
 const char *awake_ssh_pidfile(void);   /* sshd's pid file (/var/run/kssh.pid; CYBERSLATE_SSH_PID in tests) */
 const char *screensaver_mode_name(void);   /* the chosen sleep screen's name ("Today", "Block Clock", …) */
 const char *screensaver_mode(void);   /* "today" (the default), "blockclock", "book" or "photo" (config/screensaver.conf) */

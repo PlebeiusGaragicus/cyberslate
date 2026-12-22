@@ -170,7 +170,6 @@ class SeedDetailScreen(kit.KitScreen):
     def tick(self) -> None:
         if not self.busy or self.polling:
             return
-        self.app.keep_awake()
         self.polling = True
 
         def polled(ok: bool, data: dict[str, Any]) -> None:

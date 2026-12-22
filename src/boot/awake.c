@@ -6,8 +6,8 @@
  * input (touch, key, power button, wake), across all screens, playing or not. It never asks for a sleep by itself:
  * from standby the sleep is the daemon's, 2 minutes after the last thing staying it has gone, and what stays it is
  * told from here (stays_tell: audio, a job, SSH, a connected headset).
- *   Job: something asked keep_awake with no touch to explain it. One an app only asks by staying open is given up
- *     after JOB_CAP_MS untouched; a lease (awake_lease_acquire) or Podcasts fetching holds for as long as it runs.
+ *   Job: work that goes on with nobody touching. Whoever runs it says so while it runs (awake_working), and it holds
+ *     for as long as it runs. An app's own web requests hold APP_CAP_MS untouched at most.
  *   SSH: the developer's mode. While sshd runs (it stops itself after 2 h, or 10 min idle if started by a wake) there
  *     is no standby by itself. Under Stay on, it counts only while a login is live or was within LOGIN_RECENT_S, and
  *     Stay on turns itself off after STAY_OFF_S without a login.
@@ -20,8 +20,8 @@
  * single-letter code:
  *   P playing      sound is playing: the player (Podcasts, Audiobooks), Books' Listen, Pink Noise, read aloud,
  *                  calls, or Python app audio/recording
- *   J job          keep_awake asked by something other than a touch in the last JOB_MS, while nothing plays (a
- *                  download, an upload, an answer streaming, an app that stays up while open), or Podcasts fetching
+ *   J job          awake_working said in the last JOB_MS (a download, an upload, an agent answering, a relay,
+ *                  Podcasts fetching), or an app's web requests running
  *   S SSH          sshd runs (/var/run/kssh.pid is alive and counts as a hold)
  *   D Stay on      config/ssh-stay-on is present (prevents sshd from stopping by itself)
  *   L lock         the lock screen is up (its own 10 s; armed from the sleep to the unlock)
@@ -70,74 +70,19 @@
 
 #define PUB env_or("CYBERSLATE_AWAKE_FILE", run_path("awake"))
 #define PUB_MS 5000.0
-#define JOB_MS 30000.0        /* a job: keep_awake asked this recently */
-static double job_at = -1e9;   /* a job was last seen asking (keep_awake, Podcasts fetching) */
-static double job_since_ms;     /* … since (0: no job now) */
+/* ---- a job: work that goes on with nobody touching ------------------------------------------------------------------
+ * Whoever runs it says so while it runs (awake_working: a download, an upload, an agent answering, a relay): it stays a
+ * standby from sleeping until JOB_MS after it was last said, so for as long as it runs. An app's own web requests are
+ * a job too (awake_tick), but one an app can keep up just by staying open, a page that polls: after APP_CAP_MS
+ * untouched they hold nothing more, until a touch. */
+#define JOB_MS 30000.0
+static double job_at = -1e9;   /* work was last said */
 static char job_why[80];
-
-/* ---- Explicit scoped wake leases -------------------------------------------------------------------------------- */
-#define WAKE_LEASES_MAX 16
-typedef struct {
-	int active;
-	char name[32];
-	char why[80];
-	double since_ms;
-	double expires_ms;     /* 0: held until released (subject to job_cap_ms) */
-} WakeLease;
-static WakeLease wake_leases[WAKE_LEASES_MAX];
-
-void awake_lease_acquire(const char *name, const char *why, double ttl_ms) {
-	if (!name || !*name) return;
-	double now = now_ms();
-	double exp = ttl_ms > 0 ? now + ttl_ms : 0;
-	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
-		if (wake_leases[i].active && !strcmp(wake_leases[i].name, name)) {
-			if (why && *why) snprintf(wake_leases[i].why, sizeof(wake_leases[i].why), "%s", why);
-			wake_leases[i].expires_ms = exp;
-			return;
-		}
-	}
-	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
-		if (!wake_leases[i].active) {
-			wake_leases[i].active = 1;
-			snprintf(wake_leases[i].name, sizeof(wake_leases[i].name), "%s", name);
-			snprintf(wake_leases[i].why, sizeof(wake_leases[i].why), "%s", (why && *why) ? why : name);
-			wake_leases[i].since_ms = now;
-			wake_leases[i].expires_ms = exp;
-			logm("hold: lease %s on (%s)", wake_leases[i].name, wake_leases[i].why);
-			return;
-		}
-	}
+void awake_working(const char *why) {   /* (cyberslate.h) */
+	job_at = now_ms();
+	snprintf(job_why, sizeof(job_why), "%s", why);
 }
-
-void awake_lease_release(const char *name) {
-	if (!name || !*name) return;
-	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
-		if (wake_leases[i].active && !strcmp(wake_leases[i].name, name)) {
-			logm("hold: lease %s off (%s)", wake_leases[i].name, wake_leases[i].why);
-			wake_leases[i].active = 0;
-			return;
-		}
-	}
-}
-
-static int lease_tick_why(double now, char *out, size_t n) {
-	int found = 0;
-	for (int i = 0; i < WAKE_LEASES_MAX; i++) {
-		if (!wake_leases[i].active) continue;
-		if (wake_leases[i].expires_ms > 0 && now >= wake_leases[i].expires_ms) {
-			logm("hold: lease %s expired (%s)", wake_leases[i].name, wake_leases[i].why);
-			wake_leases[i].active = 0;
-			continue;
-		}
-		if (!found) {
-			found = 1;
-			if (out && n) snprintf(out, n, "%s", wake_leases[i].why);
-		}
-	}
-	return found;
-}
-static double job_cap_ms(void) {   /* a job holds this long untouched at most (CYBERSLATE_JOB_CAP_S: tests) */
+static double app_cap_ms(void) {   /* (CYBERSLATE_JOB_CAP_S: tests) */
 	static double v = -1;
 	if (v < 0) v = atoi(env_or("CYBERSLATE_JOB_CAP_S", "1800")) * 1000.0, v = v > 0 ? v : 1800000.0;
 	return v;
@@ -414,11 +359,7 @@ int awake_holds_text(char (*o)[120], int max) {
 	const char *snd = sounding();
 	if (snd && n < max)
 		snprintf(o[n++], 120, "%s is playing \xc2\xb7 it keeps standby from sleeping", snd);
-	if (hd[H_JOB].on && n < max) {
-		double t = last_touch(), since = job_since_ms > t ? job_since_ms : t;
-		long left = (long)((job_cap_ms() - (now_ms() - since)) / 60000) + 1;
-		snprintf(o[n++], 120, "A job: %s \xc2\xb7 %ld min more at most", job_why, left < 1 ? 1 : left);
-	}
+	if (hd[H_JOB].on && n < max) snprintf(o[n++], 120, "Working: %s", job_why);
 	if (hd[H_SSH].on && n < max) snprintf(o[n++], 120, "SSH \xc2\xb7 %s", ssh_why);
 	else if (ssh_alive && stay_on && n < max) snprintf(o[n++], 120, "SSH runs (Stay on), holding nothing: no login in 30 min");
 	if (lock_showing() && n < max) snprintf(o[n++], 120, "The lock screen \xc2\xb7 back to sleep in 10 s");
@@ -479,38 +420,19 @@ void awake_tick(void) {
 	if (!(n++ % FILES_EVERY)) look_files();
 	const char *snd = sounding();
 	if (snd) played_at = now;
-	/* a job: keep_awake asked later than any touch could explain (ui.c asks it at each touch), and not by a player's
-	 * own tick (they ask it each second while they play) */
-	double k = keep_awake_at(), touch = last_touch();
+	double touch = last_touch();
 	if (!start_ms) start_ms = now;
-	char lwhy[80] = "";
-	int lease_on = lease_tick_why(now, lwhy, sizeof(lwhy));
-	if (podcasts_net_busy()) job_at = now, snprintf(job_why, sizeof(job_why), "Podcasts is fetching");
-	else if (lease_on) job_at = now, snprintf(job_why, sizeof(job_why), "%s", lwhy);
-	else if (!snd && now - k < 2000 && k - ui_last_input() > 2000 && k - played_at > 2000) {
-		const char *f = cyberslate_front_now();
-		job_at = now, snprintf(job_why, sizeof(job_why), "keep_awake asked, %s in front", f && *f ? f : "apps");
+	if (podcasts_net_busy()) awake_working("Podcasts is fetching");
+	static double app_at = -1e9, app_from;   /* apps' requests last seen running; … since, without a break */
+	if (pyapp_net_busy()) {
+		if (now - app_at >= JOB_MS) app_from = now;
+		app_at = now;
+		if (now - (app_from > touch ? app_from : touch) < app_cap_ms()) awake_working("an app is fetching");
 	}
-	/* a job holds at most JOB_CAP_MS from its start or the last touch, whichever is later: then it holds nothing until
-	 * a touch (White Noise, Web Config, and Bitchat ask keep_awake for as long as they stay open) */
-	static double capped_at;
-	static int capped;
-	double job_since = job_since_ms;
-	int job = lease_on || (now - job_at < JOB_MS);
-	if (!job) job_since = 0, capped = 0;
-	else if (!job_since) job_since = now;
-	if (capped && touch > capped_at) capped = 0, job_since = now;
-	int declared = lease_on || podcasts_net_busy();   /* (a job that says when it is done: never given up on) */
-	if (declared) capped = 0;
-	if (job && !declared && !capped && now - (job_since > touch ? job_since : touch) >= job_cap_ms()) {
-		capped = 1, capped_at = now;
-		logm("hold: job capped (%s: %.0f min untouched): it holds nothing now", job_why, job_cap_ms() / 60000);
-	}
-	job_since_ms = job_since;
-	job = job && !capped;
+	int job = now - job_at < JOB_MS;
 	int lock = lock_showing(), bt = bt_now();
 	hold(H_PLAY, snd != NULL, snd ? snd : media_any_paused() ? "paused" : "stopped", 0);
-	hold(H_JOB, job, job ? job_why : capped ? "capped" : "not asked for 30 s", 0);
+	hold(H_JOB, job, job ? job_why : "not said for 30 s", 0);
 	hold(H_SSH, ssh_counts, ssh_counts || ssh_alive ? ssh_why : cyberslate_awake() ? "sshd stopped" : "sshd stopped: asleep",
 	     stay_on ? 0 : ssh_since);
 	hold(H_STAY, stay_on, stay_on ? "sshd/stay-on is there: SSH never stops by itself; it holds the slate awake only while "
