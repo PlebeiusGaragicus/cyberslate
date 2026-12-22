@@ -43,7 +43,8 @@ static const StandbyFace *face_now(void) {
 		if (faces[i]->on && faces[i]->on()) return faces[i];
 	return NULL;
 }
-static int recording(void) { return (pyapp_sound_busy() & 1) != 0; }   /* (a voice session's microphone is open) */
+/* a voice session's microphone is open, or the recorder a press started is waiting for its app to come up and take it */
+static int recording(void) { return (pyapp_sound_busy() & 1) != 0 || pyapp_record_early_on(); }
 static int has_audio(void) { return media_sounding() != NULL || media_any_paused(); }
 static char note[80];       /* a line in the dock's place for a few seconds (no microphone) */
 static double note_until;
@@ -330,9 +331,17 @@ void standby_raise(void) {   /* (not over a voice session: that is shown as it i
 	else if (on && session_top()) ui_send_key("sb_on");   /* (its foot drawn as standby's: the dock) */
 	relaying = 0;
 }
-void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again */
+void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again … */
 	if (!on || top() == &hold_screen) return;   /* (not under a hold's fill: that comes off when the button is let go) */
 	if (!stack_has(&standby_screen) && !session_top()) push(&standby_screen);
+	/* … and a session that came to be recording under the face (its app took longer to start than the opening waited)
+	 * is shown: the face comes off it */
+	Screen *u = screen_under(&standby_screen);
+	if (top() == &standby_screen && u && pyapp_has(u) && recording()) {
+		logm("standby: a session is recording under the face: shown");
+		relaying = 1, pop(), relaying = 0;
+		ui_send_key("sb_on");
+	}
 }
 
 static void face_down(void) {
