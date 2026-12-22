@@ -262,9 +262,14 @@ void pyapp_open_at(Screen *s, const char *names) {   /* a deep link: the app's s
 void pyapp_push_at(Screen *s, const char *names) {   /* over whatever is in front (a quick note): its close comes back here */
 	PyApp *a = pa_by_screen(s);
 	if (!a) return;
-	if (stack_has(s)) {   /* (open already: its screens go on in it) */
+	if (stack_has(s)) {   /* (open already: its screens go on in it. A screen can be on the stack once, so what was opened
+				 * over it closes first: a recording asked for from a Settings page over Journal began with
+				 * nowhere to show it, and was let go after 10 s with what had been said) */
+		for (int i = 0; i < 8 && top_base() != s && depth() > 1; i++) {
+			logm("pyapp %s: open under %s, which closes for %s", a->id, top()->name ? top()->name : "a screen", names);
+			pop();
+		}
 		if (top_base() == s) pyapp_open_at(s, names);
-		else logm("pyapp %s: open under another screen: %s not opened", a->id, names);
 		return;
 	}
 	snprintf(a->goto_first, sizeof(a->goto_first), "%s", names);

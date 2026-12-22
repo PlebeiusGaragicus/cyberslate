@@ -56,6 +56,17 @@ try:
 finally:
     s.close()
 
+s = drive.Slate("journal", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=2.5)
+try:
+    button("right", secs=0.8)            # the control center, over Journal's list …
+    s.tap(788, 58, wait=1.0)             # … its Wi-Fi ›: a Settings page over Journal
+    n = len(s.logtext())
+    button("left", secs=0.8, wait=3.0)
+    check("3b. a voice memo asked for over a screen that covers Journal: that screen closes for the notebook",
+          "open wifi" in s.logtext() and "open under wifi, which closes for record" in since() and "not opened" not in since(), since()[-400:])
+finally:
+    s.close()
+
 s = drive.Slate("button", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=1.5)
 try:
     s.tap(950, 540, wait=0.6)   # (Swap the pages, the page's one switch)
