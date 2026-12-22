@@ -120,6 +120,8 @@ double ascent(int f, double pt);                                       /* top of
 /* one line with its top at y; returns the x after it. Clipped to the clip rect. */
 double text(int f, double pt, double x, double y, int g, const char *s);
 extern int text_bold;   /* 0–4: draw text heavier (the Reader's Bold; the advance is unchanged). Set around a draw. */
+/* Told each text as it is drawn, in design units (NULL but while a test asks what is on the screen: ui.c, `seen`) */
+extern void (*text_seen)(double x, double y, double w, double h, const char *s);
 /* one line in a box: vertically centred on the cap height, aligned, ellipsized */
 void text_box(int f, double pt, double x, double y, double w, double h, int align, int g, const char *s);
 /* word-wrapped; returns the y below the last line drawn; maxlines 0 = no limit.

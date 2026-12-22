@@ -23,10 +23,7 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import drive
 from mock_daemons import MockDaemons
 
-src = open(os.path.join(ROOT, "tests/powerd-test.py")).read()   # (the daemon's stand-in device: powerd-test.py's)
-ns = {"__name__": "powerd_fixture", "__file__": os.path.join(ROOT, "tests/powerd-test.py")}
-exec(compile(src[:src.index("# ---- Run all tests ----")], "powerd-test.py", "exec"), ns)
-MockPowerd, check, ok = ns["MockPowerd"], ns["check"], ns["ok"]
+from powerd_fixture import Powerd as MockPowerd, check, ok   # (the real power daemon over stand-in devices)
 if not os.path.exists(HOST):
     print("no cyberslate-host: not run")
     sys.exit(0)

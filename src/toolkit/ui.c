@@ -1384,15 +1384,49 @@ void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns,
 	deliver(&e);
 }
 
+/* ---- what is on the screen, for a test (tests/drive.py: Slate.seen, press, back) ---------------------------------------
+ * `CS seen PATH` draws the screens once more, refreshing nothing, and writes what that drew to PATH: a line for the
+ * screen on top, one a control (its id, its place, its screen), one a text (its place, its words), tab-separated,
+ * places in design units. So a test presses "Reset" or ‹ and not a place, and a change of layout breaks no test. */
+static FILE *seen_f;
+static void seen_text(double x, double y, double w, double h, const char *s) {
+	Rect c = current_clip(), r = drect(x, y, w, h);
+	if (r.x + r.w <= c.x || r.x >= c.x + c.w || r.y + r.h <= c.y || r.y >= c.y + c.h) return;   /* (clipped away: not seen) */
+	fprintf(seen_f, "text\t%.1f\t%.1f\t%.1f\t%.1f\t", x, y, w, h);
+	for (; *s && *s != '\n'; s++) fputc(*s == '\t' ? ' ' : *s, seen_f);
+	fputc('\n', seen_f);
+}
+static void seen_write(const char *path) {
+	char tmp[600];
+	snprintf(tmp, sizeof(tmp), "%s.part", path);
+	if (!sp || !(seen_f = fopen(tmp, "w"))) return;
+	fprintf(seen_f, "screen\t%s\n", top()->name ? top()->name : "");
+	text_seen = seen_text;
+	draw_stack();
+	if (ui_after_draw) ui_after_draw();
+	text_seen = NULL;
+	for (int i = 0; i < nhot; i++)
+		fprintf(seen_f, "hot\t%d\t%.1f\t%.1f\t%.1f\t%.1f\t%s\n", hots[i].id, (hots[i].r.x - OX) / U, (hots[i].r.y - OY) / U,
+			hots[i].r.w / U, hots[i].r.h / U, hots[i].owner && hots[i].owner->name ? hots[i].owner->name : "");
+	fclose(seen_f), seen_f = NULL;
+	rename(tmp, path);
+}
+
 static void handle_line(char *line) {
 	/* `CS shot PATH` (when CYBERSLATE_SHOT_LINES is set, used by tools/drive.py): flush any pending redraw and save the
-	 * framebuffer as a PNG. */
+	 * framebuffer as a PNG. `CS seen PATH`: what is on the screen, as words (above). */
 	if (getenv("CYBERSLATE_SHOT_LINES")) {
 		char *sp = strstr(line, " shot ");
 		if (sp && sp - line < 24) {
 			do_redraw();
 			int ok = draw_write_png(sp + 6);
 			logm("shot: %s%s", sp + 6, ok ? "" : " (not written)");
+			return;
+		}
+		sp = strstr(line, " seen ");
+		if (sp && sp - line < 24) {
+			do_redraw();
+			seen_write(sp + 6);
 			return;
 		}
 	}

@@ -1,31 +1,39 @@
 #!/usr/bin/env python3
 """
-tests/drive.py — the CyberSlate on the Mac (cyberslate-host) driven by taps, with pictures: the harness the tap tests and
-the guide share.
+tests/drive.py — the CyberSlate on the Mac (cyberslate-host) driven as a hand would, with pictures: the one harness
+the tests and the guide share.
 
 As a module:
     from drive import Slate
     s = Slate("vibecode")                 # a fresh copy of tools/shots-seed as its home, the app started
-    s.tap(690, 44); s.type("hi"); s.key("enter"); s.hold(300, 500); s.swipe(380, 900, 380, 300)
-    s.shot("/path/out.png")               # the screen now (the app's own framebuffer, 1072x1448 grey)
+    s.press("Reset"); s.back()            # a finger on the words "Reset"; on the header's ‹ (no place is named, so a
+                                          # change of layout breaks nothing: seen() is what the screen drew)
+    s.sees("Tally"); s.wait_sees("Tally") # those words are on the screen (now; within a few seconds)
+    s.tap(690, 44); s.hold(300, 500); s.swipe(380, 600, 380, 300)   # … or a place, in design units (1024 x 758)
+    s.type("hi"); s.key("enter"); s.button("right")                 # the keyboard; a front button
+    s.mark(); …; s.since(); s.wait_log("open field")                # the log since the mark; a line awaited
+    s.shot("/path/out.png")               # the screen now (the app's own framebuffer)
     s.press_shot(140, 300, "/path/p.png") # … with a finger down there: the press highlight's shape
-    s.logged("open field")                # a line of its log has that
     s.close()
-Coordinates are design units (758 x 1024), as the code's.
+Slate(…, powerd="real") starts the real power daemon over stand-in devices (tests/powerd_fixture.py: s.d, s.power(),
+s.wait_state("standby")); daemons={…} gives stand-ins for all three (tests/mock_daemons.py: s.md); evdev=True sends
+touches the way the Kobo's touchscreen does (CYBERSLATE_EVDEV), which standby's closed input needs; files={…} are
+written into the home before the app starts.
 
-As a command (the same actions as tools/kindle/kdrive.py, which drives a Kindle over SSH):
+As a command:
     python3 -I tests/drive.py [--host BIN] [--env K=V]… APP ACTION…
-    ACTION: tap X Y | hold X Y [S] | swipe X Y X2 Y2 | type TEXT | key NAME | wait S | shot OUT.png
-e.g. python3 -I tests/drive.py apps tap 690 44 wait 1 shot /tmp/cc.png
+    ACTION: tap X Y | press WORDS | back | hold X Y [S] | swipe X Y X2 Y2 | type TEXT | key NAME | wait S | shot OUT.png | seen
+e.g. python3 -I tests/drive.py apps press Messages wait 1 shot /tmp/m.png
 
 The home: tools/shots-seed (invented data: no one's own). The clock is the real one unless SHOT_NOW is set in the
-environment, as tools/shots.sh sets it (its faked `date` and Kindle tools aren't here: lipc calls fail
-quietly, as on any Mac run).
+environment, as tools/shots.sh sets it.
 """
-import os, shutil, subprocess, sys, tempfile, time
+import os, shutil, struct, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCALE = 1680 / 1024.0
+PANEL_W, PANEL_H = 1680, 1264   # the Kobo's panel, landscape
+SCALE = PANEL_W / 1024.0        # design units to its pixels
+HOT_BACK = 9000                 # the header's ‹ (src/toolkit/ui.h)
 # the words the app's input takes as a key, not as text (ui.c typed, the editor's keys)
 KEY_WORDS = {"enter", "space", "backspace", "delete", "tab", "esc", "left", "right", "up", "down", "home", "end"}
 
@@ -96,16 +104,51 @@ def cs_dir(root=ROOT):
     return make_cs_dir(f"{root}/.build/cs-dir", root)
 
 
+class Seen:
+    """What a screen drew (the shell's `seen`): .screen, the name of the one on top; .hots, each control as (id, x, y, w,
+    h, its screen's name); .texts, each text as (x, y, w, h, words). Places are design units."""
+    def __init__(self, text):
+        self.screen, self.hots, self.texts = "", [], []
+        for l in text.splitlines():
+            f = l.split("\t")
+            if f[0] == "screen" and len(f) > 1: self.screen = f[1]
+            elif f[0] == "hot" and len(f) >= 6: self.hots.append((int(f[1]), *[float(v) for v in f[2:6]], f[6] if len(f) > 6 else ""))
+            elif f[0] == "text" and len(f) >= 6: self.texts.append((*[float(v) for v in f[1:5]], f[5]))
+
+    def words(self): return [t[4] for t in self.texts]
+
+    def has(self, words): return any(words in t[4] for t in self.texts)
+
+    def where(self, words, nth=0):
+        """The middle of the NTH text that is WORDS (or, if none is, that has them in it); None: not on the screen"""
+        hit = [t for t in self.texts if t[4] == words] or [t for t in self.texts if words in t[4]]
+        if nth >= len(hit): return None
+        x, y, w, h, _ = hit[nth]
+        return x + w / 2, y + h / 2
+
+    def hot(self, id):
+        """The middle of the control ID, the one drawn last (on top); None: not on the screen"""
+        for i, x, y, w, h, _ in reversed(self.hots):
+            if i == id: return x + w / 2, y + h / 2
+        return None
+
+
 class Slate:
-    def __init__(self, app, host=None, env=None, seed=None, wait=2.0, world=False):
-        """world=True: everything tools/shots.sh gives a screen (its `--env`): the faked Kindle tools (Wi-Fi
-        connected, a battery, no network), the fixed clock (2026-11-12 10:30 Pacific, the seed's today) and the seed's
-        file times. For the guide's pictures. Without it: the bare seed and the real clock (the tap tests).
-        With world, SEED is a folder laid over that home (overlay: tools/guide-seeds/)."""
+    def __init__(self, app, host=None, env=None, seed=None, wait=2.0, world=False, powerd=None, powerd_env=None,
+                 daemons=None, evdev=False, files=None):
+        """world=True: everything tools/shots.sh gives a screen (its `--env`): stand-in daemons (Wi-Fi connected, a
+        battery, no network), the fixed clock (2026-11-12 10:30 Pacific, the seed's today) and the seed's file times.
+        For the guide's pictures. Without it: the bare seed and the real clock (the tests).
+        With world, SEED is a folder laid over that home (overlay: tools/guide-seeds/).
+        powerd="real": the real power daemon (powerd_fixture.Powerd, with POWERD_ENV), as self.d. daemons={…}:
+        mock_daemons.MockDaemons with those arguments, as self.md. evdev=True: touches as the touchscreen's events.
+        files={"config/x.conf": "…"}: written into the home before the app starts."""
         self.host = host or os.environ.get("CYBERSLATE_HOST") or f"{ROOT}/.build/cyberslate/cyberslate-host"
         self.tmp = tempfile.mkdtemp(prefix="slate-")
         self.home = f"{self.tmp}/home"
-        self._daemons = None
+        self.d = self.md = self._tfd = None
+        self._mark = 0
+        w = {}
         if world:
             from mock_daemons import MockDaemons, DEFAULT_SHOT_PROFILES, DEFAULT_SHOT_SCANS
             r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", self.tmp], capture_output=True, text=True,
@@ -114,39 +157,45 @@ class Slate:
             w = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
             w.pop("CYBERSLATE_PREVIEW", None)   # (a driven session shows what taps make, not the previews' states)
             self.book = w.pop("SEED_BOOK", "")
-            self._daemons = MockDaemons(
-                f"{self.tmp}/s", light=12, warmth=0,
-                wifi_profiles=DEFAULT_SHOT_PROFILES, wifi_scans=DEFAULT_SHOT_SCANS, bt_state=0,
-            )
-            w.update(self._daemons.env())
+            self.md = MockDaemons(f"{self.tmp}/s", light=12, warmth=0,
+                                  wifi_profiles=DEFAULT_SHOT_PROFILES, wifi_scans=DEFAULT_SHOT_SCANS, bt_state=0)
+            w.update(self.md.env())
             os.makedirs(f"{self.home}/logs", exist_ok=True)
             if seed: overlay(self.home, seed)
-            self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt"
-            os.mkfifo(self.fifo)
-            e = dict(os.environ, **w)
-            e.update(CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SHOT_LINES="1")
-            e.update(env or {})
-            self.env = e
-            self.p = subprocess.Popen([self.host, app], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.out, self.cs = open(self.fifo, "w"), 99990000000
-            time.sleep(wait)
-            return
-        shutil.copytree(seed or f"{ROOT}/tools/shots-seed", self.home)
-        os.makedirs(f"{self.home}/logs", exist_ok=True)
-        os.makedirs(f"{self.tmp}/run", exist_ok=True)
+        else:
+            shutil.copytree(seed or f"{ROOT}/tools/shots-seed", self.home)
+            os.makedirs(f"{self.home}/logs", exist_ok=True)
+            os.makedirs(f"{self.tmp}/run", exist_ok=True)
+            w = dict(CYBERSLATE_HOME=self.home, CYBERSLATE_DIR=make_cs_dir(f"{self.tmp}/cyberslate"),
+                     CYBERSLATE_SECRETS=f"{self.tmp}/sec", CYBERSLATE_RUN_DIR=f"{self.tmp}/run",
+                     CYBERSLATE_BOOKS=f"{self.home}/media/books",
+                     AUDIOBOOKS_DIR=f"{self.home}/media/audiobooks", PODCASTS_DIR=f"{self.home}/media/podcasts",
+                     CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_SCREEN=f"{PANEL_W}x{PANEL_H}@300")
+        if daemons is not None and not self.md:
+            from mock_daemons import MockDaemons
+            self.md = MockDaemons(f"{self.tmp}/socks", **daemons)
+            w.update(self.md.env())
+        if powerd == "real":
+            sys.argv = [sys.argv[0], self.host]   # (the fixture takes the daemon beside this host)
+            from powerd_fixture import Powerd
+            self.d = Powerd(extra_env=dict(powerd_env or {}, CYBERSLATE_RUN_DIR=w.get("CYBERSLATE_RUN_DIR", f"{self.tmp}/run")))
+            w["CYBERSLATE_POWERD_SOCK"] = self.d.sock_path
+        for rel, text in (files or {}).items():
+            os.makedirs(os.path.dirname(f"{self.home}/{rel}"), exist_ok=True)
+            with open(f"{self.home}/{rel}", "w") as f: f.write(text)
         self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt"
         os.mkfifo(self.fifo)
-        kdir = make_cs_dir(f"{self.tmp}/cyberslate")
-        e = dict(os.environ, CYBERSLATE_HOME=self.home, CYBERSLATE_DIR=kdir, CYBERSLATE_SECRETS=f"{self.tmp}/sec",
-                 CYBERSLATE_RUN_DIR=f"{self.tmp}/run",
-                 CYBERSLATE_BOOKS=f"{self.home}/media/books",
-                 AUDIOBOOKS_DIR=f"{self.home}/media/audiobooks", PODCASTS_DIR=f"{self.home}/media/podcasts",
-                 CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SCREEN="1680x1264@300",
-                 CYBERSLATE_SHOT_LINES="1")
+        e = dict(os.environ, **w)
+        e.update(CYBERSLATE_LOG=self.log, CYBERSLATE_INPUT=self.fifo, CYBERSLATE_SHOT_LINES="1")
+        if evdev:
+            self._touch_fifo = f"{self.tmp}/touch.ev"
+            os.mkfifo(self._touch_fifo)
+            e.update(CYBERSLATE_EVDEV="1", CYBERSLATE_TOUCH=self._touch_fifo)
         e.update(env or {})
         self.env = e
         self.p = subprocess.Popen([self.host, app], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.out, self.cs = open(self.fifo, "w"), 99990000000
+        if evdev: self._tfd = os.open(self._touch_fifo, os.O_WRONLY)
         time.sleep(wait)
 
     def sleep_shot(self, mode, path):
@@ -161,7 +210,14 @@ class Slate:
         self.out.flush()
 
     def _touch(self, what, x, y):
-        self._line(f"{what} {round(x * SCALE)} {round(y * SCALE)} 0 0")
+        if self._tfd is None:
+            self._line(f"{what} {round(x * SCALE)} {round(y * SCALE)} 0 0")
+            return
+        SLOT, X, Y, TID = 0x2F, 0x35, 0x36, 0x39   # (the touchscreen's own events: a slot, a contact's id, its place)
+        ev = [(3, SLOT, 0)] + ([(3, TID, 77)] if what == "down" else []) + \
+             ([(3, TID, -1)] if what == "up" else [(3, X, round(x * SCALE)), (3, Y, round(y * SCALE))]) + [(0, 0, 0)]
+        t = time.time()
+        os.write(self._tfd, b"".join(struct.pack("<IIHHi", int(t) & 0xFFFFFFFF, int(t % 1 * 1e6), a, c, v) for a, c, v in ev))
 
     def tap(self, x, y, wait=0.6):
         self._touch("down", x, y); time.sleep(0.08)
@@ -210,21 +266,98 @@ class Slate:
         self._touch("move", x + 60, y + 60); self._touch("up", x + 60, y + 60); time.sleep(0.4)
         return ok
 
+    # ---- what is on the screen: words and controls, not places ----
+    def seen(self):
+        """What the screen drew just now (Seen): the shell draws it once more and says what that was"""
+        path = f"{self.tmp}/seen.{self.cs}"
+        self._line(f"seen {path}")
+        t = time.time()
+        while not os.path.exists(path) and time.time() - t < 5: time.sleep(0.02)
+        try:
+            with open(path, errors="replace") as f: text = f.read()
+            os.remove(path)
+        except OSError: text = ""
+        return Seen(text)
+
+    def sees(self, words): return self.seen().has(words)
+
+    def wait_sees(self, words, secs=5.0):
+        end = time.time() + secs
+        while time.time() < end:
+            if self.sees(words): return True
+            time.sleep(0.15)
+        return self.sees(words)
+
+    def find(self, words, nth=0, secs=3.0):
+        """Where WORDS are on the screen (the middle of the NTH text that is them), waited for up to SECS"""
+        end = time.time() + secs
+        while True:
+            seen = self.seen()
+            at = seen.where(words, nth)
+            if at or time.time() >= end: break
+            time.sleep(0.15)
+        if not at: raise AssertionError(f"drive.py: no {words!r} on the screen ({seen.screen}): {seen.words()[:40]}")
+        return at
+
+    def press(self, words, wait=0.6, nth=0):
+        """A finger on WORDS: a button's label, a row's name, a tile's"""
+        self.tap(*self.find(words, nth), wait)
+
+    def press_id(self, id, wait=0.6):
+        """A finger on the control with that id: for one that has no words (an icon)"""
+        at = self.seen().hot(id)
+        if not at: raise AssertionError(f"drive.py: no control {id} on the screen")
+        self.tap(*at, wait)
+
+    def back(self, wait=0.8): self.press_id(HOT_BACK, wait)   # the header's ‹ (or ✕)
+
+    def button(self, which, secs=0.05, wait=0.7):
+        """A front button ("left", "right") pressed for SECS"""
+        self._line(f"pagebtn {which} 1 0 0"); time.sleep(secs)
+        self._line(f"pagebtn {which} 0 0 0"); time.sleep(wait)
+
+    # ---- the real power daemon (powerd="real") ----
+    def power(self, secs=0.05, wait=0.5):
+        """The power button pressed for SECS, on the daemon's own key device"""
+        self.d.send_key(1); time.sleep(secs); self.d.send_key(0); time.sleep(wait)
+
+    def wait_state(self, name, secs=3.0):
+        return self.wait_for(lambda: f"state={name} " in self.d.cmd("status"), secs)
+
+    # ---- the log ----
     def logtext(self):
         try: return open(self.log, errors="replace").read()
         except OSError: return ""
 
     def logged(self, s): return s in self.logtext()
 
+    def mark(self): self._mark = len(self.logtext())
+
+    def since(self): return self.logtext()[self._mark:]
+
+    def wait_for(self, fn, secs=4.0):
+        end = time.time() + secs
+        while time.time() < end:
+            if fn(): return True
+            time.sleep(0.05)
+        return bool(fn())
+
+    def wait_log(self, s, secs=4.0, since=False):
+        """S in the log within SECS (SINCE: only what was logged after mark())"""
+        return self.wait_for(lambda: s in (self.since() if since else self.logtext()), secs)
+
     def close(self):
         try: self.out.close()
         except OSError: pass
+        if self._tfd is not None:
+            try: os.close(self._tfd)
+            except OSError: pass
         self.p.terminate()
         try: self.p.wait(5)
         except subprocess.TimeoutExpired: self.p.kill()
-        if self._daemons:
-            self._daemons.close()
-            self._daemons = None
+        for x in (self.md, self.d):
+            if x: x.close()
+        self.md = self.d = None
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
@@ -242,6 +375,13 @@ def main(a):
         while a:
             c = a.pop(0)
             if c == "tap": s.tap(float(a.pop(0)), float(a.pop(0)))
+            elif c == "press": s.press(a.pop(0))
+            elif c == "back": s.back()
+            elif c == "seen":
+                v = s.seen()
+                print("screen", v.screen)
+                for h in v.hots: print("hot  %5d  %6.0f %6.0f %6.0f %6.0f  %s" % h)
+                for t in v.texts: print("text        %6.0f %6.0f %6.0f %6.0f  %s" % t)
             elif c == "hold":
                 x, y = float(a.pop(0)), float(a.pop(0))
                 secs = float(a.pop(0)) if a and a[0].replace(".", "").isdigit() else 1.0

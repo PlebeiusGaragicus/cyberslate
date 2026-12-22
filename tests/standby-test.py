@@ -13,11 +13,7 @@ sys.argv = [sys.argv[0], HOST]
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import drive
 
-# the daemon's stand-in device (MockPowerd) is powerd-test.py's: taken from it without running its tests
-src = open(os.path.join(ROOT, "tests/powerd-test.py")).read()
-ns = {"__name__": "powerd_fixture", "__file__": os.path.join(ROOT, "tests/powerd-test.py")}
-exec(compile(src[:src.index("# ---- Run all tests ----")], "powerd-test.py", "exec"), ns)
-MockPowerd, check, ok, rfile, wfile = ns["MockPowerd"], ns["check"], ns["ok"], ns["rfile"], ns["wfile"]
+from powerd_fixture import Powerd as MockPowerd, check, ok, rfile, wfile   # (the real power daemon over stand-in devices)
 
 W, H = 1680, 1264   # the panel, landscape; the design is 1024 x 758
 

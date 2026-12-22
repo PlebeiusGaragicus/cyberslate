@@ -240,10 +240,12 @@ double text_w(int f, double pt, const char *s) {
  * 0.3 design units a step, in device px with the last one fractional (the same look at 212 and 300 dpi),
  * which thickens the stems */
 int text_bold;
+void (*text_seen)(double x, double y, double w, double h, const char *s);   /* (ui.h) told each text as it is drawn */
 double text(int f, double pt, double x, double y, int gcol, const char *s) {
 	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !isfinite(x) || !isfinite(y) || !s) return x;
 	double em = em_px(pt);
 	if (!(em > 0) || em > 2048.0) return x;
+	if (text_seen && *s) text_seen(x, y, adv_px(f, pt, s, NULL) / U, em / U, s);
 	double sm = text_bold * 0.3 * U;
 	int boost = 256 + text_bold * 64, smear = (int)ceil(sm - 0.05);
 	if (smear > 3) smear = 3;

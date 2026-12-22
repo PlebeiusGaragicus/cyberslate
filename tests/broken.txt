@@ -26,7 +26,6 @@ edge-swipe-test.py
 editor-cover-test.py
 evdev-test.py
 exam-test.py
-example-test.py
 headphones-test.py
 hidden-apps-test.py
 images-received-test.py

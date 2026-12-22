@@ -42,14 +42,14 @@ static void ex_draw(void) {
 	header("Tally", NULL, 0);
 	char t[32];
 	snprintf(t, sizeof(t), "%ld", count);
-	text_box(BOLD, 60, MARGIN, 250, DW - 2 * MARGIN, 160, CENTRE, BLACK, t);
-	double cy = 520, lx = DW / 2 - 130, rx = DW / 2 + 130;
+	text_box(BOLD, 60, MARGIN, 110, DW - 2 * MARGIN, 160, CENTRE, BLACK, t);
+	double cy = 360, lx = DW / 2 - 130, rx = DW / 2 + 130;
 	ring(lx, cy, BTN / 2, 3, BLACK), hline(lx - 22, lx + 22, cy, 5, BLACK);
 	hot(HOT_LESS, lx - BTN / 2, cy - BTN / 2, BTN, BTN, BTN / 2);
 	ring(rx, cy, BTN / 2, 3, BLACK), hline(rx - 22, rx + 22, cy, 5, BLACK), line(rx, cy - 22, rx, cy + 22, 5, BLACK);
 	hot(HOT_MORE, rx - BTN / 2, cy - BTN / 2, BTN, BTN, BTN / 2);
-	button(HOT_CLOCK, MARGIN, 680, DW - 2 * MARGIN, 84, "Ask the clock", 0);
-	if (clock_said[0]) text_box(SANS, 11, MARGIN, 774, DW - 2 * MARGIN, 44, CENTRE, DARK, clock_said);
+	button(HOT_CLOCK, MARGIN, 470, DW - 2 * MARGIN, 84, "Ask the clock", 0);
+	if (clock_said[0]) text_box(SANS, 11, MARGIN, 564, DW - 2 * MARGIN, 44, CENTRE, DARK, clock_said);
 	button(HOT_RESET, MARGIN, DH - 130, DW - 2 * MARGIN, 96, "Reset", 0);
 }
 static void reset_yes(void *ctx) { (void)ctx; count = 0, conf_set("count", 0), logm("example: reset"), redraw(RD_FAST); }
