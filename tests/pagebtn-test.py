@@ -168,6 +168,11 @@ try:
     check("7. in standby the player's dock does the same: Pause, and its skip pressed twice",
           "open standby\n" in since() and "standby: the left button: Pause" in since() and "headphone button 1" in since()
           and "standby: the right button twice: " in since() and "headphone button 6" in since(), since()[-400:])
+    n = len(s.logtext())
+    s._line("pagebtn left 1 0 0"); s._line("pagebtn right 1 0 0"); time.sleep(2.4)
+    s._line("pagebtn left 0 0 0"); s._line("pagebtn right 0 0 0"); time.sleep(0.8)
+    check("7b. in standby both held 2 s: a screenshot kept in Images, and no recording begun",
+          "both held: a screenshot" in since() and "screenshot: in Photos" in since() and "Record" not in since(), since()[-300:])
     s._line("powerkey 1 0 0"); time.sleep(1.2)
     s.tap(60, 44, wait=1.0)   # (‹: its list, the player still loaded)
     n = len(s.logtext())

@@ -146,7 +146,7 @@ which side turns to the next page (Settings › Buttons, which otherwise only sh
 | Awake: pages or a list | previous | next |
 | Awake: a player's own screen (not its list) | pause; twice: skip back | play; twice: skip forward |
 | Awake: nothing marked | nothing | nothing |
-| Awake: both held 2 seconds | a screenshot | |
+| Awake or standby: both held 2 seconds | a screenshot; in standby, where no card can be answered, it is kept in Images at once | |
 | Standby: something in a player | pause; twice: skip back; held: a recording starts | play; twice: skip forward |
 | Standby: nothing in a player | held: a recording starts | nothing |
 | Standby: recording | | a press ends it (Done): what was said is kept |

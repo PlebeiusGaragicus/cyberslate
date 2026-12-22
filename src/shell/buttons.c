@@ -19,8 +19,9 @@
  *   standby   The dock's (standby.c): what it shows over a button is what that button does.
  *   In both, while a button whose hold has a place on the screen is down, that place fills. Nothing is a Screen of its
  *   own for it: whatever opens meanwhile opens over what was there.
- *   awake, both held BOTH_MS: a screenshot, with its sound. (The second goes down while the first is still only a
- *             press: neither is then a press or a hold of its own.)
+ *   both held BOTH_MS, awake or in standby: a screenshot, with its sound; in standby, where no card can be answered,
+ *             it is kept in Images at once. (The second goes down while the first is still only a press: neither
+ *             is then a press or a hold of its own.)
  *   asleep, or the lock up: nothing.
  */
 #include <string.h>
@@ -106,7 +107,7 @@ void pagebtn_event(int w, int down) {   /* (ui.c: ui_on_pagebtn) */
 		if (b[w].tap_at) {   /* the second of two: done now, and nothing more comes of this press */
 			b[w].tap_at = 0, b[w].held = 1;
 			act(w, BTN_TWICE);
-		} else if (!slate_standby() && b[1 - w].down_at && !b[1 - w].held) {   /* both: no press or hold of either */
+		} else if (b[1 - w].down_at && !b[1 - w].held) {   /* both: no press or hold of either */
 			both_at = b[w].down_at, b[0].held = b[1].held = 1;
 			dock_fill(1 - w, 0);
 		}

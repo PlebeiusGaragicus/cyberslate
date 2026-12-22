@@ -418,6 +418,10 @@ void dock_fill(int w, double f) {
 	update(drect(cell_x(w, D_HOLD) - 4, DH - DOCK_H, dock_w[D_HOLD] + 8, DOCK_H), WF_GL16, 0);
 }
 
+void standby_say(const char *s) {
+	snprintf(note, sizeof(note), "%s", s), note_until = now_ms() + 4000;
+	if (top() == &standby_screen) redraw(RD_FAST);
+}
 /* Something opens a screen while the face is up (a recording's): the face is taken down for the opening and put back
  * over it. The slate stays in standby throughout: a finger still does nothing. */
 void standby_lower(void) {

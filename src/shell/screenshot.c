@@ -185,3 +185,16 @@ static void ss_enter(void) {   /* (the Mac's shots: no press, so a picture of th
 static void ss_leave(void) { gray_free(&preview); }
 static void ss_resume(void) { gray_free(&preview), done_photos[0] = 0; }   /* (back from Markup: the marks on it, to save anew) */
 Screen screenshot_screen = {.name = "screenshot", .enter = ss_enter, .draw = ss_draw, .event = ss_event, .leave = ss_leave, .resume = ss_resume};
+
+/* In standby no card can be answered: the screenshot is taken and kept in Images' screenshots at once. 0: kept. */
+int screenshot_keep(void) {
+	char name[64], p[1200];
+	if (screenshot_take() != 0) return -1;
+	shot_name("shot-", name, sizeof(name));
+	snprintf(p, sizeof(p), "%s/photos", cs_home), mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/photos/screenshots", cs_home), mkdir(p, 0755);
+	snprintf(p, sizeof(p), "%s/photos/screenshots/%s.png", cs_home, name);
+	if (write_png(p) != 0) { logm("screenshot: not saved (%s)", p); return -1; }
+	logm("screenshot: in Photos (%s)", name);
+	return 0;
+}

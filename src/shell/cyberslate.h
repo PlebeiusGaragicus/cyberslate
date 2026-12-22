@@ -176,6 +176,8 @@ void power_glyph(double cx, double cy, double s, int g);   /* ⏻, S across */
 void power_menu_toggle(void);    /* open or close Shortcuts overlay directly (page-turn gesture) */
 void power_go_home(void);        /* return straight to Apps Home */
 void power_take_screenshot(void);/* what is on the screen, taken at once, with its sound (both front buttons held) */
+int screenshot_keep(void);       /* … in standby: taken and kept in Images' screenshots, no card (0: kept) */
+void standby_say(const char *s); /* a line in the dock's place on standby's face for a few seconds */
 void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */
