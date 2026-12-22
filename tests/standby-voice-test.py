@@ -152,6 +152,9 @@ try:
     check("11. on standby's face, the headset's button held: a recording, shown in standby",
           "record: listening" in since() and "a session's dock: recording" in since() and "awake again" not in since()
           and "open standby\n" not in since(), since()[-300:])
+    button("right", secs=0.9, wait=3.0)
+    check("12. right held while it records: hung up, the memo saved, the face again",
+          "standby: the right button held: Hang up" in since() and "a voice memo saved" in since() and "open standby\n" in since(), since()[-400:])
 finally:
     s.close(); d.close(); md.close()
     shutil.rmtree(tmp, ignore_errors=True)
