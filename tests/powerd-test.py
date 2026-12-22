@@ -660,8 +660,13 @@ try:
         "CYBERSLATE_POWERD_BATTLOG": blog,
         "CYBERSLATE_POWERD_BATTLOG_S": "5",
         "CYBERSLATE_POWERD_SLEEP_PREP_MS": "2000",
+        "CYBERSLATE_RUN_DIR": os.path.join(k2_tmp, "run"),
     })
     try:
+        # what the shell says of itself, in the run's own folder: the app in front; its pid, the last touch, what holds
+        # it, Bluetooth connected, the Wi-Fi radio on, a player playing
+        wfile(os.path.join(k2_tmp, "run", "front"), "podcasts\n")
+        wfile(os.path.join(k2_tmp, "run", "awake"), f"{os.getpid()} {int(time.time())} S 2 1 1\n")
         # 11a. Kobo 0..100 perceptual LUT + startup LED off + gpio-keys wake gating (cover=on in MockPowerd!)
         dk.cmd("light set 1")
         r1 = rfile(os.path.join(bl_dir, "brightness"))
@@ -713,6 +718,12 @@ try:
         dk.cmd("warmth set 7")
         check("11e. Built-in battlog writes 13-column battery.tsv row",
               os.path.exists(blog) and "CAP%" in rfile(blog) and len(rfile(blog).splitlines()) >= 2, rfile(blog))
+        row, end = [], time.time() + 7.0   # (a row every 5 s, the least the daemon takes)
+        while time.time() < end and row[5:6] != ["podcasts"]:
+            time.sleep(0.2)
+            row = rfile(blog).splitlines()[-1].split()
+        check("11e. … with the app in front, Wi-Fi, audio, Bluetooth and the hold as the shell said them in the run's folder",
+              len(row) == 13 and row[5:10] == ["podcasts", "1", "1", "0", "2"] and row[12] == "S", row)
     finally:
         dk.close()
 

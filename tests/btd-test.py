@@ -203,6 +203,10 @@ def start_btd(tmp, hci_path, extra=()):
         "--dev", hci_path, "--unix-hci", "--radio-conf", rconf, "--log", logf,
         *extra,
     ]
+    # the run's own folder, for the daemon and every shell this test starts: what another session's shell has in
+    # front on this Mac (the idle check reads "front") is not this test's
+    os.environ["CYBERSLATE_RUN_DIR"] = os.path.join(tmp, "run")
+    os.makedirs(os.environ["CYBERSLATE_RUN_DIR"], exist_ok=True)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     wait_for(lambda: os.path.exists(sock))
     return proc, sock, pcm, state, rconf, logf

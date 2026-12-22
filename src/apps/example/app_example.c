@@ -5,15 +5,18 @@
  *
  * It has no tile (util -1 in the app table): `cyberslate example` opens it, tools/shots.sh draws it, so it is
  * built and checked with everything else and cannot go stale. Nothing here is special-cased anywhere else: the row in
- * app_apps.c's table, the declarations in cyberslate.h and the file's name in tools/build.sh are all an app needs.
+ * app_apps.c's table, what that row names in app_example.h and the file's name in tools/build.sh are all an app needs.
+ * It includes the toolkit and its own header; what it would ask of the system is in src/shell/os.h, and no other
+ * header of the system's is an app's to include (tools/layers.py checks it).
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "app_example.h"
 #include "cfg.h"
-#include "cyberslate.h"
 #include "settings.h"
+#include "ui.h"
 
 /* ---- what it keeps: CYBERSLATE_HOME/config/example.conf (count=, step=) ---------------------------------------------------- */
 static void conf(char *p, size_t n) { cfg_path(p, n, "example.conf"); }

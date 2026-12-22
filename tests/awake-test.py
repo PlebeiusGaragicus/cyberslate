@@ -48,7 +48,7 @@ env = {
 
 
 def pubf():
-    """what awake.c publishes for the daemon's battery.tsv line: [PID, TOUCH_EPOCH, HOLD letters, BT]"""
+    """what awake.c publishes for the daemon's battery.tsv line: [PID, TOUCH_EPOCH, HOLD letters, BT, WIFI, AUDIO]"""
     try:
         return open(pub).read().split()
     except OSError:
@@ -72,8 +72,8 @@ check("SSH and Stay on found at the start",
 s.wait(7)
 check("the watch: held by SSH", s.logged("awake: 0 min untouched, nothing playing: held by SSH"))
 f = pubf()
-check("published for battery.tsv: our pid, the last touch, HOLD SD, BT not known",
-      len(f) == 4 and f[2] == "SD" and f[3] == "-1" and abs(int(f[1]) - time.time()) < 30)
+check("published for battery.tsv: our pid, the last touch, HOLD SD, BT not known, the radio off, nothing playing",
+      len(f) == 6 and f[2] == "SD" and f[3] == "-1" and f[4:] == ["0", "0"] and abs(int(f[1]) - time.time()) < 30)
 os.remove(pidf)
 os.remove(stay)
 s.wait(10)

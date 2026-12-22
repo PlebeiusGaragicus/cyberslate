@@ -3,7 +3,8 @@
  *
  * The file is cyberslate-powerd's (write_battlog): a line a minute,
  *   EPOCH CAP% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP BT LIGHT IDLE_s HOLD
- * with APP from /tmp/cyberslate/front (front_set, here) and the last four from what awake.c publishes. battlog_load
+ * with APP from the run folder's front (front_set, here) and WIFI, AUDIO and the last four from what awake.c publishes
+ * there (WIFI is 0 in a sleep, where the radios are off). battlog_load
  * reads it oldest first: logs/YYYY-MM/battery.tsv, battery.tsv.1, battery.tsv (columns past the ninth are ignored).
  * battlog_hours_left estimates the screen-on hours left at the recent screen-on rate (sleep left out).
  */

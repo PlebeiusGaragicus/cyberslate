@@ -13,10 +13,17 @@ and a few functions the loop calls. That is the SDK; the pieces below are all of
 |---|---|
 | `cyberslate/src/apps/FAMILY/app_NAME.c` | the app: its screens, its data, its Settings rows (a new family: a new folder, added to `SRC_DIRS` in tools/build.sh) |
 | `src/shell/app_apps.c`, `APPS_[]` | one row: `{"id", "Name", "A line about it", icon_fn, util, &first_screen, net, tick, online, .settings = …, .settings_tap = …}` |
-| `src/shell/cyberslate.h` | what that row names: `extern Screen NAME_screen;`, the icon, the settings pair |
+| `cyberslate/src/apps/FAMILY/app_NAME.h` | what that row names: `extern Screen NAME_screen;`, the icon, the settings pair. The app includes it, and so does `app_apps.c` |
 | `tools/build.sh`, `OURS` | the file's name (not its path: `w NAME` finds it; no two files share a name) |
 
 Nothing else names an app. `cyberslate ID`, the tile, Hidden apps and the Settings page all come from the row.
+
+**What an app includes**: the toolkit (`ui.h`, `cfg.h`, `settings.h`, … in `src/toolkit/`), its own header, and
+`src/shell/os.h` for anything of the system's: the network, Bluetooth, the players' buttons, its standby face, the
+dock, a job that goes on untouched, opening another app. No other header of `src/shell/`, `src/runtime/`,
+`src/boot/` or the daemons is an app's to include, and the system includes no app's header but in the app table:
+`tools/layers.py`, run by `tools/check.sh`, fails on a new one. The older apps still include `cyberslate.h`;
+`tools/layers.txt` lists every such include, and only shrinks. What an app needs and `os.h` lacks is added to `os.h`.
 
 The row's fields: `util` 0 = a tile in Apps, 1 = in Utilities, -1 = no tile · `net` 1 = opening it turns Wi-Fi on ·
 `tick` = called each second whatever is in front (work that outlives its screens: a download, a timer) · `online` =
@@ -85,7 +92,7 @@ Rows: `setting_section`, `setting_row` (name … value ›), `setting_switch`, `
 2. Add its names to `LIST` in tools/shots.sh (`ID`, `ID+inner_screen`, `apps:info:ID`); an inner screen
    opened by name needs a line in `src/shell/cyberslate.c`'s `prog_inner_screen`.
 3. A tap test: copy tests/example-test.py (`Slate(app)`, `tap`, `type`, `shot`, `logged`); check files and log lines.
-4. `BUILD_DIR=… tools/check.sh`: host build, vault tests, every screen against the base, and every tap test.
+4. `BUILD_DIR=… tools/check.sh`: host build, the layers, vault tests, every screen against the base, and the tests.
 5. Its guide page: `docs/guide/src/ID.md` (prose with `> app`, `> tap`, `> shot` lines), `python3 -I tools/guide.py ID`.
 6. README's map: one line for each new file.
 

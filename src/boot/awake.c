@@ -283,9 +283,11 @@ static int bt_now(void) {   /* 0 off, 1 on with nothing connected, 2 connected; 
 	return s < 0 ? -1 : s == 2 ? 2 : s == 1 || s == 4 ? 1 : 0;   /* (3 turning on: still off; 4 turning off: still on) */
 }
 
-/* ---- for battlog's child: the app's state in a file, and the four columns ------------------------------------------ */
+/* ---- for the power daemon's battery.tsv (write_battlog): what only the shell knows, in a file -------------------------
+ * PID TOUCH_EPOCH HOLD BT WIFI AUDIO: the last four are columns of the log (WIFI: the radio is on; AUDIO: a player
+ * plays). */
 static void publish(void) {
-	static char said[32];
+	static char said[40];
 	static long said_touch;
 	static double said_at = -1e9;
 	char holds[NLETTERS + 2], now_s[32], b[96];
@@ -295,7 +297,7 @@ static void publish(void) {
 	if (!k) holds[k++] = '-';
 	holds[k] = 0;
 	long touch = (long)time(NULL) - (long)((now_ms() - ui_last_input()) / 1000);
-	snprintf(now_s, sizeof(now_s), "%s %d", holds, bt_now());
+	snprintf(now_s, sizeof(now_s), "%s %d %d %d", holds, bt_now(), wifi_radio() == 1, media_is_playing());
 	if (!strcmp(now_s, said) && (labs(touch - said_touch) < 2 || now_ms() - said_at < PUB_MS)) return;
 	snprintf(b, sizeof(b), "%d %ld %s\n", (int)getpid(), touch, now_s);
 	if (write_file(PUB, b) != 0) return;

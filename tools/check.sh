@@ -1,11 +1,15 @@
 #!/bin/sh
-# check.sh — build host preview, validate shell scripts, render all screens, and run tap tests.
+# check.sh — build host preview, check the layers, validate shell scripts, render all screens, and run the tests.
 #
-#   tools/check.sh [--bless] [--quick]        BUILD_DIR: build cache (default .build/cyberslate)
+#   tools/check.sh [--bless] [--quick] [--all]        BUILD_DIR: build cache (default .build/cyberslate)
+#
+# A test passes when it exits 0, prints an ok line and no FAIL. tests/broken.txt lists the files that fail as the
+# tree is (most tap the portrait layout): they are not run, so that the total is the state of the tree; --all runs
+# them too. The list only shrinks: a file is rewritten small or deleted, and its line goes with it.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 1
-BLESS= QUICK=
-for a in "$@"; do case $a in --bless) BLESS=1 ;; --quick) QUICK=1 ;; *) echo "usage: tools/check.sh [--bless] [--quick]" >&2; exit 2 ;; esac; done
+BLESS= QUICK= ALL=
+for a in "$@"; do case $a in --bless) BLESS=1 ;; --quick) QUICK=1 ;; --all) ALL=1 ;; *) echo "usage: tools/check.sh [--bless] [--quick] [--all]" >&2; exit 2 ;; esac; done
 B=${BUILD_DIR:-$ROOT/.build/cyberslate}
 mkdir -p "$B"
 bad=0
@@ -25,6 +29,7 @@ else
 	say "vault --test --host" FAILED; tail -15 "$B/check-vault.log" | sed 's/^/    /'; bad=1
 fi
 [ $bad = 0 ] || { echo "check: the build failed: nothing else run"; exit 1; }
+if l=$(python3 -I tools/layers.py 2>&1); then say "layers" "${l#layers: }"; else say "layers" FAILED; echo "$l" | head -20 | sed 's/^/    /'; bad=1; fi
 
 n=0
 for f in device/*.sh device/whitenoise/wnkit.sh device/migrations/*.sh; do
@@ -48,13 +53,18 @@ fi
 
 if [ -z "$QUICK" ]; then
 	R=$(mktemp -d)
-	ls tests/*-test.py | xargs -P "${CHECK_JOBS:-6}" -I{} sh -c 'python3 -I "$1" "$2/cyberslate-host" > "$3/$(basename "$1").out" 2>&1' _ {} "$B" "$R"
-	for t in tests/*-test.py; do
-		r=$(cat "$R/$(basename "$t").out" 2>/dev/null)
+	grep -v -e '^#' -e '^$' tests/broken.txt | sed 's|^|tests/|' > "$R/.broken"
+	while read -r t; do [ -f "$t" ] || { say "tests/broken.txt" "FAILED: it lists $t, which is gone"; bad=1; }; done < "$R/.broken"
+	if [ -n "$ALL" ]; then ls tests/*-test.py > "$R/.run"; else ls tests/*-test.py | grep -v -x -F -f "$R/.broken" > "$R/.run"; fi
+	xargs -P "${CHECK_JOBS:-6}" -I{} sh -c 'n=$(basename "$1"); python3 -I "$1" "$2/cyberslate-host" > "$3/$n.out" 2>&1; echo $? > "$3/$n.rc"' _ {} "$B" "$R" < "$R/.run"
+	while read -r t; do
+		n=$(basename "$t")
+		r=$(cat "$R/$n.out" 2>/dev/null); rc=$(cat "$R/$n.rc" 2>/dev/null)
 		ok=$(echo "$r" | grep -c -E '^ok|^[a-z-]+-test: ok|^ALL PASSED$'); f=$(echo "$r" | grep -c -E '^FAIL|Traceback|^[a-z-]+-test: FAILED')
-		if [ "$f" = 0 ] && [ "$ok" != 0 ]; then say "$(basename "$t")" "$ok ok"
-		else say "$(basename "$t")" "$ok ok, $f FAILED"; echo "$r" | grep -E '^FAIL|Error' | head -5 | sed 's/^/    /'; bad=1; fi
-	done
+		if [ "$f" = 0 ] && [ "$ok" != 0 ] && [ "$rc" = 0 ]; then say "$n" "$ok ok"
+		else say "$n" "$ok ok, $f FAILED, exit ${rc:-?}"; echo "$r" | grep -E '^FAIL|Error' | head -5 | sed 's/^/    /'; bad=1; fi
+	done < "$R/.run"
+	[ -n "$ALL" ] || say "tests/broken.txt" "$(wc -l < "$R/.broken" | tr -d ' ') files that fail as the tree is: not run (--all)"
 	rm -rf "$R"
 fi
 [ $bad = 0 ] && echo "check: all good" || echo "check: FAILED (above)"

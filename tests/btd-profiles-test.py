@@ -189,6 +189,7 @@ void btd_slot_queue_vol_pip(Slot *s, int vol, uint32_t now_ms) {
 }
 void btd_slot_ensure_streaming(Slot *s, uint32_t now_ms) { (void)s; (void)now_ms; m_a2dp_resume_cnt++; }
 void btd_slot_send_media_packet(Slot *s) { (void)s; }
+void btd_slot_set_avrcp_playing(Slot *s, int playing) { (void)s; (void)playing; }
 
 /* ---- BTstack stubs ---- */
 uint32_t btstack_run_loop_get_time_ms(void) { return m_now_ms; }

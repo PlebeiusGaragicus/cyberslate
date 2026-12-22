@@ -803,6 +803,12 @@ static int led_set(const char *mode) {
 	return ok ? 0 : -1;
 }
 
+/* A file the shell keeps in the run's folder (CYBERSLATE_RUN_DIR, as the shell's cs_run_dir) */
+static const char *run_file(const char *name, char *o, size_t n) {
+	const char *d = getenv("CYBERSLATE_RUN_DIR");
+	snprintf(o, n, "%s/%s", d && *d ? d : "/tmp/cyberslate", name);
+	return o;
+}
 static void write_battlog(void) {
 	if (!cfg_battlog_path[0] || !g_bat_valid) return;
 	g_last_battlog_ms = now_ms();
@@ -812,20 +818,23 @@ static void write_battlog(void) {
 	if (!f) return;
 	if (need_hdr)
 		fprintf(f, "# EPOCH CAP%% CHARGE_mAh mA STATUS APP WIFI AUDIO ASLEEP BT LIGHT IDLE_s HOLD (battlog.c)\n");
-	char front[32] = "-", awake_b[96] = "", holds[16] = "-";
-	if (read_str("/tmp/cyberslate/front", front, sizeof(front)) <= 0 || !front[0]) snprintf(front, sizeof(front), "-");
-	int pid = 0, bt = -1;
+	char front[32] = "-", awake_b[96] = "", holds[16] = "-", rf[200];
+	if (read_str(run_file("front", rf, sizeof(rf)), front, sizeof(front)) <= 0 || !front[0]) snprintf(front, sizeof(front), "-");
+	int pid = 0, bt = -1, wifi = 0, audio = 0;
 	long touch = 0, idle = -1;
-	if (read_str("/tmp/cyberslate/awake", awake_b, sizeof(awake_b)) > 0 &&
-	    sscanf(awake_b, "%d %ld %15s %d", &pid, &touch, holds, &bt) == 4 && pid > 0 && kill(pid, 0) == 0) {
+	/* what the shell says of itself (awake.c, publish), while it lives: with no shell, the radio and the players are not known */
+	if (read_str(run_file("awake", rf, sizeof(rf)), awake_b, sizeof(awake_b)) > 0 &&
+	    sscanf(awake_b, "%d %ld %15s %d %d %d", &pid, &touch, holds, &bt, &wifi, &audio) >= 4 && pid > 0 && kill(pid, 0) == 0) {
 		idle = (long)time(NULL) - touch;
 		if (idle < 0) idle = 0;
+	} else {
+		bt = -1, wifi = audio = 0, snprintf(holds, sizeof(holds), "-");
 	}
 	int ch_c = (!strcmp(g_bat_status, "Charging")) ? 'C' : (!strcmp(g_bat_status, "Full")) ? 'F' : 'D';
-	int asleep = (g_state != ST_ACTIVE && g_state != ST_STANDBY) ? 1 : 0;
-	fprintf(f, "%lld %d %d %d %c %s 0 0 %d %d %d %ld %s\n",
+	int asleep = (g_state != ST_ACTIVE && g_state != ST_STANDBY) ? 1 : 0;   /* (asleep the radios are off, whatever the shell last said) */
+	fprintf(f, "%lld %d %d %d %c %s %d %d %d %d %d %ld %s\n",
 	        wall_s(), g_bat_pct, g_bat_charge_uah / 1000, g_bat_ua / 1000,
-	        ch_c, front, asleep, bt, g_fl_raw > 0 ? g_fl_level : 0, idle, holds);
+	        ch_c, front, asleep ? 0 : wifi, audio, asleep, bt, g_fl_raw > 0 ? g_fl_level : 0, idle, holds);
 	fclose(f);
 }
 

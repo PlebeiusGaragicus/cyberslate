@@ -244,8 +244,11 @@ static uint32_t radio_bt_idle_ms(int *out_min) {
 	return (uint32_t)mins * 60000u;
 }
 
-static int front_is_bluetooth(void) {
-	FILE *f = fopen("/tmp/cyberslate/front", "r");
+static int front_is_bluetooth(void) {   /* the shell's word for what is in front, in the run's folder (its cs_run_dir) */
+	char p[200];
+	const char *d = getenv("CYBERSLATE_RUN_DIR");
+	snprintf(p, sizeof(p), "%s/front", d && *d ? d : "/tmp/cyberslate");
+	FILE *f = fopen(p, "r");
 	if (!f) return 0;
 	char b[32] = "";
 	int is_bt = fgets(b, sizeof(b), f) && !strncmp(b, "bluetooth", 9);
