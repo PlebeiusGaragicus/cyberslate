@@ -111,7 +111,6 @@ static int want_night(time_t now) {
  * FORCE: a setting changed. Otherwise at a change, and every 5 minutes. */
 static int night_told = -1, warm_told = -2;
 static long told_min;
-int nightshift_now(void) { return night_told == 1; }   /* (cyberslate.h) */
 static void night_tell(int force) {
 	time_t now = time(NULL);
 	int w = want_night(now), on = w == 1, warm = on ? ns_warmth() : -1;

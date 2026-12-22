@@ -2,10 +2,10 @@
  * cyberslate_powerd.c — the power daemon: the slate's own, in place of the stock one.
  *
  *   - The light is this daemon's alone: the level the user set (kept in light.conf), every change of it faded and
- *     never snapped (a set, a sleep, a wake, standby's dark), a set made while it is dark held for the wake; the
- *     warmth beside it, and none of it lit while an app shows colour (`warmth ref on|off`, the shell's to ask and
- *     dropped when the shell goes). In the night's hours (`night on [WARMTH]` | `night off`, the shell's clock) the
- *     light awake is never under 1 and the warmth is the night's; a dark standby moved then (`nudge`) is lit at 1.
+ *     never snapped (a set, a sleep, a wake), a set made while the slate sleeps held for the wake; the warmth
+ *     beside it, and none of it lit while an app shows colour (`warmth ref on|off`, the shell's to ask and dropped
+ *     when the shell goes). In the night's hours (`night on [WARMTH]` | `night off`, the shell's clock) the light is
+ *     never under 1, awake and in standby, and the warmth is the night's. It is off only in a sleep.
  *   - Frontlight control via /dev/frontlight ioctls (FL_IOCTL_SET_INTENSITY / GET_INTENSITY / GET_RANGE_MAX,
  *     25-entry perceptual LUTs 0..24 -> 0..100 on the Kobo, 0..2047 on an e-reader) with sysfs fallback and non-blocking smooth fades.
  *   - Power button via BD71828 PMIC uevents (bd7182x_short_push KOBJ_ONLINE, bd7182x_mid_push KOBJ_OFFLINE)
@@ -18,7 +18,7 @@
  *   - The slate's state (docs/device-contract.md): awake ("active"), standby, and sleep (preparing, screenSaver,
  *     readyToSuspend, suspended: a sleep's own steps). Standby is asked for (`standby`) and left by `wake` or, with
  *     no shell listening, by the power button. In standby nothing suspends and the radios are nobody's to switch
- *     here; the light fades to 0 after 2 minutes and comes back at the wake; and once nothing has stayed it
+ *     here; the light stays as it is; and once nothing has stayed it
  *     (`stay NAME` / `unstay NAME`, or the whole list by `stay-set NAMES`: a headset, audio, a recording, a job,
  *     SSH) for 2 minutes, the slate sleeps.
  *     The stays are the shell's to report: they go when the last shell stops listening.
@@ -139,8 +139,6 @@ static int cfg_wake_press_ms = 1000;   /* a press this soon after a resume is th
 static int cfg_warm_inv = -1;          /* 1 if raw 0 is warmest (Kobo lm3630a_led/color); -1 = auto */
 static int cfg_battlog_s = 60;
 static int cfg_standby_sleep_ms = 120000;   /* standby with nothing staying it this long: the slate sleeps */
-static int cfg_standby_light_ms = 120000;   /* standby this long: the light fades to 0 */
-static int cfg_standby_fade_ms = 1500;      /* that fade, and the one back up at the wake */
 static int cfg_fade_ms = 400;               /* every other change of the light: a set, a sleep, a wake (it never snaps) */
 
 /* ---- Runtime state ----------------------------------------------------------------------------------------------- */
@@ -215,9 +213,7 @@ static long long g_rtc_target = 0;     /* a client's wake (wall epoch; 0: none):
 static long long g_rtc_armed = 0;      /* what the RTC's alarm holds for this suspend (the RTC's own epoch; 0: none) */
 static int g_batt_watch = 0;           /* the suspend's resume was the battery watch: asleep again after one more reading */
 static double g_wake_press_until = 0;  /* a power press before this is the resume's own */
-static double g_standby_at = 0;        /* when standby began (its light's 2 minutes) */
 static double g_unstayed_at = 0;       /* since when nothing has stayed the standby (0: something does) */
-static int g_standby_dark = 0;         /* standby's light has gone to 0: the level is kept, a set waits for the wake */
 static double g_prep_deadline = 0;     /* ST_PREPARING timeout */
 static char g_prep_reason[32] = "";
 static double g_last_battlog_ms = -1e9;
@@ -662,8 +658,8 @@ static int warm_set_level(int level) {
 /* what is lit for LEVEL while the light is on: at night never under 1 */
 static int fl_lit_raw(int level) { return fl_level_to_raw(g_night && level < 1 ? 1 : level); }
 
-/* the light answers a set: awake, and in standby until its light has gone to 0 */
-static int light_live(void) { return g_state == ST_ACTIVE || (g_state == ST_STANDBY && !g_standby_dark); }
+/* the light answers a set: awake and in standby (in a sleep it waits for the wake) */
+static int light_live(void) { return g_state == ST_ACTIVE || g_state == ST_STANDBY; }
 
 static void fl_set_level(int level, int allow_while_asleep) {
 	if (level < 0) level = 0;
@@ -847,7 +843,6 @@ static void finish_enter_sleep(const char *reason) {
 	/* Save target level (if mid-fade, restore where fade was heading) and cut frontlight immediately */
 	g_fl_saved = g_fade_active ? g_fade_to_level : g_fl_level;
 	g_fade_active = 0;
-	g_standby_dark = 0;
 	if (g_led_blinking) led_set("off");
 	fl_fade_raw(0, cfg_fade_ms);
 
@@ -879,17 +874,13 @@ static void enter_sleep(const char *reason) {
 static void enter_standby(const char *reason) {
 	if (g_state != ST_ACTIVE) return;
 	g_state = ST_STANDBY;
-	g_standby_at = now_ms();
-	g_standby_dark = 0;
-	g_unstayed_at = g_nstays ? 0 : g_standby_at;
+	g_unstayed_at = g_nstays ? 0 : now_ms();
 	logf("standby (%s); stays=%d", reason, g_nstays);
 	broadcast("standby %s", reason);
 }
 
 static void leave_standby(const char *reason) {
 	g_state = ST_ACTIVE;
-	fl_fade_raw(fl_lit_raw(g_fl_level), cfg_standby_fade_ms);   /* (dark, or a nudge's 1: the level again) */
-	g_standby_dark = 0;
 	logf("awake (%s) from standby; light=%d", reason, g_fl_level);
 	broadcast("awake %s", reason);
 }
@@ -897,11 +888,6 @@ static void leave_standby(const char *reason) {
 static void tick_standby(void) {
 	if (g_state != ST_STANDBY) return;
 	double t = now_ms();
-	if (!g_standby_dark && t - g_standby_at >= (double)cfg_standby_light_ms) {
-		g_standby_dark = 1;
-		logf("standby: the light fades to 0 (level %d kept)", g_fl_level);
-		fl_fade_raw(0, cfg_standby_fade_ms);
-	}
 	if (g_nstays) { g_unstayed_at = 0; return; }
 	if (g_unstayed_at <= 0) g_unstayed_at = t;
 	if (t - g_unstayed_at >= (double)cfg_standby_sleep_ms) enter_sleep("standby");
@@ -913,8 +899,6 @@ static void enter_wake(const char *reason) {
 	if (g_state == ST_PREPARING) {
 		g_state = ST_ACTIVE;
 		g_prep_deadline = 0;
-		if (g_standby_dark) fl_fade_raw(fl_lit_raw(g_fl_level), cfg_standby_fade_ms);   /* (it was a standby's sleep) */
-		g_standby_dark = 0;
 		logf("wake (%s) cancelled sleep_prepare", reason);
 		broadcast("wake %s", reason);
 		return;
@@ -1400,14 +1384,7 @@ static void handle_cmd(Client *c, char *line) {
 			g_night = on, g_night_warm = on ? w : -1;
 			logf("night %s%s", on ? "on" : "off", on && w >= 0 ? ", its own warmth" : "");
 			warm_apply();
-			if (g_state == ST_ACTIVE || (g_state == ST_STANDBY && !g_standby_dark)) fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);
-		}
-		send_all(c->fd, "ok\n");
-	} else if (!strcmp(line, "nudge")) {   /* the slate was moved: in a dark standby at night, the light to 1 for a while */
-		if (g_state == ST_STANDBY && g_standby_dark && g_night) {
-			g_standby_dark = 0, g_standby_at = now_ms();
-			fl_fade_raw(fl_level_to_raw(1), cfg_fade_ms);
-			logf("standby: moved at night: the light at 1");
+			if (light_live()) fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);
 		}
 		send_all(c->fd, "ok\n");
 	} else if (!strcmp(line, "warmth ref on") || !strcmp(line, "warmth ref off")) {
@@ -1666,9 +1643,6 @@ static void load_config(void) {
 	cfg_wake_press_ms = env_int("CYBERSLATE_POWERD_WAKE_PRESS_MS", 1000);
 	cfg_standby_sleep_ms = env_int("CYBERSLATE_POWERD_STANDBY_SLEEP_MS", 120000);
 	if (cfg_standby_sleep_ms < 50) cfg_standby_sleep_ms = 50;
-	cfg_standby_light_ms = env_int("CYBERSLATE_POWERD_STANDBY_LIGHT_MS", 120000);
-	if (cfg_standby_light_ms < 50) cfg_standby_light_ms = 50;
-	cfg_standby_fade_ms = env_int("CYBERSLATE_POWERD_STANDBY_FADE_MS", 1500);
 	cfg_fade_ms = env_int("CYBERSLATE_POWERD_FADE_MS", 400);
 }
 
@@ -1821,10 +1795,6 @@ int main(int argc, char **argv) {
 			if (sl < (double)wait_ms) wait_ms = (int)sl;
 		}
 		if (g_state == ST_STANDBY) {
-			if (!g_standby_dark) {
-				double ll = g_standby_at + (double)cfg_standby_light_ms - t;
-				if (ll < (double)wait_ms) wait_ms = (int)ll;
-			}
 			if (!g_nstays && g_unstayed_at > 0) {
 				double sl = g_unstayed_at + (double)cfg_standby_sleep_ms - t;
 				if (sl < (double)wait_ms) wait_ms = (int)sl;

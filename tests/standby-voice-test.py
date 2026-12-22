@@ -89,7 +89,7 @@ md = MockDaemons(f"{tmp}/socks", bt_state=2,
 
 
 def slate():
-    d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "600000"})
+    d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600000"})
     s = drive.Slate("apps", host=HOST, wait=4.0, env=dict(
         md.env(), CYBERSLATE_POWERD_SOCK=d.sock_path, CYBERSLATE_PAGEKEYS="1", CYBERSLATE_HEADSET="60 100 1 6",
         CYBERSLATE_MIC_CMD=f"{tmp}/mic", CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_WIFI_IF="lo0", CYBERSLATE_FAKE_IP="10.0.0.5",

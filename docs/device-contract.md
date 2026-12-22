@@ -33,7 +33,7 @@ be sandboxed."
 | Front buttons | what the screen shows | what the standby face shows | nothing |
 | Headset button | works | works | nothing |
 | Wi-Fi, Bluetooth | on | on | off |
-| Screen light | the owner's level | fades to 0 after 2 minutes | 0 |
+| Screen light | the owner's level | the owner's level | 0 |
 | Bezel LED | as below | as below | off |
 | Secrets | in memory | in memory | forgotten |
 
@@ -82,9 +82,10 @@ Asked at the wake from sleep. Never between awake and standby.
 ## The screen light
 
 - It always fades; it never snaps.
-- Awake: the owner's level. Standby: it fades to 0 after 2 minutes. Back to awake: it fades to what it was.
-- **Night Shift** (21:00 to 06:00, changed in Settings): awake, the level is never under 1; it sets its own warmth;
-  in standby, moving the slate brings the light to 1. It switches dark mode only if its own switch for that is on.
+- Awake and in standby: the owner's level. It is off only in a sleep: a slate in standby is in use, by its buttons
+  and by voice, and in the dark its screen has to be seen.
+- **Night Shift** (21:00 to 06:00, changed in Settings): the level is never under 1, awake and in standby; it sets
+  its own warmth. It switches dark mode only if its own switch for that is on.
 - Warmth is the owner's, or Night Shift's in its hours. An app showing pictures in colour may ask for none while it
   is in front (Images).
 - No app sets the level. A player has no dimming of its own: standby is how long audio is listened to.

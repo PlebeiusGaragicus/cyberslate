@@ -105,7 +105,7 @@ if not os.path.exists(HOST):
     sys.exit(0)
 
 # ---- 1. a tap of the power button: standby and back; a finger does nothing in between ----
-t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000"})
 try:
     up = wait_log(t, "loaded ", secs=6.0)
     check("1a. the shell is up and listening to the daemon", up, logtext(t)[-300:])
@@ -129,8 +129,7 @@ finally:
     stop(t)
 
 # ---- 2. untouched for the setting's time: standby; nothing staying it: the daemon sleeps it; the press wakes it ----
-t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "700", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "300",
-         "CYBERSLATE_POWERD_STANDBY_FADE_MS": "100", "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000"}, idle_s=2)
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "700", "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000"}, idle_s=2)
 try:
     wait_log(t, "loaded ", secs=6.0)
     n = len(logtext(t))
@@ -149,7 +148,7 @@ finally:
     stop(t)
 
 # ---- 3. a stay told by the shell keeps standby: SSH (the developer's mode) ----
-t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600"})
 try:
     wait_log(t, "loaded ", secs=6.0)
     time.sleep(1.2)   # (the shell's first telling of what stays it)
@@ -162,7 +161,7 @@ finally:
     stop(t)
 
 # ---- 4. the power button held: the power pop-up, from awake and from standby; Sleep in it sleeps ----
-t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000",
+t = run({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000",
          "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000"})
 try:
     wait_log(t, "loaded ", secs=6.0)
@@ -189,7 +188,7 @@ finally:
 # ---- 5. the front buttons in standby do what the dock over them shows (input as lines: the buttons are not a device
 #         here; a recording and its exchange: tests/standby-voice-test.py) ----
 def front(app="apps"):
-    d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
+    d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000"})
     return d, drive.Slate(app, host=HOST, env={"CYBERSLATE_POWERD_SOCK": d.sock_path, "CYBERSLATE_PAGEKEYS": "1"}, wait=3.0)
 
 

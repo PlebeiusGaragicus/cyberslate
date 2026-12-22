@@ -94,7 +94,7 @@ while IFS= read -r line; do
 done
 """)
 os.chmod(f"{kd}/bin/cyberslate-play", 0o755)
-d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
+d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000"})
 s = drive.Slate("audiobooks", host=HOST, wait=2.0, env={"CYBERSLATE_PAGEKEYS": "1", "CYBERSLATE_DIR": kd,
                                                         "CYBERSLATE_PLAY_CMD": f"{kd}/bin/cyberslate-play", "CYBERSLATE_POWERD_SOCK": d.sock_path})
 try:

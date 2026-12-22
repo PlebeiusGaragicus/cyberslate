@@ -735,8 +735,6 @@ finally:
 # ---- 12. Standby (docs/device-contract.md, "The three states") ----
 SB = {
     "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "500",
-    "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "300",
-    "CYBERSLATE_POWERD_STANDBY_FADE_MS": "120",
     "CYBERSLATE_POWERD_SLEEP_PREP_MS": "0",
 }
 
@@ -766,15 +764,11 @@ try:
           f"r={r!r} ev={ev!r} st={st}")
     check("12b. standby asked again is refused with the state it is in", ds.cmd("standby") == "err standby")
 
-    # 12c. the light fades to 0 after its time; the level the user set is kept
-    dark = wait_for(lambda: rfile(ds.fl_file) == "0")
-    check("12c. standby's light fades to 0 and `light get` still answers the level",
-          dark and ds.cmd("light get").startswith("ok 12 24 0"), f"fl={rfile(ds.fl_file)} get={ds.cmd('light get')}")
-
-    # 12d. a set while dark waits for the wake
+    # 12c. the light stays as it is in standby, and answers a set
+    time.sleep(0.4)
     ds.cmd("light set 8")
-    check("12d. a light set while standby is dark waits (raw stays 0, level 8)",
-          rfile(ds.fl_file) == "0" and ds.cmd("light get").startswith("ok 8 24 0"), ds.cmd("light get"))
+    check("12c. standby's light stays lit, and a set there is lit at once",
+          wait_for(lambda: rfile(ds.fl_file) == str(FL8)) and ds.cmd("light get").startswith("ok 8 24"), f"fl={rfile(ds.fl_file)} get={ds.cmd('light get')}")
 
     # 12e. stayed: no sleep and no suspend, well past both times
     time.sleep(0.9)
@@ -853,7 +847,6 @@ wfile(os.path.join(wtmp, "color"), "3\n")
 wfile(os.path.join(wtmp, "max_color"), "10\n")
 dl = MockPowerd(extra_env={"CYBERSLATE_POWERD_FADE_MS": "400", "CYBERSLATE_POWERD_SLEEP_PREP_MS": "0",
                            "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000",
-                           "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "900", "CYBERSLATE_POWERD_STANDBY_FADE_MS": "100",
                            "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000",
                            "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wtmp, "color"), "CYBERSLATE_POWERD_WARM_INV": "0"})
 try:
@@ -893,7 +886,7 @@ try:
     check("13f. the shell gone while an app showed colour: the user's warmth again",
           wait_for(lambda: wraw() == "6", 1.5) and dl.cmd("warmth get") == "ok 6 10 0", f"raw={wraw()} get={dl.cmd('warmth get')}")
 
-    # 13g-i. the night's hours: the light awake never under 1, the night's own warmth, a dark standby lit when moved
+    # 13g-i. the night's hours: the light never under 1, awake and in standby, and the night's own warmth
     sh = dl._connect()
     assert dl.cmd_on(sh, "subscribe shell") == "ok subscribed"
     dl.cmd("light set 0")
@@ -904,11 +897,8 @@ try:
           f"raw={raw()} get={dl.cmd('light get')} warm={wraw()}")
     dl.cmd("stay headset")
     dl.cmd("standby tap")
-    dark = wait_for(lambda: raw() == 0, 2.5)
-    dl.cmd("nudge")
-    lit = wait_for(lambda: raw() == 7, 1.5)
-    check("13h. night: a dark standby that is moved is lit at 1, and goes dark again after its time",
-          dark and lit and wait_for(lambda: raw() == 0, 2.5), f"dark={dark} lit={lit} raw={raw()}")
+    time.sleep(1.2)
+    check("13h. night: standby keeps the light at 1", raw() == 7 and "state=standby" in dl.cmd("status"), f"raw={raw()}")
     dl.cmd("wake")
     dl.cmd("night off")
     check("13i. the night over: the light at the user's 0 and the day's warmth",

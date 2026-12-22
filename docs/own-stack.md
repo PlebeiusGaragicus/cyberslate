@@ -44,8 +44,7 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
 - States `active → preparing → screenSaver → readyToSuspend → suspended`, broadcast as `sleep_prepare`, `sleep`,
   `readyToSuspend`, `suspending mem`, `resumed N`, `wake WHY`, `rtc_wake`, `charger_wake`.
 - **Standby** (`docs/device-contract.md`): `standby WHY` from `active` (told as `standby WHY`), left by `wake WHY`
-  (told as `awake WHY`, never a sleep's `wake`). Nothing suspends in it. Its light fades to `0` after 2 minutes with
-  the level kept, and fades back at the wake. `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
+  (told as `awake WHY`, never a sleep's `wake`). Nothing suspends in it, and the light stays as it is. `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
   none has for 2 minutes, `powerd` sleeps the slate (`sleep standby`). The stays are the shell's to report and are
   dropped when the last `subscribe shell` connection closes. A press of the power button in standby is only told
   (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself. The same rule holds awake:
@@ -69,10 +68,9 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   shell's power pop-up (`src/shell/powermenu.c`: Sleep, Restart, Power off, Return to Kobo) says the button is still
   down and counts, since kept down the hardware restarts the slate by force.
 - **The night's hours** are the shell's clock (`src/apps/settings/app_nightshift.c`: Off, sunset to sunrise, or two
-  times; 21:00 to 06:00 unless set) and the daemon's doing: `night on [WARMTH]` | `night off`. In them the light awake
-  is never under 1 (the level told stays the user's), the warmth is the night's if one is set, and `nudge` (the shell
-  saw the slate move: `standby.c`) lights a dark standby at 1 for its 2 minutes. Dark mode switches with the hours only
-  if Night Shift's own switch is on.
+  times; 21:00 to 06:00 unless set) and the daemon's doing: `night on [WARMTH]` | `night off`. In them the light is
+  never under 1, awake and in standby (the level told stays the user's), and the warmth is the night's if one is set.
+  Dark mode switches with the hours only if Night Shift's own switch is on.
 - **Standby's faces** (`src/shell/standby.c`, `StandbyFace` in `src/shell/os.h`): the app in front gives its own (the
   players: what plays and its artwork); the screen under the face keeps its tick. A voice session (Journal's voice
   notebook, a conversation) is shown as it is in place of a face (`session_top`). At the foot of either is the dock:
