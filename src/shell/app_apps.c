@@ -1,8 +1,8 @@
 /*
- * app_apps.c — Apps launcher, Settings/Experiments folders, app registry (C_APPS + discovered Python apps),
+ * app_apps.c — Apps launcher, Settings/Beta folders, app registry (C_APPS + discovered Python apps),
  * paged grid, and tile drawing.
  *
- * First page(s): first-party built-in apps (Experiments folder, then Settings, last).
+ * First page(s): first-party built-in apps (the Beta folder, then Settings, last).
  * Next page(s): Vibe app followed by vibe-coded apps (outline tiles, never on the first page).
  */
 #include <math.h>
@@ -15,25 +15,25 @@
 #include "json.h"
 #include "apps_int.h"
 
-/* Built-in C apps: Apps grid (util 0), Settings folder (util 1), Experiments folder (util 2), and tileless routes
- * (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in apps_build below,
- * giving the first-party order on page 1: Assistant · Calendar · Journal · Scratch · Books · Audio /
- * Storytime · Papers · Debate · Academy · Logic · Images · Messages · Experiments · Settings (Experiments holds
- * Cashu, Talk, Pray, Music, Math; the Kobo tile is tucked inside Settings). First-party apps fill the first page(s);
- * Vibe code and vibe-coded apps always start on a new page (apps_slots). */
+/* Built-in C apps: Apps grid (util 0), Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and
+ * tileless routes (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in
+ * apps_build below, giving the first-party order on page 1: Assistant · Calendar · Journal · Messages · Scratch /
+ * Books · Papers · Audio · Images · Debate / Academy · Logic · Beta · Settings (Beta holds Cashu, Talk, Pray, Math,
+ * Storytime; the Kobo tile is tucked inside Settings). First-party apps fill the first page(s); Vibe code and
+ * vibe-coded apps always start on a new page (apps_slots). */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
 	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, .settings = agent_settings, .settings_tap = agent_settings_tap},
+	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
 	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
+	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
 	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap},
 	{"books", "Books", NULL, NULL, -1, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
-	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 0, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
-	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
-	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
-	{"experiments", "Experiments", "Cashu, Talk, Pray, Music, Math", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
+	{"experiments", "Beta", "Apps still being tried", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
+	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 2, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
 	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
@@ -256,8 +256,8 @@ int rapp_list(char *out, size_t n) {
 	return (int)k;
 }
 
-/* ---- the grid (Apps, and the Settings/Experiments folders) ------------------------------------------------------ */
-#define GRID_Y (HEADER_H + 4)            /* (Apps, under its top bar; under a header in Settings/Experiments) */
+/* ---- the grid (Apps, and the Settings/Beta folders) -------------------------------------------------------------- */
+#define GRID_Y (HEADER_H + 4)            /* (Apps, under its top bar; under a header in Settings/Beta) */
 #define TILE 86.0
 int apps_depth;   /* where Apps is on the stack (its apps' ✕ come back to it: cyberslate.c), 0 when it isn't */
 static int wn_unread = -1;
@@ -303,7 +303,7 @@ static void unread_badge(double cx, double cy) {   /* Messages: White Noise's un
 }
 /* Paged Apps grid: PAGE_ROWS rows of four per page, turned by left/right swipe on release (no slide animation on
  * e-ink), with page indicator dots at the foot (no < > buttons).
- * Split into two sections: built-in first-party apps (ending with Experiments, then Settings) fill the first page(s),
+ * Split into two sections: built-in first-party apps (ending with Beta, then Settings) fill the first page(s),
  * and Vibe code followed by all vibe-coded apps always starts on a new page regardless of leftover slots. If no
  * vibe-coded tiles are visible, no extra page is added. */
 static int apps_page = -1;   /* (-1: not looked at yet: the first, or CYBERSLATE_APPS_PAGE's, counted from 1: a picture of another) */
@@ -349,8 +349,8 @@ static void making_ring(double cx, double cy, double r, double p) {   /* how far
 	ring(cx, cy, r, 5, LIGHT);
 	if (p > 0.01) arc(cx, cy, r, 5, -90, -90 + 360 * (p > 0.999 ? 0.999 : p), BLACK);
 }
-static int util_page, folder = 1;   /* (folder: 1 Settings, 2 Experiments) */
-/* Settings/Experiments folder paging */
+static int util_page, folder = 1;   /* (folder: 1 Settings, 2 Beta) */
+/* Settings/Beta folder paging */
 static int util_count(void) {
 	int n = 0;
 	for (int i = 0; i < NAPPS; i++) n += APPS_[i].util == folder && !app_hidden(APPS_[i].id);
@@ -512,7 +512,7 @@ static void apps_tick(void) {
 Screen apps_screen = {.name = "apps", .enter = apps_enter, .draw = apps_draw, .event = apps_event, .tick = apps_tick,
 		      .resume = apps_resume, .leave = apps_leave, .moves = 1};   /* (moves: holds) */
 
-/* ---- Split-View Settings Hub (folder == 1 on landscape) & Experiments folder ----------------------------------- */
+/* ---- Split-View Settings Hub (folder == 1 on landscape) & the Beta folder ------------------------------------- */
 enum { HOT_SCAT0 = 50, NSCAT = 5 };
 static int set_cat;
 static const struct { const char *name; const char *ids[8]; } SET_CATS[NSCAT] = {
@@ -565,7 +565,7 @@ static void util_draw(void) {
 		return;
 	}
 	clear_screen(WHITE);
-	header(folder == 2 ? "Experiments" : "Settings", NULL, 0);
+	header(folder == 2 ? "Beta" : "Settings", NULL, 0);
 	int n = util_pages();
 	if (util_page >= n) util_page = n - 1;
 	grid(folder, GRID_Y);
@@ -622,7 +622,7 @@ static void util_enter(void) {
 static void exp_enter(void) { util_page = 0, folder = 2; }
 static void util_resume(void) { cyberslate_app_closed(); }
 Screen settings_screen = {.name = "utilities", .enter = util_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
-/* Experiments folder: experimental apps (app.json "util": 2), sharing util_draw/util_event */
+/* The Beta folder: apps still being tried (app.json "util": 2), sharing util_draw/util_event */
 Screen experiments_screen = {.name = "experiments", .enter = exp_enter, .draw = util_draw, .event = util_event, .resume = util_resume, .moves = 1};
 
 

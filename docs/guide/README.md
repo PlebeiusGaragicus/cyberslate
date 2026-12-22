@@ -27,7 +27,7 @@ own code, on invented data and a fixed clock: `python3 -I tools/guide.py APP` ru
 | Cashu | Hardware-isolated Cashu eCash purse, offline Wi-Fi receive, mint manager (NIP-87), and Bitcoin seed / watch-only tools; hidden until you switch it on | [Cashu](cashu.md) |
 | Academy | Where Plato teaches: lessons read aloud from the sources, pauses to think, a teacher to ask | no page yet |
 | Pray | Sit with a contemplative guide, walk the timeline of traditions, or pause in a meditation hall | no page yet |
-| Experiments | The folder of apps still being tried: Cashu, Talk, Pray, Music | no page yet |
+| Beta | The folder of apps still being tried: Cashu, Talk, Pray, Math, Storytime | no page yet |
 | The Vibe store | Finished apps to add from Vibe code: Dario, Hangman, Life left, NSA Press, Phone Pics | no page yet |
 
 ## Listening

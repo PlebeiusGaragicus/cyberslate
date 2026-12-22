@@ -1,5 +1,5 @@
 /*
- * tiles.c — shared launcher tile icons (Bitcoin ₿, Utilities/Settings, Experiments, Wi-Fi, Battery), dark-mode tile
+ * tiles.c — shared launcher tile icons (Bitcoin ₿, Utilities/Settings, Beta, Wi-Fi, Battery), dark-mode tile
  * un-inversion helpers, and the dotted utility tile frame.
  */
 #include <math.h>
@@ -54,7 +54,7 @@ void icon_utilities(double cx, double cy, double s, int g) {
 	disc(gx, gy, m * 0.15, ink);
 	if (col) draw_tint_end();
 }
-/* a flask, a third full, two bubbles over it (fallback when Experiments is empty, and in miniature in its 4th corner) */
+/* a flask, a third full, two bubbles over it (fallback when Beta is empty, and in miniature in its 4th corner) */
 static void icon_flask(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;
 	double t = s * 0.06, nw = s * 0.16, top = cy - s * 0.30, neck = cy - s * 0.06, bot = cy + s * 0.30, bw = s * 0.30;
@@ -82,7 +82,7 @@ static void icon_flask_mini(double cx, double cy, double m, int g, int ink) {
 	disc(cx + m * 0.02, cy - m * 0.39, m * 0.055, g);
 	disc(cx + m * 0.15, cy - m * 0.47, m * 0.04, g);
 }
-/* Experiments folder preview: up to three visible apps as mini-tiles in a 2×2 square with a flask in the bottom-right
+/* The Beta folder's preview: up to three visible apps as mini-tiles in a 2×2 square with a flask in the bottom-right
  * (mirroring Settings' gear), or a full-size flask alone when empty */
 void icon_experiments(double cx, double cy, double s, int g) {
 	int ink = g == WHITE ? BLACK : WHITE;

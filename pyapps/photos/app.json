@@ -2,7 +2,7 @@
  "name": "Images",
  "what": "Create, refine and browse AI images",
  "icon": "picture",
- "after": "logic",
+ "after": "audio",
  "net": 1,
  "color_ref": true
 }

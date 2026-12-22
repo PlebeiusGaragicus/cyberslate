@@ -90,7 +90,7 @@ static void manifest_load(PyApp *a) {
 		a->sleep_face = pa_mf_flag(b, t, "sleep", 0), a->sleep_sync = pa_mf_flag(b, t, "sleep_sync", 0);
 		a->color_ref = pa_mf_flag(b, t, "color_ref", !strcmp(a->id, "photos") ? 1 : 0);
 		a->last = !a->vibe && pa_mf_flag(b, t, "last", 0), a->util = !a->vibe && pa_mf_flag(b, t, "util", 0);
-		if (a->util) {   /* "util": 2 places the tile in the Experiments folder */
+		if (a->util) {   /* "util": 2 places the tile in the Beta folder */
 			int k = json_get(b, t, 0, "util");
 			if (k >= 0 && t[k].type == J_PRIM && json_int(b, t, k) == 2) a->util = 2;
 		}

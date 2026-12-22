@@ -2,6 +2,6 @@
  "name": "Debate",
  "what": "Where we debate Socrates: teach him, stand on a line in Spectrum Street Epistemology, defend a thesis, rehearse an interview",
  "icon": "socrates",
- "after": "papers",
+ "after": "photos",
  "net": 1
 }

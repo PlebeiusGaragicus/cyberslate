@@ -3,7 +3,7 @@
  *
  *   Lists each hideable app with a switch (on = shown). A hidden app has no tile and its background work
  *   (app_apps.c rapps_tick, rapps_online) does not run; its data stays on disk and direct links (command line or
- *   another app) still open it. Kobo, Settings, Experiments, and Settings' own tiles cannot be hidden.
+ *   another app) still open it. Kobo, Settings, Beta, and Settings' own tiles cannot be hidden.
  *   Stored per slate in config/hidden.conf: "ID=1" hidden, "ID=0" shown (explicit "0" overrides HIDE_DEFAULT).
  *
  * Also defines icon_cashu_tile, the Cashu nut tile glyph drawn on Apps.
@@ -23,7 +23,7 @@ static const char *const HIDE_DEFAULT[] = {"cashu"};   /* hidden until switched 
 static struct { char id[24]; signed char h; } memo[MEMO];
 static int nmemo;
 static void conf(char *p, size_t n) { cfg_path(p, n, "hidden.conf"); }
-int app_hideable(const char *id) {   /* hideable apps on Apps: excludes Kobo, Settings, Experiments, and all Settings
+int app_hideable(const char *id) {   /* hideable apps on Apps: excludes Kobo, Settings, Beta, and all Settings
 				      * tiles (returning 0 also ensures any saved hidden entry is ignored) */
 	const RApp *r = rapp(id);
 	return strcmp(id, "kindle") && strcmp(id, "utilities") && strcmp(id, "experiments") && !(r && r->util == 1);

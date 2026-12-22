@@ -78,7 +78,7 @@ typedef struct {
 	char *icon_ops;           /* … its own, as shapes ("icon": [[…], …]; app_apps.c's rapp_icon draws them) */
 	int net;                  /* opening it turns Wi-Fi on ("net": 1) */
 	int notile;               /* no tile in Apps ("tile": 0): opened by name only */
-	int util;                 /* tile folder: 1 = Settings (core apps only, e.g. Demo), 2 = Experiments */
+	int util;                 /* tile folder: 1 = Settings (core apps only, e.g. Demo), 2 = Beta */
 	int vibe;                 /* a vibe-coded app: its folder is CYBERSLATE_DIR/vibe/ID (one the slate's agent may change), not pyapps/ID (core) */
 	int last;                 /* its tile is the first after Settings: the first of the vibe-coded apps' page ("last": 1: the Vibe code app) */
 	char icon_svg[700];       /* its own glyph as a picture ("icon": "icon.svg", a file in its folder): its path; "" none */

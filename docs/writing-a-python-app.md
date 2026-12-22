@@ -62,7 +62,7 @@ Optional: without it the app is named after its folder.
 | `tile` | `0`: no tile; opened by name only |
 | `online` | `1`: its sync runs each time Wi-Fi comes up |
 | `core` | `1`: its sync is part of the core sync, the one the system runs by itself (Calendar's, Journal's); the others sync when they are opened, and all of them at the control center's Sync |
-| `util` | core only: `1` its tile is in the Settings folder, `2` in the Experiments folder |
+| `util` | core only: `1` its tile is in the Settings folder, `2` in the Beta folder |
 | `last`, `builder` | core only, the Vibe app's: first tile of the vibe-coded page; may write `vibe/` and ask `app_check`, `open_app` |
 | `by`, `shows` | a store app's author and what it demonstrates |
 
