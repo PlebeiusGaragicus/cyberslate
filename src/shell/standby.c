@@ -179,8 +179,10 @@ Screen standby_screen = {.name = "standby", .enter = sb_enter, .draw = sb_draw, 
  * on it answers a finger (ui_input_off); the front buttons are its own keys, as they are awake. */
 static int session_top(void) {
 	Screen *t = top_base();   /* (under the hold's bar, if that is up) */
+	/* (a Python app's screen with the microphone open counts too: Journal's notebook has not said its name yet while it
+	 * is starting, and the face must not be put over it then) */
 	return t && t != &standby_screen && pyapp_has(t) &&
-	       (pyapp_screen_is("journal", "journal_voice") || pyapp_screen_is("assistant", "assistant_session") ||
+	       (recording() || pyapp_screen_is("journal", "journal_voice") || pyapp_screen_is("assistant", "assistant_session") ||
 		pyapp_screen_is("blankslate", "blankslate_session"));
 }
 /* A front button in standby (ui.c's ui_on_pagebtn_off): acted on when it is let go, a hold being HOLD_MS or more.
@@ -264,7 +266,9 @@ void standby_raise(void) {   /* (not over a voice session: that is shown as it i
 	relaying = 0;
 }
 void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again */
-	if (on && !stack_has(&standby_screen) && !session_top()) push(&standby_screen);
+	if (!on || top() == &hold_screen) return;   /* (not while a button is down: the bar is over the session, and the
+		session can't be told from under it) */
+	if (!stack_has(&standby_screen) && !session_top()) push(&standby_screen);
 }
 
 static void face_down(void) {
