@@ -183,7 +183,21 @@ size_t memo_clean(MemoClean *c, const int16_t *in, size_t n, int16_t *out)
 
 size_t memo_clean_flush(MemoClean *c, int16_t *out) { (void)c, (void)out; return 0; }
 
-/* ---- streaming STT WebSocket stub: reports 404 so cyberslate-call-host uses HTTP transcribe_wav ----------------- */
+/* ---- streaming STT WebSocket stub -----------------------------------------------------------------------------------
+ * With nothing set it reports 404, so cyberslate-call-host uses HTTP transcribe_wav. With CYBERSLATE_CALL_STT_WORDS set
+ * (a phrase) it is a live transcriber that hears that phrase: as audio is sent it gives partials of two words more for
+ * each 0.3 s (all of them locked), and after the commit the phrase whole as the final. A frame here is
+ * "TYPE\tSEQ\tTEXT", which the parsers below take apart. */
+static const char *stub_words(void)
+{
+	const char *w = getenv("CYBERSLATE_CALL_STT_WORDS");
+	return w && w[0] ? w : NULL;
+}
+static unsigned stub_seq;      /* the phrase's, from its start */
+static size_t stub_samples;    /* audio taken since the start */
+static int stub_given;         /* words the last partial had */
+static int stub_commit;        /* a commit waits for its final */
+
 void stt_ws_close(SttWs *w)
 {
 	if (!w) return;
@@ -196,49 +210,89 @@ int stt_ws_open_ex(SttWs *w, const char *ws_url, const char *api_key, const char
 		   const volatile sig_atomic_t *abort_flag)
 {
 	(void)ws_url, (void)api_key, (void)user_agent, (void)abort_flag;
-	if (w)
+	if (!w) return -1;
+	if (!stub_words()) {
 		w->http = 404;
-	return -1;
+		return -1;
+	}
+	w->curl = w, w->http = 0;
+	return 0;
 }
 
 int stt_ws_send(SttWs *w, const void *buf, size_t n, unsigned flags, const volatile sig_atomic_t *abort_flag)
 {
-	(void)w, (void)buf, (void)n, (void)flags, (void)abort_flag;
-	return -1;
+	(void)abort_flag;
+	if (!w || !w->curl) return -1;
+	if (flags & STT_WS_BINARY) {
+		stub_samples += n / 2;
+		return 0;
+	}
+	char t[160];
+	snprintf(t, sizeof t, "%.*s", (int)(n < sizeof t - 1 ? n : sizeof t - 1), (const char *)buf);
+	const char *q = strstr(t, "\"seq\":");
+	if (strstr(t, "\"start\"")) stub_seq = q ? (unsigned)atoi(q + 6) : 0, stub_samples = 0, stub_given = 0, stub_commit = 0;
+	else if (strstr(t, "\"commit\"")) stub_commit = 1;
+	return 0;
 }
 
 int stt_ws_stalled(SttWs *w, double secs) { (void)w, (void)secs; return 0; }
 
+static int stub_frame(SttWs *w, const char *typ, const char *text, size_t tl)
+{
+	size_t need = tl + 48;
+	char *b = realloc(w->rbuf, need);
+	if (!b) return -1;
+	w->rbuf = b, w->rcap = need;
+	w->rlen = (size_t)snprintf(b, need, "%s\t%u\t%.*s", typ, stub_seq, (int)tl, text);
+	return 1;
+}
 int stt_ws_recv_dyn(SttWs *w, int timeout_ms, const volatile sig_atomic_t *abort_flag)
 {
-	(void)w, (void)timeout_ms, (void)abort_flag;
-	return -1;
+	(void)abort_flag;
+	const char *all = stub_words();
+	if (!w || !w->curl || !all) return -1;
+	if (stub_commit) {
+		stub_commit = 0;
+		return stub_frame(w, "final", all, strlen(all));
+	}
+	int want = 2 * (int)(stub_samples / 4800), n = 0;
+	size_t upto = 0;
+	for (size_t i = 0; all[i] && n < want; i++)
+		if (all[i] != ' ' && (!all[i + 1] || all[i + 1] == ' ')) n++, upto = i + 1;
+	if (n > stub_given) {
+		stub_given = n;
+		return stub_frame(w, "partial", all, upto);
+	}
+	if (timeout_ms > 0) usleep((useconds_t)timeout_ms * 1000);
+	return 0;
 }
 
 int stt_ws_recv(SttWs *w, int timeout_ms, char *out, size_t on, const volatile sig_atomic_t *abort_flag)
 {
-	(void)w, (void)timeout_ms, (void)out, (void)on, (void)abort_flag;
-	return -1;
-}
-
-void stt_ws_parse(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out)
-{
-	(void)msg;
-	if (typ && tn) typ[0] = 0;
-	if (txt && xn) txt[0] = 0;
-	if (seq_out) *seq_out = 0;
+	(void)abort_flag;
+	if (!w || !w->curl) return -1;
+	if (timeout_ms > 0) usleep((useconds_t)timeout_ms * 1000);
+	if (out && on) out[0] = 0;
+	return 0;
 }
 
 char *stt_ws_parse_ex(const char *msg, char *typ, size_t tn, unsigned *seq_out, int *has_sentences_out)
 {
-	(void)msg;
-	if (typ && tn) typ[0] = 0;
-	if (seq_out) *seq_out = 0;
+	const char *a = msg ? strchr(msg, '\t') : NULL, *b = a ? strchr(a + 1, '\t') : NULL;
+	if (typ && tn) snprintf(typ, tn, "%.*s", a ? (int)(a - msg) : 0, msg ? msg : "");
+	if (seq_out) *seq_out = a ? (unsigned)atoi(a + 1) : 0;
 	if (has_sentences_out) *has_sentences_out = 0;
-	return NULL;
+	return b ? strdup(b + 1) : NULL;
 }
 
-int stt_ws_parse_split(const char *msg, char **locked_out, char **tail_out)
+void stt_ws_parse(const char *msg, char *typ, size_t tn, char *txt, size_t xn, unsigned *seq_out)
+{
+	char *t = stt_ws_parse_ex(msg, typ, tn, seq_out, NULL);
+	if (txt && xn) snprintf(txt, xn, "%s", t ? t : "");
+	free(t);
+}
+
+int stt_ws_parse_split(const char *msg, char **locked_out, char **tail_out)   /* (no word is left open here) */
 {
 	(void)msg;
 	if (locked_out) *locked_out = NULL;

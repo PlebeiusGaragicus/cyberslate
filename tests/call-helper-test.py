@@ -11,6 +11,8 @@ and local HTTP stand-ins for OpenAI, Claude, and TTS (never touching any externa
   7. `--history` resume: OpenAI `tool_calls` + `tool` JSONL translates cleanly into neutral blocks.
   8. `reset`: clears history mid-call without closing the helper.
   9. Endpoint error: surfaces `err` and returns to `state listening`.
+  13. `--prefill`: while a turn is said (a stand-in live transcriber, src/audio/host_audio_stubs.c) its words so far go to
+      a Studio model for one token; the turn's own request begins with the same bytes. Not for one of Claude's.
 Usage: python3 -I tests/call-helper-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, queue, shutil, subprocess, sys, tempfile, threading, time
@@ -82,9 +84,10 @@ env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=ROOT, CYBERSLATE_SEC
 env.pop("CYBERSLATE_LLM_STREAM_CMD", None)
 
 class CallProc:
-    def __init__(self, model="studio-m1", extra=()):
+    def __init__(self, model="studio-m1", extra=(), more_env=None):
         cmd = [call_bin, model, "bm_george", "1.0", "--cyberslate", host, "--ptt", *extra]
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, bufsize=1)
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                  env=dict(env, **(more_env or {})), bufsize=1)
         self.q = queue.Queue()
         self.lines = []
         threading.Thread(target=self._read, daemon=True).start()
@@ -363,6 +366,46 @@ try:
           and any("Recovered after tool interrupt." in l for l in got2),
           (dt_tcut, tool_msgs, got2))
     c.close()
+
+    # 13. --prefill: the words of a turn reach the model as they are said; the turn's request begins as the last of those did
+    import math, struct
+    WORDS = "It was low tide this morning and the herons were out on the flats by the old pier again"
+    pcm = f"{tmp}/voice.pcm"
+    open(pcm, "wb").write(b"".join(struct.pack("<h", int(8000 * math.sin(i * 0.17))) for i in range(16000 * 8)))
+    said_env = {"CYBERSLATE_CALL_RX_PCM": pcm, "CYBERSLATE_CALL_STT_WORDS": WORDS}
+    def ahead_llm(h, b, n):
+        h.sse()
+        one = b.get("max_tokens") == 1
+        h.ev({"choices": [{"index": 0, "delta": {"content": "x" if one else "Herons like low water."}, "finish_reason": "length" if one else "stop"}]})
+        h.ev({"choices": [], "usage": {"prompt_tokens": 400, "completion_tokens": 1, "prompt_tokens_details": {"cached_tokens": 380}}})
+        h.ev("[DONE]")
+    def a_turn(model, extra):
+        del SEEN[:]
+        CASE["llm"] = (lambda h, b, n: claude_say(h, "Herons like low water.")) if model.startswith("claude") else ahead_llm
+        c = CallProc(model, extra, more_env=said_env)
+        c.wait_for(lambda l: l == "state listening")
+        c.send("talk")
+        c.wait_for(lambda l: l.startswith("partial ") and "herons" in l, timeout=12.0)
+        time.sleep(1.0)
+        c.send("pause")
+        c.wait_for(lambda l: l.startswith("heard"), timeout=8.0)
+        c.send("send")
+        c.wait_for(lambda l: l == "state listening", timeout=12.0)
+        c.close()
+        return [b for _, b in SEEN if b.get("max_tokens") == 1], [b for _, b in SEEN if b.get("max_tokens") != 1], c.lines
+    ahead, turn, lines = a_turn("studio-m1", ["--prefill"])
+    draft = ahead[-1]["messages"][-1]["content"] if ahead else None
+    said = turn[0]["messages"][-1]["content"] if turn else ""
+    check("--prefill: the words so far go to the model while the turn is said, more than once, and are said in the log",
+          len(ahead) >= 2 and len(turn) == 1 and len(ahead[0]["messages"][-1]["content"]) < len(draft)
+          and any(l.startswith("note read ahead: ") and "20 of 400 tokens new" in l for l in lines), ([a["messages"][-1] for a in ahead], lines[-12:]))
+    check("--prefill: the turn's own request begins with what was last read ahead (the same instructions, then those words)",
+          bool(draft) and said.startswith(draft) and WORDS in said and ahead[-1]["messages"][:-1] == turn[0]["messages"][:-1]
+          and turn[0]["messages"][-1]["role"] == "user", (draft, said))
+    ahead, turn, lines = a_turn("studio-m1", [])
+    check("without --prefill nothing is read ahead", not ahead and len(turn) == 1, lines[-8:])
+    ahead, turn, lines = a_turn("claude-sonnet-4-6", ["--prefill"])
+    check("--prefill with one of Claude's models: nothing is read ahead", not ahead and len(turn) == 1, lines[-8:])
 
 finally:
     srv.shutdown()

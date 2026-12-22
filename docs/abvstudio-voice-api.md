@@ -158,6 +158,23 @@ error comes for minutes. The raw stream is 32 kB/s up, so a weak link falls behi
 - `python3 -I tests/call-link-device.py` runs all of this on the Kindle (the helper's own thread, a stand-in server on
   loopback, the link cut with iptables on the test's port); no Mac build has the helper.
 
+#### Reading ahead (`ahead_note`, `read_ahead` in `src/audio/cyberslate_call.c`; Settings › Providers, "Reads as you talk")
+
+Off unless switched on (`prefill=1` in `config/butler.conf`; the helper's `--prefill`). While a turn is being said in a
+call on one of the Studio's models, the words the live transcriber has locked so far are sent to the model as a
+request of their own: the call's instructions, its tools, the conversation, then those words as the last thing said,
+asking for one token, which is thrown away. The Studio's llama-server keeps what it last read and reuses the longest
+beginning a new request shares with it, so the turn's own request, which begins with the same bytes, has only its
+last words and the time stamp left to read before it starts to write. Asked at the first word (so the instructions
+and the conversation are read while the rest is said) and again every 6 words; one at a time, by the worker between
+turns; a turn that comes while one is out waits 1.5 s for it and then cuts it, so the two never run side by side in
+two of the server's slots. Each is in the log: `call: read ahead: 18 words, 22 of 3104 tokens new to the model, 310 ms`.
+
+What it saves is the reading alone. A model that thinks still thinks before its first word, and that is most of the
+wait. Not done for Claude's models, whose cache is by marked blocks and is paid for by the
+write, nor for a call's first message handed over whole by an app (a recording sent from Journal: nothing of that
+call exists while it is being said).
+
 ## Long recordings: transcripts
 
 A podcast episode or an audiobook is too long for one request (Caddy lets 50 MB through, and the transcription server

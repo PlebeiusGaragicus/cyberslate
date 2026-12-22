@@ -56,8 +56,11 @@ s = drive.Slate("debate:calls", host=host, env={"CYBERSLATE_HEADSET": "60 100 1 
                                           "CYBERSLATE_FAKE_IP": "10.0.0.5"})
 def shot(name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
+os.makedirs(f"{s.home}/config", exist_ok=True)
+open(f"{s.home}/config/butler.conf", "a").write("prefill=1\n")   # (Settings › Providers: Reads as you talk)
 s.tap(379, 577, 3.0)                      # Job interview (the call modes' third card, `debate:calls`)
 a = bl()
+check("Reads as you talk is on: the helper of a call on a Studio model is told to read ahead", "--prefill" in a.split("\n")[0])
 pr = open(f"{tmp}/butler.log.prompt").read() if os.path.exists(f"{tmp}/butler.log.prompt") else ""
 check("a mode's card: a call on the Studio's default model (never a paid one by itself, 2026-12-05) with a prompt file", a.startswith("args ") and not a.startswith("args claude-") and "--prompt" in a.split("\n")[0]); print(a[:300]) if not ok[-1] else None
 check("…the mode's instructions in it", "hiring manager" in pr and "Stay in role" in pr)

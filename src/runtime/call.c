@@ -47,6 +47,20 @@ int call_busy(void) { return on; }
 int call_mic_hot(void) { return on && !ending_at && ((duplex && !muted) || dict_cb != NULL); }
 
 int call_model_ok(const char *m) { return llm_model_id_ok(m); }
+/* Reading ahead (Settings › Providers): a model of the Studio's is given the words of a turn as they are said, so that
+ * it has read all but the last of them when the turn is sent (cyberslate_call.c, --prefill). Off unless switched on. */
+static void ahead_conf(char *p, size_t n) { cfg_path(p, n, "butler.conf"); }
+int call_reads_ahead(void) {
+	char p[700];
+	ahead_conf(p, sizeof(p));
+	return cfg_int(p, "prefill", 0) != 0;
+}
+void call_read_ahead(int on) {
+	char p[700];
+	ahead_conf(p, sizeof(p));
+	cfg_seti(p, "prefill", on ? 1 : 0);
+	logm("call: reading ahead %s", on ? "on" : "off");
+}
 void call_defaults(char *model, size_t mn, char *voice, size_t vn, double *speed) {
 	char p[700], v[64];
 	cfg_path(p, sizeof(p), "butler.conf");
@@ -183,6 +197,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 		if (o->ptt) av[k++] = "--ptt";
 		if (o->long_replies) av[k++] = "--long";
 		if (effort[0]) av[k++] = "--effort", av[k++] = effort;
+		if (studio_model && call_reads_ahead()) av[k++] = "--prefill";
 		if (o->save_dir && o->save_dir[0]) av[k++] = "--save-dir", av[k++] = (char *)o->save_dir;
 	}
 	av[k] = NULL;

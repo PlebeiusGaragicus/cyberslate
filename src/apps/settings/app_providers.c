@@ -20,12 +20,13 @@
 #include <sys/stat.h>
 
 #include "apps.h"
+#include "call.h"
 #include "cfg.h"
 #include "llm_core.h"
 #include "cyberslate.h"
 
 #define DOT3 "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2"
-enum { HOT_PV_DEFAULT = 10, HOT_PV_MODELS, HOT_PV_URL, HOT_PV_KEY, HOT_PV_CLAUDE, HOT_PV_SEARCH };
+enum { HOT_PV_DEFAULT = 10, HOT_PV_MODELS, HOT_PV_URL, HOT_PV_KEY, HOT_PV_CLAUDE, HOT_PV_SEARCH, HOT_PV_AHEAD };
 enum { NROW = 14 };
 static struct { const char *sec; char k[32], v[120]; int hot; } R[NROW];
 static int nr;
@@ -132,7 +133,7 @@ static void gather(void) {
 		add(S, "Address", "studio.example.net", 0), add(S, "Key", DOT3 "7f3a", 0);
 		add(S, "Status", "Answers \xc2\xb7 3 of 3 models up", 0), add(S, "Default model", "Qwen4 MoE", HOT_PV_DEFAULT);
 		snprintf(v, sizeof(v), "%d", pm_n ? pm_n : 4);
-		add(S, "Models", v, HOT_PV_MODELS);
+		add(S, "Models", v, HOT_PV_MODELS), add(S, "Reads as you talk", "Off", HOT_PV_AHEAD);
 		add(A, "Agent and apps", "This server", 0), add(A, "Transcription", "This server \xc2\xb7 ready", 0);
 		add(A, "Voices", "This server \xc2\xb7 ready", 0), add(A, "Storytime, Photos", "This server", 0);
 		add(O, "Anthropic", DOT3 "c41d \xc2\xb7 picked per chat", 0), add(O, "Web search", "Tavily \xc2\xb7 key set", 0);
@@ -154,6 +155,7 @@ static void gather(void) {
 	if (pm_n) snprintf(v, sizeof(v), "%d", pm_n);
 	else snprintf(v, sizeof(v), "None listed yet");
 	add(S, "Models", v, pm_n ? HOT_PV_MODELS : 0);
+	add(S, "Reads as you talk", call_reads_ahead() ? "On" : "Off", HOT_PV_AHEAD);   /* (a spoken turn's words, as they are said: call.h) */
 	add(A, "Agent and apps", host[0] ? "This server" : "", 0);
 	w[0] = 0, env("voice.env", "TRANSCRIBE_URL", w, sizeof(w));
 	where(w, "https://api.abvstudio.net/v1/audio/transcriptions", v, sizeof(v)), with_health(v, sizeof(v), "transcription");
@@ -352,6 +354,7 @@ static void providers_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_PV_DEFAULT) agent_default_model_open();
 	else if (e->hot == HOT_PV_MODELS) push(&providers_models_screen);
+	else if (e->hot == HOT_PV_AHEAD) call_read_ahead(!call_reads_ahead()), gather(), redraw(RD_FAST);
 	else if (e->hot == HOT_PV_URL) {
 		char cur[520] = "";
 		if (!env("llm.env", "LLM_URL", cur, sizeof(cur))) env("llm.env", "URL", cur, sizeof(cur));

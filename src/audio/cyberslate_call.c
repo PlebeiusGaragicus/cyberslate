@@ -8,7 +8,7 @@
  *
  * Usage:
  *   <helper> [MODEL [VOICE [SPEED]]] [--cyberslate PATH] [--prompt FILE] [--history FILE] [--tools FILE]
- *            [--end-tool] [--effort E] [--wave] [--ptt] [--long] [--save-dir DIR] [--body]
+ *            [--end-tool] [--effort E] [--wave] [--ptt] [--long] [--prefill] [--save-dir DIR] [--body]
  * Stdin:  ptt 1|0 | talk | pause | send | retry | context TEXT | speed F | first/open/say TEXT |
  *         first_file/open_file/say_file PATH | result ID TEXT | result_file ID PATH |
  *         dictate PATH [MAX_S] | dictate_stop | dictate_cancel | end
@@ -52,6 +52,7 @@
 static char hdr_abv[256] = "/var/tmp/butler-abv.hdr";
 static char utt_wav[256] = "/var/tmp/butler-utt.wav";
 static char req_json[256] = "/var/tmp/butler-req.json";
+static char pf_json[256] = "/var/tmp/butler-ahead.json";
 static char tts_json[256] = "/var/tmp/butler-tts.json";
 #define HDR_ABV hdr_abv
 #define UTT_WAV utt_wav
@@ -74,6 +75,7 @@ static void init_tmp_paths(void)
 	snprintf(hdr_abv, sizeof hdr_abv, "%s/butler-%ld-abv.hdr", dir, pid);
 	snprintf(utt_wav, sizeof utt_wav, "%s/butler-%ld-utt.wav", dir, pid);
 	snprintf(req_json, sizeof req_json, "%s/butler-%ld-req.json", dir, pid);
+	snprintf(pf_json, sizeof pf_json, "%s/butler-%ld-ahead.json", dir, pid);
 	snprintf(tts_json, sizeof tts_json, "%s/butler-%ld-tts.json", dir, pid);
 }
 
@@ -189,8 +191,9 @@ static int keys(void)
 
 /* ---- child processes (killed at a barge-in; TTS children tracked apart so voice preview switches never cut LLM/STT) -- */
 static pthread_mutex_t kid_mu = PTHREAD_MUTEX_INITIALIZER;
-static pid_t kids[4];
-static int kid_tts[4];
+#define NKIDS 6
+static pid_t kids[NKIDS];
+static int kid_tts[NKIDS];
 static pid_t child_start_(const char *prog, char *const argv[], int *rfd, int is_tts)   /* its stdout on *RFD */
 {
 	int p[2];
@@ -213,7 +216,7 @@ static pid_t child_start_(const char *prog, char *const argv[], int *rfd, int is
 	}
 	*rfd = p[0];
 	pthread_mutex_lock(&kid_mu);
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < NKIDS; i++)
 		if (!kids[i]) {
 			kids[i] = pid;
 			kid_tts[i] = is_tts;
@@ -247,7 +250,7 @@ static int curl_end(pid_t pid, int rfd)   /* its exit status (-1: killed) */
 	close(rfd);
 	waitpid(pid, &st, 0);
 	pthread_mutex_lock(&kid_mu);
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < NKIDS; i++)
 		if (kids[i] == pid)
 			kids[i] = 0, kid_tts[i] = 0;
 	pthread_mutex_unlock(&kid_mu);
@@ -256,7 +259,7 @@ static int curl_end(pid_t pid, int rfd)   /* its exit status (-1: killed) */
 static void kill_kids(void)
 {
 	pthread_mutex_lock(&kid_mu);
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < NKIDS; i++)
 		if (kids[i])
 			kill(kids[i], SIGTERM);
 	pthread_mutex_unlock(&kid_mu);
@@ -264,7 +267,7 @@ static void kill_kids(void)
 static void kill_tts(void)
 {
 	pthread_mutex_lock(&kid_mu);
-	for (int i = 0; i < 4; i++)
+	for (int i = 0; i < NKIDS; i++)
 		if (kids[i] && kid_tts[i])
 			kill(kids[i], SIGTERM);
 	pthread_mutex_unlock(&kid_mu);
@@ -506,6 +509,13 @@ static int hold_pending, hold_chunked; /* (mu) chunks queued + transcribing; 1 i
 static int last_saved_cnt, last_saved_secs;   /* (mu) last emitted `saved N SECS` state */
 static char *held;                     /* (mu) dynamically-grown accumulated PTT words for `send` */
 static size_t held_len, held_cap;
+/* Reading ahead (--prefill): while a turn is being said, the model is given what has been said of it so far, so that
+ * the turn's own request finds all but its last words already read (ahead_note, read_ahead). */
+static int prefill;                    /* --prefill, and a model of the Studio's */
+static char *pf_want;                  /* (mu) the words so far, for the worker to have read (NULL: nothing new) */
+static int pf_asked;                   /* (mu) how many words the last asking had */
+#define PF_STEP 6                      /* words more than the last asking before the next (about two seconds of talk) */
+#define PF_GRACE 1.5                   /* seconds a turn waits for a reading ahead that is still out, before it is cut */
 static int voiced, quiet, sure;   /* (mu) the VAD's run of voice, of quiet, and the sure voice in the phrase */
 static int voice_reported;        /* (mu) 1 once `voiced 1` was emitted for the current HEARING phrase */
 static void voiced_set(int on)    /* (under mu) tell the UI whether the active HEARING phrase has sure speech */
@@ -564,6 +574,33 @@ static void held_append(const char *s)   /* (under mu) */
 		held[held_len++] = ' ';
 	memcpy(held + held_len, s, sl + 1);
 	held_len += sl;
+}
+static int count_words(const char *s);
+/* (under mu) The words of the turn so far: what is kept for `send`, and LOCKED, the words of the phrase being said
+ * that the transcriber will not change. Asked of the worker at the first word (the instructions, the tools and the
+ * conversation are read then, while the rest is said) and again every PF_STEP words. */
+static void ahead_note(const char *locked)
+{
+	size_t ll = locked ? strlen(locked) : 0;
+	if (!prefill || (!held_len && !ll))
+		return;
+	char *d = malloc(held_len + ll + 2);
+	if (!d)
+		return;
+	snprintf(d, held_len + ll + 2, "%s%s%s", held_len ? held : "", held_len && ll ? " " : "", ll ? locked : "");
+	int w = count_words(d);
+	if (w < 1 || (pf_asked && w < pf_asked + PF_STEP)) {
+		free(d);
+		return;
+	}
+	free(pf_want);
+	pf_want = d, pf_asked = w;
+	pthread_cond_broadcast(&cv);
+}
+static void ahead_drop(void)   /* (under mu) the turn is sent, or the conversation begun again: nothing more of it to read */
+{
+	free(pf_want);
+	pf_want = NULL, pf_asked = 0;
 }
 static int undone_chunks(void)   /* (under mu) chunks still waiting to be transcribed */
 {
@@ -1307,8 +1344,10 @@ static void system_text(Buf *sy)   /* medium rules, then caller's --prompt, then
 		  "spoken sentences only: never Markdown (no #, *, **, bullet points, numbered lists, tables or code), never "
 		  "emoji. Say a list as a sentence (\"first…, then…, and last…\").");
 }
-/* One neutral request for `cyberslate llm-stream` (llm_stream.c translates to Claude or Studio OpenAI endpoints). */
-static char *req_body(void)
+/* One neutral request for `cyberslate llm-stream` (llm_stream.c translates to Claude or Studio OpenAI endpoints).
+ * DRAFT: not a turn but a reading ahead of one: the same request, byte for byte, up to the words said so far (as the
+ * last thing you said, where the turn's own request will have them with the rest after), and one token asked for. */
+static char *req_body(const char *draft)
 {
 	Buf b = {0}, sy = {0};
 	bputs(&b, "{\"model\":");
@@ -1318,7 +1357,8 @@ static char *req_body(void)
 	 * question): with 2000 for both, the thinking took them all and nothing was said. So a model that thinks has room
 	 * for it over the answer's. */
 	int thinks = !llm_is_claude(model) && effort[0] && strcmp(effort, "none");
-	bputs(&b, thinks ? ",\"max_tokens\":6000,\"think\":false,\"cache\":true" : ",\"max_tokens\":2000,\"think\":false,\"cache\":true");
+	bputs(&b, draft ? ",\"max_tokens\":1,\"think\":false,\"cache\":true"
+		  : thinks ? ",\"max_tokens\":6000,\"think\":false,\"cache\":true" : ",\"max_tokens\":2000,\"think\":false,\"cache\":true");
 	if (effort[0])
 		bputs(&b, ",\"effort\":"), bquote(&b, effort);
 	bputs(&b, ",\"system\":");
@@ -1334,6 +1374,8 @@ static char *req_body(void)
 		bputs(&b, "]");
 	}
 	bputs(&b, ",\"messages\":[");
+	/* (the draft joins what you last said, if that is the last message, as hist_add_ would join the turn) */
+	int join = draft && nhist && !hist[nhist - 1].raw && !strcmp(hist[nhist - 1].role, "user");
 	for (int i = 0; i < nhist; i++) {
 		if (i)
 			bputs(&b, ",");
@@ -1344,11 +1386,93 @@ static char *req_body(void)
 		bputs(&b, "{\"role\":");
 		bquote(&b, hist[i].role);
 		bputs(&b, ",\"content\":");
-		bquote(&b, hist[i].text);
+		char *both = NULL;
+		if (join && i == nhist - 1 && asprintf(&both, "%s %s", hist[i].text, draft) < 0)
+			both = NULL;
+		bquote(&b, both ? both : hist[i].text);
+		free(both);
+		bputs(&b, "}");
+	}
+	if (draft && !join) {
+		bputs(&b, nhist ? ",{\"role\":\"user\",\"content\":" : "{\"role\":\"user\",\"content\":");
+		bquote(&b, draft);
 		bputs(&b, "}");
 	}
 	bputs(&b, "]}");
 	return b.s;
+}
+/* The worker's, between turns: DRAFT read by the model and its one token thrown away. What it cost is said for the log
+ * (`note`: the words, the tokens that were new to the model of all it was given, the time). A turn that comes to wait
+ * meanwhile waits PF_GRACE for it, so the two never run side by side in the server (the turn would be given another
+ * of its slots, with nothing read in it), and then it is cut. */
+static void read_ahead(const char *draft)
+{
+	double t0 = sco_now(), waited = 0;
+	char *body = req_body(draft);
+	int fd = body ? open(pf_json, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
+	size_t blen = body ? strlen(body) : 0;
+	int ok = fd >= 0 && write(fd, body, blen) == (ssize_t)blen;
+	if (fd >= 0)
+		close(fd);
+	free(body);
+	int rfd;
+	pid_t pid = ok ? llm_stream_start(pf_json, &rfd) : -1;
+	if (pid < 0)
+		return;
+	Buf line = {0};
+	long in = -1, cached = 0;
+	int cut = 0;
+	char buf[4096], err[200] = "";
+	for (;;) {
+		struct pollfd p = {rfd, POLLIN, 0};
+		int pr = poll(&p, 1, 100);
+		pthread_mutex_lock(&mu);
+		int turn_waits = quitting || first_msg || utt_ready || send_req;
+		pthread_mutex_unlock(&mu);
+		if (turn_waits && !cut) {
+			if (!waited)
+				waited = sco_now();
+			else if (quitting || sco_now() - waited > PF_GRACE)
+				cut = 1, kill(pid, SIGTERM);
+		}
+		if (pr <= 0)
+			continue;
+		ssize_t n = read(rfd, buf, sizeof buf);
+		if (n <= 0)
+			break;
+		for (ssize_t i = 0; i < n; i++) {
+			if (buf[i] != '\n') {
+				bput(&line, buf + i, 1);
+				continue;
+			}
+			jtok *t = NULL;
+			if (line.n && parse_json_obj(line.s, line.n, &t) > 0) {
+				int ei = json_get(line.s, t, 0, "e"), vi = json_get(line.s, t, 0, "v");
+				if (ei >= 0 && vi >= 0 && json_eq(line.s, t, ei, "usage") && t[vi].type == J_OBJ) {
+					int a = json_get(line.s, t, vi, "in"), c = json_get(line.s, t, vi, "cached");
+					if (a >= 0)
+						in = (long)json_int(line.s, t, a);
+					if (c >= 0)
+						cached = (long)json_int(line.s, t, c);
+				} else if (ei >= 0 && vi >= 0 && json_eq(line.s, t, ei, "err") && t[vi].type == J_STR)
+					json_str(line.s, t, vi, err, sizeof err);
+				free(t);
+			}
+			line.n = 0;
+			if (line.s)
+				line.s[0] = 0;
+		}
+	}
+	curl_end(pid, rfd);
+	free(line.s);
+	unlink(pf_json);
+	int w = count_words(draft);
+	if (cut)
+		say("note read ahead: %d words: cut after %.0f ms, a turn was waiting", w, (sco_now() - t0) * 1000);
+	else if (err[0] || in < 0)
+		say("note read ahead: %d words: not read (%s)", w, err[0] ? err : "no answer");
+	else
+		say("note read ahead: %d words, %ld of %ld tokens new to the model, %.0f ms", w, in - cached, in, (sco_now() - t0) * 1000);
 }
 
 /* ---- speaking: sentences to ABVStudio's voice, its 24 kHz PCM down to the link's rate (8 or 16 kHz) --------------------- */
@@ -1927,7 +2051,7 @@ static void llm_turn(unsigned my_turn)
 		unsigned my_round = ++cur_round;
 		unsigned my_reset = reset_gen;
 		pthread_mutex_unlock(&mu);
-		char *body = req_body();
+		char *body = req_body(NULL);
 		int fd = body ? open(REQ_JSON, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
 		size_t blen = body ? strlen(body) : 0;
 		if (fd < 0 || write(fd, body, blen) != (ssize_t)blen) {
@@ -2190,7 +2314,7 @@ static HoldChunk *chunks_settle(void)
 		if (hc->gave_up) {
 			;   /* left saved on disk for app sync: do not emit unheard or resume barge-in */
 		} else if (hc->said && hc->said[0])
-			held_append(hc->said);
+			held_append(hc->said), ahead_note(NULL);
 		else if (barge_held && !held_len && !hold_pending && state != HEARING)
 			barge_resume();   /* (a push-to-talk barge-in with no words in it: the paused answer goes on) */
 		else if (!held_len && !hold_pending)
@@ -2487,6 +2611,8 @@ static void *stt_main(void *arg)
 								emit = 0;
 							}
 						}
+						if (emit)   /* (the words that will not change: all of them, from a server that marks none as open) */
+							ahead_note(has_split ? lk : txt);
 						pthread_mutex_unlock(&mu);
 						if (emit) {
 							if (has_split)
@@ -2561,13 +2687,22 @@ static void *worker_main(void *arg)
 	(void)arg;
 	for (;;) {
 		pthread_mutex_lock(&mu);
-		while (!quitting && !utt_ready && !first_msg && !(send_req && !hq_head && !hold_pending))
+		while (!quitting && !utt_ready && !first_msg && !(send_req && !hq_head && !hold_pending) && !pf_want)
 			pthread_cond_wait(&cv, &mu);
 		if (quitting) {
 			pthread_mutex_unlock(&mu);
 			return NULL;
 		}
 		hist_fresh();
+		if (!utt_ready && !first_msg && !(send_req && !hq_head && !hold_pending)) {   /* (no turn: the words so far, read) */
+			char *d = pf_want;
+			pf_want = NULL;
+			pthread_mutex_unlock(&mu);
+			read_ahead(d);
+			free(d);
+			continue;
+		}
+		ahead_drop();
 		char *fm = first_msg;
 		int fk = first_kind;
 		first_msg = NULL;
@@ -2633,6 +2768,8 @@ int main(int argc, char **argv)
 			long_replies = 1;
 		else if (!strcmp(argv[i], "--ptt"))
 			ptt = 1;
+		else if (!strcmp(argv[i], "--prefill"))
+			prefill = 1;
 		else if (i + 1 < argc && !strcmp(argv[i], "--cyberslate"))
 			snprintf(cyberslate_bin, sizeof cyberslate_bin, "%s", argv[++i]);
 		else if (i + 1 < argc && !strcmp(argv[i], "--prompt")) {
@@ -2663,9 +2800,11 @@ int main(int argc, char **argv)
 	}
 	if (!llm_is_claude(model) && !effort_given)
 		effort[0] = 0;   /* (a Studio model: the server's own default unless --effort was passed) */
+	if (llm_is_claude(model))
+		prefill = 0;   /* (Claude's cache is by marked blocks and paid for by the write: nothing is read ahead) */
 	if (argc > 1 && !strcmp(argv[argc - 1], "--body")) {   /* (by hand: the request a first "Hello" would make, and out) */
 		hist_add("user", "Hello");
-		char *b = req_body();
+		char *b = req_body(NULL);
 		if (b) {
 			write_all_fd1(b, strlen(b));
 			write_all_fd1("\n", 1);
@@ -2859,6 +2998,7 @@ int main(int argc, char **argv)
 					} else if (!strcmp(l, "reset")) {   /* fresh thread in-session: clear history & state, keep SCO warm */
 						pthread_mutex_lock(&mu);
 						reset_gen++;
+						ahead_drop();
 						cut_in();
 						hangup = 0;
 						wav_play_stop_locked(1);

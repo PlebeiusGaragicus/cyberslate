@@ -36,6 +36,8 @@ typedef struct {
 	const char *engine;   /* … answered by this model (haru, personaplex, moshi); NULL: the contact's own */
 	const char *save_dir; /* durable folder for offline/untranscribed WAVs (never deleted on call exit); NULL: /var/tmp */
 } CallOpts;
+int call_reads_ahead(void);                            /* the Studio's model is given a turn's words as they are said */
+void call_read_ahead(int on);                          /* … switched (Settings › Providers) */
 int call_start(const CallOpts *o, CallLine cb, void *ctx, char *why, size_t n);   /* 0: refused, WHY a sentence to show */
 void call_end(void);                                   /* hang up: "ending", then "ended" */
 void call_end_sent(void);                              /* hand over: "sent" chime, keep SCO link for next opener */
