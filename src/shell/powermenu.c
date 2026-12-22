@@ -43,11 +43,6 @@ void power_menu_close(void) {
 void power_menu_toggle(void) {   /* open or close Control Center directly (Hold Left button gesture) */
 	if (going || !cyberslate_awake() || lock_showing()) return;
 	dictate_cancel("the page button");
-	if (pyapp_capture_active()) {
-		logm("page button: active capture stopped");
-		pyapp_power_stop();
-		return;
-	}
 	if (menu_up()) { logm("page button: %s closed", top()->name); menu_close(); return; }
 	logm("page button: control center");
 	status_open();
@@ -55,11 +50,6 @@ void power_menu_toggle(void) {   /* open or close Control Center directly (Hold 
 void power_go_home(void) {   /* return straight to Apps Home (page-turn button gesture) */
 	if (going || !cyberslate_awake() || lock_showing()) return;
 	dictate_cancel("the page button");
-	if (pyapp_capture_active()) {
-		logm("page button: active capture stopped");
-		pyapp_power_stop();
-		return;
-	}
 	menu_close();
 	if (top() == &status_screen) pop();
 	logm("page button: Home");
@@ -95,14 +85,7 @@ void power_tap(void) {
 	if (going) return;
 	if (!cyberslate_awake() || t - woke_at < WOKE_MS) { logm("power button: the press that woke it: nothing"); return; }
 	if (slate_standby()) { logm("power button: awake"); standby_wake("the power button"); return; }
-	/* Stop active voice capture (PTT hold or Continuous recording) first so the power button acts as a
-	 * universal stop, without discarding recorded speech. */
-	dictate_cancel("the power button");
-	if (pyapp_capture_active()) {
-		logm("power button: active capture stopped");
-		pyapp_power_stop();
-		return;
-	}
+	dictate_cancel("the power button");   /* (a recording in a voice session goes on through the standby: it is what holds it) */
 	if (lock_showing() && !menu_up()) { power_sleep("a press over the lock"); return; }
 	if (menu_up()) { logm("power button: %s closed", top()->name); menu_close(); }
 	logm("power button: standby");

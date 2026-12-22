@@ -97,7 +97,8 @@ Blinking: recording. Steady: something waits for the owner (Messages only, for n
 
 ### The power button
 
-A tap moves between awake and standby. A hold opens the power pop-up, a card of its own in the middle of the screen
+A tap moves between awake and standby, and stops nothing: a recording or a conversation in front goes on through
+the standby, shown as it is. A hold opens the power pop-up, a card of its own in the middle of the screen
 (not the control center): Sleep, Restart, Power off, Return to Kobo. While the button is still held it warns that it
 is safe to let go, and counts down to the forced restart the hardware makes by itself (20 to 40 seconds, below
 anything the software decides), so that one is never a surprise.

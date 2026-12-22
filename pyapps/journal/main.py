@@ -1940,10 +1940,6 @@ class NotebookScreen(Screen):
                 a.redraw(RD_FAST)
             return
 
-        if e.type == "stop_capture" and self.play_ms >= 0:
-            self.stop_live_play(redraw=True)
-            return
-
         if self.dock.event(e, enabled=dock_en):
             return
 

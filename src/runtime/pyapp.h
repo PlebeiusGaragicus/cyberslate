@@ -81,7 +81,6 @@ int pyapp_record_early_on(void);
 int pyapp_mic_recording(void);        /* cyberslate-mic is running and unpaused */
 void pyapp_sound_quiet(void);
 int pyapp_capture_active(void);       /* front Python screen is actively capturing voice (PTT held or Continuous) */
-int pyapp_power_stop(void);           /* deliver generic {"ev":"stop_capture"} to front capturing Python screen */
 int pyapp_screen_is(const char *app_id, const char *screen_name);
 int pyapp_voice_session(void);        /* the Python screen in front is a voice session: 1; its app is still starting: -1 */
 int pyapp_headset_press(const char *app_id);   /* deliver {"ev":"headset_press"} when app_id is front */

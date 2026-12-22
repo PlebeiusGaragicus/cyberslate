@@ -631,12 +631,6 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
         if e.text is not None:
             self.draft_text = e.text
 
-        # The power button stops the microphone whatever card is open over the dock
-        if e.type == "stop_capture":
-            if self.mode == "voice" and self.call_state != "off":
-                self.dock.event(e, enabled=self.call_state not in ("starting", "ending"))
-            return
-
         # Tappable detail modal captures all taps while open
         if self.detail_modal:
             if e.type == "tap":
@@ -656,7 +650,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
             self.a.redraw(RD_FAST)
             return
 
-        # Unified Voice Capture Dock (screen-wide PTT latch, Continuous pill, Send, Power stop, Left/Right buttons)
+        # Unified Voice Capture Dock (screen-wide PTT latch, Continuous pill, Send, Left/Right buttons)
         if self.mode == "voice" and not self.voice_card_open and self.call_state != "off":
             dock_en = self.call_state not in ("starting", "ending")
             if dock_en and e.type == "key" and e.key in ("pageup", "sb_left") and self.call_state in ("speaking", "thinking"):

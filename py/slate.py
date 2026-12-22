@@ -763,7 +763,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             if self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
         elif ev in ("tap", "swipe", "hold", "key", "type", "kb", "down", "move", "up", "layer", "scroll", "date", "time",
                     "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "pen_down", "pen_stroke", "pen_erase",
-                    "localsend", "stop_capture", "headset_press"):
+                    "localsend", "headset_press"):
             if ev == "localsend":   # (names → paths, in the app's own folder)
                 d["files"] = [os.path.join(self.inbox_dir(), "localsend", n) for n in d.get("files", []) if "/" not in n]
             e = Ev(d)

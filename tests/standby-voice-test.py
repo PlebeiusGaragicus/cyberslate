@@ -82,21 +82,26 @@ for f in ("mic", "call"): os.chmod(f"{tmp}/{f}", 0o755)
 called = lambda: open(f"{tmp}/call.log").read() if os.path.exists(f"{tmp}/call.log") else ""
 mic_cmds = lambda: open(f"{tmp}/mic-cmds").read() if os.path.exists(f"{tmp}/mic-cmds") else ""
 
-d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "600000"})
 md = MockDaemons(f"{tmp}/socks", bt_state=2,
                  bt_slots=[{"addr": "AA:BB:CC:DD:EE:FF", "conn": 1, "a2dp": 1, "hfp": 1, "vol": 60, "batt": 80, "name": "Test Buds"}])
-s = drive.Slate("apps", host=HOST, wait=4.0, env=dict(
-    md.env(), CYBERSLATE_POWERD_SOCK=d.sock_path, CYBERSLATE_PAGEKEYS="1", CYBERSLATE_HEADSET="60 100 1 6",
-    CYBERSLATE_MIC_CMD=f"{tmp}/mic", CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_WIFI_IF="lo0", CYBERSLATE_FAKE_IP="10.0.0.5",
-    CYBERSLATE_CALL_CMD=f"{tmp}/call"))
-os.makedirs(f"{s.home}/journal", exist_ok=True)
-open(f"{s.home}/journal/settings.conf", "w").write("brief=0\n")   # (no agent's brief of the memo here)
+
+
+def slate():
+    d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "600000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "600000"})
+    s = drive.Slate("apps", host=HOST, wait=4.0, env=dict(
+        md.env(), CYBERSLATE_POWERD_SOCK=d.sock_path, CYBERSLATE_PAGEKEYS="1", CYBERSLATE_HEADSET="60 100 1 6",
+        CYBERSLATE_MIC_CMD=f"{tmp}/mic", CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_WIFI_IF="lo0", CYBERSLATE_FAKE_IP="10.0.0.5",
+        CYBERSLATE_CALL_CMD=f"{tmp}/call"))
+    os.makedirs(f"{s.home}/journal", exist_ok=True)
+    open(f"{s.home}/journal/settings.conf", "w").write("brief=0\n")   # (no agent's brief of the memo here)
+    return d, s
 
 
 def button(which, secs=0.05, wait=1.0):
     s._line(f"pagebtn {which} 1 0 0"); time.sleep(secs); s._line(f"pagebtn {which} 0 0 0"); time.sleep(wait)
 
 
+d, s = slate()
 try:
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n = len(s.logtext())
@@ -120,6 +125,33 @@ try:
     button("right", secs=0.9, wait=2.0)
     check("6. right held: hung up, standby's face again", "standby: the right button held: Hang up" in since()
           and "call: ended (Assistant)" in since() and "open standby\n" in since(), since()[-300:])
+finally:
+    s.close(); d.close()
+
+# ---- the headset's own button, and a session begun awake that goes into standby and comes out ----
+d, s = slate()
+try:
+    s._line("headset 2"); time.sleep(3.0)
+    check("7. awake, the headset's button held: Journal's notebook records", s.logged("record: listening") and not s.logged("a session's dock"), s.logtext()[-300:])
+    n = len(s.logtext())
+    since = lambda: s.logtext()[n:]
+    s._line("powerkey 1 0 0"); time.sleep(1.5)
+    check("8. a tap of the power button: the session stays in front, drawn as standby's",
+          "standby: the power button" in since() and "a session's dock: recording" in since() and "open standby\n" not in since(), since()[-300:])
+    s._line("headset 2"); time.sleep(1.5)
+    check("9. the headset's button in standby: its turn ends, and the slate stays in standby",
+          "a session's dock: paused" in since() and "awake again" not in since() and "state=standby " in d.cmd("status"), since()[-300:])
+    s._line("powerkey 1 0 0"); time.sleep(1.5)
+    n2 = len(s.logtext())
+    s.tap(60, 44, 2.0)   # (‹ Save, the header's: a finger works again)
+    check("10. a tap of the power button: awake, and a finger works on the session again",
+          "standby: awake again" in since() and "state=active " in d.cmd("status") and "a voice memo saved" in s.logtext()[n2:], s.logtext()[n2:][-300:])
+    s._line("powerkey 1 0 0"); time.sleep(1.5)
+    n = len(s.logtext())
+    s._line("headset 2"); time.sleep(3.0)
+    check("11. on standby's face, the headset's button held: a recording, shown in standby",
+          "record: listening" in since() and "a session's dock: recording" in since() and "awake again" not in since()
+          and "open standby\n" not in since(), since()[-300:])
 finally:
     s.close(); d.close(); md.close()
     shutil.rmtree(tmp, ignore_errors=True)

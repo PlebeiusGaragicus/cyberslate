@@ -95,8 +95,8 @@ class _AppAudioMixin:
             self._send({"c": "record_stop", "discard": 1} if discard else {"c": "record_stop", "sent": 1} if sent else {"c": "record_stop"})
 
     def set_capturing(self, on: bool) -> None:
-        """Tell the shell whether this screen is actively capturing voice (PTT held or Continuous): while True, a
-        power-button tap delivers a generic `stop_capture` event instead of opening Power Shortcuts or sleeping."""
+        """Tell the shell whether this screen is actively capturing voice (PTT held or Continuous): while True the
+        bezel LED blinks, and a touch is not held back for the screen's answer."""
         self._send({"c": "capturing", "on": 1 if on else 0})
 
     def recording(self): return self._rec is not None

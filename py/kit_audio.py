@@ -941,10 +941,7 @@ class VoiceDock:
         return False
 
     def event(self, e: Ev, enabled: bool = True) -> bool:
-        """Handle dock gestures (screen-wide PTT latch, capacitive dropout debounce, Continuous pill, Done/Send, Power stop)."""
-        if e.type == "stop_capture":
-            return self.stop_capture(enabled)
-
+        """Handle dock gestures (screen-wide PTT latch, capacitive dropout debounce, Continuous pill, Done/Send, the front buttons)."""
         if not enabled:
             return False
 
