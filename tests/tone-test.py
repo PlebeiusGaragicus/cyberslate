@@ -14,7 +14,7 @@ Usage: python3 -I tests/tone-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from drive import Slate, ROOT, SCALE
+from drive import Slate, ROOT, SCALE, PANEL_H
 
 host = sys.argv[1] if len(sys.argv) > 1 else None
 ok = []
@@ -43,9 +43,9 @@ class Home(kit.KitScreen):
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
         d.header("Tone test")
-        d.button(1, 30, 900, 200, 80, "Loop")
-        d.button(2, 260, 900, 200, 80, "Plain")
-        d.button(3, 490, 900, 200, 80, "Bad")
+        d.button(1, 30, 640, 200, 80, "Loop")
+        d.button(2, 260, 640, 200, 80, "Plain")
+        d.button(3, 490, 640, 200, 80, "Bad")
     def other(self, e: Ev) -> None:
         if e.type == "finger_down" or e.type == "finger_move":
             self.app.note_on(e.finger, 200 + round(e.x), 0.5 + round(e.y) / 4000, "saw")
@@ -105,14 +105,16 @@ def pylog(s):
     except OSError: return ""
 
 
+OY = (PANEL_H - 758 * SCALE) / 2   # the panel is a little taller than the design: the margin above it (draw.c's OY)
 def finger(s, what, n, x, y, wait=0.15):
-    s._line(f"finger {what} {n} {round(x * SCALE)} {round(y * SCALE)}")
+    """finger N down, moved or up at a place of the design: a touch that has no target, its place is what is checked"""
+    s._line(f"finger {what} {n} {round(x * SCALE)} {round(OY + y * SCALE)}")
     time.sleep(wait)
 
 
 s = Slate("tonetest", host=host, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_TONE_CMD": FAKE}, wait=3.0)
 check("1. the app opens", s.logged("pyapp tonetest: first frame"), s.logtext())
-time.sleep(0.5)
+s.wait_for(lambda: sent()[:1] == ["warm"], 3)
 check("1. the warm-up started the instrument", s.logged("tone: the instrument started") and sent()[:1] == ["warm"], sent())
 finger(s, "down", 0, 300, 400)
 finger(s, "down", 1, 500, 600)
@@ -124,20 +126,25 @@ check("1. each finger its event", "got finger_down 0 300 400" in pylog(s) and "g
       and "got finger_move 0 340 400" in pylog(s) and "got finger_up 1" in pylog(s), pylog(s))
 check("1. a held note a finger, glided, let go", L[1:6] == ["on 0 500.00 0.600 saw", "on 1 700.00 0.650 saw",
       "on 0 540.00 0.600 saw", "off 0", "off 1"], L)
-s.tap(30 + 100, 900 + 40, wait=0.8)
+s.press("Loop")
+s.wait_for(lambda: "news step 2" in pylog(s), 3)
 loops = [l for l in sent() if l.startswith("loop ")]
 check("2. the loop's line", loops == ["loop 125 3|0.00:0.900:kick:200,130.81:0.500:pluck:150||261.63:0.400:bell:300"], loops)
 check("2. its step comes back", "news step 2" in pylog(s), pylog(s))
 s._line("finger down 0 10 10"); time.sleep(0.1); s._line("finger up 0 10 10")   # (nothing: just more lines)
-s.tap(490 + 100, 900 + 40, wait=0.8)
+s.press("Bad")
+s.wait_for(lambda: "refused:" in pylog(s), 3)
 check("5. a bad wave: the app's error, nothing sent", "refused: unknown wave 'trumpet'" in pylog(s)
       and not any("trumpet" in l for l in sent()), pylog(s))
-s.tap(260 + 100, 900 + 40, wait=1.0)
+s.press("Plain")
+s.wait_for(lambda: s.seen().screen == "plain", 3)
 finger(s, "down", 0, 300, 400)
 finger(s, "up", 0, 300, 400, wait=0.5)
 check("5. a screen without fingers gets none", "plain got finger" not in pylog(s), pylog(s))
-s.tap(40, 44, wait=1.0)   # (Plain's ‹)
-s.tap(40, 44, wait=1.5)   # (Home's ✕: the app closes)
+s.back()                  # (Plain's ‹)
+s.back()                  # (Home's ✕: the app closes)
+s.wait_log("tone: stopped (the app left the front)", 4)
+s.wait_for(lambda: sent()[-1:] == ["EOF"], 3)
 check("4. the app's close stops the instrument", sent()[-1:] == ["EOF"] and s.logged("tone: stopped (the app left the front)"),
       (sent()[-3:], s.logtext()[-800:]))
 s.close()
@@ -158,10 +165,12 @@ Home.tap = tap2
 t = time.time() + 2
 os.utime(f"{KD}/vibe/tonetest/main.py", (t, t))
 s = Slate("tonetest", host=host, env={"CYBERSLATE_DIR": KD, "CYBERSLATE_TONE_CMD": FAKE}, wait=3.0)
-time.sleep(0.5)
+s.wait_for(lambda: "quiet sent" in pylog(s), 3)
+time.sleep(0.5)   # (long enough for an instrument to have started, had anything started one)
 check("3. off, hush, unloop with nothing sounding start nothing", "quiet sent" in pylog(s) and sent() == []
       and not s.logged("tone: the instrument started"), (pylog(s)[-400:], sent()))
-s.tap(130, 940, wait=1.0)
+s.press("Loop")           # (any button: this Home's tap plays a note)
+s.wait_for(lambda: "news err" in pylog(s), 3)
 check("3. a note starts it", s.logged("tone: the instrument started") and sent()[:1] == ["note 999.00 0.500 sine 100 0"], sent())
 check("2. no headphones: an err the app hears", "news err No headphones connected" in pylog(s), pylog(s))
 s.close()

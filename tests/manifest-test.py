@@ -7,14 +7,14 @@ taps on the Mac, in a CYBERSLATE_DIR of its own with apps made here (never the r
   2. Its own glyph ("icon": shapes) is drawn; a folder with only a main.py is an app too, named after the folder, its
      initial on its tile, the last of the apps.
   3. A folder copied in while cyberslate runs is an app the next time Apps comes to the front: no build, no restart.
-  4. Its page in Apps (hold its tile) has a Settings row when its manifest names its Settings screen.
+  4. The open app's header has the Settings button, which opens the screen its manifest names as its Settings.
   5. A system key goes with app.https(auth="keys") only once the system grants it (SECRETS/grants/ID), only to the
      grant's hosts; an app can't give itself one, widen it by a URL in a key file, or replace a secret by a file in config/.
 Usage: python3 -I tests/manifest-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from drive import Slate, ROOT
+from drive import Slate, ROOT, PANEL_W, PANEL_H
 
 host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
@@ -66,7 +66,7 @@ def usage_ids():
     return r.stderr.split("\n")[0].replace("usage: cyberslate ", "").split("|")
 
 
-SEED = f"{TMP}/seed"   # the invented home, every app hidden but Papers and the ones made here: Apps' slots are then known
+SEED = f"{TMP}/seed"   # the invented home, every app hidden but Papers and the ones made here: Apps is one page of them
 def seed():
     if not os.path.isdir(SEED): shutil.copytree(f"{ROOT}/tools/shots-seed", SEED)
     os.makedirs(f"{SEED}/logs", exist_ok=True)
@@ -90,15 +90,17 @@ def pylog(s, id):
 def shot_cli(name, out, env=None):
     home = f"{TMP}/home-{len(os.listdir(TMP))}"
     shutil.copytree(seed(), home)
-    e = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=KD, CYBERSLATE_SECRETS=f"{TMP}/nosec", CYBERSLATE_SCREEN="1072x1448@300", CYBERSLATE_STORAGE_TEST="1")
+    e = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=KD, CYBERSLATE_SECRETS=f"{TMP}/nosec", CYBERSLATE_SCREEN=f"{PANEL_W}x{PANEL_H}@300", CYBERSLATE_STORAGE_TEST="1")
     e.update(env or {})
     r = subprocess.run([host, "shot", name, out], env=e, capture_output=True, text=True, timeout=60)
     return r.returncode == 0 and os.path.exists(out) and os.path.getsize(out) > 0, home
 
 
-# Apps' grid (app_apps.c): 4 across from MARGIN, rows 176 apart from GRID_Y = 92; a tile's middle 56 below its row's top
-def cell(slot): return 30 + (758 - 60) / 4 * (slot % 4 + 0.5), 92 + 176 * (slot // 4) + 56
-CLOSE = (40, 44)
+def tiles(s, *names):
+    """those of NAMES that are tiles in Apps, in the order they are laid out (a row at a time, left to right)"""
+    v = s.seen()
+    return [n for _, _, n in sorted((round(t[1]), t[0], t[4]) for t in v.texts if t[4] in names)]
+
 
 RING = [["ring", 0, 0, 34, 7, 1], ["disc", 0, 0, 13, 1], ["line", -30, 30, 30, -30, 5, 0.5]]
 make("hello", {"name": "Hello", "what": "A folder, no C", "after": "papers", "icon": RING, "settings": "settings"})
@@ -110,13 +112,14 @@ a1 = f"{TMP}/apps1.png"
 s.shot(a1)
 ids = usage_ids()
 check("1 its id is one `cyberslate APP` takes, after the app its manifest names", ids[:2] == ["papers", "hello"] or ids[ids.index("papers") + 1] == "hello", ids[:8])
-s.tap(*cell(1))   # (Papers, then Hello: "after": "papers")
+order = tiles(s, "Papers", "Hello", "Plain")   # (Papers, then Hello: "after": "papers"; then Plain: no "after")
+s.press("Hello")
 check("1 a folder with an app.json: its tile is after the app it names, and a tap opens it",
-      s.logged("apps: open hello") and "opened: main" in pylog(s, "hello"), s.logtext()[-400:])
-s.tap(*CLOSE)
-s.tap(*cell(2))   # (… then Plain: no "after", the last of the apps, before Beta/Settings)
+      order[:2] == ["Papers", "Hello"] and s.logged("apps: open hello") and "opened: main" in pylog(s, "hello"), (order, s.logtext()[-400:]))
+s.back()
+s.press("Plain")
 check("2 a folder with only a main.py is an app: named after the folder, the last of the apps",
-      s.logged("apps: open plain") and "opened: main" in pylog(s, "plain"), s.logtext()[-300:])
+      order[2:] == ["Plain"] and s.logged("apps: open plain") and "opened: main" in pylog(s, "plain"), (order, s.logtext()[-300:]))
 s.close()
 
 okc, _ = shot_cli("hello", f"{TMP}/hello.png")
@@ -142,11 +145,13 @@ check("2 its own shapes, a system glyph by name, or its initial: three different
 s = slate()
 make("late", {"name": "Late", "after": "hello"}, where=TMP)
 shutil.move(f"{TMP}/late", f"{KD}/pyapps/late")
-s.tap(*cell(1)); s.tap(*CLOSE)   # (Hello opened and closed: Apps comes to the front again)
-check("3 a folder copied in while cyberslate runs: found when Apps comes back", s.logged("pyapp: a new app: late"), s.logtext()[-300:])
-s.tap(*cell(2))
-check("3 … its tile after Hello's, and it opens", s.logged("apps: open late") and "opened: main" in pylog(s, "late"), s.logtext()[-300:])
-s.tap(*CLOSE)
+s.press("Hello"); s.back()   # (Hello opened and closed: Apps comes to the front again)
+check("3 a folder copied in while cyberslate runs: found when Apps comes back", s.wait_log("pyapp: a new app: late", 3), s.logtext()[-300:])
+order = tiles(s, "Hello", "Late", "Plain")
+s.press("Late")
+check("3 … its tile after Hello's, and it opens",
+      order == ["Hello", "Late", "Plain"] and s.logged("apps: open late") and "opened: main" in pylog(s, "late"), (order, s.logtext()[-300:]))
+s.back()
 
 # ---- 3b: vibe-coded apps (KD/vibe) always follow the Vibe code app on the second page, never on the first page,
 # whatever their "after" names; one "after" another is placed beside it
@@ -161,10 +166,11 @@ check('3b "last": 1 is the first after Settings, before every vibe-coded app',
       ids[ids.index("plain") + 1:ids.index("first")] == ["storytime"] and ids.index("first") + 1 == ids.index("pinknoise"), ids)
 for d in ("vibe/wander", "vibe/wander2", "pyapps/first"): shutil.rmtree(f"{KD}/{d}")
 
-# ---- 4: its page in Apps: a Settings row (the row under the tile, app_apps.c info_draw: y = 268)
-s.hold(*cell(1), secs=1.0)
-s.tap(600, 300)
-check("4 its page has Settings, which opens its own screen", "opened: settings" in pylog(s, "hello"), pylog(s, "hello")[-300:])
+# ---- 4: its Settings: the header's button in the open app (ui.h's HOT_HEADER_GENIE, which has no words)
+s.press("Hello")
+s.press_id(9005)
+s.wait_for(lambda: "opened: settings" in pylog(s, "hello"), 3)
+check("4 its header has Settings, which opens its own screen", "opened: settings" in pylog(s, "hello"), pylog(s, "hello")[-300:])
 s.close()
 shutil.rmtree(f"{KD}/pyapps/late")
 

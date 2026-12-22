@@ -22,6 +22,7 @@ from drive import ROOT, Slate
 
 host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
+FIRST_ROW = 9200   # a list's first row (the words of a pyapp's list are seen above where they are drawn)
 def check(n, g, why=""):
     ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-700:]))
 
@@ -424,10 +425,10 @@ check("kit.Library: the site's articles found (its feed) and kept to read offlin
       [(p["title"], bool(p.get("kept")), p.get("minutes", 0) > 0) for p in ps] == [("Full text post", True, True), ("The first post", True, True)]
       and "/post/full-text-post" not in " ".join(seen["paths"]), (ps, [x for x in seen["paths"] if "post" in x]))
 s.shot(f"{T}/lib-1.png")
-s.tap(379, 88 + 8 + 50, wait=1.5)   # (the first row: the newest)
+s.press_id(FIRST_ROW, wait=1.5)     # the newest
 reader = json.load(open(f"{s.home}/libprobe/.reader.json")) if os.path.exists(f"{s.home}/libprobe/.reader.json") else {}
 check("… a row opens its article in the reader, its place kept under its address", (U + "/post/full-text-post") in (reader.get("at") or {}), reader)
-s.tap(40, 44, wait=1.2)
+s.back(wait=1.2)
 s.shot(f"{T}/lib-2.png")
 if os.environ.get("WEB_TEST_KEEP_LIB"):
     for n in ("lib-1", "lib-2"): shutil.copy(f"{T}/{n}.png", os.environ["WEB_TEST_KEEP_LIB"] + "-" + n + ".png")
@@ -438,9 +439,9 @@ os.makedirs(f"{KD}/vibe", exist_ok=True)
 E2 = dict(ENV, CYBERSLATE_LLM_STREAM_CMD=f"{ROOT}/tests/fake_coder.py", FAKE_CODER_WEB=U, CYBERSLATE_SEARCH_URL=U + "/search", CYBERSLATE_WIKI_URL=U + "/w/api.php", CYBERSLATE_COMMONS_URL=U + "/w/api.php",
           CYBERSLATE_OPENVERSE_URL=U + "/v1/images/")
 s = Slate("vibecoder", host=host, env=E2, wait=2.5)
-s.tap(200, 157, wait=1.0)                 # New app
+s.press("New app", wait=1.0)
 s.type("Lamp"); s.key("enter"); s.type("A lighthouse picture from the web", wait=0.6)
-s.tap(507, 44, wait=2.0)                  # Build
+s.press("Build", wait=2.0)
 D, bj = f"{KD}/vibe/lamp", lambda: json.load(open(f"{s.home}/vibecoder/builds/lamp.json"))
 t = time.time()
 while time.time() - t < 90:

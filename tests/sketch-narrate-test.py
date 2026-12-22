@@ -339,60 +339,58 @@ try:
     })
     app = _FakeApp(_tmp_dir, (True, "Tall stone lighthouse here and Mara down here.", lh_sentences), fake_llm_reply)
     scr = app.push(sketch_ui.SketchScreen, dr, lambda: done_called.append(True))
+    PIN, UNDO = 13, 14   # sketch_ui.py's toolbar ids for Pin / Point and Undo
+
+    def touch(what, nx, ny, dx=0.0, dy=0.0):   # a finger on the canvas at that fraction of it (plus design units)
+        x, y = scr._to_screen(nx, ny)
+        scr.event(Ev({"ev": what, "x": x + dx, "y": y + dy}))
+
+    def press(hot): scr.event(Ev({"ev": "tap", "hot": hot}))
 
     # 9a. Drawing a stroke auto-saves immediately into CreateDraft without any Done button
-    scr.event(Ev({"ev": "down", "x": 200, "y": 300}))
-    scr.event(Ev({"ev": "move", "x": 200, "y": 500}))
-    scr.event(Ev({"ev": "up", "x": 200, "y": 500}))
+    touch("down", 0.2, 0.2); touch("move", 0.2, 0.6); touch("up", 0.2, 0.6)
     check("9a. single stroke auto-saves into CreateDraft immediately",
           len(dr.sketch_strokes) == 1 and dr.sketch_dirty is True and dr.sketch_id == "", dr.sketch_strokes)
 
     # 9b. Tap Talk -> draw stroke + quick tap Point (doesn't pollute strokes!) + Point-tool region -> Stop
-    scr.event(Ev({"ev": "tap", "hot": sketch_ui.HOT_MIC, "x": 500, "y": 44}))
+    press(sketch_ui.HOT_MIC)
     check("9b. tapping Talk enters recording state", scr.rec_state == "recording", scr.rec_state)
 
     # Draw a real stroke while recording
-    scr.event(Ev({"ev": "down", "x": 260, "y": 320}))
-    scr.event(Ev({"ev": "move", "x": 260, "y": 520}))
-    scr.event(Ev({"ev": "up", "x": 260, "y": 520}))
+    touch("down", 0.35, 0.25); touch("move", 0.35, 0.65); touch("up", 0.35, 0.65)
     n_strokes_after_draw = len(scr.strokes)
 
     # Quick tap (< 18 du) while recording in Thin tool -> becomes Point marker, NOT a ControlNet stroke
-    scr.event(Ev({"ev": "down", "x": 540, "y": 720}))
-    scr.event(Ev({"ev": "up", "x": 542, "y": 722}))
+    touch("down", 0.7, 0.8); touch("up", 0.7, 0.8, 2, 2)
     check("9c. quick tap while recording registers Point marker without adding ControlNet stroke",
           len(scr.strokes) == n_strokes_after_draw and len(scr._temp_markers) == 1 and scr._temp_markers[0]["kind"] == "point",
           (len(scr.strokes), scr._temp_markers))
 
     # Switch to Point (Pin) tool while recording and circle a region -> dashed temp marker, no stroke pollution
-    scr.event(Ev({"ev": "tap", "hot": 13, "x": 450, "y": 950}))
-    scr.event(Ev({"ev": "down", "x": 480, "y": 200}))
-    scr.event(Ev({"ev": "move", "x": 560, "y": 200}))
-    scr.event(Ev({"ev": "move", "x": 560, "y": 280}))
-    scr.event(Ev({"ev": "up", "x": 480, "y": 280}))
+    press(PIN)
+    touch("down", 0.5, 0.2); touch("move", 0.7, 0.2); touch("move", 0.7, 0.35); touch("up", 0.5, 0.35)
     check("9d. circling in Point mode while recording logs region highlight without adding stroke",
           len(scr.strokes) == n_strokes_after_draw and len(scr._temp_markers) == 2 and scr._temp_markers[1]["kind"] == "region",
           scr._temp_markers)
 
     # Tap Stop -> transcribes + deciphers + places pins + updates intent + clears temp markers
-    scr.event(Ev({"ev": "tap", "hot": sketch_ui.HOT_MIC, "x": 500, "y": 44}))
+    press(sketch_ui.HOT_MIC)
     check("9e. Stop deciphers narration into pins + prompt and clears temp markers",
           scr.rec_state == "off" and len(scr._temp_markers) == 0 and len(dr.sketch_pins) == 2
           and any(p["take_id"] == "st1" for p in dr.sketch_pins)
           and "lighthouse" in dr.intent.lower(), (scr.rec_state, dr.sketch_pins, dr.intent))
 
     # 9f. One tap of Undo reverts the whole narration batch (pins + prompt) while keeping drawn strokes
-    scr.event(Ev({"ev": "tap", "hot": 14, "x": 550, "y": 950}))
+    press(UNDO)
     check("9f. single Undo reverts narration pins & prompt while preserving strokes",
           len(dr.sketch_pins) == 0 and dr.intent == "" and len(dr.sketch_strokes) == n_strokes_after_draw,
           (dr.sketch_pins, dr.intent, len(dr.sketch_strokes)))
 
     # 9g. Tapping Back (‹) while still recording stops, deciphers offline fallback, auto-saves, and pops!
     app._llm_reply = None   # force offline heuristic fallback
-    scr.event(Ev({"ev": "tap", "hot": sketch_ui.HOT_MIC, "x": 500, "y": 44}))
-    scr.event(Ev({"ev": "down", "x": 540, "y": 720}))
-    scr.event(Ev({"ev": "up", "x": 541, "y": 721}))
-    scr.event(Ev({"ev": "tap", "hot": HOT_BACK, "x": 44, "y": 44}))
+    press(sketch_ui.HOT_MIC)
+    touch("down", 0.7, 0.8); touch("up", 0.7, 0.8, 1, 1)
+    press(HOT_BACK)
     check("9g. Back while recording deciphers (offline fallback), auto-saves, and pops to CreateScreen",
           app.top() is None and bool(done_called) and bool(dr.intent.strip())
           and any("(offline)" in t for t in app.toasts), (app.top(), done_called, dr.intent, app.toasts))

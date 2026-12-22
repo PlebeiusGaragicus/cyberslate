@@ -10,6 +10,8 @@ As a module:
                                           # change of layout breaks nothing: seen() is what the screen drew)
     s.sees("Tally"); s.wait_sees("Tally") # those words are on the screen (now; within a few seconds)
     s.tap(690, 44); s.hold(300, 500); s.swipe(380, 600, 380, 300)   # … or a place, in design units (1024 x 758)
+    s.stroke([(100, 300), (300, 300), (300, 500)])                  # … or a finger through several places
+    s.line("hpbutton 1")                  # an input line of the shell's own, for what is no touch
     s.type("hi"); s.key("enter"); s.button("right")                 # the keyboard; a front button
     s.mark(); …; s.since(); s.wait_log("open field")                # the log since the mark; a line awaited
     s.shot("/path/out.png")               # the screen now (the app's own framebuffer)
@@ -33,6 +35,7 @@ import os, shutil, struct, subprocess, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PANEL_W, PANEL_H = 1680, 1264   # the Kobo's panel, landscape
 SCALE = PANEL_W / 1024.0        # design units to its pixels
+TOP = (PANEL_H - 758 * SCALE) / 2   # … from this row of the panel down: the design is centred on it (ui.c: OY)
 HOT_BACK = 9000                 # the header's ‹ (src/toolkit/ui.h)
 # the words the app's input takes as a key, not as text (ui.c typed, the editor's keys)
 KEY_WORDS = {"enter", "space", "backspace", "delete", "tab", "esc", "left", "right", "up", "down", "home", "end"}
@@ -195,7 +198,15 @@ class Slate:
         self.env = e
         self.p = subprocess.Popen([self.host, app], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.out, self.cs = open(self.fifo, "w"), 99990000000
-        if evdev: self._tfd = os.open(self._touch_fifo, os.O_WRONLY)
+        if evdev:
+            end = time.time() + 6
+            while self._tfd is None:   # (the fifo has a reader once the shell has opened its touchscreen)
+                try: self._tfd = os.open(self._touch_fifo, os.O_WRONLY | os.O_NONBLOCK)
+                except OSError:
+                    if time.time() > end:
+                        self.close()
+                        raise AssertionError("drive.py: the shell did not open its touchscreen (evdev=True)")
+                    time.sleep(0.05)
         time.sleep(wait)
 
     def sleep_shot(self, mode, path):
@@ -211,11 +222,11 @@ class Slate:
 
     def _touch(self, what, x, y):
         if self._tfd is None:
-            self._line(f"{what} {round(x * SCALE)} {round(y * SCALE)} 0 0")
+            self._line(f"{what} {round(x * SCALE)} {round(y * SCALE + TOP)} 0 0")
             return
         SLOT, X, Y, TID = 0x2F, 0x35, 0x36, 0x39   # (the touchscreen's own events: a slot, a contact's id, its place)
         ev = [(3, SLOT, 0)] + ([(3, TID, 77)] if what == "down" else []) + \
-             ([(3, TID, -1)] if what == "up" else [(3, X, round(x * SCALE)), (3, Y, round(y * SCALE))]) + [(0, 0, 0)]
+             ([(3, TID, -1)] if what == "up" else [(3, X, round(x * SCALE)), (3, Y, round(y * SCALE + TOP))]) + [(0, 0, 0)]
         t = time.time()
         os.write(self._tfd, b"".join(struct.pack("<IIHHi", int(t) & 0xFFFFFFFF, int(t % 1 * 1e6), a, c, v) for a, c, v in ev))
 
@@ -233,6 +244,21 @@ class Slate:
         for i in range(1, steps + 1):
             self._touch("move", x + (x2 - x) * i / steps, y + (y2 - y) * i / steps); time.sleep(0.02)
         self._touch("up", x2, y2); time.sleep(wait)
+
+    def stroke(self, points, dwell=0.0, wait=0.6, step=0.03):
+        """A finger down at the first of POINTS, through the others, up at the last: a pattern drawn, a hold and then
+        a slide (DWELL seconds at the first point before it moves)"""
+        self._touch("down", *points[0]); time.sleep(max(dwell, step))
+        if dwell: self.cs += int(dwell * 100)
+        for p in points[1:]:
+            self._touch("move", *p); time.sleep(step)
+        self._touch("up", *points[-1]); time.sleep(wait)
+
+    def line(self, text, wait=0.0):
+        """An input line of the shell's own, for what is no touch: "hpbutton 1" (a headset's button), "power 1" and
+        "wakesrc 6" (the power daemon's word, when no real one runs), "wifi 1", "finger down 0 400 300" """
+        self._line(text)
+        time.sleep(wait)
 
     def type(self, text, wait=0.3):
         """TEXT typed a word a line, as a keyboard's input does. In a text of several words, a word that is also a key's

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-tests/debate-pedagogy-test.py — unit + end-to-end tap + screenshot tests for Debate's pedagogy guardrails:
+tests/debate-pedagogy-test.py — unit + end-to-end tests (words pressed on cyberslate-host, never a place) for Debate's
+pedagogy guardrails:
   Part 1 (unit, pure Python):
     - stage.spoken_stream: strips Diagnose-Before-Speak header lines & SPEAK: prefix cleanly across chunks
     - skills.WALTON_SCHEMES / walton_hint_for: scheme lookup & Critical Questions
@@ -410,6 +411,12 @@ def wait_for(s, text, secs=20.0, n=1):
     return False
 
 
+def hold_glyph(s):
+    """A finger held on the talk glyph: the box left of Send, which has no words and no id of its own"""
+    x, y = s.find("Send")
+    s.hold(x / 2, y, 0.5)
+
+
 def run_e2e(host, shots):
     with tempfile.TemporaryDirectory() as td:
         mock_path = os.path.join(td, "mock_llm.py")
@@ -436,30 +443,27 @@ def run_e2e(host, shots):
         s = Slate("debate:exam", env=env, **({"host": host} if host else {}))
         try:
             assert wait_for(s, "exam: welcome, 3 theses"), "A: no welcome\n" + s.logtext()
-            time.sleep(0.5)
-            s.tap(379, 300)  # first thesis
+            s.press("Cities should ban private cars downtown.")   # the first thesis
             assert wait_for(s, "exam: the thesis chosen ("), "A: thesis tap failed\n" + s.logtext()
             # Answer Nora (1), Nora (2), Marcus (1) then tap End
             for k in range(1, 4):
                 assert wait_for(s, "exam: your turn", n=k), "A: turn %d missing\n" % k + s.logtext()
-                s.hold(200, 946, 0.5)
+                hold_glyph(s)
                 assert wait_for(s, "spectrum: heard", n=k), "A: heard %d missing\n" % k + s.logtext()
-                s.tap(653, 946)  # Send
+                s.press("Send")
                 assert wait_for(s, "exam: you answer", n=k), "A: answer %d missing\n" % k + s.logtext()
             # Wait for 4th turn (Marcus Q2), then tap End on top bar to jump straight to verdict
             assert wait_for(s, "exam: your turn", n=4), "A: turn 4 missing\n" + s.logtext()
-            s.tap(518, 44)  # End
+            s.press("End")
             assert wait_for(s, "exam: the verdict (Passed with revisions), an aporia [solo=multistructural]"), \
                 "A: deterministic verdict/SOLO cap failed!\n" + s.logtext()
-            time.sleep(0.8)
             save_shot(s, "1-exam-scorecard")
-            # Tap Redo button (left side of y=846 row: x=48..398, y=846..892)
-            s.tap(200, 868)
+            s.press("Redo")
             assert wait_for(s, "exam: redo weakest ("), "A: Redo tap failed\n" + s.logtext()
             assert wait_for(s, "exam: your turn", n=5), "A: Redo turn missing\n" + s.logtext()
-            s.hold(200, 946, 0.5)
+            hold_glyph(s)
             assert wait_for(s, "spectrum: heard", n=4), "A: Redo heard missing\n" + s.logtext()
-            s.tap(653, 946)
+            s.press("Send")
             assert wait_for(s, "exam: redo coached ("), "A: Redo coaching missing\n" + s.logtext()
             time.sleep(0.8)
             save_shot(s, "2-exam-redo")
@@ -485,15 +489,13 @@ def run_e2e(host, shots):
         s = Slate("debate:interview", env=env, **({"host": host} if host else {}))
         try:
             assert wait_for(s, "interview: welcome, 3 jobs"), "B: no welcome"
-            s.tap(379, 263)  # first job
+            s.press("Staff Product Manager at a fintech")   # the first job
             assert wait_for(s, "interview: panel Dana"), "B: no panel"
             assert wait_for(s, "interview: q2 BARS 2/5 (raw=4"), "B: we-hiding BARS cap failed!\n" + s.logtext()
             assert wait_for(s, "interview: feedback (", 30), "B: no feedback"
             assert s.logged("verdict not yet"), "B: mechanical verdict should be not yet\n" + s.logtext()
-            time.sleep(1.5)
             save_shot(s, "3-interview-bars")
-            # Tap Redo Q2 button (x=394..538, y=846..890)
-            s.tap(465, 868)
+            s.press("Redo Q2")
             assert wait_for(s, "interview: redo q2"), "B: Redo Q2 tap failed\n" + s.logtext()
             assert wait_for(s, "interview: redo q2 BARS 2 -> 4/5", 20), "B: Redo Q2 delta failed!\n" + s.logtext()
             assert wait_for(s, "interview: redo coached (", 20), "B: Redo Q2 coaching failed!\n" + s.logtext()
@@ -514,13 +516,9 @@ def run_e2e(host, shots):
         s = Slate("debate:spectrum", env=env, **({"host": host} if host else {}))
         try:
             assert wait_for(s, "spectrum: welcome, 3 claims"), "C: no welcome\n" + s.logtext()
-            s.tap(379, 250)  # claim 0
+            s.press("A gut feeling is a reliable guide to big decisions.")   # the first claim
             assert wait_for(s, "spectrum: the claim chosen"), "C: claim tap failed\n" + s.logtext()
-            time.sleep(0.6)
-            # Tap "Disagree" (row 5, 0-indexed) so Sam stands across on "Strongly agree" (index 0 -> line 6)
-            top = 88 + 20 + 50 + 10 + 46
-            rh = min(92.0, (1024 - 40 - top - 7 * 12) / 7)
-            s.tap(379, int(top + 5 * (rh + 12) + rh / 2))
+            s.press("Disagree")   # so Sam stands across on "Strongly agree"
             assert wait_for(s, "spectrum: cast Sam"), "C: Sam not cast\n" + s.logtext()
             assert wait_for(s, "spectrum: the user's turn", 30), "C: user turn missing\n" + s.logtext()
             # Verify Sam's first sycophantic move was BLOCKED (still only 1 position in paths, at index 0 = Strongly agree!)
@@ -529,17 +527,16 @@ def run_e2e(host, shots):
             assert len(d0["paths"]["Sam"]) == 1, "C: sycophantic move was NOT blocked! paths=%r" % d0["paths"]
             assert d0["commitments"]["commitments"].get("Sam"), "C: commitment not stored! %r" % d0["commitments"]
             # Speak our reflective SE question
-            s.hold(200, 946, 0.4)
+            hold_glyph(s)
             assert wait_for(s, "spectrum: heard", n=1), "C: heard 1 missing\n" + s.logtext()
-            s.tap(653, 946)  # Send
+            s.press("Send")
             # Sam responds with REFLECTED_FAIRLY=yes & GAP_REACHED=direct -> earns move to Agree!
             assert wait_for(s, "steps to Agree"), "C: earned gap move failed!\n" + s.logtext()
-            # Tap Wrap up on top bar (x=488, y=44)
             assert wait_for(s, "spectrum: the user's turn", 30, n=2), "C: user turn 2 missing\n" + s.logtext()
-            s.tap(488, 44)
-            s.hold(200, 946, 0.4)
+            s.press("Wrap up")
+            hold_glyph(s)
             assert wait_for(s, "spectrum: heard", n=2), "C: heard 2 missing\n" + s.logtext()
-            s.tap(653, 946)
+            s.press("Send")
             assert wait_for(s, "spectrum: the coach's debrief (", 30), "C: coach failed\n" + s.logtext()
             assert s.logged("stance=evaluativist"), "C: stance missing\n" + s.logtext()
             time.sleep(0.8)
@@ -570,20 +567,13 @@ def run_e2e(host, shots):
                   env={"CYBERSLATE_LLM_STREAM_CMD": mock_path, "SPECTRUM_PACE": "0"},
                   **({"host": host} if host else {}))
         try:
-            time.sleep(0.8)
             save_shot(s, "6-home-focus")
-            # Tap bottom-left Skills pill on the flattened tabbed Home (x=28..368, y=954..1002 -> 150, 979)
-            s.tap(150, 979)
-            time.sleep(0.8)
+            s.press("Skills", wait=0.8)
             save_shot(s, "7-skills-screen")
-            # Tap first "Teach me" button (bottom aporia card) -> verify Academy handoff in log!
-            # Compute y: HEADER_H(88)+18 + 30 + 28 + 14 + 4*76 + 12 = 494; Rematch header(28) + 1 card(92) = 614;
-            # Aporias header(32) = 646 -> card 0 at y=646..728, button at x=512..698, y=663..711
-            s.tap(605, 686)
+            s.press("Teach me")   # the first aporia's: handed to the Academy
             assert wait_for(s, "debate: an aporia to the Academy"), "D: Teach me tap failed!\n" + s.logtext()
-            time.sleep(2.6)  # wait for toast to dismiss
-            # Tap Rematch button (card 0 at y=522..604, button at x=546..698, y=539..587)
-            s.tap(622, 562)
+            time.sleep(2.6)  # the toast over the screen goes
+            s.press("Rematch")
             assert wait_for(s, "exam: the thesis chosen ("), "D: Rematch tap failed!\n" + s.logtext()
             print("ok   part 2D: Seeded Home (Focus card) + SkillsScreen (meters, Build lesson, Rematch)")
         finally:

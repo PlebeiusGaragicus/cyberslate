@@ -22,12 +22,14 @@ from drive import Slate  # noqa: E402
 args = sys.argv[1:]
 host = args[0] if args and not args[0].isdigit() else None
 N = int(next((a for a in args if a.isdigit()), 1000))
-ok_n = 0
+oks = []
+FIRST_ROW = 9201    # Practice's first skill, under the list's first heading (the words of a pyapp's list are seen
+                    # above where they are drawn)
+FIRST_CARD = 100    # the Lessons shelf's first card
 
 
 def check(name, good, why=""):
-    global ok_n
-    ok_n += bool(good)
+    oks.append(bool(good))
     print(("ok   " if good else "FAIL ") + name + ("" if good else "   " + str(why)[:400]))
 
 
@@ -226,7 +228,7 @@ check("every fallacy has three passages or more", all(n >= 3 for n in n_by.value
 check("the small world's kinds", all(k in bank.KINDS for ks in bank.THINGS.values() for k in ks) and all(s <= set(bank.KINDS) for s in bank.SKIP))
 check("skill titles fit a header (16 letters)", all(len(s.title) <= 16 for s in skills.SKILLS), [s.title for s in skills.SKILLS if len(s.title) > 16])
 
-# ---- 4. the explanations on the board ---------------------------------------------------------------------------------------------
+# ---- 4, 5. the explanations and the lessons on the board ---------------------------------------------------------------------------------------------
 
 t0, bad, n = time.monotonic(), [], 0
 aspect = (1024 - 88 - 4) / 758   # (study.BOX)
@@ -254,7 +256,7 @@ sys.path.insert(0, f"{ROOT}/pyapps/logic")
 import ask  # noqa: E402
 check("Ask's instructions carry a whole lesson as their example", "self.add_subcaption" in ask.system() and "{example}" not in ask.system())
 
-# ---- 5. by taps ---------------------------------------------------------------------------------------------------------------------
+# ---- 6. by taps ---------------------------------------------------------------------------------------------------------------------
 
 s = Slate("logic:problem:sy-follows:2", host)   # (No vooms are tibbles. All toves are vooms. So: No toves are tibbles: it follows)
 prog = f"{s.home}/logic/progress.json"
@@ -265,38 +267,45 @@ def stat():
     except (OSError, ValueError): return {}
 
 
+def applog():
+    try: return open(f"{s.home}/logs/pyapp-logic.txt").read()
+    except OSError: return ""
+
+
+def scene_made(): return "scene:" in applog() and "errors: []" in applog()
+
+
 try:
     p = skills.make("sy-follows", 2)
     check("the problem the taps answer follows", p.right == 0 and p.choices[0] == "It follows", (p.right, p.choices))
-    s.tap(198, 488); time.sleep(0.8)          # It follows
+    at = s.find("It follows")
+    s.tap(*at); s.wait_for(lambda: stat().get("tries"), 3)
     check("a right answer counts", stat() == {"streak": 1, "best": 1, "right": 1, "tries": 1}, stat())
-    s.tap(198, 488); time.sleep(0.5)          # (answered: the choices are gone, nothing counts twice)
+    s.tap(*at)                                # the same place (answered: the choices are gone, nothing counts twice)
     check("… once", stat().get("tries") == 1, stat())
-    s.tap(198, 643); time.sleep(2.5)          # Show me why
-    log = open(f"{s.home}/logs/pyapp-logic.txt").read() if os.path.exists(f"{s.home}/logs/pyapp-logic.txt") else ""
+    s.press("Show me why"); s.wait_for(scene_made, 6)
+    log = applog()
     check("Show me why opens the board, its scene made with no error", "scene:" in log and "errors: []" in log and "Traceback" not in log, log[-300:])
-    s.tap(40, 44); time.sleep(0.8)            # ‹ back to the problem
-    s.tap(558, 643); time.sleep(0.8)          # Next problem: another one, unanswered
-    for _ in range(3):                         # (its answer isn't known here: tap a choice until one is counted)
-        if stat().get("tries", 0) >= 2: break
-        s.tap(198, 488); time.sleep(0.8)
+    s.back()                                  # to the problem
+    s.press("Next problem")                   # another one, unanswered
+    s.press("It follows"); s.wait_for(lambda: stat().get("tries", 0) >= 2, 3)   # (right or wrong, it is counted)
     st = stat()
     check("the next problem counts too", st.get("tries") == 2 and st.get("best", 0) >= 1 and st.get("streak") in (0, 2), st)
 finally:
     s.close()
 s = Slate("logic", host)
 try:
-    s.tap(380, 180); time.sleep(1.0)          # Practice
-    s.tap(380, 190); time.sleep(1.0)          # its first skill
+    s.press("Practice")
+    s.press_id(FIRST_ROW); s.wait_sees("Streak")   # its first skill
     shot = f"{s.tmp}/p.png"
     s.shot(shot)
-    log = open(f"{s.home}/logs/pyapp-logic.txt").read() if os.path.exists(f"{s.home}/logs/pyapp-logic.txt") else ""
-    check("Home, Practice, a skill: a problem opens with no error", os.path.getsize(shot) > 8000 and "Traceback" not in log, log[-300:])
-    s.tap(40, 44); time.sleep(0.6); s.tap(40, 44); time.sleep(0.6)
-    s.tap(380, 370); time.sleep(1.2)          # Lessons
-    s.tap(200, 300); time.sleep(4.0)          # the first card: the lesson is drawn (no voice here: no grant, no Wi-Fi)
-    log = open(f"{s.home}/logs/pyapp-logic.txt").read() if os.path.exists(f"{s.home}/logs/pyapp-logic.txt") else ""
+    check("Home, Practice, a skill: a problem opens with no error", s.sees("Streak") and os.path.getsize(shot) > 8000 and "Traceback" not in applog(), applog()[-300:])
+    s.back(); s.back()
+    s.press("Lessons"); s.wait_sees("Ask")
+    s.press_id(FIRST_CARD); s.wait_for(scene_made, 8)   # the lesson is drawn (no voice here: no grant, no Wi-Fi)
+    log = applog()
     check("Lessons, a card: the lesson's scene is made with no error", "scene:" in log and "errors: []" in log and "Traceback" not in log, log[-300:])
 finally:
     s.close()
-print("%d checks passed" % ok_n)
+print("%d checks passed" % len(oks) if all(oks) else "NOT as expected")
+sys.exit(0 if all(oks) else 1)

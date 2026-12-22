@@ -146,7 +146,7 @@ subprocess.run([host, "shot", "screensaver", f"{TMP}/6s.png", "4000"], env=e, ca
 check("6. Screensaver offers it: its card captured", os.path.exists(f"{h6}/pyapps/quizme.face.png"), read(f"{h6}/logs/shot.txt")[-300:])
 from drive import Slate
 s = Slate("screensaver", host=host, env={k: e[k] for k in ("CYBERSLATE_DIR",)}, seed=h6, wait=2.5)
-s.tap(619, 687, wait=1.0)   # (the sixth card: after Today, Block Clock, Photo, None, Mempool)
+s.press("Quizme", wait=1.0)   # (its card, after the built-in ones)
 check("6. chosen there", "mode=quizme" in read(f"{s.home}/config/screensaver.conf"), read(f"{s.home}/config/screensaver.conf") + s.logtext()[-300:])
 s.close()
 with open(f"{h6}/config/screensaver.conf", "w") as f: f.write("mode=quizme\n")
@@ -155,7 +155,7 @@ check("6. … and drawn as the sleep screen", sleepscreen(h6, "quizme", f"{TMP}/
 
 # 7. an app made while the CyberSlate runs (the slate's own agent writes one; the check's start says what it offers):
 #    a long-lived process that scanned the folders earlier must find its face without Apps coming to the front (tested
-#    via the power menu's sleep-screen cards here; on the slate this covers the long-lived sleep watcher)
+#    by going on from Apps to Settings' Screensaver cards; on the slate this covers the long-lived sleep watcher)
 s = Slate("apps", host=host, env={k: e[k] for k in ("CYBERSLATE_DIR",)}, seed=h6, wait=2.5)
 os.makedirs(f"{KD}/vibe/newface")
 with open(f"{KD}/vibe/newface/main.py", "w") as f:
@@ -167,10 +167,9 @@ with open(f"{KD}/vibe/newface/main.py", "w") as f:
 with open(f"{KD}/vibe/newface/app.json", "w") as f: f.write('{"name": "New face"}\n')
 os.makedirs(f"{s.home}/pyapps", exist_ok=True)
 with open(f"{s.home}/pyapps/newface.caps", "w") as f: f.write("face=1\nsync=0\nbg=0\n")
-s._line("powerkey 1 0 0 0"); s.wait(1.5)          # (the power button: its menu, over Apps)
-s.tap(658, 912, wait=4.0)                         # (the sleep screen's ⌄: the cards)
-check("7. an app made since the start: found without Apps in front", s.logged("pyapp: a new app: newface"), s.logtext()[-400:])
-check("7. … its face offered (its card captured)", os.path.exists(f"{s.home}/pyapps/newface.face.png"), s.logtext()[-400:])
+s.press("Settings"); s.press("Display & Sleep"); s.press("Screensaver")
+check("7. an app made since the start: found without Apps in front", s.wait_log("pyapp: a new app: newface"), s.logtext()[-400:])
+check("7. … its face offered (its card captured)", s.wait_for(lambda: os.path.exists(f"{s.home}/pyapps/newface.face.png"), 6), s.logtext()[-400:] + str(s.seen().words()))
 s.close()
 
 shutil.copy(f"{TMP}/6s.png", os.environ["KEEP"]) if os.environ.get("KEEP") else None

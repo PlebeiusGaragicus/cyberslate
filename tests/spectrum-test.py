@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tests/spectrum-test.py — Debate's Street Epistemology (Boghossian's Spectrum game, pyapps/debate/square.py)
-driven by taps on the Mac (cyberslate-host), every model call answered by tests/fake_spectrum.py (CYBERSLATE_LLM_STREAM_CMD),
+driven by presses of its words on the Mac (cyberslate-host), every model call answered by tests/fake_spectrum.py (CYBERSLATE_LLM_STREAM_CMD),
 no voice (SPECTRUM_PACE=0) and no microphone (SPECTRUM_HEARD: what each hold of the glyph "hears"): the card opens it,
 opened at `debate:spectrum`, the welcome's three claims come, a tap on one shows the lines, a tap on a line puts the user there and casts one
 person across from them (the model put him on the user's side: the game mirrors him), the turns go round (his refusal
@@ -13,8 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import Slate
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CLAIM0 = (379, 250)        # the welcome's first claim (under its two lines of words)
-GLYPH, SEND, WRAP, ACADEMY = (200, 946), (653, 946), (488, 44), (200, 946)   # (Wrap up: left of the status panel)
+CLAIM0 = 20                # square.py's id for the welcome's first claim (two lines of words)
 SAID = ["Ben, why would a dog be better for someone who lives alone?", "I'm staying where I am."]
 
 
@@ -41,21 +40,19 @@ def main():
 
     def say():
         n = s.logtext().count("spectrum: heard")
-        s.hold(*GLYPH, secs=0.5)
+        s.hold(200, s.find("Send")[1], secs=0.5)   # the glyph (no words, no id): the frame left of Send
         t = time.monotonic()
         while s.logtext().count("spectrum: heard") == n and time.monotonic() - t < 10: time.sleep(0.2)
         shot("draft")
-        s.tap(*SEND)
+        s.press("Send")
     try:
         if not wait_for(s, "spectrum: welcome, 3 claims"): fails.append("no welcome"); return
         shot("1-welcome")
-        s.tap(*CLAIM0)
+        s.press_id(CLAIM0)
         if not wait_for(s, "spectrum: the claim chosen"): fails.append("a claim's tap did nothing"); return
-        time.sleep(1)
+        if not s.wait_sees("Slightly agree"): fails.append("the lines never came"); return
         shot("2-lines")
-        top = 88 + 20 + 50 + 10 + 46      # (header, gap, a claim of one line, its gap, the note)
-        rh = min(92.0, (1024 - 40 - top - 7 * 12) / 7)
-        s.tap(379, int(top + 2 * (rh + 12) + rh / 2))   # (the third row: Slightly agree)
+        s.press("Slightly agree")
         if not wait_for(s, "spectrum: the user stands on Slightly agree"): fails.append("the line's tap did nothing"); return
         if not wait_for(s, "spectrum: cast Ben on Disagree"): fails.append("Ben wasn't put across from the user"); return
         if not wait_for(s, "spectrum: the facilitator speaks"): fails.append("the facilitator didn't begin"); return
@@ -66,7 +63,7 @@ def main():
         say()
         if not wait_for(s, "spectrum: the user speaks (12 words)"): fails.append("the held words weren't sent")
         if not wait_for(s, "and steps to Slightly disagree", 40): fails.append("Ben's step toward true wasn't taken")
-        s.tap(*WRAP)
+        s.press("Wrap up")
         if not wait_for(s, "spectrum: wrap up"): fails.append("Wrap up did nothing")
         n = s.logtext().count("spectrum: the user's turn")
         t = time.monotonic()
@@ -75,9 +72,9 @@ def main():
         if not s.logged("the coach's debrief"): say()
         if not wait_for(s, "spectrum: the coach's debrief", 60): fails.append("no debrief"); return
         if not s.logged("an aporia"): fails.append("the debrief's aporia was lost")
-        time.sleep(1)
+        if not s.wait_sees("To the Academy"): fails.append("the debrief wasn't drawn"); return
         shot("4-coach")
-        s.tap(*ACADEMY)
+        s.press("To the Academy")
         if not wait_for(s, "debate: an aporia to the Academy (spectrum)"): fails.append("To the Academy did nothing")
     finally:
         s.close()

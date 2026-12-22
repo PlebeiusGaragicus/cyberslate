@@ -40,16 +40,17 @@ def pylog(home: str) -> str:
         return ""
 
 
-# 1. Interactive launch, Refresh tap, ✕ close
+# 1. Interactive launch, Refresh pressed, ✕ close
+CLOSE = 1   # main.py's id for ✕ (HOT_CLOSE), which has no words
 s = Slate("mempool", host=host, world=True, wait=2.2)
 try:
     check("mempool opens (first frame)", s.logged("pyapp mempool: first frame"), s.logtext()[-300:])
     shot_int = f"{s.tmp}/mempool-int.png"
     check("mempool interactive shot renders", s.shot(shot_int) and os.path.getsize(shot_int) > 1000)
-    s.tap(530, 44, wait=0.8)  # Refresh
-    check("Refresh triggers fetch", "mempool: refresh" in s.logtext() + pylog(s.home), s.logtext()[-300:])
-    s.tap(44, 44, wait=0.8)   # ✕
-    check("✕ closes mempool cleanly", s.logged("open apps") or s.logged("pyapp mempool: ended"), s.logtext()[-300:])
+    s.press("Refresh")
+    check("Refresh triggers fetch", s.wait_for(lambda: "mempool: refresh" in s.logtext() + pylog(s.home), 3), s.logtext()[-300:])
+    s.press_id(CLOSE)
+    check("✕ closes mempool cleanly", s.wait_for(lambda: s.logged("open apps") or s.logged("pyapp mempool: ended"), 3), s.logtext()[-300:])
     check("no crash or Python traceback", "CRASH" not in pylog(s.home) and "Traceback" not in pylog(s.home), pylog(s.home)[-300:])
 finally:
     s.close()

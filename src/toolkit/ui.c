@@ -1389,10 +1389,11 @@ void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns,
  * screen on top, one a control (its id, its place, its screen), one a text (its place, its words), tab-separated,
  * places in design units. So a test presses "Reset" or ‹ and not a place, and a change of layout breaks no test. */
 static FILE *seen_f;
+static double seen_ox, seen_oy;   /* the screen's own origin: a scrolled list moves OY while it draws its rows */
 static void seen_text(double x, double y, double w, double h, const char *s) {
 	Rect c = current_clip(), r = drect(x, y, w, h);
 	if (r.x + r.w <= c.x || r.x >= c.x + c.w || r.y + r.h <= c.y || r.y >= c.y + c.h) return;   /* (clipped away: not seen) */
-	fprintf(seen_f, "text\t%.1f\t%.1f\t%.1f\t%.1f\t", x, y, w, h);
+	fprintf(seen_f, "text\t%.1f\t%.1f\t%.1f\t%.1f\t", (r.x - seen_ox) / U, (r.y - seen_oy) / U, w, h);   /* (where it is on the screen) */
 	for (; *s && *s != '\n'; s++) fputc(*s == '\t' ? ' ' : *s, seen_f);
 	fputc('\n', seen_f);
 }
@@ -1401,7 +1402,7 @@ static void seen_write(const char *path) {
 	snprintf(tmp, sizeof(tmp), "%s.part", path);
 	if (!sp || !(seen_f = fopen(tmp, "w"))) return;
 	fprintf(seen_f, "screen\t%s\n", top()->name ? top()->name : "");
-	text_seen = seen_text;
+	text_seen = seen_text, seen_ox = OX, seen_oy = OY;
 	draw_stack();
 	if (ui_after_draw) ui_after_draw();
 	text_seen = NULL;

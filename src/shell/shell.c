@@ -370,7 +370,9 @@ int main(int argc, char **argv) {
 	int live_bus = !getenv("CYBERSLATE_INPUT");
 #else
 	int live_hw = 0;
-	int live_bus = !strcmp(env_or("CYBERSLATE_EVDEV", "0"), "1") && !getenv("CYBERSLATE_INPUT");
+	/* (the Mac: the touchscreen's own events and the daemons' own when a test asks for them, beside the input lines it
+	 * may send too: a shot, what is on the screen, a front button) */
+	int live_bus = !strcmp(env_or("CYBERSLATE_EVDEV", "0"), "1");
 #endif
 	if (!getenv("CYBERSLATE_INPUT")) setenv("CYBERSLATE_NO_INPUT", "1", 1);
 

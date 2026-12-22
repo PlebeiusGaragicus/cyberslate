@@ -1,25 +1,20 @@
 #!/usr/bin/env python3
 """
-tests/debate-scenarios-test.py — End-to-end cyberslate-host tap + HTTP stub + screenshot test for
-Debate's Scenarios ("Sittings"), Saved Threads, Full-Screen Offline Walk Takes & Ask Socrates (+ New):
-  1. Home renders 3 live stages + Scenarios & Takes card + '+ New' header button.
-  2. ScenariosScreen auto-syncs with ABVStudio /debate HTTP stub: mirrors remote Olive Garden Hostess
-     scenario, downloads real greyscale room scene.jpg + pre-rendered q1.mp3, alongside the 4 starters.
-  3. ScenarioDetailScreen displays the room scene illustration banner, Walk Take / Live Dialogue buttons,
-     and Take history.
-  4. WalkRunScreen runs an offline Walk Take via SPECTRUM_HEARD, uploads WAV/transcript to Studio stub,
-     polls graded BARS Take + debrief.mp3, and renders TakeReviewScreen (3-pill BARS scorecard).
-  5. Built-in NREMT Paramedic Trauma starter runs a local fallback Walk Take omitting BSI/PPE and renders
-     TakeReviewScreen with deterministic Critical Miss + checklist rows.
-  6. SocratesAskScreen ('+ New') taps quick idea, aligns with Socrates, renders Ready-to-Build Brief card,
-     and submits POST /debate/scenarios cleanly.
+tests/debate-scenarios-test.py — Debate's scenarios on the Mac by real touches (words pressed, never a place), against
+an HTTP stand-in for the Studio's /debate on 127.0.0.1 and a stand-in model:
+  1. Home's tabs (Debate | Interview | Scenario): the Studio's Olive Garden Hostess scenario is mirrored with its room
+     scene, and the untouched built-in starters are pruned.
+  2. Its detail, Walk Take (answers from SPECTRUM_HEARD): uploaded, graded by the Studio, the Take's review opens.
+  3. The built-in NREMT Trauma starter: a Walk Take graded locally (a Critical Miss), its review opens; Live
+     Simulation: two held-glyph turns, the escalation, End grades the checklist.
+  4. Ask Socrates (+ New): a quick idea, the brief, Build Scenario posts /debate/scenarios.
+  5. No headphones: nothing claims to record, Back leaves no ghost take; Live Panel opens the scenario's own panel.
+  6. ScenarioStore tidies the 'recording' takes a crash left.
 Run: python3 -I tests/debate-scenarios-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]
 """
 import http.server
-import io
 import json
 import os
-import shutil
 import stat
 import sys
 import tempfile
@@ -286,6 +281,12 @@ def wait_for(fn, secs=15.0):
     return False
 
 
+def hold_glyph(s):
+    """A finger held on the talk glyph: the box left of Send, which has no words and no id of its own"""
+    x, y = s.find("Send")
+    s.hold(x / 2, y, 0.5)
+
+
 def main():
     a = sys.argv[1:]
     shots = ""
@@ -332,38 +333,25 @@ def main():
         s = Slate("debate", env=env, **({"host": host} if host else {}))
         try:
             assert wait_for(lambda: "GET /scene" in state["events"], 12.0), "1: Studio sync/scene failed: %r\n%s" % (state["events"], s.logtext())
-            time.sleep(0.6)
             # Verify Studio sync pruned untouched text-only starter-* duplicates
             scen_root = os.path.join(s.home, "debate", "scenarios")
-            dirs = sorted(os.listdir(scen_root)) if os.path.isdir(scen_root) else []
-            assert dirs == ["srv-abcdef1234567890"], "1b: expected untouched starters pruned after Studio sync, got %r" % (dirs,)
+            dirs = lambda: sorted(os.listdir(scen_root)) if os.path.isdir(scen_root) else []
+            assert wait_for(lambda: dirs() == ["srv-abcdef1234567890"], 4.0), "1b: expected untouched starters pruned after Studio sync, got %r" % (dirs(),)
             save_shot(s, "1a-tab-debate")
-            # Tap Interview tab (middle of top segmented bar: x=262..496, y=100..150 -> 379, 125)
-            s.tap(379, 125)
-            time.sleep(0.6)
+            s.press("Interview")
             save_shot(s, "1b-tab-interview")
-            # Tap Scenario tab (right third: x=496..730, y=100..150 -> 613, 125)
-            s.tap(613, 125)
-            time.sleep(0.5)
+            s.press("Scenario")
             save_shot(s, "1c-tab-scenario")
             print("ok   1: Flattened Home tabs (Debate | Interview | Scenario) synced Studio scene & pruned starters")
 
-            # Switch back to Interview tab and tap top-left card (Olive Garden Hostess: x=28..370, y=166..412 -> 199, 289)
-            s.tap(379, 125)
-            time.sleep(0.5)
-            s.tap(199, 289)
-            time.sleep(0.8)
+            s.press("Interview")
+            s.press("Olive Garden Hostess", wait=0.8)
             save_shot(s, "3-scenario-detail")
-
-            # Tap Walk Take (left button under room scene: y ~ 88+14+236+10+56+12 = 416 -> tap 200, 445)
-            s.tap(200, 445)
+            s.press("Walk Take")
             assert wait_for(lambda: "POST /grade" in state["events"], 15.0), "2: Walk Take upload/grade failed: %r\n%s" % (state["events"], s.logtext())
-            # Wait for auto-poll to pull graded Take AND the 'Graded:' toast to clear!
-            time.sleep(5.5)
+            assert s.wait_sees("4.0/5 · Move forward", 12.0), "2b: the graded Take never listed: %r" % (s.seen().words(),)
             save_shot(s, "3b-detail-graded")
-            # Tap Take 1 row (y ~ 588..666 -> tap 379, 625)
-            s.tap(379, 625)
-            time.sleep(0.8)
+            s.press("Take 1", wait=0.8)
             save_shot(s, "4-take-review-bars")
             print("ok   2: Studio Walk Take -> upload -> graded BARS TakeReviewScreen rendered")
         finally:
@@ -379,17 +367,10 @@ def main():
             "SPECTRUM_HEARD": "|".join(nremt_heard),
         }, **({"host": host} if host else {}))
         try:
-            time.sleep(0.8)
-            # debate:scenarios opens Home on the Scenario tab where NREMT Trauma starter is Card 0 (199, 289)
-            s2.tap(199, 289)
-            time.sleep(0.6)
-            # Tap Walk Take (left button under 174px setting card: x=28..370, y=290..366 -> tap 200, 328)
-            s2.tap(200, 328)
+            s2.press("NREMT Trauma Oral Station")   # debate:scenarios opens Home on the Scenario tab
+            s2.press("Walk Take")
             assert wait_for(lambda: "graded locally" in s2.logtext(), 15.0), "3: NREMT local grade failed!\n" + s2.logtext()
-            time.sleep(2.8)  # wait for toast to clear
-            # Tap Take 1 row on detail screen (y = 290+90+52 = 432..510 -> tap 379, 470)
-            s2.tap(379, 470)
-            time.sleep(0.8)
+            s2.press("Take 1", wait=0.8)
             save_shot(s2, "5-take-review-nremt")
             print("ok   3: Built-in NREMT Trauma Walk Take -> local Critical Miss checklist rendered")
         finally:
@@ -406,27 +387,21 @@ def main():
             "SPECTRUM_HEARD": "|".join(sim_heard),
         }, **({"host": host} if host else {}))
         try:
-            time.sleep(0.8)
-            s2b.tap(199, 289)  # Scenario tab Card 0 (NREMT Trauma)
-            time.sleep(0.5)
-            # Tap Live Simulation (right button under 174px setting card: x=388..730, y=290..366 -> tap 560, 328)
-            s2b.tap(560, 328)
+            s2b.press("NREMT Trauma Oral Station")
+            s2b.press("Live Simulation")
             assert wait_for(lambda: "protocol_live: your turn" in s2b.logtext(), 10.0), "3a: Live Simulation did not open!\n" + s2b.logtext()
-            # Hold glyph (200, 946) -> Send (653, 946) for Turn 1
-            s2b.hold(200, 946, 0.5)
+            hold_glyph(s2b)   # Turn 1
             assert wait_for(lambda: s2b.logtext().count("spectrum: heard") >= 1, 8.0), "3b0: heard 1 missing!\n" + s2b.logtext()
-            s2b.tap(653, 946)
+            s2b.press("Send")
             assert wait_for(lambda: "protocol_live: update 2" in s2b.logtext(), 12.0), "3b: Live Simulation update 1 failed!\n" + s2b.logtext()
             assert wait_for(lambda: s2b.logtext().count("protocol_live: your turn") >= 2, 10.0), "3b2: turn 2 missing!\n" + s2b.logtext()
             save_shot(s2b, "10-protocol-live-sim")
-            # Hold glyph -> Send for Turn 2 (triggers PHASE 2 ESCALATION / Mayday!)
-            s2b.hold(200, 946, 0.5)
+            hold_glyph(s2b)   # Turn 2 (triggers PHASE 2 ESCALATION / Mayday!)
             assert wait_for(lambda: s2b.logtext().count("spectrum: heard") >= 2, 8.0), "3c0: heard 2 missing!\n" + s2b.logtext()
-            s2b.tap(653, 946)
+            s2b.press("Send")
             assert wait_for(lambda: "protocol_live: update 3" in s2b.logtext(), 12.0), "3c: Live Simulation escalation failed!\n" + s2b.logtext()
             assert wait_for(lambda: s2b.logtext().count("protocol_live: your turn") >= 3, 10.0), "3c2: turn 3 missing!\n" + s2b.logtext()
-            # Tap End in header (495, 44) -> saves & grades checklist take!
-            s2b.tap(495, 44)
+            s2b.press("End")   # saves & grades the checklist take
             assert wait_for(lambda: "graded locally" in s2b.logtext(), 15.0), "3d: Live Simulation End grade failed!\n" + s2b.logtext()
             print("ok   3b: Live Simulation (ProtocolLiveScreen) ran dynamic updates + escalation + checklist grade")
         finally:
@@ -439,15 +414,11 @@ def main():
             "SPECTRUM_PACE": "0",
         }, **({"host": host} if host else {}))
         try:
-            time.sleep(0.8)
             save_shot(s3, "6-ask-socrates")
-            # Tap first quick idea pill ("Olive Garden hostess", y ~ 405..467 -> tap 379, 435)
-            s3.tap(379, 435)
+            s3.press("Olive Garden hostess")   # the first quick idea
             assert wait_for(lambda: "debate: ask brief ready" in s3.logtext(), 12.0), "4: Ask Socrates brief failed!\n" + s3.logtext()
-            time.sleep(0.8)
             save_shot(s3, "7-ask-brief")
-            # Tap Build Scenario button at foot (y=908..992 -> tap 379, 950)
-            s3.tap(379, 950)
+            s3.press("Build Scenario")
             assert wait_for(lambda: "POST /scenarios" in state["events"], 12.0), "5: POST /scenarios failed: %r\n%s" % (state["events"], s3.logtext())
             print("ok   4: Ask Socrates (+ New) aligned brief & dispatched POST /debate/scenarios")
         finally:
@@ -456,20 +427,11 @@ def main():
         # ---- 4. No headphones -> never claims Recording, Back leaves 0 ghost takes ----
         s4 = Slate("debate", env={}, **({"host": host} if host else {}))
         try:
-            time.sleep(0.8)
-            # Debate tab Card 0 is starter Socrates: What is Virtue? (199, 289) -> Detail -> Walk Take
-            s4.tap(199, 289)
-            time.sleep(0.5)
-            # Walk Take (left button under 174px setting card: y = 102+174+14 = 290..366 -> tap 200, 328)
-            s4.tap(200, 328)
-            time.sleep(0.6)
+            s4.press("Socrates: What is Virtue?")   # the Debate tab's starter
+            s4.press("Walk Take")
             save_shot(s4, "8-walk-no-headphones")
-            # Tap "Record answer now" button at footer (y = 878..966 -> tap 379, 920)
-            s4.tap(379, 920)
-            time.sleep(0.5)
-            # Tap Back arrow in header (top-left: 44, 44)
-            s4.tap(44, 44)
-            time.sleep(0.5)
+            s4.press("Record answer now")
+            s4.back()
             # Must NOT have created any ghost take.json OR logged a bogus record path error!
             log4 = s4.logtext()
             assert "must go in the app's data folder" not in log4, "6a: bogus record path error!\n" + log4
@@ -492,11 +454,8 @@ def main():
         try:
             assert wait_for(lambda: "GET /scene" in state["events"], 10.0)
             time.sleep(0.8)
-            # Interview tab Card 0 is Olive Garden Hostess (199, 289) -> Detail -> Live Panel (right button: 560, 445)
-            s5.tap(199, 289)
-            time.sleep(0.6)
-            s5.tap(560, 445)
-            time.sleep(0.8)
+            s5.press("Olive Garden Hostess")
+            s5.press("Live Panel", wait=0.8)
             save_shot(s5, "9-olive-garden-live-panel")
             log5 = s5.logtext()
             assert "interview: scenario panel Carla" in log5, "6c: Live Panel did not launch Olive Garden Interview!\n" + log5

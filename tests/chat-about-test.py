@@ -11,7 +11,7 @@ items, the runtime's app.about / about_tool: bookctx.c), on the Mac by taps, aga
   without the grant (books=1) nothing of the book is told.
 Usage: python3 -I tests/chat-about-test.py [BUILD_DIR/cyberslate-host]
 """
-import glob, json, os, shutil, sys, tempfile, time
+import glob, json, os, shutil, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
@@ -39,15 +39,10 @@ def start(item, grant=True, prep=None):
     if grant: open(sec + "/grants/blankslate", "w").write("books=1\n")
     elif os.path.exists(sec + "/grants/blankslate"): os.unlink(sec + "/grants/blankslate")
     return Slate("blankslate:open", host=host, seed=seed, env=dict(CYBERSLATE_SECRETS=sec, CYBERSLATE_WIFI_IF="lo0", CYBERSLATE_FAKE_IP="10.0.0.5"))
-def wait_for(fn, secs=10.0):
-    t = time.time()
-    while time.time() - t < secs:
-        if fn(): return True
-        time.sleep(0.2)
-    return fn()
+LINK0 = 800   # session_draw.py's HOT_LINK0: an answer's first link
+def wait_for(fn, secs=10.0): return s.wait_for(fn, secs)
 def ask(s, text):
-    s.tap(276, 962, 0.8); s.type(text); time.sleep(0.4)
-    s.tap(595, 549, 0.5)   # Send, the keyboard up
+    s.type(text); s.press("Send", 0.5)   # (typing opens the keyboard; Send is beside the words)
 def turns(s):
     try: return [(t.get("role"), t.get("text", "")) for t in json.load(open(f"{s.home}/blankslate/held.json")).get("turns", [])]
     except (OSError, ValueError): return []
@@ -79,8 +74,7 @@ try:
           and not glob.glob(f"{s.home}/blankslate/sessions/*.json"), turns(s)[:2])
     s.close(); s = None
     s = start(dict(book, fresh="1", last=""), prep=again)
-    time.sleep(1.0)
-    check("fresh: a new chat about it, the earlier one kept", len(glob.glob(f"{s.home}/blankslate/sessions/*.json")) == 1 and not turns(s), turns(s))
+    check("fresh: a new chat about it, the earlier one kept", wait_for(lambda: len(glob.glob(f"{s.home}/blankslate/sessions/*.json")) == 1, 4) and not turns(s), turns(s))
     s.close(); s = None
 
     art = {"kind": "open", "key": "about:article-1", "about": "article-1", "title": "On Moss", "fresh": "1"}
@@ -99,10 +93,8 @@ try:
     wait_for(lambda: len(turns(s)) >= 2)
     rq = srv.requests[n0]["body"] if len(srv.requests) > n0 else {}
     check("a recording: its transcript in the instructions", "<transcript>" in system(rq) and "tide turns at noon" in system(rq), system(rq)[-300:])
-    for x in range(60, 700, 24):   # (the answer's first line holds "[1:15]": tapped along until the link is hit)
-        s.tap(x, 262, 0.15)
-        if s.logged("about_open: rec-1"): break
-    check("a time in an answer is a link: its tap asks for the recording there", s.logged("about_open: rec-1"), turns(s))
+    s.press_id(LINK0)   # the answer's "[1:15]"
+    check("a time in an answer is a link: its tap asks for the recording there", s.wait_log("about_open: rec-1"), turns(s))
     s.close(); s = None
 
     s = start(book, grant=False)

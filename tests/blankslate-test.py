@@ -9,7 +9,7 @@ the Mac by taps, against tests/fake_llm.py, with no headset (typed):
   the header trash button asks before deleting the session and returns to the empty setup canvas.
 Usage: python3 -I tests/blankslate-test.py [BUILD_DIR/cyberslate-host]
 """
-import glob, json, os, shutil, sys, tempfile, time
+import json, os, shutil, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
@@ -28,21 +28,14 @@ def held():
     try: return json.load(open(held_p))
     except (OSError, ValueError): return {}
 def turns(): return [(t.get("role"), t.get("text", "")) for t in held().get("turns", [])]
-def wait_for(fn, secs=10.0):
-    t = time.time()
-    while time.time() - t < secs:
-        if fn(): return True
-        time.sleep(0.2)
-    return fn()
-YES_X, YES_Y = 519, 812   # kit.Confirm's right button, the card in the lower half
+TRASH = 30   # main.py's HOT_DELETE: the header's trash, which has no words
 def ask(text):
-    s.tap(276, 962, 0.8); s.type(text); time.sleep(0.4)
-    s.tap(595, 549, 0.5)   # Send, the keyboard up
+    s.type(text); s.press("Send", 0.5)   # (typing opens the keyboard; Send is beside the words)
 try:
-    check("Blank Slate opens, typed (no headset)", wait_for(lambda: s.logged("open blankslate")) and not s.logged("CRASH"))
+    check("Blank Slate opens, typed (no headset)", s.wait_log("open blankslate", 10) and not s.logged("CRASH"))
     n0 = len(srv.requests)
     ask("What is a blank slate")
-    check("a typed question is answered and kept", wait_for(lambda: ("assistant", "You said: What is a blank slate") in turns()), turns())
+    check("a typed question is answered and kept", s.wait_for(lambda: ("assistant", "You said: What is a blank slate") in turns(), 10), turns())
     rq = srv.requests[n0]["body"] if len(srv.requests) > n0 else {}
     system = (rq.get("messages") or [{}])[0].get("content", "")
     names = sorted(t["function"]["name"] for t in rq.get("tools", []))
@@ -50,10 +43,10 @@ try:
     check("its tools are the web's two and show, none of the Assistant's", names == ["show", "web_fetch", "web_search"], names)
     ask('use tool: show {"view": "x"}')   # (not a view: what matters here is that the call runs and its answer goes back)
     check("a tool the model calls runs in the app, and its result goes back to the model",
-          wait_for(lambda: any(r == "assistant" and "The tool said: Nothing was shown" in x for r, x in turns())), turns()[-2:])
-    s.tap(534, 45, 1.0)    # trash in the header (no + on Blank Slate); the card asks in the lower half
+          s.wait_for(lambda: any(r == "assistant" and "The tool said: Nothing was shown" in x for r, x in turns()), 10), turns()[-2:])
+    s.press_id(TRASH, 1.0)
     check("trash asks before deleting", bool(turns()))
-    s.tap(YES_X, YES_Y, 1.5)   # Delete
+    s.press("Delete", 1.5)     # the card's own
     check("trash deletes the held session and returns to an empty chat",
           not turns() and not os.path.exists(held_p), (turns(), os.path.exists(held_p)))
     check("nothing crashed", not s.logged("CRASH") and "Traceback" not in open(f"{s.home}/logs/pyapp-blankslate.txt").read())

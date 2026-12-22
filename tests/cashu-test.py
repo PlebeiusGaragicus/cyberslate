@@ -72,6 +72,13 @@ def free_port() -> int:
     return p
 
 
+def pylog(s: Slate) -> str:
+    try:
+        return open(f"{s.home}/logs/pyapp-cashu.txt", errors="replace").read()
+    except OSError:
+        return ""
+
+
 def test_locked_unlock_ui(vault_bin: str) -> None:
     env = {
         "CYBERSLATE_VAULT_BIN": vault_bin,
@@ -81,17 +88,18 @@ def test_locked_unlock_ui(vault_bin: str) -> None:
         "CYBERSLATE_PY_TRACE": "1",
     }
     s = Slate("cashu", host=host, env=env, wait=2.2)
+    why = ""
     try:
-        s.tap(379, 480, wait=1.0)   # Unlock -> opens trusted vault_words screen
-        s.tap(99, 718, wait=0.35)   # A
-        s.tap(449, 796, wait=0.35)  # B
-        s.tap(99, 718, wait=0.35)   # A
-        s.tap(519, 796, wait=0.45)  # N -> auto-accepts "abandon"
-        s.tap(379, 950, wait=2.2)   # Unlock submit (includes deghost flash)
-        pylog_path = f"{s.home}/logs/pyapp-cashu.txt"
-        pylog = open(pylog_path, errors="replace").read() if os.path.exists(pylog_path) else ""
+        s.press("Unlock", wait=1.0)        # opens the trusted vault_words screen
+        try:
+            for letter in "ABAN":          # N auto-accepts "abandon"
+                s.press(letter, wait=0.35)
+            s.press("Unlock")              # submit
+            s.wait_for(lambda: '"action": "unlocked"' in pylog(s), 4)
+        except AssertionError as e:        # a key that is not on the screen
+            why = str(e)
         check("locked vault_words keyboard unlocks via BIP-39 taps",
-              '"action": "unlocked"' in pylog and '"balance": 12286' in pylog, pylog[-400:])
+              '"action": "unlocked"' in pylog(s) and '"balance": 12286' in pylog(s), why or pylog(s)[-400:])
     finally:
         s.close()
 
@@ -104,60 +112,56 @@ def test_ui(vault_bin: str) -> None:
         "CYBERSLATE_PY_TRACE": "1",
     }
     s = Slate("cashu", host=host, env=env, wait=2.2)
+
+    def renders(name: str) -> bool:
+        shot = f"{s.tmp}/{name}.png"
+        return s.shot(shot) and os.path.getsize(shot) > 1000
+
     try:
-        shot1 = f"{s.tmp}/home.png"
-        check("cashu home draws", s.shot(shot1) and os.path.getsize(shot1) > 1000)
-        pylog_path = f"{s.home}/logs/pyapp-cashu.txt"
-        pylog = open(pylog_path, errors="replace").read() if os.path.exists(pylog_path) else ""
-        check("cashu starts cleanly (no crash)", "CRASH" not in pylog, pylog[-200:])
+        check("cashu home draws", renders("home"))
+        check("cashu starts cleanly (no crash)", "CRASH" not in pylog(s), pylog(s)[-200:])
         check("vault status & summary returned ok=true",
-              '"ev": "vault", "id": 1, "ok": true' in pylog and '"balance": 12286' in pylog, pylog[-300:])
+              '"ev": "vault", "id": 1, "ok": true' in pylog(s) and '"balance": 12286' in pylog(s), pylog(s)[-300:])
 
         # Send -> enter 100 -> Pay -> trusted confirm -> Send QR
-        s.tap(557, 384, wait=0.7)          # Send
-        s.tap(142, 372, wait=0.35)         # 1
-        s.tap(379, 660, wait=0.35)         # 0
-        s.tap(379, 660, wait=0.35)         # 0
-        s.tap(379, 959, wait=0.8)          # Pay 100 sat
-        s.tap(536, 579, wait=0.9)          # Confirm
-        shot_qr = f"{s.tmp}/send_qr.png"
-        check("Trusted Send QR screen renders", s.shot(shot_qr) and os.path.getsize(shot_qr) > 1000)
-        s.tap(44, 44, wait=1.8)            # Back out of Send QR
-        pylog = open(pylog_path, errors="replace").read() if os.path.exists(pylog_path) else ""
+        s.press("Send")
+        for digit in "100":
+            s.press(digit, wait=0.35)
+        s.press("Pay 100 sat", wait=0.8)
+        s.press("Pay", wait=0.9)           # the trusted card's own Pay
+        check("Trusted Send QR screen renders", renders("send_qr"))
+        s.back()                           # out of the Send QR
+        s.wait_for(lambda: '"action": "paid"' in pylog(s), 4)
         check("Send completed via trusted vault_pay screen",
-              '"ev": "secure"' in pylog and '"action": "paid"' in pylog, pylog[-300:])
+              '"ev": "secure"' in pylog(s) and '"action": "paid"' in pylog(s), pylog(s)[-300:])
 
         # Visit Coins, Mints (+ Discover), Seeds, Receive
-        s.tap(142, 465, wait=0.7)          # Coins
-        shot_coins = f"{s.tmp}/coins.png"
-        check("Coins screen renders", s.shot(shot_coins) and os.path.getsize(shot_coins) > 1000)
-        s.tap(44, 44, wait=0.6)
+        s.wait_sees("Coins")
+        s.press("Coins")
+        check("Coins screen renders", renders("coins"))
+        s.back()
 
-        s.tap(379, 465, wait=0.7)          # Mints
-        shot_mints = f"{s.tmp}/mints.png"
-        check("Mints screen renders", s.shot(shot_mints) and os.path.getsize(shot_mints) > 1000)
-        s.tap(420, 44, wait=0.6)           # Discover
-        s.tap(44, 44, wait=0.5)
-        s.tap(44, 44, wait=0.6)
+        s.press("Mints")
+        check("Mints screen renders", renders("mints"))
+        s.press("Discover")
+        s.back()
+        s.back()
 
-        s.tap(615, 465, wait=0.7)          # Seeds
-        shot_seeds = f"{s.tmp}/seeds.png"
-        check("Seeds screen renders", s.shot(shot_seeds) and os.path.getsize(shot_seeds) > 1000)
-        s.tap(44, 44, wait=0.6)
+        s.press("Seeds")
+        check("Seeds screen renders", renders("seeds"))
+        s.back()
 
-        s.tap(200, 384, wait=0.7)          # Receive
-        s.tap(379, 959, wait=0.9)          # Start Offline Receive
-        shot_rx = f"{s.tmp}/receive.png"
-        check("Offline Receive QR renders", s.shot(shot_rx) and os.path.getsize(shot_rx) > 1000)
-        s.tap(379, 959, wait=0.6)          # Stop Receive
-        s.tap(44, 44, wait=0.6)
+        s.press("Receive")
+        s.press("Start Offline Receive", wait=0.9)
+        check("Offline Receive QR renders", renders("receive"))
+        s.press("Stop Receive")
+        s.back()
 
-        pylog = open(pylog_path, errors="replace").read() if os.path.exists(pylog_path) else ""
         check("visited all Cashu screens",
-              all(f"push {nm}" in pylog for nm in ("send", "coins", "mints", "discover_mints", "seeds", "receive")),
-              pylog[-300:])
+              all(f"push {nm}" in pylog(s) for nm in ("send", "coins", "mints", "discover_mints", "seeds", "receive")),
+              pylog(s)[-300:])
         check("no Python exceptions during full Cashu walkthrough",
-              "CRASH" not in pylog and "Traceback" not in pylog, pylog[-300:])
+              "CRASH" not in pylog(s) and "Traceback" not in pylog(s), pylog(s)[-300:])
 
         # Log-leak grep across all logs under s.home/logs/
         leaks = []

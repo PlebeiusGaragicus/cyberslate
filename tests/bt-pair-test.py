@@ -1,39 +1,21 @@
 #!/usr/bin/env python3
 """
-tests/bt-pair-test.py — Bluetooth pairing flow with 4+ already-paired devices via MockDaemons (btd.sock):
-  1. 4 paired devices + "+ Pair" opens PK_CHOOSE with both "Headphones or speaker" and "Keyboard" on-screen.
-  2. Tapping "Headphones or speaker" hides PAIRED DEVICES and shows discovered device ("BLUEBABY") with a tappable
-     "Pair" button while scanning.
-  3. Tapping "Pair" sends `pair F8:73:DF:E0:EE:88` to btd, shows pairing progress, and returns cleanly to
-     PAIRED DEVICES once bonded & connected (5 paired devices fitting above "+ Pair").
+tests/bt-pair-test.py — Bluetooth pairing with 4 devices already paired, over stand-in daemons (btd.sock):
+  1. 4 paired devices: "+ Pair" is on the PAIRED bar; pressing it starts the search and shows the device found
+     ("BLUEBABY") with its own "Pair" button.
+  2. That "Pair" sends `pair F8:73:DF:E0:EE:88` to btd and, once bonded and connected, the screen is the PAIRED list
+     again: 5 devices, the new one's row drawn, "+ Pair" still there.
 Usage: python3 -I tests/bt-pair-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, shutil, sys, tempfile
+import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from drive import Slate, png_rows, SCALE
-from mock_daemons import MockDaemons
+from drive import Slate
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
-tmp = tempfile.mkdtemp(prefix="btpair-")
+host = sys.argv[1] if len(sys.argv) > 1 else None
 ok = []
-def check(n, g):
+def check(n, g, why=""):
     ok.append(bool(g))
-    print(("ok   " if g else "FAIL ") + n)
-
-
-def dark_pixels(path, x, y, w, h):
-    """count dark pixels inside design-unit rect (x, y, w, h)"""
-    rows = png_rows(path)
-    b = len(rows[0]) // 1072
-    x0, x1 = int(x * SCALE), int((x + w) * SCALE)
-    y0, y1 = int(y * SCALE), int((y + h) * SCALE)
-    n = 0
-    for r in rows[y0:y1]:
-        for px in range(x0, x1):
-            if r[px * b] < 180:
-                n += 1
-    return n
+    print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-400:]))
 
 
 paired = [
@@ -49,40 +31,22 @@ slots = [
     {"addr": "B8:84:11:08:47:8A", "conn": 1, "a2dp": 1, "hfp": 1, "vol": 80, "batt": 90, "chg": 0, "pin": "-", "name": "OpenRun by Shokz"},
 ]
 
-with MockDaemons(f"{tmp}/s", bt_state=2, bt_paired=paired, bt_found=found, bt_slots=slots) as md:
-    s = Slate("bluetooth", host=host, env=md.env(), wait=2.0)
-    s.shot(f"{tmp}/01-paired4.png", wait=0.3)
+s = Slate("bluetooth", host=host, daemons=dict(bt_state=2, bt_paired=paired, bt_found=found, bt_slots=slots))
+check("4 paired devices: + Pair button visible at top right", s.sees("PAIRED · 4") and "+ Pair" in s.seen().words(), s.seen().words())
 
-    # 1. With 4 paired devices, "+ Pair" sits at the top right of the PAIRED bar: x=560..728, y=232..284.
-    check("4 paired devices: + Pair button visible at top right", dark_pixels(f"{tmp}/01-paired4.png", 560, 232, 168, 52) > 400)
-    s.tap(644, 258, wait=0.5)
-    s.shot(f"{tmp}/02-choose.png", wait=0.2)
+s.press("+ Pair")
+check("search started", s.wait_log("bluetooth: searching", 3))
+check("BLUEBABY row drawn with 4 paired devices", s.wait_sees("BLUEBABY", 3), s.seen().words())
+check("Pair button drawn on BLUEBABY row", "Pair" in s.seen().words(), s.seen().words())
 
-    # 2. PK_CHOOSE starts at SEC_Y=228 -> y=296; "Headphones or speaker" at 358..440, "Keyboard" at 454..536.
-    check("PK_CHOOSE: Headphones or speaker button visible", dark_pixels(f"{tmp}/02-choose.png", 30, 358, 698, 82) > 1000)
-    check("PK_CHOOSE: Keyboard button visible on screen", dark_pixels(f"{tmp}/02-choose.png", 30, 454, 698, 82) > 1000)
+s.press("Pair")                                # (the found device's own: "+ Pair" is Cancel while searching)
+check("Pair tapped logs BLUEBABY", s.wait_log("bluetooth: pair BLUEBABY (F8:73:DF:E0:EE:88)", 3))
+s.wait_sees("PAIRED · 5", 7)
+w = s.seen().words()
+check("btd received pair F8:73:DF:E0:EE:88", "pair F8:73:DF:E0:EE:88" in s.md.btd_cmds, s.md.btd_cmds)
+check("After pairing: returned to PAIRED with 5th row drawn", "PAIRED · 5" in w and "BLUEBABY" in w, w)
+check("After pairing: + Pair button still visible at top right", "+ Pair" in w, w)
+s.close()
 
-    # 3. Tap "Headphones or speaker" -> PK_AUDIO searching, BLUEBABY appears at y = 404..496, Pair button at x=544..728, y=422..478.
-    s.tap(379, 399, wait=1.5)
-    s.shot(f"{tmp}/03-found.png", wait=0.2)
-    check("PK_AUDIO: search started", s.logged("bluetooth: searching"))
-    check("PK_AUDIO: BLUEBABY row drawn with 4 paired devices", dark_pixels(f"{tmp}/03-found.png", 30, 404, 480, 92) > 400)
-    check("PK_AUDIO: Pair button drawn on BLUEBABY row", dark_pixels(f"{tmp}/03-found.png", 544, 422, 184, 56) > 1500)
-
-    # 4. Tap "Pair" on BLUEBABY -> sends `pair F8:73:DF:E0:EE:88` to btd, returns to PAIRED · 5.
-    s.tap(636, 450, wait=0.5)
-    check("PK_AUDIO: Pair tapped logs BLUEBABY", s.logged("bluetooth: pair BLUEBABY (F8:73:DF:E0:EE:88)"))
-    for _ in range(16):
-        s.wait(0.4)
-        s.shot(f"{tmp}/05-paired5.png", wait=0.1)
-        if dark_pixels(f"{tmp}/05-paired5.png", 30, 664, 480, 92) > 400:
-            break
-    check("btd received pair F8:73:DF:E0:EE:88", "pair F8:73:DF:E0:EE:88" in md.btd_cmds)
-    check("After pairing: returned to PAIRED with 5th row drawn", dark_pixels(f"{tmp}/05-paired5.png", 30, 664, 480, 92) > 400)
-    check("After pairing: + Pair button still visible at top right", dark_pixels(f"{tmp}/05-paired5.png", 560, 232, 168, 52) > 400)
-
-    s.close()
-
-shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else f"{ok.count(False)} FAILED")
 sys.exit(0 if all(ok) else 1)

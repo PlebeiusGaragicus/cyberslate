@@ -4,8 +4,8 @@ tests/voice-capture-test.py — voice capture on the Mac, with the recorder, the
 stood in for:
   a recording that grows as it is made (a tone 1.5 s, quiet 2 s, …) is sent in pieces at its pauses while it records;
   "stop recording" said in a piece stops it, the phrase left out of the words; the pieces' words are the entry's text;
-  after Stop (Wi-Fi up) no card: saved, a note says so; the memo's Share with Agent: a Blank Slate chat about it;
-  a voice entry plays with the players' controls (play from a place, pause, 15 s on, the speed); a long recording
+  after Stop (Wi-Fi up) no card: saved, a note says so; the memo's Share (its dock): a Blank Slate chat about it;
+  a voice entry plays with its dock's controls (Play, 15 s on, Pause); a long recording
   (6 minutes) is transcribed in pieces and joined.
 Usage: python3 -I tests/voice-capture-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
@@ -66,6 +66,7 @@ with open(f"{tmp}/play", "w") as f: f.write('#!/bin/sh\necho ready\nwhile read l
 os.chmod(f"{tmp}/mic", 0o755); os.chmod(f"{tmp}/play", 0o755)
 env = {"CYBERSLATE_HEADSET": "60 100 1 6", "CYBERSLATE_MIC_CMD": f"{tmp}/mic", "CYBERSLATE_PLAY_CMD": f"{tmp}/play",
        "CYBERSLATE_SECRETS": f"{tmp}/sec", "CYBERSLATE_WIFI_IF": "lo0"}
+NEWEST = 9201   # the list's first entry (kit's HOT_ROW0 + 1, under its date's line): a row's words are seen above where they are
 def shot(s, name):
     if shots: os.makedirs(shots, exist_ok=True); s.shot(f"{shots}/{name}.png")
 
@@ -104,23 +105,24 @@ seed = f"{tmp}/seed"
 shutil.copytree(s.home, seed, ignore=shutil.ignore_patterns("logs"))
 s.close()
 s = drive.Slate("journal", host=host, env=env, seed=seed)
-s.tap(400, 180, 1.5)                    # the newest entry
+s.press_id(NEWEST, 1.5)
 shot(s, "vc-player")
-s.tap(594, 163, 1.0)                    # ⏯ (the compact player's)
-s.tap(690, 182, 1.0)                    # 15 ▶
-s.tap(594, 163, 1.0)                    # ⏯ (pause)
-played = open(f"{tmp}/played").read() if os.path.exists(f"{tmp}/played") else ""
+def played(): return open(f"{tmp}/played").read() if os.path.exists(f"{tmp}/played") else ""
+s.press("Play"); s.wait_for(lambda: "go 0 0" in played())            # the dock's Play, its 15s on, its Pause
+s.press("15s", nth=1); s.wait_for(lambda: "go 0 30000" in played())
+s.press("Pause"); s.wait_for(lambda: "pause" in played())
+played = played()
 check("played from the start, 15 s on, paused", "go 0 0" in played and "go 0 30000" in played and "pause" in played)
 print(played) if not ok[-1] else None
 s.close()
 
-# 5. a memo's Share with Agent: a new Blank Slate chat about it (its words kept as an article, told to the model whole)
+# 5. a memo's Share: a new Blank Slate chat about it (its words kept as an article, told to the model whole)
 os.makedirs(f"{tmp}/sec/grants", exist_ok=True); open(f"{tmp}/sec/grants/blankslate", "w").write("books=1\n")
-open(f"{seed}/journal/settings.conf", "w").write("brief=0\n")   # (Agent brief off: Share with Agent at the memo's foot)
+open(f"{seed}/journal/settings.conf", "w").write("brief=0\n")   # (Agent brief off)
 s = drive.Slate("journal", host=host, env=env, seed=seed)
 os.unlink(f"{seed}/journal/settings.conf")
-s.tap(400, 180, 1.5)                    # the newest entry
-s.tap(200, 960, 3.0)                    # Share with Agent
+s.press_id(NEWEST, 1.5)
+s.press("Share"); s.wait_log("about: article-")   # the dock's right hold, by a finger on its place
 shot(s, "vc-chat")
 tsv = open(f"{s.home}/blankslate/chats.tsv").read() if os.path.exists(f"{s.home}/blankslate/chats.tsv") else ""
 arts = [d for d in os.listdir(f"{s.home}/cache/books") if d.startswith("article-")]
@@ -180,3 +182,4 @@ print(s.logtext()[-2000:]) if not all(ok[-2:]) else None
 s.close()
 srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)
