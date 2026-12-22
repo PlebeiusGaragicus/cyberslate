@@ -904,6 +904,14 @@ try:
     check("13i. the night over: the light at the user's 0 and the day's warmth",
           wait_for(lambda: raw() == 0, 1.5) and wraw() == "6", f"raw={raw()} warm={wraw()}")
     sh.close()
+
+    # 14. one daemon: a second copy neither starts nor takes the first one's socket
+    e2 = dict(os.environ, CYBERSLATE_POWERD_SOCK=dl.sock_path, CYBERSLATE_POWERD_NO_NETLINK="1")
+    r1 = subprocess.run([POWERD, "status"], env=e2, capture_output=True, text=True, timeout=10)
+    r2 = subprocess.run([POWERD], env=e2, capture_output=True, text=True, timeout=10)
+    check("14. run with a word after its name, or again with nothing: it ends at once and the first daemon still answers",
+          r1.returncode == 2 and "--cmd status" in r1.stderr and r2.returncode == 1 and os.path.exists(dl.sock_path)
+          and "state=active" in dl.cmd("status"), f"r1={r1.returncode} {r1.stderr!r} r2={r2.returncode} st={dl.cmd('status')}")
 finally:
     dl.close()
     shutil.rmtree(wtmp, ignore_errors=True)

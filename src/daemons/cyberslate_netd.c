@@ -1550,6 +1550,10 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 	if (argc > 2 && !strcmp(argv[1], "--cmd")) return run_client_cmd(argc - 2, argv + 2);
+	if (argc > 1) {   /* (a word after its name is not a command to the daemon: run so, it would be a second daemon) */
+		fprintf(stderr, "cyberslate-netd: to ask the daemon something: cyberslate-netd --cmd %s\n", argv[1]);
+		return 2;
+	}
 
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGTERM, on_sig);

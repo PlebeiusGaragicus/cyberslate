@@ -1583,6 +1583,13 @@ static int open_server_sock(const char *path) {
 	memset(&sa, 0, sizeof(sa));
 	sa.sun_family = AF_UNIX;
 	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", path);
+	/* A daemon already answers there: this one is a second, and taking the path would leave the slate with two (each
+	 * with the power button, one with the socket) and, when this one goes, with a socket nobody listens on. */
+	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) == 0) {
+		close(fd);
+		errno = EADDRINUSE;
+		return -1;
+	}
 	unlink(path);
 	if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0 || listen(fd, 8) < 0) {
 		close(fd);
@@ -1700,6 +1707,10 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 	if (argc > 2 && !strcmp(argv[1], "--cmd")) return run_client_cmd(argc - 2, argv + 2);
+	if (argc > 1) {   /* (a word after its name is not a command to the daemon: run so, it would be a second daemon) */
+		fprintf(stderr, "cyberslate-powerd: to ask the daemon something: cyberslate-powerd --cmd %s\n", argv[1]);
+		return 2;
+	}
 
 	signal(SIGPIPE, SIG_IGN);
 	signal(SIGTERM, on_sig);
