@@ -692,6 +692,12 @@ static char end_buf[64];         /* (its words, kept: a caller's buffer may be u
 void header_end(const char *label) { snprintf(end_buf, sizeof(end_buf), "%s", label ? label : "End"), end_label = end_buf; }
 void header_n(const char *title, const HeaderBtn *b, int n) {
 	fill_rect(0, 0, DW, HEADER_H, WHITE);
+	if (ui_input_off) {   /* (standby: nothing answers a finger, so nothing that looks as if it would is drawn) */
+		end_label = NULL, hx_w = hxg_w = hx2_w = 0, hr_x = DW - MARGIN;
+		if (title && title[0]) text_box(SEMI, 15, MARGIN, 0, DW - 2 * MARGIN, HEADER_H, LEFT, BLACK, title);
+		hline(0, DW, HEADER_H - 2, 2, BLACK);
+		return;
+	}
 	double tx = 76;   /* (the title's left edge: past ‹, or past the end pill) */
 	/* ‹ (back) or ✕ (close: leaves the app), centred at (44, 44); only its circle highlights */
 	if (end_label) {

@@ -371,6 +371,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		}
 		break;
 	case 's':
+		if (!strcmp(op, "standby_dock")) { standby_dock(S(1, s1), (int)N(2)); break; }   /* ["standby_dock", turn, can_send] (os.h) */
 		if (!strcmp(op, "stroke")) {   /* ["stroke", mode(0=ink,1=hl), r, g, b, [x0,y0,w0,...]] */
 			int mode = (int)N(1), rr = (int)N(2), gg = (int)N(3), bb = (int)N(4);
 			int pk = json_at(t, 0, 5);
@@ -740,8 +741,8 @@ void pa_draw(PyApp *a) {
 static void send_ev(PyApp *a, const Ev *e, const char *type) {
 	char *o = NULL, b[300];
 	size_t ol = 0, oc = 0;
-	snprintf(b, sizeof(b), "{\"ev\":\"%s\",\"hot\":%d,\"x\":%.2f,\"y\":%.2f,\"x0\":%.1f,\"y0\":%.1f,\"cs\":%ld,\"dir\":\"%c\",\"kb\":%d,\"finger\":%d,\"key\":",
-		 type, e->hot, e->x, e->y, e->x0, e->y0, e->cs, e->dir ? e->dir : ' ', a->ed_on ? ed_kb_on() : 0, e->finger);
+	snprintf(b, sizeof(b), "{\"ev\":\"%s\",\"hot\":%d,\"x\":%.2f,\"y\":%.2f,\"x0\":%.1f,\"y0\":%.1f,\"cs\":%ld,\"dir\":\"%c\",\"kb\":%d,\"finger\":%d,\"sb\":%d,\"key\":",
+		 type, e->hot, e->x, e->y, e->x0, e->y0, e->cs, e->dir ? e->dir : ' ', a->ed_on ? ed_kb_on() : 0, e->finger, slate_standby());
 	json_put(&o, &ol, &oc, b, strlen(b));
 	json_quote(&o, &ol, &oc, e->key, strlen(e->key));
 	if (a->ed_on) {
@@ -1159,7 +1160,7 @@ static void pa_resume(PyApp *a) {
 		snprintf(b, sizeof(b), "{\"ev\":\"date\",\"ymd\":\"%.10s\"}", a->pick);
 		pa_send_json(a, b);
 	}
-	pa_send_json(a, "{\"ev\":\"show\"}");
+	pa_send_json(a, slate_standby() ? "{\"ev\":\"show\",\"sb\":1}" : "{\"ev\":\"show\",\"sb\":0}");
 	pa_wait(a, f0, PA_SYNC_MS);
 }
 static void pa_tick_screen(PyApp *a) {

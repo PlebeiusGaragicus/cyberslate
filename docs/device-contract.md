@@ -70,8 +70,8 @@ at rest, today's lock stands in for all of it.
 ### The faces
 
 - **Standby face.** The app in front supplies one if it has one (a player, while it plays; a timer). Otherwise the
-  system's, chosen in Settings (for now the blurred one). It shows what is happening, and a label above each front
-  button that does something.
+  system's, chosen in Settings (for now the blurred one). It shows what is happening, and at its foot the dock of
+  the two front buttons (Buttons, below).
 - **While recording in standby**: the live transcription and the recording mark, then the face it came from.
 - **Sleep face.** Chosen in Settings; the Block Clock for now.
 
@@ -111,14 +111,19 @@ A button that does something has a mark on the screen above it. For pages and li
 is minimal, on the edge, and is also where the page or the place in the list is shown. For recording, the Assistant
 and a player it is a large label.
 
+In standby the mark is a dock at the foot of the screen, under a face and under a voice session alike. Over each
+button, from the middle of the screen out: what a press does, beside it what a second press does, and at the edge
+what a hold does. A place is drawn only where the button does something, grey when not at this moment. While a
+button is held, its hold's place fills from the edge towards the button, and the hold counts when it is full. The
+dock is drawn, never touched, and no sentence explains a button: what the dock shows is what the button does.
+
 | Where | Left | Right |
 |---|---|---|
 | Awake: pages or a list | previous | next |
 | Awake: a player's own screen (not its list) | pause | play |
 | Awake: nothing marked | nothing | nothing |
-| Standby: audio playing | pause | play |
-| Standby: nothing playing | start recording | nothing |
-| Standby: nothing recording | held: a recording starts | nothing |
+| Standby: something in a player | a press pauses; held: a recording starts | a press plays |
+| Standby: nothing in a player | held: a recording starts | nothing |
 | Standby: recording | | a press ends it and saves it; for 5 seconds after, a double press sends it to the agent |
 | Standby: the agent answering | interrupts it and starts a recording again | a press ends and saves, a double press sends |
 | Standby: an exchange on the face | held: the same chat goes on | held: hang up. What is being recorded is saved, the chat is kept in the agent's history, and the face is standby's own again |
@@ -151,8 +156,9 @@ button are each app's to use.
 
 A recording begun from the headset (a quick voice recording) and the pen's quick note are laid over the app in front,
 which is paused. In standby both stay in standby: nothing on the screen answers a finger, in a pocket or in the rain,
-and the front buttons are all there is. The face draws no button: it shows the whole exchange as it happens, the
-owner's words as they are transcribed, a mark for whose turn it is, and the agent's answer. Left asks for a turn;
+and the front buttons are all there is. Nothing drawn is a button to touch: the screen shows the whole exchange as
+it happens, the owner's words as they are transcribed, a mark for whose turn it is, the agent's answer, and at its
+foot the dock of what the two buttons do now. Left asks for a turn;
 right ends it: send, or hang up. An exchange stays on the face, to be glanced at or shown, until the right button is
 held, the power button is tapped (awake, in that chat), or the slate sleeps because the headset has gone. Ending
 one returns to where it was begun, the standby face included. A recording pauses audio that was playing and the audio

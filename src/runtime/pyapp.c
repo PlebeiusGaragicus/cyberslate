@@ -329,7 +329,7 @@ static void append_goto(char **o, size_t *ol, size_t *oc, const char *goto_names
 void pa_send_show(PyApp *a, const char *goto_names) {
 	char *o = NULL, b[64];
 	size_t ol = 0, oc = 0;
-	snprintf(b, sizeof(b), "{\"ev\":\"show\",\"over\":%d", a->over);
+	snprintf(b, sizeof(b), "{\"ev\":\"show\",\"over\":%d,\"sb\":%d", a->over, slate_standby());
 	json_put(&o, &ol, &oc, b, strlen(b));
 	append_goto(&o, &ol, &oc, goto_names);
 	json_put(&o, &ol, &oc, "}", 1);

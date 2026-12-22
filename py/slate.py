@@ -73,6 +73,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         self.over = False
         self.data = ""          # its data folder (CYBERSLATE_HOME/ID/): the one place it can write, and all it keeps
         self.visible = False
+        self.standby = False    # the slate is in standby: no finger is answered, the front buttons' keys are sb_left, sb_right, sb_send
         self.kb = 0
         self.text = ""          # the editor's text, as the last event brought it
         self._want = RD_NONE
@@ -717,6 +718,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             self.redraw(RD_FAST)
         elif ev == "show":
             self.visible, self._closing = True, False
+            self.standby = bool(d.get("sb"))
             if "over" in d: self.over = bool(d.get("over"))
             fresh = not self.stack
             if fresh and self.inbox_fn: self.inbox_fn(self)
@@ -763,6 +765,9 @@ class App(_AppNetMixin, _AppAudioMixin):
             if ev == "localsend":   # (names → paths, in the app's own folder)
                 d["files"] = [os.path.join(self.inbox_dir(), "localsend", n) for n in d.get("files", []) if "/" not in n]
             e = Ev(d)
+            if "sb" in d and bool(d["sb"]) != self.standby:   # (into standby or out of it: what is drawn for it changes)
+                self.standby = bool(d["sb"])
+                self.redraw(RD_FAST)
             self._input_at = time.monotonic()
             if e.text is not None: self.text = e.text
             self.kb = e.kb

@@ -659,7 +659,6 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
         if self.mode == "voice" and not self.voice_card_open and self.call_state != "off":
             dock_en = self.call_state not in ("starting", "ending")
             if dock_en and e.type == "key" and e.key in ("pageup", "sb_left") and self.call_state in ("speaking", "thinking"):
-                self.dock.standby = self.dock.standby or e.key == "sb_left"
                 self.dock.continuous = True
                 self.dock.timer_start()
                 self.dock.sync_capturing(True)

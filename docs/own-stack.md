@@ -74,8 +74,12 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   saw the slate move: `standby.c`) lights a dark standby at 1 for its 2 minutes. Dark mode switches with the hours only
   if Night Shift's own switch is on.
 - **Standby's faces** (`src/shell/standby.c`, `StandbyFace` in `src/shell/os.h`): the app in front gives its own (the
-  players: what plays and its artwork); the screen under the face keeps its tick; with something in a player the
-  front buttons pause and play.
+  players: what plays and its artwork); the screen under the face keeps its tick. A voice session (Journal's voice
+  notebook, a conversation) is shown as it is in place of a face (`session_top`). At the foot of either is the dock:
+  one table (`dock_set`) of what each front button does by a press, a second press and a hold is what is drawn
+  (`dock_side`) and what a button does (`sb_button`). A Python app is told the state with every event (`sb`:
+  `app.standby`), has the front buttons as the keys `sb_left`, `sb_right`, `sb_send`, and draws the dock with
+  `Draw.standby_dock(turn, can_send)`; a header in standby is its title alone (`header_n`, `src/toolkit/ui.c`).
 - **Scheduled RTC wakes:** At `readyToSuspend`, Shell arms `rtc +N` when `screensaver_updates() > 0` and Wi-Fi is not
   held off by a radio mode. On `rtc_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync` in the background
   (the sleep face's own fetch, which needs no key, and nothing else), draws the face again, and releases

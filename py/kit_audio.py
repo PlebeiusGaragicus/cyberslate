@@ -637,6 +637,7 @@ DOCK_BGAP = 24.0
 DOCK_A_L = (DOCK_W - DOCK_BGAP) / 2.0    # Left zone aligned directly above Left physical button
 DOCK_A_R = DOCK_W - DOCK_BGAP - DOCK_A_L # Right zone aligned directly above Right physical button
 DOCK_C_L, DOCK_C_R = DOCK_A_L, DOCK_A_R  # Zero horizontal shift between State A (PTT) and State C (Continuous)
+SB_DOCK_H = 86.0                         # in standby, the system's dock over the front buttons (Draw.standby_dock)
 HOT_DOCK_CONT = 9580
 HOT_DOCK_ACTION = 9581
 HOT_DOCK_INTERRUPT = 9582
@@ -684,7 +685,6 @@ class VoiceDock:
         self.hot_action = hot_action
         self.hot_interrupt = hot_interrupt
         self.on_interrupt = on_interrupt
-        self.standby = False   # run by the slate's front buttons in standby: nothing drawn here is a button
         self.cap_acc_s = 0.0
         self.cap_start_t: "float | None" = None
         self.shown_bucket = -1
@@ -821,23 +821,21 @@ class VoiceDock:
         state_c = enabled and self.continuous and (not self.holding)
         interrupting = enabled and interruptible and (self.on_interrupt is not None) and (not self.holding)
 
-        if self.standby:
-            # In standby (the slate's front buttons run it, the screen answers no finger): no button is drawn. The
-            # sound's glyph while the microphone is open, and a line for whose turn it is and what the buttons do.
+        if self.app.standby:
+            # In standby the slate's front buttons run it and no finger is answered: nothing here is a button. Whose
+            # turn it is, the sound's glyph while the microphone is open, and at the foot the system's dock over the
+            # two buttons (what each does now).
             self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
-            by, bh = DOCK_R2_Y, DOCK_R2_H
-            if state_c or state_b:
-                turn, hint = "Recording", "Right: end my turn"
-            elif interrupting:
-                turn, hint = status or "Answering", "Left: interrupt"
-            else:
-                turn, hint = status or "Paused", "Left: record \u00b7 Right twice: send \u00b7 Hold right: hang up"
-            d.text_box(SEMI, 9.5, MARGIN, DOCK_R1_Y, DW / 2 - MARGIN, DOCK_R1_H, LEFT, BLACK, turn)
-            d.text_box(SANS, 8.5, DW / 2 - 60.0, DOCK_R1_Y, DW / 2 + 60.0 - MARGIN, DOCK_R1_H, RIGHT, DARK, hint)
             self.shown_bucket = -1
-            if state_c or state_b:
-                cols = max(24, int((DOCK_W - 40.0) // 12))
-                d.vglyph(MARGIN + (DOCK_W - cols * 12.0) / 2.0, by + (bh - 60.0) / 2.0, rows=2, cols=cols)
+            rec = state_c or state_b
+            y, h = DOCK_TOP, DH - SB_DOCK_H - DOCK_TOP
+            if rec:
+                d.text_box(SEMI, 9.5, MARGIN, y, 200.0, h, LEFT, BLACK, "Recording")
+                cols = int((DOCK_W - 200.0) // 12)
+                d.vglyph(DW - MARGIN - cols * 12.0, y + (h - 60.0) / 2.0, rows=2, cols=cols)
+            else:
+                d.text_box(SEMI, 9.5, MARGIN, y, DOCK_W, h, LEFT, BLACK, status or ("Answering" if interrupting else "Paused"))
+            d.standby_dock("rec" if rec else "ans" if interrupting else "idle", self.on_action is not None)
             return
 
         # Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status
@@ -991,14 +989,10 @@ class VoiceDock:
 
         # The slate in standby (src/shell/standby.c sends these in place of pageup / pagedown): left asks for a turn
         # (the microphone open, or shut if it is), right ends it (the microphone shut: what was said is kept), right
-        # pressed twice sends. A finger, or sb_off at the wake, ends the standby look.
-        if e.type == "key" and e.key in ("sb_on", "sb_left", "sb_right", "sb_send", "sb_off"):
-            was = self.standby
-            self.standby = e.key != "sb_off"
-            if e.key in ("sb_on", "sb_off"):   # (only the look changes)
-                if was != self.standby:
-                    self.app.redraw(RD_FAST)
-                return True
+        # pressed again sends. sb_on and sb_off only bring the change of state (app.standby).
+        if e.type == "key" and e.key in ("sb_on", "sb_off"):
+            return True
+        if e.type == "key" and e.key in ("sb_left", "sb_right", "sb_send"):
             if self.holding:
                 self._finish_hold(enabled)
             if e.key == "sb_send":
@@ -1024,9 +1018,6 @@ class VoiceDock:
                     self.on_continuous_change(want)
             self.app.redraw(RD_FAST)
             return True
-        if self.standby and e.type in ("down", "tap", "up", "move", "hold"):
-            self.standby = False   # (a finger reached it: the slate is awake)
-            self.app.redraw(RD_FAST)
 
         # Stateless physical Left / Right buttons: Left = Continuous toggle, Right = Send / Action
         if e.type == "key" and e.key in ("pageup", "pagedown"):

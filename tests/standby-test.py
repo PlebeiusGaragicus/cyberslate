@@ -186,5 +186,45 @@ try:
 finally:
     stop(t)
 
+# ---- 5. the front buttons in standby do what the dock over them shows (input as lines: the buttons are not a device here) ----
+def front(extra=None):
+    d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
+    return d, drive.Slate("apps", host=HOST, env={"CYBERSLATE_POWERD_SOCK": d.sock_path, "CYBERSLATE_PAGEKEYS": "1"}, wait=3.0)
+
+
+def button(s, which, secs=0.05, wait=0.8):
+    s._line(f"pagebtn {which} 1 0 0"); time.sleep(secs); s._line(f"pagebtn {which} 0 0 0"); time.sleep(wait)
+
+
+def memo_then_standby(s):   # (awake: the right button pressed, then held, opens Journal's voice notebook)
+    n = len(s.logtext())
+    button(s, "right", wait=0.15); button(s, "right", secs=0.9, wait=4.0)
+    s._line("powerkey 1 0 0"); time.sleep(1.5)
+    return "open journal" in s.logtext()[n:] and "standby: the power button" in s.logtext()[n:] and "open standby" not in s.logtext()[n:]
+
+
+d, s = front()
+try:
+    s._line("powerkey 1 0 0"); time.sleep(1.0)
+    button(s, "left"); button(s, "right")
+    check("5a. on the face a press of a button with nothing in a player does nothing", s.logged("open standby") and not s.logged("the left button") and not s.logged("the right button"), s.logtext()[-300:])
+    button(s, "left", secs=0.9)
+    check("5b. the left button held: a recording asked for (here: no microphone)",
+          s.logged("open standby_hold") and s.logged("standby: the left button held: Record") and s.logged("no microphone connected"), s.logtext()[-300:])
+    s._line("powerkey 1 0 0"); time.sleep(1.0)
+    check("5c. a voice session in front stays in front through a standby: no face over it", memo_then_standby(s), s.logtext()[-400:])
+    button(s, "right"); button(s, "right")
+    check("5d. right ends the turn, right again sends", s.logged("standby: the right button: Done") and s.logged("standby: the right button again: Send"), s.logtext()[-300:])
+finally:
+    s.close(); d.close()
+d, s = front()
+try:
+    up = memo_then_standby(s)
+    button(s, "left"); button(s, "right", secs=0.9, wait=1.5)
+    check("5e. on a session left asks for a turn, and right held hangs up: the face again",
+          up and s.logged("standby: the left button: Record") and s.logged("standby: the right button held: Hang up") and s.logged("open standby\n"), s.logtext()[-400:])
+finally:
+    s.close(); d.close()
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

@@ -294,7 +294,7 @@ int pyapp_power_stop(void) {
 	return 1;
 }
 int pyapp_screen_is(const char *app_id, const char *screen_name) {
-	PyApp *a = pa_by_screen(top());
+	PyApp *a = pa_by_screen(top_base());   /* (in front, under any card or pill over it) */
 	return a && a->state == PA_RUNNING && pa_alive(a) && !strcmp(a->id, app_id) && !strcmp(a->screen_name, screen_name);
 }
 int pyapp_headset_press(const char *app_id) {

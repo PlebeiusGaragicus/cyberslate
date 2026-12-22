@@ -19,7 +19,9 @@ class Ev:
     type "tap"     a finger tapped: hot is the id of the touch area it hit (d.button, d.hot…), -1 if none; x, y where
          "hold"    a finger rested about a second (hot, x0, y0 where it went down)
          "swipe"   dir "l" "r" "u" "d" (the way the finger moved); x0, y0 where it began
-         "key"     a page-turn button: key "pageup" | "pagedown"
+         "key"     a front button: key "pageup" | "pagedown" (left, right). In standby (app.standby; a voice session is
+                   shown through it): "sb_left" | "sb_right" | "sb_send" (left; right; right again), and "sb_on" |
+                   "sb_off" as the slate goes into standby and comes out with the screen in front
          "kb"      the editor's keyboard came up or went away (kb)         "enter": Enter in a one-line editor (text)
          "scroll"  a scroll view came to rest: data["off"]                 "date" / "time": a picker closed (data)
          "localsend"  the LocalSend card closed (App.localsend): data is a LocalSendResult (why, files, texts)
@@ -263,6 +265,12 @@ class Draw:
         of dots above and below its middle line, COLS columns from the left (0: all 52, 624 wide; 12 units each). In a
         call or recording asked for with wave=True it moves with the voice by itself: the A2 frames are drawn by the system."""
         self._op("vglyph", x, y, rows, cols)
+
+    def standby_dock(self, turn: str, can_send: bool = False) -> None:
+        """A voice session shown in standby (the slate's front buttons run it; no finger is answered): the system's dock
+        in the lowest 86 units of the screen, what each of the two buttons does now. TURN: "rec" (the microphone is
+        open), "ans" (the agent is answering), "idle"; CAN_SEND: there is an agent to send to."""
+        self._op("standby_dock", turn, 1 if can_send else 0)
 
     def end_pill(self, id: int, x: float, y: float, h: float, label: str) -> None:
         """What ends a recording or a call ("‹ Stop", "‹ End"): ‹ and LABEL in bold in an outlined pill, its left edge
