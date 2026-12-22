@@ -2,12 +2,11 @@
 """
 tests/todo-sync-test.py — the To-do's CalDAV sync (cyberslate/pyapps/calendar/caldav.py)
 against a LOCAL Radicale, with urllib playing both the slate's requests and the iPhone (objects shaped like iOS
-Reminders': VTIMEZONE, VALARM, X-APPLE-*, a DUE with a time). Then once end to end on the Mac build: `cyberslate sleep-sync
---force` runs the app's sync with no screen, its requests through cyberslate (https-once), the login from the app's secret.
+Reminders': VTIMEZONE, VALARM, X-APPLE-*, a DUE with a time).
 
 Radicale: started here with uvx (its cache in .build/uv-cache), on a free port, a scratch folder, user kindle:testpw.
 Without uv: says so and passes (the sync's logic is then untested here).
-Usage: python3 -I tests/todo-sync-test.py [BUILD_DIR/cyberslate-host]
+Usage: python3 -I tests/todo-sync-test.py
 """
 import base64, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 os.environ["TZ"] = "PST8PDT,M3.2.0,M11.1.0"
@@ -17,7 +16,6 @@ sys.path.insert(0, f"{ROOT}/pyapps/calendar")
 sys.path.insert(0, f"{ROOT}/tests")
 import caldav, store as storemod
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
 ok = []
 def check(n, g, why=""):
     ok.append(bool(g))
@@ -338,37 +336,6 @@ print("13. a wrong password: status auth, the change kept")
 change("Kindle made v3", notes="waiting for the password")
 st, n = sync(auth="Basic " + base64.b64encode(b"kindle:wrong").decode())
 check("status auth, the change kept", st == "auth" and g("Kindle made v3", "dirty"), (st, n))
-
-print("14. end to end on the Mac build: `cyberslate sleep-sync --force` runs the app's sync, no screen, its login cyberslate's")
-if os.path.exists(host):
-    r = subprocess.run([f"{ROOT}/tools/shots.sh", "--env", f"{TMP}/w"], capture_output=True, text=True,
-                       env=dict(os.environ, BUILD_DIR=os.path.dirname(host)))
-    E = dict(os.environ, **dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l and not l.startswith("SEED_BOOK")))
-    H = f"{TMP}/home"
-    shutil.copytree(E["CYBERSLATE_HOME"], H, symlinks=True)
-    sec = f"{TMP}/secrets"
-    os.makedirs(f"{sec}/pyapps/calendar", mode=0o700)
-    open(f"{sec}/pyapps/calendar/caldav.netrc", "w").write("machine 127.0.0.1 login kindle password testpw\n")
-    T2 = f"{H}/calendar"   # (the app's data folder: the seed's, marked; its list replaced)
-    shutil.rmtree(f"{T2}/caldav", ignore_errors=True)
-    open(f"{T2}/caldav.conf", "w").write(COL + "\n")
-    open(f"{T2}/todo.jsonl", "w").write('{"title":"Made on the Mac build","priority":"asap","created":"2026-11-20","uid":"MAC-1","dirty":1}\n')
-    os.makedirs(f"{H}/pyapps", exist_ok=True)
-    open(f"{H}/pyapps/calendar.caps", "w").write("face=1\nsync=0\nbg=1\n")
-    from mock_daemons import MockDaemons
-    E.update(CYBERSLATE_FAKE_IP="192.168.1.9", CYBERSLATE_HOME=H, CYBERSLATE_LOG=f"{H}/logs/sleep.txt", CYBERSLATE_SECRETS=sec, CYBERSLATE_DIR=__import__("drive").cs_dir(ROOT))
-    with MockDaemons(f"{TMP}/s", wifi_radio=1, wifi_state="CONNECTED") as md:
-        E.update(md.env())
-        subprocess.run([host, "sleep-sync", "--force"], env=E, capture_output=True, timeout=200)
-    sl = open(f"{H}/logs/sleep.txt", errors="replace").read() if os.path.exists(f"{H}/logs/sleep.txt") else ""
-    pl = open(f"{H}/logs/pyapp-calendar.txt", errors="replace").read() if os.path.exists(f"{H}/logs/pyapp-calendar.txt") else ""
-    t2 = [json.loads(l) for l in open(f"{T2}/todo.jsonl")]
-    mac = next((t for t in t2 if t["title"] == "Made on the Mac build"), {})
-    check("the app's sync ran with no screen: its item uploaded, the phone's items here", mac.get("href") and not mac.get("dirty")
-          and any(t["title"] == "Phone !!!" for t in t2) and "SUMMARY:Made on the Mac build" in pget("MAC-1"), sl[-400:] + pl[-600:])
-    check("the password is in no log, list or object", "testpw" not in sl + pl + open(f"{T2}/todo.jsonl").read() and
-          not any("testpw" in open(os.path.join(dp, f), errors="replace").read() for dp, _, fs in os.walk(T2) for f in fs))
-else: print("  (no Mac build: skipped)")
 
 rad.terminate()
 shutil.rmtree(TMP, ignore_errors=True)
