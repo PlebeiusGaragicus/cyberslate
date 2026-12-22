@@ -1313,7 +1313,12 @@ static char *req_body(void)
 	Buf b = {0}, sy = {0};
 	bputs(&b, "{\"model\":");
 	bquote(&b, strcmp(model, "default") ? model : "");
-	bputs(&b, ",\"max_tokens\":2000,\"think\":false,\"cache\":true");
+	/* 2000 tokens bound a spoken answer. On the Studio's endpoint a model's thinking is counted in the same number, and
+	 * at medium effort it takes 1700 to 2500 of them before the first word (measured on the slate with a long
+	 * question): with 2000 for both, the thinking took them all and nothing was said. So a model that thinks has room
+	 * for it over the answer's. */
+	int thinks = !llm_is_claude(model) && effort[0] && strcmp(effort, "none");
+	bputs(&b, thinks ? ",\"max_tokens\":6000,\"think\":false,\"cache\":true" : ",\"max_tokens\":2000,\"think\":false,\"cache\":true");
 	if (effort[0])
 		bputs(&b, ",\"effort\":"), bquote(&b, effort);
 	bputs(&b, ",\"system\":");
@@ -2010,6 +2015,8 @@ static void llm_turn(unsigned my_turn)
 						done = 1;
 						if (json_eq(line.s, t, vi, "refusal"))
 							snprintf(err, sizeof err, "The model declined to answer that");
+						else if (json_eq(line.s, t, vi, "max_tokens") && !all.n && !ntc)
+							snprintf(err, sizeof err, "The model thought for too long and said nothing: ask again");
 					} else if (!strcmp(ev, "err") && vi >= 0 && t[vi].type == J_STR) {
 						json_str(line.s, t, vi, err, sizeof err);
 					}
