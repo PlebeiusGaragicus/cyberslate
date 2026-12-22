@@ -8,9 +8,9 @@
  * told from here (stays_tell: audio, a job, SSH, a connected headset).
  *   Job: work that goes on with nobody touching. Whoever runs it says so while it runs (awake_working), and it holds
  *     for as long as it runs. An app's own web requests hold APP_CAP_MS untouched at most.
- *   SSH: the developer's mode. While sshd runs (it stops itself after 2 h, or 10 min idle if started by a wake) there
- *     is no standby by itself. Under Stay on, it counts only while a login is live or was within LOGIN_RECENT_S, and
- *     Stay on turns itself off after STAY_OFF_S without a login.
+ *   SSH: the developer's mode. While sshd runs there is no standby by itself (on this device nothing stops sshd but
+ *     Settings and Stay on's own end). Under Stay on, it counts only while a login is live or was within
+ *     LOGIN_RECENT_S, and Stay on turns itself off after STAY_OFF_S without a login.
  *   Lock: keeps its own 10 s timeout (lockscreen.c).
  *   Every sleep that is asked for (the lock's 10 s, Sleep in a menu, a player's timer) goes through awake_sleep
  *   (WHO: WHY: the slate sleeps), which closes menus and player sleep screens and asks the daemon.
@@ -49,7 +49,7 @@
  *     in that order, no separator; "-" none. BT: 0 off, 1 on with nothing connected, 2 connected; -1 not known.
  * Tests (tests/awake-test.py): CYBERSLATE_AWAKE_WATCH_S (the watch's seconds), CYBERSLATE_SSH_PID (sshd's pid file),
  * CYBERSLATE_STAY_FILE (cyberslate.c: Stay on's file), CYBERSLATE_AWAKE_FILE (the file above), CYBERSLATE_BATT (sys.c:
- * the gauge's folder), CYBERSLATE_PROC (/proc: a live login).
+ * the gauge's folder), CYBERSLATE_PROC (/proc: a live login), CYBERSLATE_LOGIN_LOOK_S (how often it is looked for).
  */
 #include <dirent.h>
 #include <math.h>
@@ -170,20 +170,33 @@ static int ssh_on, ssh_alive, ssh_counts, stay_on, plugged, batt_pct;   /* the f
 static time_t ssh_since, stay_since, login_at;
 static int stay_expired;   /* Stay on went by itself: the SSH still running holds nothing (it is being stopped) */
 static char plug_word[16], ssh_why[120];
-/* A login is live: a process whose parent is sshd's listener (one a connection; nothing on this device keeps a record of
- * logins). One pass over /proc, asked for at most every LOGIN_LOOK_S and only while sshd runs under Stay on. */
+/* A login is live, or one came and went since the last look. Live: a process whose parent is sshd's listener (one a
+ * connection; nothing on this device keeps a record of logins). Came and went (a deploy, a command: gone in a second,
+ * between two looks): the listener's count of what its ended children used (their page faults and CPU time, in its own
+ * stat line) has grown. One pass over /proc, at most every LOGIN_LOOK_S and only while sshd runs under Stay on. */
 #define LOGIN_LOOK_S 30
 static int ssh_login_live(void) {
-	char b[32], p[300], st[256];
+	char b[32], p[300], st[512];
 	if (read_file(awake_ssh_pidfile(), b, sizeof(b)) <= 0) return 0;
 	int listener = atoi(b), live = 0;
-	DIR *d = listener > 0 ? opendir(env_or("CYBERSLATE_PROC", "/proc")) : NULL;
+	const char *proc = env_or("CYBERSLATE_PROC", "/proc");
+	static int ended_of = -1;
+	static unsigned long ended_was;
+	snprintf(p, sizeof(p), "%s/%d/stat", proc, listener);
+	const char *r = listener > 0 && read_file(p, st, sizeof(st)) > 0 ? strrchr(st, ')') : NULL;
+	unsigned long cminflt = 0, cutime = 0, cstime = 0;   /* (fields 11, 16, 17) */
+	if (r && sscanf(r + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %lu %*u %*u %*u %*u %lu %lu", &cminflt, &cutime, &cstime) == 3) {
+		unsigned long ended = cminflt + cutime + cstime;
+		if (ended_of == listener && ended > ended_was) live = 1;
+		ended_of = listener, ended_was = ended;
+	}
+	DIR *d = listener > 0 && !live ? opendir(proc) : NULL;
 	struct dirent *de;
 	while (d && !live && (de = readdir(d))) {
 		if (de->d_name[0] < '1' || de->d_name[0] > '9') continue;
-		snprintf(p, sizeof(p), "%s/%s/stat", env_or("CYBERSLATE_PROC", "/proc"), de->d_name);
+		snprintf(p, sizeof(p), "%s/%s/stat", proc, de->d_name);
 		if (read_file(p, st, sizeof(st)) <= 0) continue;
-		const char *r = strrchr(st, ')');   /* (PID (COMM) STATE PPID …: the name may hold spaces and brackets) */
+		r = strrchr(st, ')');   /* (PID (COMM) STATE PPID …: the name may hold spaces and brackets) */
 		int ppid = 0;
 		if (r && sscanf(r + 1, " %*c %d", &ppid) == 1 && ppid == listener) live = 1;
 	}
@@ -218,7 +231,9 @@ static void look_files(void) {
 	stay_since = stay_on && ssh_stay_file && stat(ssh_stay_file, &st) == 0 ? st.st_mtime : 0;
 	time_t now = time(NULL);
 	static time_t looked_at;
-	if (ssh_alive && stay_on && now - looked_at >= LOGIN_LOOK_S) {
+	static int look_s;   /* (CYBERSLATE_LOGIN_LOOK_S: tests) */
+	if (!look_s) look_s = atoi(env_or("CYBERSLATE_LOGIN_LOOK_S", "0")), look_s = look_s > 0 ? look_s : LOGIN_LOOK_S;
+	if (ssh_alive && stay_on && now - looked_at >= look_s) {
 		looked_at = now;
 		if (ssh_login_live()) {
 			char lp[300], lb[32];

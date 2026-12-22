@@ -150,6 +150,19 @@ s.wait(7)
 check("a login live now: seen, written down, and SSH holds",
       lines(s, "hold: SSH on (Stay on: a login 0 min ago") and int(open(f"{tmp}/last-login").read()) > time.time() - 60)
 s.close()
+shutil.rmtree(f"{tmp}/proc/4242")
+put(f"{tmp}/last-login", f"{int(time.time()) - 7200}\n")
+os.makedirs(f"{tmp}/proc/{os.getpid()}")
+lstat = lambda used: put(f"{tmp}/proc/{os.getpid()}/stat", f"{os.getpid()} (sshd) S 1 1 1 0 -1 4194560 300 {used} 0 0 5 6 {used} {used}\n")
+lstat(100)
+s = Slate("todo", host=host, env=dict(env, CYBERSLATE_PROC=f"{tmp}/proc", CYBERSLATE_LOGIN_LOOK_S="2"), seed=seed)
+s.wait(6)
+quiet = not lines(s, "hold: SSH on")
+lstat(104)   # (a login came and went between two looks: the listener's count of what its ended children used)
+s.wait(6)
+check("a login that came and went between two looks: seen by what the listener's ended children used",
+      quiet and lines(s, "hold: SSH on (Stay on: a login 0 min ago"))
+s.close()
 os.remove(pidf), os.remove(stay)
 
 # ---- the lock
