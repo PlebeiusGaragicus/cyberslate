@@ -1241,7 +1241,7 @@ static void pf_pages_draw(void) {
 		image_draw(&pf_img_gray, (int)lround(X(ix)), (int)lround(Y(iy)));
 		round_frame(ix - 1.0, iy - 1.0, iw + 2.0, ih + 2.0, 4.0, 1.5, LIGHT);
 	}
-	if (total > 1) pager(PF_PAGER_Y, pf_img_idx, total);
+	pager(PF_PAGER_Y, pf_img_idx, total);
 }
 
 static void pf_pages_event(const Ev *e) {

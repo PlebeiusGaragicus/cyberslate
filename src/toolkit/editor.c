@@ -1011,7 +1011,7 @@ int ed_event(const Ev *e) {
 		if (in_text && !drag_handle) select_word_at(e->x0, e->y0);
 		return in_text;
 	case EV_KEY:
-		if (!eo.page_keys) return 0;
+		if (!eo.page_keys || (strcmp(e->key, "pageup") && strcmp(e->key, "pagedown"))) return 0;   /* (another key is the screen's) */
 		scroll(!strcmp(e->key, "pageup") ? -1 : 1);
 		return 1;
 	case EV_SWIPE:

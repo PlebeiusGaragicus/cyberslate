@@ -219,7 +219,7 @@ static void choose_draw(void) {
 			hot_shape(HOT_ROW0 + k, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 			hline(MARGIN, DW - MARGIN, y + ROW, 1.5, LIGHT);
 		}
-		if (pages() > 1) pager(DH - 76, pg, pages());
+		pager(DH - 76, pg, pages());
 	}
 	if (note[0] && now_ms() < note_until) {
 		double ny = DH - 76 - 90;

@@ -110,11 +110,12 @@ s.close()
 
 # ---- 4, 5: Settings
 got.clear()
-s = Slate("calendar:settings", host=host, seed=SEED, env=ENV, wait=2.5)
+s = Slate("calendar:settings", host=host, seed=SEED, env=dict(ENV, CYBERSLATE_PAGEKEYS="1"), wait=2.5)
 D = f"{s.home}/calendar"
-s.tap(680, 747, wait=0.8)   # Work's switch (the page's rows from 268: the To-do's heading and three rows, the calendars' heading, Home, Work)
+s._line("pagebtn right 1 0 0"); time.sleep(0.1); s._line("pagebtn right 0 0 0"); time.sleep(1.0)   # (the list's second page, by the right button: the calendars)
+s.tap(941, 310, wait=0.8)   # Work's switch
 check("4 a calendar hidden: kept", [c.get("hidden") for c in cals(s)] == [None, 1, None], cals(s))
-s.tap(300, 903, wait=1.0)   # Add a calendar
+s.tap(300, 442, wait=1.0)   # Add a calendar
 typed(s, "Dock %s/secret-d/dock.ics" % U)
 s.key("enter", wait=1.5)
 wait(lambda: os.path.exists(f"{D}/feeds/c4.ics"))

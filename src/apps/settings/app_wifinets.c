@@ -332,7 +332,7 @@ static void draw(void) {
 		}
 		y += item_h(i);
 	}
-	if (np > 1) pager(DH - 76, pg, np);
+	pager(DH - 76, pg, np);
 }
 static void radio_tap(void) {
 	if (radio) {

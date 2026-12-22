@@ -575,7 +575,7 @@ static void draw_chat_rows(void) {
 	double y = LIST_Y;
 	int per = list_per(), pages = list_pages();
 	if (cpage >= pages) cpage = pages - 1;
-	if (pages > 1) pager(DH - 70, cpage, pages);
+	pager(DH - 70, cpage, pages);
 	for (int k = cpage * per; k < nchats && k < (cpage + 1) * per; k++, y += ROW_H) {
 		char t[160], last[400], tm[32];
 		when(chats[k].t, tm, sizeof(tm));

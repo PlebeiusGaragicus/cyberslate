@@ -194,6 +194,7 @@ int standby_button_has(int w, int how);  /* (buttons.c) the dock has something f
 void standby_button(int w, int how);     /* … and it is done */
 void dock_fill(int w, double f);         /* … its hold's place on the dock drawn F full (0: let go), awake or in standby */
 int dock_awake_has(int w, int how);      /* awake: the dock of the screen in front has a place for it (-1: that screen drew no dock) */
+int dock_pager(int page, int pages);     /* ui.c's pager at a screen's foot, drawn as the dock (1: the left one turns back) */
 int dock_awake_live(int w, int how);     /* … and that place is not grey: pressed so, something comes of it */
 int dock_awake_plays(void);              /* … and is a player's */
 int dock_awake_key(int w, int how);      /* … its place names a key of the screen's own: sent, 1 */

@@ -31,12 +31,12 @@ a pause or the On the record button brings it back. Where it happened the words 
 (GAP_LINE), as a redacted page has; the gaps are kept beside the recording (NAME.gaps.json: where in the recording,
 from when to when), so words fetched again from the recording get their bars back (weave_gaps).
 
-Journal is an inbox to the Agent: a written entry with words has Share with Agent at its foot (a new Agent chat or voice
-call seeded with its words), and a voice memo with a brief has Chat › to continue from the transcript and synopsis.
+Journal is an inbox to the Agent: an entry with words has Share on the front buttons' dock at its foot, the right
+button held or a finger on it (a new Agent chat or voice call seeded with its words), and a voice memo with a brief has Chat › to continue from the transcript and synopsis.
 
 List: newest first, each day under a small centred heading; each entry shows its time on the left (a picture: a small
 framed one) and up to 4 lines, scrolling in pops (cyberslate's scroll view). An entry shows its day and time (tap: month
-picker), its text, Share with Agent at its foot and a small trash icon in the header that confirms via kit.Confirm
+picker), its text, the dock at its foot (+ New, Share) and a small trash icon in the header that confirms via kit.Confirm
 before deleting; emptying a written entry deletes it (a voice entry is deleted only via the trash icon, removing its
 recording too).
 
@@ -487,6 +487,7 @@ def row_text(e):
 
 
 class List(kit.ListScreen):
+    dock_hold = "+ New"   # (the left button held makes an entry here)
     name = "journal"
     swipe_back = False   # (a swipe right on the list does nothing: the header's ✕ closes Journal)
 
@@ -586,12 +587,11 @@ class List(kit.ListScreen):
     def on_row(self, j): open_entry(self.app, j)
 
 
-# ---- an entry: its day and time, its text; at its foot Share with Agent and the bin ----------------------------------
+# ---- an entry: its day and time, its text; at its foot the dock (+ New, Share) ---------------------------------------
 DATE_H, PIC_W, PIC_H = 60.0, 200.0, 250.0
 VOICE_H = kit.Player.H   # a voice memo's player (the audio players' controls: kit.Player), over its words
-HOT_DATE, HOT_DEL, HOT_VOICE, HOT_SHARE, HOT_TRANS, HOT_WORDS, HOT_PIC = 2, 3, 4, 5, 6, 7, 20
-FOOT_Y = DH - 84.0       # an open entry's foot: Share with Agent at its left, the bin at its right
-SHARE_W = 310.0
+HOT_DATE, HOT_DEL, HOT_VOICE, HOT_TRANS, HOT_WORDS, HOT_PIC = 2, 3, 4, 6, 7, 20
+FOOT_Y = DH - 86.0       # an open entry's foot: the front buttons' dock (+ New, Share)
 WORDS_LINES = 6          # a voice memo's words on its own screen: this many lines (a tap: all of them)
 _eds = [0]
 
@@ -610,13 +610,6 @@ def draw_date(d, a, y, date, tm):   # the day (a tap: the month) and the time, a
     d.text_box(SEMI, 11, MARGIN + 170, y, DW - 2 * MARGIN - 170, DATE_H, LEFT, BLACK, "%s · %s" % (a.date_label(date), time_label(tm)))
     d.hot(HOT_DATE, MARGIN, y + 4, DW - MARGIN - MARGIN, DATE_H - 8, 14)
     d.hline(MARGIN, DW - MARGIN, y + DATE_H + 4, 1.5, LIGHT)
-
-
-def draw_foot(d, share, bin=True):
-    """An open entry's foot: Share with Agent (an entry with words) and optionally a small trash button off to the
-    side (bin=False when the screen puts its trash icon in the header)."""
-    if share: d.small_button(HOT_SHARE, MARGIN, FOOT_Y, SHARE_W, kit.TRASH_H, "Share with Agent")
-    if bin: kit.trash_button(d, HOT_DEL, DW - MARGIN - kit.TRASH_W, FOOT_Y)
 
 
 def talk(a, e, ev=None):
@@ -743,7 +736,9 @@ class EntryScreen(Screen):
         with d.when("empty_kb_off"):
             d.text(SANS, TEXT_PT, MARGIN, self.text_top(), GRAY, "Write about it" if self.image() else "Write something")
         if self.e:
-            with d.when("kb_off"): draw_foot(d, bool(self.e.text.strip()), bin=False)
+            with d.when("kb_off"):   # (the front buttons' dock: held, the left one a new entry, the right one Share)
+                d.dock((None, None, ("+ New", "", 1, None)),
+                       (None, None, ("Share", "u", 1, "dock_share") if self.e.text.strip() else None))
 
     def event(self, e):
         a = self.app
@@ -752,21 +747,15 @@ class EntryScreen(Screen):
             return
         if e.type == "date": self.date = e.data.get("ymd") or self.date; a.redraw(RD_FAST); return
         if e.type == "tap" and e.hot == HOT_PIC and self.image(): self.pic_view = True; a.redraw(RD_FAST); return
-        if e.type == "key" and e.key in ("pageup", "pagedown"):
-            if e.key == "pageup":
-                self.player.pause_only()
-            else:
-                self.player.play_only()
-            a.redraw(RD_FAST)
-            return
-        if e.type != "tap": return
+        share = e.type == "key" and e.key == "dock_share"   # (the right button held, or a finger on its place)
+        if e.type != "tap" and not share: return
         if e.hot == HOT_BACK: self.close(); return
         if e.hot == HOT_DATE: a.datepick(self.date); return
         if e.hot == HOT_VOICE and self.can_voice: a.push(NotebookScreen, self); return
-        if e.hot in (HOT_SHARE, HOT_DEL) and self.e:
+        if (share or e.hot == HOT_DEL) and self.e:
             self.commit()   # (what was typed is kept first: it is what goes to the Agent, and what Cancel comes back to)
             if not self.e: self.skip = True; a.pop(); return   # (it was emptied: gone already)
-            if e.hot == HOT_DEL: ask_delete(self, e)
+            if not share: ask_delete(self, e)
             elif self.e.text.strip(): talk(a, self.e, e)
 
     def leave(self):

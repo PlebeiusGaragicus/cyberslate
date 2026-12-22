@@ -641,7 +641,7 @@ static void list_draw(void) {
 		hot(HOT_T0 + ix[k], MARGIN - 12, y + 4, DW - 2 * MARGIN + 24, T_ROW - 8, 14);
 		hline(MARGIN, DW - MARGIN, y + T_ROW, 1.5, LIGHT);
 	}
-	if (npages(n) > 1) pager(DH - 76, pg, npages(n));
+	pager(DH - 76, pg, npages(n));
 }
 extern Screen ticket_screen;
 static void list_event(const Ev *e) {

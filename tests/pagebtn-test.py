@@ -10,7 +10,7 @@ front buttons"; src/shell/buttons.c). cyberslate-host with the buttons as input 
   A screen with pages has them on the same dock awake (‹ Page, Page ›), a page turned is heard in the headset (the
   slate's own click to the Bluetooth daemon), a finger on a place does what the button does, and both buttons held 2 s
   take a screenshot, heard too. An app's screen gives a place a key of its own (Journal's memo: Share on the right
-  one held).
+  one held). Every list has the dock: the toolkit's pager at a screen's foot, and a Python app's list.
 Usage: python3 -I tests/pagebtn-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, socket, struct, sys, tempfile, threading, time
@@ -203,6 +203,24 @@ try:
           and "journal: shared with Blank Slate" in since() and "open status" not in since(), since()[-500:])
 finally:
     s.close(); shutil.rmtree(seed, ignore_errors=True)
+
+# ---- every list: the toolkit's pager at a screen's foot is the dock (Papers), and so is a Python list's (Journal) ----
+seed = tempfile.mkdtemp(prefix="pagebtn-seed-")
+shutil.rmtree(seed); shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), seed)
+def look(name):
+    f = os.path.join(seed, name); s.shot(f)
+    return open(f, "rb").read()
+for app, what in (("papers", "10. Papers' list"), ("journal", "11. Journal's list")):
+    s = drive.Slate(app, host=HOST, seed=seed, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=3.0)
+    try:
+        n = len(s.logtext())
+        a = look("a.png"); button("right", wait=1.0); b = look("b.png")
+        s.tap(366, 720, wait=1.0); c = look("c.png")   # (a finger on the dock's ‹ Page)
+        check(what + ": the right button turns its page, and a finger on the dock's ‹ Page turns it back",
+              "the right one: pagedown" in since() and a != b and c == a, since()[-300:])
+    finally:
+        s.close()
+shutil.rmtree(seed, ignore_errors=True)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

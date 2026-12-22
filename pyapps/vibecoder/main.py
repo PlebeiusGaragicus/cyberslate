@@ -385,6 +385,7 @@ class BuildScreen(kit.ListScreen):
     def tick(self) -> None: self.app.poke()
     def state(self) -> "BuildState | None": return self.app.builds.get(self.app_id)
     def header_title(self) -> str: return (self.state() or {}).get("name") or "App"
+    dock = False   # (a foot of its own where the dock would be)
     def view_bottom(self) -> float: return DH - FOOT_H - 8
     def items(self) -> list: return list((self.state() or {}).get("steps", []))
     def same(self, item, shown) -> bool: return item == shown

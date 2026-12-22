@@ -398,7 +398,7 @@ static void books_draw(void) {
 						      : "No books yet. DRM-free .epub, .azw3 and .mobi files you put on this slate show here.";
 		text_wrap(SANS, 10, MARGIN + 30, y + 30, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK, why);
 	}
-	if (b_pages() > 1) pager(PAGER_Y, bpage, b_pages());
+	pager(PAGER_Y, bpage, b_pages());
 }
 static void books_event(const Ev *e) {
 	if (pager_event(e, &bpage, b_pages(), PG_WRAP | PG_POP)) return;

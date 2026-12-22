@@ -302,7 +302,7 @@ static void lib_draw(void) {
 	int per = l_per(), i0 = lpage * per;
 	for (int i = i0; i < ab_nbk && i < i0 + per; i++)
 		draw_card(i, MARGIN + (i - i0) % 2 * (L_CW + L_GAP), L_Y + (i - i0) / 2 * (L_CH + L_RGAP));
-	if (l_pages() > 1) pager(DH - PAGER_H, lpage, l_pages());
+	pager(DH - PAGER_H, lpage, l_pages());
 }
 /* target book for the actions card, stored by ID rather than pointer because reload() frees and replaces bk[] when
  * background indexing completes */

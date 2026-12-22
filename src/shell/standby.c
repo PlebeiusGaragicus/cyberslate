@@ -294,6 +294,7 @@ void dock_pages(int page, int pages, const char *hold) {
 	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Record", hold && *hold == '+' ? 0 : 'r', 1, NULL};
 	dock_cells(c, at);
 }
+int dock_pager(int page, int pages) { dock_pages(page, pages, NULL); return !pagebtn_swapped(); }   /* (ui.c's pager) */
 void dock_player(int playing, int back_s, int fwd_s, const char *hold) {
 	char skip[2][8];
 	snprintf(skip[0], sizeof(skip[0]), "%ds", back_s), snprintf(skip[1], sizeof(skip[1]), "%ds", fwd_s);

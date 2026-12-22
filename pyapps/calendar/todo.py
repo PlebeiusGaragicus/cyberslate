@@ -119,6 +119,7 @@ class List(kit.ListScreen):
         a = self.app
         if a.sync_at and not a.preview: a.sync_at = 0.0; a.sync_only("todo")
 
+    dock = False   # (a foot of its own where the dock would be)
     def view_bottom(self): return DH - FOOT_H if self.app.auth else DH
 
     def build(self):

@@ -308,7 +308,7 @@ void footer_note(const char *s);
 void panel(double x, double y, double w, double h);
 void kv_row(double x, double y, double w, const char *k, const char *v);   /* label left, value right */
 void progress_bar(double x, double y, double w, double h, double frac);
-void pager(double y, int page, int npages);   /* page dots (or "2 / 15") in a 64-high band; its halves are HOT_PREV / HOT_NEXT */
+void pager(double y, int page, int npages);   /* a screen's pages: at its foot the front buttons' dock, higher up dots in a 64-high band; HOT_PREV / HOT_NEXT */
 enum { HOT_PREV = 9001, HOT_NEXT = 9002 };
 /* handle page turns for a paged screen: pager-half taps, swipes (left/up: next; right/down: prev), and page keys.
  * Updates *PAGE and requests a redraw if it moved; returns 1 if E was consumed.
@@ -373,6 +373,7 @@ enum { HOT_HEADER_GENIE = 9005 };
  * two presses, hold) is not the screen's but this hook's */
 enum { HOT_DOCK0 = 9010 };
 extern void (*ui_dock_tap)(int which, int how);
+extern int (*ui_dock_pages)(int page, int pages);   /* the shell draws a foot pager as the dock; 1: the left button turns back */
 extern int (*header_genie_show)(void);
 extern void (*header_genie_tap)(void);
 /* optional second header slot, immediately left of Genie / header_extra (e.g. Calendar's sync icon) */

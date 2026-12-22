@@ -13,6 +13,8 @@ from slate import (
 )
 from kit_settings import _Field
 
+DOCK_H = 86.0   # the front buttons' dock at a screen's foot (Draw.dock…)
+
 CallButton = tuple[str, str, str]   # a CallScreen button: (its label, the typed turn it sends, the note shown for it)
 
 
@@ -316,9 +318,14 @@ class ListScreen(KitScreen):
         """ITEM is the one show() was given (when items() makes new objects each time: compare their ids)."""
         return item is shown
 
+    # The front buttons' dock at the list's foot (‹ Page, Page ›, where it is of how many, and the system's hold: its
+    # name here, "+ New" where it makes something of this app's). False: a screen with a foot of its own there.
+    dock = True
+    dock_hold = "Record"
+
     def view_bottom(self) -> float:
-        """Where the list's band ends (DH: the screen's foot)."""
-        return DH
+        """Where the list's band ends: the dock's top, or with no dock the screen's foot."""
+        return DH - DOCK_H if self.dock else DH
 
     def view_h(self) -> float: return self.view_bottom() - self.list_y
 
@@ -401,6 +408,11 @@ class ListScreen(KitScreen):
                         self.draw_row(d, e[1], e[2], e[3])
                         if self.row_hot: d.hot_plain(HOT_ROW0 + n, 0, e[2] + 2, DW, e[3] - 4)   # (the system cuts it to the band)
         self.draw_over(d)
+        if self.dock:   # (the buttons move the list a band at a time: which band of how many)
+            vh = self.view_h()
+            pages = max(1, -(-int(self.content_h) // max(1, int(vh)))) if self.ents else 1
+            page = pages - 1 if self.ents and self.off >= self.max_off() - 0.5 and self.off > 0 else min(pages - 1, int(self.off / vh + 0.5))
+            d.dock_pages(page, pages, self.dock_hold)
 
     def event(self, e):
         if e.type == "scroll": self.off = e.data.get("off", self.off); self.app.redraw(RD_FAST); return

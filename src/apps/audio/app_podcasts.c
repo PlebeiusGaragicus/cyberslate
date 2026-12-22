@@ -1171,7 +1171,7 @@ static void bm_draw(void) {
 		hot(HOT_BM0 + i, MARGIN - 10, y, DW - 2 * MARGIN - 70, BM_ROW - 6, 12);
 		hline(MARGIN, DW - MARGIN, y + BM_ROW - 3, 1, LIGHT);
 	}
-	if (bm_pages() > 1) pager(list_bottom(), bm_page, bm_pages());
+	pager(list_bottom(), bm_page, bm_pages());
 }
 static void bm_open(const PodMark *m) {
 	int way = bm_way(m);
@@ -1255,7 +1255,7 @@ static void list_draw(void) {
 		if (!tab) ep_row(i, refs[i].s, refs[i].e, y, 1, last);
 		else show_card(HOT_ROW0 + i, &P.s[shows_order[i]], k);
 	}
-	if (pages > 1) pager(list_bottom(), lpage, pages);
+	pager(list_bottom(), lpage, pages);
 }
 static void open_show(const char *sid);
 static void list_event(const Ev *e) {
@@ -1419,7 +1419,7 @@ static void sh_draw(void) {
 	if (sh_page >= pages) sh_page = pages - 1;
 	for (int i = sh_page * per, k = 0; i < s->nep && k < per; i++, k++)
 		ep_row(i, s, &s->ep[i], SH_LIST + k * SH_ROW, 0, i + 1 == s->nep || k + 1 == per);
-	if (pages > 1) pager(list_bottom(), sh_page, pages);
+	pager(list_bottom(), sh_page, pages);
 }
 static void sh_event(const Ev *e) {
 	PodShow *s = show_by(sh_sid);
@@ -1809,7 +1809,7 @@ static void nt_draw(void) {
 	y = nt_page ? HEADER_H + 24 : nt_top0;
 	for (int i = nt_first(nt_page), k = 0; i < nt_n && k < nt_per(nt_page); i++, k++)
 		text(SANS, NT_PT, MARGIN, y + k * lh, BLACK, nt_line[i]);
-	if (nt_pages() > 1) pager(DH - 70, nt_page, nt_pages());
+	pager(DH - 70, nt_page, nt_pages());
 }
 static void nt_event(const Ev *e) {
 	int pages = nt_pages();

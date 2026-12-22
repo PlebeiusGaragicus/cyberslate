@@ -173,7 +173,7 @@ static void models_draw(void) {
 		hot(HOT_MD_ROW0 + k, MARGIN - 10, y, DW - 2 * MARGIN + 20, MD_ROW_H - 6, 12);
 	}
 	int np = md_n ? (md_n + MD_PER - 1) / MD_PER : 1;
-	if (np > 1) pager(MD_PAGER_Y, md_page, np);
+	pager(MD_PAGER_Y, md_page, np);
 }
 static void models_event(const Ev *e) {
 	int np = md_n ? (md_n + MD_PER - 1) / MD_PER : 1;

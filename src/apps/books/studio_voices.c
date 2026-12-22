@@ -312,7 +312,7 @@ static void pick_draw(void) {
 	text_box(SANS, 9, MARGIN, HEADER_H + 6, DW - 2 * MARGIN, PK_NOTE, LEFT, pk_note[0] ? BLACK : GRAY,
 		 pk_note[0] ? pk_note : "Tap a voice to hear it and choose it.");
 	pk_pages = pk_layout(1, NULL);
-	if (pk_pages > 1) pager(DH - 76, pk_page, pk_pages);
+	pager(DH - 76, pk_page, pk_pages);
 }
 static void pick_event(const Ev *e) {
 	if (e->type == EV_SWIPE && pk_pages > 1 && (e->dir == 'l' || e->dir == 'r')) {

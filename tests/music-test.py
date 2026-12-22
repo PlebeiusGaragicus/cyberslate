@@ -84,7 +84,7 @@ done
               wait_for(lambda: "go 1 0" in plog()), plog())
 
         # Spatial dock forward skip `[ 30s » ]` (x=845, y=715) seeks into the current MP3 track (`go 1 30000`)
-        s.tap(845, 715, 0.8)
+        s.tap(773, 715, 0.8)   # (the dock's skip forward)
         check("spatial dock forward skip seeks into the current MP3 track without changing tracks",
               wait_for(lambda: "go 1 30" in plog()), plog())
 

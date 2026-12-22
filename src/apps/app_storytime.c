@@ -644,7 +644,7 @@ static void shelf_draw(void) {
 		int k = page * PER_PAGE + slot;
 		if (k < nslots()) draw_card(slot, k);
 	}
-	if (npages() > 1) pager(PAGER_Y, page, npages());
+	pager(PAGER_Y, page, npages());
 }
 static void reload(void) { load(), covers_free(); }
 static void shelf_event(const Ev *e) {
@@ -1395,7 +1395,7 @@ static void pick_draw(void) {
 		hot_shape(HOT_SRC0 + i, MARGIN - 10, y + 2, DW - 2 * MARGIN + 20, PROW_H - 6, tx - 10, y + 6, tw + 20, PROW_H - 14, 10);   /* (the text, not the thumbnail) */
 		hline(MARGIN, DW - MARGIN, y + PROW_H - 2, 1, LIGHT);
 	}
-	if (spages() > 1) pager(PPAGER_Y, spage, spages());
+	pager(PPAGER_Y, spage, spages());
 }
 static void pick_failed(const char *why) {
 	snprintf(pick_note, sizeof(pick_note), "Can't use that one: %s", why && *why ? why : "the Reader can't read it");
@@ -1494,7 +1494,7 @@ static void style_draw(void) {
 		words_draw(&l, on ? SEMI : SANS, x, y + ST_IH + 12, ST_W, CENTRE, BLACK);
 		hot_shape(HOT_STY0 + i, x - 6, y - 6, ST_W + 12, ST_ROW_H - 8, x - 6, y + ST_IH + 8, ST_W + 12, line_h(SEMI, 10.5) * 2 + 8, 8);   /* (its name, not the sample) */
 	}
-	if (stpages() > 1) pager(DH - 74, stpage, stpages());
+	pager(DH - 74, stpage, stpages());
 }
 static void style_event(const Ev *e) {
 	int n = stpages();

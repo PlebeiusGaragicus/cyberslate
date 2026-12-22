@@ -804,8 +804,21 @@ void progress_bar(double x, double y, double w, double h, double frac) {
 	double iw = (w - 10) * frac;
 	if (iw > 0) round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
 }
-/* page dots (or "2 / 15") between two wide ‹ › buttons (greyed at the ends); swipes and page keys also turn pages */
+/* A screen's pages. At the screen's foot it is the front buttons' dock (‹ Page, Page ›, where it is of how many, and
+ * the hold: the shell's, src/shell/standby.c), there with one page too, since the hold is always the button's; a
+ * finger on Page is the pager's tap as ever. A player's screen keeps the buttons for what plays, and a pager higher
+ * up is not at the buttons: page dots (or "2 / 15") between two wide ‹ › buttons, none for one page. */
+int (*ui_dock_pages)(int page, int pages);
 void pager(double y, int page, int npages) {
+	Screen *t = top();
+	if (y >= DH - 90 && ui_dock_pages && !(t && t->player)) {
+		int back = ui_dock_pages(page, npages < 1 ? 1 : npages);   /* (1: the left one turns back) */
+		if (npages > 1) {
+			hot(back ? HOT_PREV : HOT_NEXT, DW / 2 - 210, DH - 80, 200, 74, 0);
+			hot(back ? HOT_NEXT : HOT_PREV, DW / 2 + 10, DH - 80, 200, 74, 0);
+		}
+		return;
+	}
 	if (npages < 2) return;
 	double cy = y + 32, bw = 150, bh = 52;
 	for (int side = 0; side < 2; side++) {

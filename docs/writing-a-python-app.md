@@ -134,7 +134,8 @@ app = Tally()
 - **The front buttons**: a press is the key `pageup` (left) or `pagedown` (right); held, they are the system's (a
   voice memo, the control center). A screen that uses them says so by drawing the dock at its foot, last, in the
   lowest 86 units: `d.dock_pages(page, pages)` for pages, `d.dock_player(...)` for something that plays
-  (`kit.Player(docked=True)` with `player.dock(d)` and `player.key(e)`), or `d.dock(left, right)` place by place. A
+  (`kit.Player(docked=True)` with `player.dock(d)` and `player.key(e)`), or `d.dock(left, right)` place by place. `kit.ListScreen` draws it itself (`dock = False` for a list with a foot of
+  its own; `dock_hold = "+ New"` where the hold makes something of the app's), and so does `d.pager` at the foot. A
   place may name a key of the screen's own (`"dock_share"`: the right button held); a finger on a place sends what
   the button would. `docs/device-contract.md`, "The front buttons".
 - **Deep links**: `cyberslate APP:NAME:ARG…` opens `goto_NAME(app, ARG…)` (or the screen `links` names).

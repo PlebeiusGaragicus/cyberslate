@@ -1144,7 +1144,7 @@ static void sg_draw(void) {
 			hot(H_SG_FINAL0 + i, fx, yy, cw, ch, 14);
 		}
 		button(sg_busy ? 0 : H_SG_PICK_FINAL, MARGIN, DH - 178, w, 74, sg_busy ? "Working\xe2\x80\xa6" : "Pick one for me", 1);
-		if (pages > 1) pager(DH - 76, sg_final_page, pages);
+		pager(DH - 76, sg_final_page, pages);
 		if (sg_err[0]) text_wrap(SANS, 9.5, MARGIN, DH - 98, w, 2, 0, CENTRE, BLACK, sg_err);
 		return;
 	}

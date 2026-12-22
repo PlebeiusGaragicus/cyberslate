@@ -96,7 +96,7 @@ static void hidden_draw(void) {
 	text_wrap(SANS, 8.5, MARGIN, y + 14, DW - 2 * MARGIN, 3, 0, LEFT, GRAY,
 		  "A hidden app has no tile and does nothing in the background. What it keeps stays on this slate; switch it "
 		  "on to have it back as it was.");
-	if (np > 1) pager(DH - 76, pg, np);
+	pager(DH - 76, pg, np);
 }
 static void hidden_event(const Ev *e) {
 	int ix[128], n = rows(ix);

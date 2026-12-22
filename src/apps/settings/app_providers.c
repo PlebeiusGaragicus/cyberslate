@@ -399,7 +399,7 @@ static void pm_draw(void) {
 		hline(MARGIN, DW - MARGIN, y + PM_ROW - 2, 1, LIGHT);
 	}
 	int np = pm_n ? (pm_n + PM_PER - 1) / PM_PER : 1;
-	if (np > 1) pager(PM_PAGER_Y, pm_page, np);
+	pager(PM_PAGER_Y, pm_page, np);
 }
 static void pm_event(const Ev *e) {
 	int np = pm_n ? (pm_n + PM_PER - 1) / PM_PER : 1;

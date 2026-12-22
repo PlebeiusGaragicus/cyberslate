@@ -122,13 +122,14 @@ Grey is a press that has nothing to do at this moment (Pause, with nothing playi
 hold's place fills from the edge towards the button, and the hold is done when it is full. No sentence explains a
 button: what the dock shows is what the button does.
 
-- A screen with pages (Apps, a list): ‹ Page and Page ›, and between them where it is of how many (dots up to four
-  pages, the number beyond).
+- A screen with pages (Apps, every list): ‹ Page and Page ›, and between them where it is of how many (dots up to
+  four pages, the number beyond). A list of one page has the dock too, its Page places grey, since the hold is
+  still the button's.
 - A player's own screen, and standby's face over it: Pause and Play, and its skips pressed twice.
 - At the left edge always the hold, Record: a voice memo, awake as in standby. In Journal it reads "+ New", since
   there it makes an entry.
-- An app may give a place a use of its own: on a Journal memo the right button held is Share, which gives the memo
-  to the Agent.
+- An app may give a place a use of its own: on a Journal entry, written or spoken, the right button held is Share,
+  which gives it to the Agent.
 
 Awake a place also answers a finger, doing what the button does; in standby it is drawn and never touched.
 

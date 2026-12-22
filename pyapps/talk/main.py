@@ -171,6 +171,7 @@ class Home(kit.ListScreen):
         w = DW - 2 * MARGIN - 84
         self.app.fit_text_many([(SANS, 9.5, w, c["hint"]) for c in items])
     def foot(self) -> str: return self.app.why_not() or (self.app.said if self.app.contacts else "")
+    dock = False   # (a foot of its own where the dock would be)
     def view_bottom(self) -> float: return DH - FOOT_H if self.foot() else DH
     def same(self, item: Contact, shown: Contact) -> bool: return item["id"] == shown["id"]
 
@@ -243,6 +244,7 @@ class Page(kit.ListScreen):
         c = self.app.contact(self.cid)
         return 0.0 if c is None else 332.0 if c["own"] else 236.0
 
+    dock = False   # (a foot of its own where the dock would be)
     def view_bottom(self) -> float: return DH - self.foot_h()
 
     def items(self) -> "list[tuple[str, str, str]]":
