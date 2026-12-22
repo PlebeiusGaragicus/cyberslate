@@ -145,9 +145,9 @@ So two quick presses of the right button while recording are Done and Send. Hang
 the chat and the recording it began from: what was recorded is saved, the chat is kept in the agent's history, and
 the face is standby's own again.
 
-Awake, two holds are the system's, the same over every app, and need no mark: the left button held opens the control
-center, the right button held starts a voice memo. In standby the holds are the dock's: the left one records, the
-right one hangs up.
+Awake, two holds are the system's, the same over every app, and need no mark: the left button held starts a voice
+memo, the right button held opens the control center. In standby the holds are the dock's: the left one records, as
+awake, and the right one hangs up.
 
 ### The headset's button
 

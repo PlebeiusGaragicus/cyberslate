@@ -9,8 +9,8 @@
  *   awake     A press is the screen's. On a player's own screen (Screen.player, or an app whose player runs) the left
  *             one pauses and the right one plays, and pressed twice they skip back and forward. Anywhere else the
  *             screen in front is sent the key "pageup" or "pagedown": a page, a place in a list, or nothing.
- *             A hold is the system's, the same over every app: left the control center (open or shut), right a voice
- *             memo.
+ *             A hold is the system's, the same over every app: left a voice memo (as in standby, where the left one
+ *             held records), right the control center (open or shut).
  *   standby   The dock's (standby.c): what it shows over a button is what that button does, and while a button with a
  *             hold there is down, that place fills. Nothing is a Screen of its own for it: whatever opens meanwhile
  *             opens over what was there.
@@ -58,8 +58,8 @@ static int has(int w, int how) {   /* the button does something by a press, two,
 static void act(int w, int how) {
 	if (slate_standby()) { standby_button(w, how); return; }
 	if (how == BTN_HOLD) {
-		logm("front buttons: the %s one held: %s", side(w), w ? "a voice memo" : "the control center");
-		if (!w) power_menu_toggle();
+		logm("front buttons: the %s one held: %s", side(w), w ? "the control center" : "a voice memo");
+		if (w) power_menu_toggle();
 		else if (headset_voice) headset_voice();
 		else journal_voice_press();
 	} else if (on_player()) {   /* (media_session.c's, as the headset's buttons are) */

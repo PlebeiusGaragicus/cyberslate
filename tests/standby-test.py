@@ -197,9 +197,9 @@ def button(s, which, secs=0.05, wait=0.8):
     s._line(f"pagebtn {which} 1 0 0"); time.sleep(secs); s._line(f"pagebtn {which} 0 0 0"); time.sleep(wait)
 
 
-def memo_then_standby(s):   # (awake: the right button pressed, then held, opens Journal's voice notebook)
+def memo_then_standby(s):   # (awake: the left button held opens Journal's voice notebook)
     n = len(s.logtext())
-    button(s, "right", wait=0.15); button(s, "right", secs=0.9, wait=4.0)
+    button(s, "left", secs=0.9, wait=4.0)
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     return "open journal" in s.logtext()[n:] and "standby: the power button" in s.logtext()[n:] and "open standby" not in s.logtext()[n:]
 

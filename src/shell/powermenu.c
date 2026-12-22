@@ -40,7 +40,7 @@ static void menu_close(void) {
 void power_menu_close(void) {
 	while (top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen) pop();
 }
-void power_menu_toggle(void) {   /* the control center, opened or shut (the left front button held: buttons.c) */
+void power_menu_toggle(void) {   /* the control center, opened or shut (the right front button held: buttons.c) */
 	if (going || !cyberslate_awake() || lock_showing()) return;
 	dictate_cancel("the page button");
 	if (menu_up()) { logm("page button: %s closed", top()->name); menu_close(); return; }

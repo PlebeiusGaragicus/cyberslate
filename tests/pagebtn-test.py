@@ -2,8 +2,8 @@
 """
 tests/pagebtn-test.py — the two front buttons awake, and from a player's standby dock (docs/device-contract.md, "The
 front buttons"; src/shell/buttons.c). cyberslate-host with the buttons as input lines and a stand-in player.
-  On Apps a press turns the page, swapped by Settings › Buttons' one switch; the left one held opens the control
-  center and held again shuts it; the right one held starts a voice memo.
+  On Apps a press turns the page, swapped by Settings › Buttons' one switch; the right one held opens the control
+  center and held again shuts it; the left one held starts a voice memo.
   On a player's own screen left pauses and right plays, and pressed twice they skip without pausing; on its list a
   press is a page again, playing or not.
   In standby with that player the dock does the same, and its pressed-twice places are the skips.
@@ -46,13 +46,13 @@ try:
     check("1. a press is the screen's: right the next page of Apps, left the one before",
           since().count("apps: page ") == 2 and "the right one: pagedown" in since() and "the left one: pageup" in since(), since()[-300:])
     n = len(s.logtext())
-    button("left", secs=0.8)
-    opened = "the left one held: the control center" in since() and "open status" in since() and "apps: page " not in since()
-    button("left", secs=0.8)
-    check("2. the left one held: the control center, and held again it shuts", opened and "closed" in since(), since()[-300:])
+    button("right", secs=0.8)
+    opened = "the right one held: the control center" in since() and "open status" in since() and "apps: page " not in since()
+    button("right", secs=0.8)
+    check("2. the right one held: the control center, and held again it shuts", opened and "closed" in since(), since()[-300:])
     n = len(s.logtext())
-    button("right", secs=0.8, wait=3.0)
-    check("3. the right one held: a voice memo", "the right one held: a voice memo" in since() and "open journal" in since(), since()[-300:])
+    button("left", secs=0.8, wait=3.0)
+    check("3. the left one held: a voice memo", "the left one held: a voice memo" in since() and "open journal" in since(), since()[-300:])
 finally:
     s.close()
 

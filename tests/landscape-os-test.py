@@ -68,14 +68,14 @@ try:
     check("1. Landscape 1680x1264@300 rotate 0 initialized",
           wait_for(lambda: s.logged("1680x1264") and s.logged("rotate 0")), s.logtext()[-300:])
 
-    # Hold Left physical button (~0.55s) -> opens unified Control Center
-    press_btn(s, 0, hold_s=0.58, wait=0.5)
-    check("2. Hold Left physical button opens full-width Control Center",
+    # Hold Right physical button (~0.6s) -> opens unified Control Center
+    press_btn(s, 1, hold_s=0.62, wait=0.5)
+    check("2. Hold Right physical button opens full-width Control Center",
           wait_for(lambda: s.logged("open status")), s.logtext()[-300:])
     s.tap(512, 500, 0.5)
 
-    # Page 1, row 0, col 3: Audio tile (x=680, y=185)
-    s.tap(680, 185, 0.9)
+    # Page 1, row 1, col 2: Audio tile (x=512, y=356)
+    s.tap(512, 356, 0.9)
     check("3. Home Audio tile opens unified Audio app",
           wait_for(lambda: s.logged("open audio")), s.logtext()[-300:])
 
@@ -99,8 +99,8 @@ try:
     s.tap(44, 44, 0.5)   # Back to Audio
     s.tap(44, 44, 0.5)   # Close Audio to Home
 
-    # Page 1, row 0, col 4: Books tile (x=848, y=185)
-    s.tap(848, 185, 0.8)
+    # Page 1, row 1, col 0: Books tile (x=176, y=356)
+    s.tap(176, 356, 0.8)
     check("5. Home Books tile opens 5x2 landscape shelf",
           wait_for(lambda: s.logged("open books")), s.logtext()[-300:])
     s.tap(130, 220, 1.0)
@@ -110,8 +110,8 @@ try:
     s.tap(44, 44, 0.6)
     s.tap(44, 44, 0.5)   # Back to Home
 
-    # Page 1, row 2, col 4: Settings tile at bottom-right of full 5x3 first-party Page 1 (x=848, y=538)
-    s.tap(848, 538, 0.7)
+    # Page 1, row 2, col 3: Settings tile, the last of the first-party apps (x=680, y=535)
+    s.tap(680, 535, 0.7)
     check("7. Home Settings tile opens Split-View Settings Hub",
           wait_for(lambda: s.logged("open utilities")), s.logtext()[-300:])
     s.tap(44, 44, 0.5)   # Back to Home
