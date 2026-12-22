@@ -129,8 +129,9 @@ dock is drawn, never touched, and no sentence explains a button: what the dock s
 | Standby: an exchange on the face | held: the same chat goes on | held: hang up. What is being recorded is saved, the chat is kept in the agent's history, and the face is standby's own again |
 | No microphone connected | a short message saying so | |
 
-Two holds are the system's, the same over every app, and need no mark: the left button held opens the control
-center, the right button held starts a voice memo.
+Awake, two holds are the system's, the same over every app, and need no mark: the left button held opens the control
+center, the right button held starts a voice memo. In standby the holds are the dock's: the left one records, the
+right one hangs up.
 
 ### The headset's button
 
@@ -237,7 +238,6 @@ Only Messages lights the LED, for now.
 | What | Assumed here until said |
 |---|---|
 | Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
-| The system's two holds in standby, where a finger does nothing | the right one records; the left one does nothing |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
 | Sending a recording from standby, where a finger can't answer the card that asks which agent | the Assistant |
 | Lifting the slate to wake it | off; more ideas later |
