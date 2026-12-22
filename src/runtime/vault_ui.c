@@ -304,12 +304,14 @@ static void wm_draw(void) {
 	if (wm_status[0])
 		text_wrap(SANS, 9, MARGIN, y, DW - 2 * MARGIN, 2, 0, LEFT, DARK, wm_status);
 
-	/* Filtered QWERTY keyboard (only valid next letters enabled) */
+	/* Filtered QWERTY keyboard (only valid next letters enabled), its three rows standing on the submit button at the
+	 * screen's foot */
 	static const char *ROWS[3] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-	double ky = 606;
+	double kh = 58, krow = kh + 8, sub_h = 60, sub_y = DH - 12 - sub_h;
+	double ky = sub_y - 10 - (2 * krow + kh);
 	for (int r = 0; r < 3; r++) {
 		int len = (int)strlen(ROWS[r]);
-		double kw = 64, kh = 68, gap = 6;
+		double kw = 64, gap = 6;
 		double rw = len * kw + (len - 1) * gap;
 		double kx = (DW - rw) / 2;
 		for (int c = 0; c < len; c++) {
@@ -326,7 +328,7 @@ static void wm_draw(void) {
 			double bx = kx + 4;
 			small_button(H_WM_DEL, bx, ky, 92, kh, "⌫", 0);
 		}
-		ky += kh + 10;
+		ky += krow;
 	}
 
 	/* Submit button at foot */
@@ -338,7 +340,7 @@ static void wm_draw(void) {
 	                   : "Restore Wallet";
 	int min_w = wm_mode == WM_RESTORE ? 12 : (wm_mode == WM_UNLOCK ? 1 : 5);
 	int can_go = !wm_busy && wm_nwords >= min_w;
-	button(can_go ? H_WM_SUBMIT : 0, MARGIN, DH - 110, DW - 2 * MARGIN, 72, slabel, can_go ? 1 : 0);
+	button(can_go ? H_WM_SUBMIT : 0, MARGIN, sub_y, DW - 2 * MARGIN, sub_h, slabel, can_go ? 1 : 0);
 }
 static void wm_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
