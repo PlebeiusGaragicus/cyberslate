@@ -395,8 +395,14 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 		int full_clean = !hw_synced || c->is_flashing || c->wfm_mode == WFM_GC16 ||
 				 c->wfm_mode == WFM_REAGL || c->wfm_mode == WFM_INIT;
 		if (full_clean) {
-			if (top == 0 && left == 0 && (ww == 0 || (int)ww >= w) && (hh == 0 || (int)hh >= h))
+			if (top == 0 && left == 0 && (ww == 0 || (int)ww >= w) && (hh == 0 || (int)hh >= h)) {
 				hw_synced = 1;
+				/* (said at each change: when colour is missing from the panel, the log tells whether the shell drew
+				 * none or the panel showed none of what was drawn) */
+				static int in_color = -1;
+				if (bi.any_color != in_color)
+					in_color = bi.any_color, logm("panel: the whole screen refreshed in %s", in_color ? "colour" : "grey (nothing on it is drawn in colour)");
+			}
 			ui_actual_nrects = -1;
 			int r = kobo_hwtcon_refresh(fd, top, left, ww, hh, c, bi.any_color);
 			rb_last_refresh_at = now_ms();
