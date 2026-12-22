@@ -16,8 +16,7 @@
  * answering a finger. Left and right are then the session's own keys (ask for a turn; end my turn), and right held
  * hangs up.
  *
- * Not here yet: the session drawn without its buttons, right's press as save and its double press as send (it is the
- * session's Send today), the pen's quick note.
+ * Not here yet: the pen's quick note; a recording begun here starts in Journal's notebook, not in a chat.
  */
 #include <math.h>
 #include <stdio.h>
@@ -111,7 +110,7 @@ static void foot_draw(void) {
 	if (recording()) { foot_label(0, "Mute"); return; }   /* (muted, it is still the owner's turn: the notebook stays) */
 	if (memo_open()) { foot_label(0, "Unmute"); return; }
 	if (has_audio()) { foot_label(0, "Pause"), foot_label(1, "Play"); return; }
-	foot_label(0, "Record");
+	foot_label(0, "Hold: record");
 	text_box(SANS, 9.5, DW / 2 + 28, y + 10, DW / 2 - 28 - MARGIN, 40, LEFT, DARK, "Power button: come back");
 }
 static void sb_enter(void) {
@@ -185,10 +184,12 @@ static int session_top(void) {
 		pyapp_screen_is("blankslate", "blankslate_session"));
 }
 /* A front button in standby (ui.c's ui_on_pagebtn_off): acted on when it is let go, a hold being HOLD_MS or more.
- *   a session on top: left is its "pageup" (ask for a turn: record, mute, interrupt the answer), right its "pagedown"
- *     (end my turn: send); right held hangs up: the session closed (it saves what it has), standby's face again
- *   the face: with something in a player, left pauses and right plays; otherwise left starts a recording */
+ *   a session on top: left asks for a turn (record, or interrupt the answer), right ends it (what was said is kept),
+ *     right again within 5 s sends it to the agent; right held hangs up: the session closed (it saves what it has),
+ *     standby's face again
+ *   the face: with something in a player, left pauses and right plays; otherwise left held starts a recording */
 #define SB_HOLD_MS 600.0
+#define SB_DOUBLE_MS 5000.0   /* right pressed again this soon after it ended a turn: send */
 /* While a button is down a bar over it fills, full when the press has become a hold: what is being held, and when it
  * counts, is seen (a small overlay of its own, drawn every 60 ms, over the face or the session alike). */
 static int hold_which;
@@ -227,19 +228,23 @@ static void sb_button(int which, int down) {
 			standby_raise();
 			return;
 		}
-		logm("standby: the %s button: the session's", which ? "right" : "left");
-		ui_send_key(which ? "pagedown" : "pageup");
+		/* the session's standby keys (py/kit_audio.py's dock): left asks for a turn, right ends it, right twice sends */
+		static double right_at;
+		const char *k = !which ? "sb_left" : now_ms() - right_at < SB_DOUBLE_MS ? "sb_send" : "sb_right";
+		right_at = which && strcmp(k, "sb_send") ? now_ms() : 0;
+		logm("standby: the %s button: %s", which ? "right" : "left", k);
+		ui_send_key(k);
 		return;
 	}
 	if (has_audio()) {
 		logm("standby: the %s button: %s", which ? "right" : "left", which ? "play" : "pause");
 		os_media_route_button(which ? OS_MEDIA_PLAY : OS_MEDIA_PAUSE);
-	} else if (!which) {
+	} else if (!which && held) {   /* (a hold, not a brush in a pocket) */
 		if (bt_state() != 2) {   /* (the slate has no microphone of its own) */
 			logm("standby: the left button: no microphone connected");
 			snprintf(note, sizeof(note), "No microphone connected"), note_until = now_ms() + 4000;
 		} else {
-			logm("standby: the left button: a recording");
+			logm("standby: the left button held: a recording");
 			journal_voice_press();
 		}
 	}
@@ -255,6 +260,7 @@ void standby_lower(void) {
 }
 void standby_raise(void) {   /* (not over a voice session: that is shown as it is) */
 	if (on && !stack_has(&standby_screen) && !session_top()) push(&standby_screen);
+	else if (on && session_top()) ui_send_key("sb_on");   /* (its dock drawn with no buttons) */
 	relaying = 0;
 }
 void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again */
@@ -278,12 +284,14 @@ void standby_began(const char *why) {   /* (the daemon: `standby WHY`) */
 	if (top() == &status_screen) pop();
 	pagebtn_reset();   /* (a front button down across the change: its gesture is dropped) */
 	ui_input_set_off(1);
-	if (!stack_has(&standby_screen)) push(&standby_screen);
+	if (session_top()) ui_send_key("sb_on");   /* (a conversation in front: it stays, drawn with no buttons) */
+	else if (!stack_has(&standby_screen)) push(&standby_screen);
 }
 
 void standby_ended(const char *why) {   /* (the daemon: `awake WHY`) */
 	if (!on) return;
 	logm("standby: awake again (%s)", why && *why ? why : "asked");
+	if (session_top()) ui_send_key("sb_off");   /* (its buttons drawn again: a finger works now) */
 	face_down();
 	wifi_retry("back to awake");
 	redraw(RD_FULL);

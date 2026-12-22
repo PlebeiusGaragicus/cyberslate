@@ -1565,7 +1565,7 @@ class NotebookScreen(Screen):
         a.pop()
 
     def send_to_assistant(self):
-        """State A right button: hand the live words straight to Personal Assistant (Turn 1) without saving to Journal."""
+        """State A right button: hand the live words straight to Personal Assistant (Turn 1); Journal keeps the entry."""
         a = self.app
         if self.closing or not can_hear(a):
             if self.closing: a.redraw(RD_FAST)
@@ -2150,7 +2150,7 @@ class JournalApp(kit.App):
                 self.redraw(RD_FAST if after == "discard" else RD_FLASH)
 
     def _handoff_to_assistant(self, text, e, under=None):
-        """Hand the captured words straight to Personal Assistant as Turn 1, then remove the temporary Journal capture."""
+        """Hand the captured words straight to Personal Assistant as Turn 1; the capture stays in Journal as its entry."""
         text = (text or "").strip()
         self.logm("journal: sent to Assistant (%d chars)" % len(text))
         self.hand(
@@ -2159,16 +2159,10 @@ class JournalApp(kit.App):
             open="seed",
             keep=False,
         )
-        if e:
-            if e.audio:
-                for p in memo_files(e.audio):
-                    try:
-                        os.unlink(p)
-                    except OSError:
-                        pass
-            change(e, None)
+        # What was said is kept as its own entry, with its audio: sent to an agent or not, nothing said is lost
+        # (docs/device-contract.md).
         if len(self.stack) > 1:
-            back_from(self, e, under, gone=True)
+            back_from(self, e, under, gone=not e)
         else:
             self.J = load()
 

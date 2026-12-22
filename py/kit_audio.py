@@ -684,6 +684,7 @@ class VoiceDock:
         self.hot_action = hot_action
         self.hot_interrupt = hot_interrupt
         self.on_interrupt = on_interrupt
+        self.standby = False   # run by the slate's front buttons in standby: nothing drawn here is a button
         self.cap_acc_s = 0.0
         self.cap_start_t: "float | None" = None
         self.shown_bucket = -1
@@ -819,6 +820,25 @@ class VoiceDock:
         state_b = enabled and (not self.continuous) and self.holding
         state_c = enabled and self.continuous and (not self.holding)
         interrupting = enabled and interruptible and (self.on_interrupt is not None) and (not self.holding)
+
+        if self.standby:
+            # In standby (the slate's front buttons run it, the screen answers no finger): no button is drawn. The
+            # sound's glyph while the microphone is open, and a line for whose turn it is and what the buttons do.
+            self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
+            by, bh = DOCK_R2_Y, DOCK_R2_H
+            if state_c or state_b:
+                turn, hint = "Recording", "Right: end my turn"
+            elif interrupting:
+                turn, hint = status or "Answering", "Left: interrupt"
+            else:
+                turn, hint = status or "Paused", "Left: record \u00b7 Right twice: send \u00b7 Hold right: hang up"
+            d.text_box(SEMI, 9.5, MARGIN, DOCK_R1_Y, DW / 2 - MARGIN, DOCK_R1_H, LEFT, BLACK, turn)
+            d.text_box(SANS, 8.5, DW / 2 - 60.0, DOCK_R1_Y, DW / 2 + 60.0 - MARGIN, DOCK_R1_H, RIGHT, DARK, hint)
+            self.shown_bucket = -1
+            if state_c or state_b:
+                cols = max(24, int((DOCK_W - 40.0) // 12))
+                d.vglyph(MARGIN + (DOCK_W - cols * 12.0) / 2.0, by + (bh - 60.0) / 2.0, rows=2, cols=cols)
+            return
 
         # Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status
         pl = "Continuous: On" if self.continuous else "Continuous: Off"
@@ -968,6 +988,45 @@ class VoiceDock:
                     return False
                 return True
             return True
+
+        # The slate in standby (src/shell/standby.c sends these in place of pageup / pagedown): left asks for a turn
+        # (the microphone open, or shut if it is), right ends it (the microphone shut: what was said is kept), right
+        # pressed twice sends. A finger, or sb_off at the wake, ends the standby look.
+        if e.type == "key" and e.key in ("sb_on", "sb_left", "sb_right", "sb_send", "sb_off"):
+            was = self.standby
+            self.standby = e.key != "sb_off"
+            if e.key in ("sb_on", "sb_off"):   # (only the look changes)
+                if was != self.standby:
+                    self.app.redraw(RD_FAST)
+                return True
+            if self.holding:
+                self._finish_hold(enabled)
+            if e.key == "sb_send":
+                if self.continuous:
+                    self.continuous = False
+                    self.timer_pause()
+                    self.sync_capturing(enabled)
+                    if self.on_continuous_change:
+                        self.on_continuous_change(False)
+                if self.on_action:
+                    self.on_action()
+                self.app.redraw(RD_FAST)
+                return True
+            want = (not self.continuous) if e.key == "sb_left" else False
+            if want != self.continuous:
+                self.continuous = want
+                if want:
+                    self.timer_start()
+                else:
+                    self.timer_pause()
+                self.sync_capturing(enabled)
+                if self.on_continuous_change:
+                    self.on_continuous_change(want)
+            self.app.redraw(RD_FAST)
+            return True
+        if self.standby and e.type in ("down", "tap", "up", "move", "hold"):
+            self.standby = False   # (a finger reached it: the slate is awake)
+            self.app.redraw(RD_FAST)
 
         # Stateless physical Left / Right buttons: Left = Continuous toggle, Right = Send / Action
         if e.type == "key" and e.key in ("pageup", "pagedown"):
