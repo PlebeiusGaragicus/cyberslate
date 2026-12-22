@@ -425,7 +425,7 @@ static void load_topic(void) {
 static void fetch_page(int pg);
 static void fetch_page(int pg);
 static void kick_wanted(void) {
-	if (!want_fetch || fetching || !wifi_online() || !TOPICS[topic].query[0]) return;
+	if (!want_fetch || fetching || !os_net_online() || !TOPICS[topic].query[0]) return;
 	if (want_fetch & WANT_P0) { fetch_page(0); return; }
 	if (want_fetch & WANT_MORE) {
 		if (more_available()) fetch_page(pages_cached);
@@ -456,7 +456,7 @@ static void list_fetched(int st, const char *out, void *ctx) {
 		unlink(tmp);
 		fetch_failed = 1;
 		logm("papers: fetching %s page %d failed (%d)", t, pg, st);
-		if (st != 9) wifi_check_soon();
+		if (st != 9) os_net_check();
 	} else {
 		if (!pg)   /* a new first page: the later ones are stale */
 			for (int k = 1; k < 100; k++) {
@@ -466,7 +466,7 @@ static void list_fetched(int st, const char *out, void *ctx) {
 			}
 		rename(tmp, file);
 		fetch_failed = 0;
-		wifi_note_online();
+		os_net_reached();
 		logm("papers: %s page %d fetched", t, pg);
 	}
 	if (strcmp(t, TOPICS[topic].key)) {
@@ -483,7 +483,7 @@ static void list_fetched(int st, const char *out, void *ctx) {
 }
 static void fetch_page(int pg) {
 	if (!TOPICS[topic].query[0]) return;
-	if (!wifi_online() || fetching) {   /* (offline or another fetch running: remember the wish until it can start) */
+	if (!os_net_online() || fetching) {   /* (offline or another fetch running: remember the wish until it can start) */
 		want_fetch |= pg ? WANT_MORE : WANT_P0;
 		return;
 	}
@@ -541,11 +541,11 @@ static void status_text(char *o, size_t n) {
 		return;
 	}
 	int same = fetching && !strcmp(fetch_topic, TOPICS[topic].key);
-	if ((same && fetching == 1) || (fetching && (want_fetch & WANT_P0) && wifi_online())) snprintf(o, n, "Updating…");
-	else if (same || (fetching && (want_fetch & WANT_MORE) && wifi_online())) snprintf(o, n, "Loading more…");
+	if ((same && fetching == 1) || (fetching && (want_fetch & WANT_P0) && os_net_online())) snprintf(o, n, "Updating…");
+	else if (same || (fetching && (want_fetch & WANT_MORE) && os_net_online())) snprintf(o, n, "Loading more…");
 	else if (fetch_failed && nlist) snprintf(o, n, "Couldn't reach arXiv · the list from %s", when);
 	else if (fetch_failed) snprintf(o, n, "Couldn't reach arXiv");
-	else if (want_fetch && nlist) snprintf(o, n, "%s · the list from %s", wifi_mode_held() ? wifi_mode_held() : "Offline", when);
+	else if (want_fetch && nlist) snprintf(o, n, "%s · the list from %s", os_net_mode_held() ? os_net_mode_held() : "Offline", when);
 	else if (want_fetch) snprintf(o, n, "Waiting for Wi-Fi…");
 	else if (nlist) {
 		commas(tot, sizeof(tot), total);
@@ -618,7 +618,7 @@ static void probed(int st, const char *out, void *ctx) {
 }
 static void probe_page(void) {   /* the visible papers not known yet, asked of arXiv in one child */
 	if (probing || page >= npg || !nlist) { probe_due = 0; return; }
-	if (!wifi_online() || now_ms() < probe_retry_at) return;   /* (still due: the tick tries again) */
+	if (!os_net_online() || now_ms() < probe_retry_at) return;   /* (still due: the tick tries again) */
 	char cmd[4096] = "for i in", q[80];
 	int n = 0, end = page + 1 < npg ? pstart[page + 1] : nlist;
 	for (int i = pstart[page]; i < end; i++) {
@@ -680,7 +680,7 @@ static void list_draw(void) {
 			y += h;
 		}
 	} else if (page >= npg && nlist) {
-		int loading = fetching || ((want_fetch & WANT_MORE) && wifi_online());
+		int loading = fetching || ((want_fetch & WANT_MORE) && os_net_online());
 		text_box(SANS, 11, MARGIN, 420, DW - 2 * MARGIN, 60, CENTRE, DARK,
 			 loading ? "Loading more…" : fetch_failed ? "Couldn't reach arXiv." : "More papers load here when Wi-Fi is connected.");
 		if (!loading && fetch_failed) text_box(SANS, 9, MARGIN, 480, DW - 2 * MARGIN, 50, CENTRE, GRAY, "(arXiv didn't answer: swipe back and forth to try again)");
@@ -1029,7 +1029,7 @@ static void prepared(int st, const char *out, void *ctx) {
 			      out && strstr(out, "NET ") ? strstr(out, "NET ") + 4 : "no answer");
 	else snprintf(pmsg, sizeof(pmsg), "Couldn't make a book of this paper (its ingest.log says why).");
 	pmsg[strcspn(pmsg, "\n")] = 0;
-	if (st == 3) wifi_check_soon();
+	if (st == 3) os_net_check();
 	redraw(RD_FAST);
 }
 /* download arxiv.org/html/<id> (if it's there: a 404 means PDF only) and make the book, in a child; then WHAT */
@@ -1040,9 +1040,9 @@ static void act(int what) {
 	}
 	const Paper *p = P();
 	int h = paper_html(p);
-	if (h == 1 || (h == 0 && what != HOT_READ) || (h == 0 && !wifi_online())) { act_now(what); return; }
-	if (!wifi_online()) {
-		snprintf(pmsg, sizeof(pmsg), "%s", wifi_off_say("No Wi-Fi yet: the paper downloads once it's connected."));
+	if (h == 1 || (h == 0 && what != HOT_READ) || (h == 0 && !os_net_online())) { act_now(what); return; }
+	if (!os_net_online()) {
+		snprintf(pmsg, sizeof(pmsg), "%s", os_net_off_say("No Wi-Fi yet: the paper downloads once it's connected."));
 		redraw(RD_FAST);
 		return;
 	}

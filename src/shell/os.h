@@ -60,6 +60,16 @@ int os_net_ip(char *out, size_t n);
 void os_net_auto_on(void);
 void os_net_need(const char *who, double ms, int user);
 const char *os_net_mode_held(void);
+int os_net_held(void);                               /* the owner switched Wi-Fi off: nothing turns it on by itself */
+/* What to say where the network was wanted and is not there: "MODE: Wi-Fi is off" under a radio mode, else OTHERWISE */
+const char *os_net_off_say(const char *otherwise);
+void os_net_reached(void);                           /* an app just reached the internet itself: the icon need not check */
+void os_net_check(void);                             /* an app could not reach what it needs: the internet is checked now */
+/* Settings › Wi-Fi's own, the system's page: the radio off; a network being joined by hand (nothing else asks for one
+ * meanwhile); the owner's own switch, on or off, told to what needs the network */
+void os_net_off(const char *why);
+void os_net_joining(int active);
+void os_net_user_switch(int on);
 int os_net_on(void);
 int os_net_ensure(void);
 int os_net_scan(void);

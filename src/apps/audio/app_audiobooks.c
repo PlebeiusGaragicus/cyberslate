@@ -540,7 +540,7 @@ static void p_draw_landscape(void) {
 	riy += rigap;
 	if (audiobooks_ai) {
 		char d[800];
-		int pct = 0, st = ab_ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = wifi_held();
+		int pct = 0, st = ab_ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = os_net_held();
 		icon_agent(rcx, riy, 50, off && st != TR_DONE ? GRAY : BLACK);
 		if (st == TR_DONE) disc(rcx + 24, riy - 23, 5.5, BLACK);
 		else if (st == TR_RUNNING) ring(rcx + 24, riy - 23, 6.5, 2.5, BLACK);
@@ -644,7 +644,7 @@ static void p_draw(void) {
 	if (audiobooks_ai) {   /* the AI button: under the effects (Audiobooks: level with Contents), the Agent's sign */
 		double rx = DW - P_SIDE_X, ry = PLAYER_SIDE_TOP + 28 + (ab_host ? (ab_host->notes ? 200 : 100) : 0);
 		char d[800];
-		int pct = 0, st = ab_ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = wifi_held();
+		int pct = 0, st = ab_ai_dir(d, sizeof(d), 0) ? transcript_state(d, &pct, NULL, 0) : TR_NONE, off = os_net_held();
 		icon_agent(rx, ry, 58, off && st != TR_DONE ? GRAY : BLACK);
 		if (st == TR_DONE) disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: its transcript is here) */
 		else if (st == TR_RUNNING) ring(rx + 26, ry - 26, 7, 2.5, BLACK);   /* (being made) */

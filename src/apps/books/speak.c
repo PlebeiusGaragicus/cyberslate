@@ -96,7 +96,7 @@ void speak_say(const char *s, size_t n) {
 	if (!n || !spawn_voice()) return;
 	char *l = malloc(n + 128);
 	if (!l) return;
-	int k = (studio() && wifi_online()) ? snprintf(l, 128, "sayc %d 0 1 1 1 150 %s 1.00 ", ++next_id, sv_id)   /* (VOICE 0: the Kindle's
+	int k = (studio() && os_net_online()) ? snprintf(l, 128, "sayc %d 0 1 1 1 150 %s 1.00 ", ++next_id, sv_id)   /* (VOICE 0: the Kindle's
 		own says what the Studio doesn't give; skip cloud wait when offline; a pause of 150 ms after, as `say`'s) */
 		: snprintf(l, 128, "say %d ", ++next_id);
 	for (size_t i = 0; i < n; i++) l[k++] = s[i] == '\n' || s[i] == '\r' ? ' ' : s[i];

@@ -488,7 +488,7 @@ static void add_status(void) {   /* what came in: the file coming, the files and
 }
 enum { HOT_ADD_DONE = 1 };
 static int add_ip(char *ip, size_t n) {   /* the address the page is served at: Wi-Fi's, or the slate's own network's */
-	if (!add_own) return wifi_ip(ip, n);
+	if (!add_own) return os_net_ip(ip, n);
 	const AbNet *o = audiobooks_ownnet_state ? audiobooks_ownnet_state() : NULL;
 	if (!o || o->state != 2) return 0;
 	snprintf(ip, n, "%s", o->ip);
@@ -534,7 +534,7 @@ static void add_draw(void) {
 		button(HOT_ADD_DONE, MARGIN, DH - 94, DW - 2 * MARGIN, 68, "Done", 1);
 		return;
 	}
-	int has_ip = wifi_ip(ip, sizeof(ip));
+	int has_ip = os_net_ip(ip, sizeof(ip));
 	if (!has_ip || !sv_ready) {
 		const char *m = sv_err[0] ? sv_err : !has_ip && now_ms() - sv_opened > 45000 ? "Wi-Fi isn't connected. Connect it in Apps › Settings › Wi-Fi, then come back."
 			      : !has_ip ? "Turning on Wi-Fi…" : "Starting…";

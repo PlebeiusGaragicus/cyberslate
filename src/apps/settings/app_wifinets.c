@@ -95,9 +95,9 @@ static void parse_dump(const char *out) {
 	memcpy(near_, nr, sizeof(nr)), nnear = nn;
 	cur_connected = radio && !strcmp(conn, "yes") && !strcmp(cm, "CONNECTED");
 	snprintf(cur, sizeof(cur), "%s", cur_connected ? name : "");
-	if (!wifi_ip(ip, sizeof(ip))) ip[0] = 0;
+	if (!os_net_ip(ip, sizeof(ip))) ip[0] = 0;
 	if (joining[0] && cur_connected && !strcmp(cur, joining))
-		logm("wifi: joined %s", joining), joining[0] = 0, wifi_note_joining(0);
+		logm("wifi: joined %s", joining), joining[0] = 0, os_net_joining(0);
 	have = 1;
 	redraw(RD_FAST);
 }
@@ -126,13 +126,13 @@ void wifi_auth_failed(const char *why) {
 	logm("wifi: join %s failed (%s)", joining, why && *why ? why : "auth_fail");
 	joining[0] = 0;
 	working_until = 0;
-	wifi_note_joining(0);
+	os_net_joining(0);
 	if (top() == &wifinets_screen) redraw(RD_FAST);
 }
 
 /* ---- joining ---------------------------------------------------------------------------------------------------- */
 static int held_say(void) {
-	const char *h = wifi_mode_held();
+	const char *h = os_net_mode_held();
 	if (!h) return 0;
 	snprintf(note, sizeof(note), "%s holds Wi-Fi off (Settings \xe2\x80\xba Bluetooth)", h);
 	note_at = now_ms();
@@ -143,22 +143,22 @@ static int held_say(void) {
 
 static void join(const Net *n) {
 	if (held_say()) return;
-	if (wifi_user_switch) wifi_user_switch(1);
+	os_net_user_switch(1);
 	if (os_net_available()) os_net_join(n->netid);
 	snprintf(joining, sizeof(joining), "%s", n->name);
 	joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
-	wifi_note_joining(1);
+	os_net_joining(1);
 	logm("wifi: join %s (netid %d)", n->name, n->netid);
 }
 
 static void reconnect(const Net *n) {
 	if (held_say()) return;
 	logm("wifi: reconnect %s (netid %d)", n->name, n->netid);
-	if (wifi_user_switch) wifi_user_switch(1);
+	os_net_user_switch(1);
 	if (os_net_available()) os_net_reconnect(n->netid);
 	snprintf(joining, sizeof(joining), "%s", n->name);
 	joining_at = now_ms(), working_until = now_ms() + 25000, join_ip = 0;
-	wifi_note_joining(1);
+	os_net_joining(1);
 }
 
 static char new_name[72];
@@ -172,11 +172,11 @@ static void create(const char *name, const char *psk) {
 	memset(body, 0, sizeof(body));
 	if (!ok) { logm("wifi: couldn't write the new network's file"); return; }
 	chmod(p, 0600);
-	if (wifi_user_switch) wifi_user_switch(1);
+	os_net_user_switch(1);
 	if (os_net_add_file(p, rep, sizeof(rep)) == 0) {
 		snprintf(joining, sizeof(joining), "%s", name);
 		joining_at = now_ms(), working_until = now_ms() + 30000, join_ip = 0;
-		wifi_note_joining(1);
+		os_net_joining(1);
 		logm("wifi: added & joining %s via cyberslate-netd (%s)", name, psk && *psk ? "a password" : "open");
 	} else {
 		unlink(p);
@@ -251,8 +251,8 @@ static void card_draw(void) {
 	char title[96], sub[140];
 	if (!have) snprintf(title, sizeof(title), "…"), sub[0] = 0;
 	else if (!radio) snprintf(title, sizeof(title), "Wi-Fi is off"),
-		snprintf(sub, sizeof(sub), "%s%s", wifi_mode_held() ? wifi_mode_held() : "",
-			 wifi_mode_held() ? ": held off, whatever asks" : wifi_held() ? "Kept off: no app turns it on by itself" : "On when an app needs it");
+		snprintf(sub, sizeof(sub), "%s%s", os_net_mode_held() ? os_net_mode_held() : "",
+			 os_net_mode_held() ? ": held off, whatever asks" : os_net_held() ? "Kept off: no app turns it on by itself" : "On when an app needs it");
 	else if (joining[0]) snprintf(title, sizeof(title), "%s", joining), snprintf(sub, sizeof(sub), ip[0] ? "Joined: checking the internet…" : "Joining…");
 	else if (cur_connected) {
 		snprintf(title, sizeof(title), "%s", cur[0] ? cur : "Connected");
@@ -267,7 +267,7 @@ static void card_draw(void) {
 	text_box(SEMI, 14, tx, CARD_Y + 14, tw, 52, LEFT, BLACK, title);
 	text_box(SANS, 9, tx, CARD_Y + 68, tw, 36, LEFT, DARK, sub);
 	double sx = DW - MARGIN - 24 - SWITCH_W, sy = CARD_Y + (CARD_H - SWITCH_H) / 2;
-	switch_pill(sx, sy, have ? radio : 1, have && !wifi_mode_held() ? BLACK : GRAY);
+	switch_pill(sx, sy, have ? radio : 1, have && !os_net_mode_held() ? BLACK : GRAY);
 	hot_shape(HOT_RADIO, sx - 8, sy - 8, SWITCH_W + 16, SWITCH_H + 16, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 }
 static void draw(void) {
@@ -336,15 +336,15 @@ static void draw(void) {
 }
 static void radio_tap(void) {
 	if (radio) {
-		wifi_off("Wi-Fi's switch");
-		if (wifi_user_switch) wifi_user_switch(0);
+		os_net_off("Wi-Fi's switch");
+		os_net_user_switch(0);
 	} else {
 		if (held_say()) return;
-		if (wifi_user_switch) wifi_user_switch(1);
+		os_net_user_switch(1);
 		if (os_net_available()) logm("wifi: on (cyberslate-netd)"), os_net_on();
 	}
 	radio = !radio, joining[0] = 0, working_until = now_ms() + 15000;
-	wifi_note_joining(0);
+	os_net_joining(0);
 }
 static void event(const Ev *e) {
 	int it[2 * MAXN + 6], first[2 * MAXN + 8], n = items(it), np = page_of(it, n, first);
@@ -372,7 +372,7 @@ static void event(const Ev *e) {
 }
 static void enter(void) {
 	have = 0, joining[0] = 0, note[0] = 0, pg = 0;
-	wifi_note_joining(0);
+	os_net_joining(0);
 	ask();
 	if (nsaved > 0) scanned_at = now_ms() - 57000;
 	else scan();
@@ -380,11 +380,11 @@ static void enter(void) {
 static void refresh(void) {
 	double t = now_ms();
 	char a[32];
-	if (joining[0] && wifi_ip(a, sizeof(a))) join_ip = 1;
+	if (joining[0] && os_net_ip(a, sizeof(a))) join_ip = 1;
 	if (joining[0] && t - joining_at > 30000) {
 		logm("wifi: %s didn't join in 30 s%s", joining, join_ip ? ": it gave an address, but its internet didn't answer" : "");
 		snprintf(note, sizeof(note), join_ip ? "%s connects, but its internet doesn't answer" : "%s didn't join", joining);
-		note_at = t, joining[0] = 0, wifi_note_joining(0), redraw(RD_FAST);
+		note_at = t, joining[0] = 0, os_net_joining(0), redraw(RD_FAST);
 	}
 	if (note[0] && t - note_at >= 8000 && t - note_at < 9000) redraw(RD_FAST);
 	if (t - scanned_at > 60000) scan();

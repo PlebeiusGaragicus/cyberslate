@@ -184,7 +184,7 @@ static void wc_enter(void) {
 		ready = 1;
 		return;
 	}
-	if (wifi_ip(ip, sizeof(ip))) home_start();
+	if (os_net_ip(ip, sizeof(ip))) home_start();
 	else direct_start();
 	logm("webconfig: opened (%s)", mode == M_HOME ? "home Wi-Fi" : "direct");
 }

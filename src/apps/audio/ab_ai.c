@@ -7,7 +7,6 @@
  * Prepares the recording's transcript (transcript.c) and opens a new Agent chat about it; once a transcript exists,
  * tapping shows a card to either Ask the Agent or Read the transcript (where tapping a sentence jumps playback there). */
 void (*audiobooks_ai)(const char *dir, const char *title, const char *chat_name);
-int wifi_held(void);   /* (cyberslate.h: Wi-Fi is held off; nothing turns it on automatically) */
 /* B's transcript folder made (its meta and files: each file once, at where it starts in the whole; an M4B's parts are
  * one file). KEY podcast:ID or abook:ID; URL its address ("" none) */
 static int prep_book(const AbBook *b, const char *key, const char *url, char *dir, size_t n) {
@@ -248,7 +247,7 @@ static void ai_draw(void) {
 	}
 }
 static void ai_start_transcribe(int redo) {
-	if (wifi_held()) { toast("Wi-Fi is off: transcribing needs it"); return; }
+	if (os_net_held()) { toast("Wi-Fi is off: transcribing needs it"); return; }
 	if (transcript_busy()) { toast("Another recording is being transcribed"); return; }
 	char d[800], p[900];
 	if (!ab_ai_dir(d, sizeof(d), 1)) { toast("Its transcript couldn't be set up"); return; }
@@ -280,7 +279,7 @@ static void ai_event(const Ev *e) {
 	if (h == HOT_AI_REDO) { ai_start_transcribe(1); return; }
 	if (h == HOT_AI_READ) { pop(); push(&ab_transcript_screen); return; }
 	if (h == HOT_AI_NEW) {
-		if (wifi_held()) { toast("Wi-Fi is off: the AI needs it"); return; }
+		if (os_net_held()) { toast("Wi-Fi is off: the AI needs it"); return; }
 		pop();
 		ai_go(NULL);
 		return;

@@ -38,7 +38,6 @@ typedef struct { int rate, vol, smart, boost, back, fwd; } AbSettings;
 #define RET_KEEP_MS 300000.0
 #define CPOP_MS 5000.0
 enum { HOT_MINI = AB_HOT_MINI, HOT_MINI_PLAY = AB_HOT_MINI_PLAY };
-int wifi_held(void);
 
 extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_src_screen;

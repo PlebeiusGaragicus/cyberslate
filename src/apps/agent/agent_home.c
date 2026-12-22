@@ -82,7 +82,7 @@ static void hm_row(int id, double rx, double rw, double y, const ChatRef *c) {
 	int about = c->about[0] != 0;
 	double tx = rx + (about ? 42 : 0);
 	if (c->live) snprintf(sub, sizeof(sub), "Answering\xe2\x80\xa6");
-	else if (c->pending) snprintf(sub, sizeof(sub), "%s", wifi_online() ? "Pending \xc2\xb7 ready when opened" : "Pending \xc2\xb7 waiting for Wi-Fi");
+	else if (c->pending) snprintf(sub, sizeof(sub), "%s", os_net_online() ? "Pending \xc2\xb7 ready when opened" : "Pending \xc2\xb7 waiting for Wi-Fi");
 	else past_when((time_t)c->when, sub, sizeof(sub));
 	if (about) snprintf(sub + strlen(sub), sizeof(sub) - strlen(sub), " \xc2\xb7 %s", c->about);
 	if (about) icon_kindle(rx + 16, y + H_ROW_H / 2 - 2, 48, DARK);

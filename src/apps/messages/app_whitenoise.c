@@ -386,7 +386,7 @@ static const char *shown_toast;
 static const char *toast_text(void) {
 	if (view != V_READY) return NULL;
 	if (!kit_up) return "Starting White Noise…";
-	if (net_addr == 0) return wifi_mode_held() ? wifi_off_say("") : "Offline · sends when connected";
+	if (net_addr == 0) return os_net_mode_held() ? os_net_off_say("") : "Offline · sends when connected";
 	if (net_addr == 1 && net_conn == 0) return "Connecting to relays…";
 	return NULL;
 }
@@ -624,7 +624,7 @@ static void wn_draw(void) {
 			 "Your strokes and their timing are mixed with the slate's randomness.");
 	} else if (view == V_MAKING || view == V_STARTING) {
 		const char *a = view == V_MAKING ? "Setting up White Noise…" : "Starting White Noise…";
-		const char *b = !wifi_online() ? "Waiting for Wi-Fi…"
+		const char *b = !os_net_online() ? "Waiting for Wi-Fi…"
 			      : view == V_MAKING ? "Publishing this slate's key to the relays."
 						 : "Connecting to the relays.";
 		text_box(BOLD, 14, MARGIN, 380, DW - 2 * MARGIN, 44, CENTRE, BLACK, a);
@@ -1156,13 +1156,13 @@ static uint32_t msgs_sig(void) {   /* the title, every message's ID and state, t
 	return h;
 }
 static void net_changed(void) {   /* wnkit's `net` moved: the Wi-Fi icon (the toast: wn_tick) */
-	if (kit_up && relays_ok()) wifi_note_online();   /* (relays connected: the internet is there) */
+	if (kit_up && relays_ok()) os_net_reached();   /* (relays connected: the internet is there) */
 }
 static void net_watch(void) {   /* every tick: an address but no relay for 6 s → the Wi-Fi icon checks the internet */
 	static double no_relay_since;   /* (-1: checked, for this outage) */
 	if (net_addr == 1 && net_conn == 0) {
 		if (!no_relay_since) no_relay_since = now_ms();
-		else if (no_relay_since > 0 && now_ms() - no_relay_since > 6000) wifi_check_soon(), no_relay_since = -1;
+		else if (no_relay_since > 0 && now_ms() - no_relay_since > 6000) os_net_check(), no_relay_since = -1;
 	} else no_relay_since = 0;
 }
 static void wn_tick(void) {   /* wnkit's files (only when its seq moved), the pending key, the screens */
@@ -1170,7 +1170,7 @@ static void wn_tick(void) {   /* wnkit's files (only when its seq moved), the pe
 	char s[32] = "";
 	kit_read("seq", s, sizeof(s));
 	static double noted;   /* (relays connected: tell the Wi-Fi icon now and then, so it needn't check itself) */
-	if (kit_up && relays_ok() && now_ms() - noted > 30000) noted = now_ms(), wifi_note_online();
+	if (kit_up && relays_ok() && now_ms() - noted > 30000) noted = now_ms(), os_net_reached();
 	net_watch();
 	if (strcmp(s, seq_seen)) {
 		snprintf(seq_seen, sizeof(seq_seen), "%s", s);

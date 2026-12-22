@@ -86,7 +86,7 @@ static void go(const Proto *p) {   /* P's screen in the top screen's place (the 
 	logm("messages: %s", p->id);
 	choose(p);
 	cyberslate_front(p->id);
-	if (!strcmp(p->id, "whitenoise")) wifi_auto_on();   /* (the relays; Bitchat needs no Wi-Fi) */
+	if (!strcmp(p->id, "whitenoise")) os_net_auto_on();   /* (the relays; Bitchat needs no Wi-Fi) */
 	replace_top(p->screen);
 	redraw(RD_FULL);
 }

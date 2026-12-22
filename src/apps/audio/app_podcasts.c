@@ -237,7 +237,7 @@ static int art_due(const PodShow *s) {   /* 1: no artwork yet; 2: big one missin
 }
 static int have_ip(void) {
 	char ip[40];
-	return wifi_ip(ip, sizeof(ip));
+	return os_net_ip(ip, sizeof(ip));
 }
 static void podcasts_dir(void) {
 	char p[1200];
@@ -424,7 +424,7 @@ static void dl_stop(void) {
 static void status_text(char *o, size_t n) {
 	if (now_ms() < note_until) { snprintf(o, n, "%s", note); return; }
 	if (net_since) {
-		snprintf(o, n, "%s", wifi_mode_held() ? wifi_off_say("") : now_ms() - net_since > 60000 ? "No Wi-Fi to check and download \xc2\xb7 Turn on" : "Waiting for Wi-Fi…");
+		snprintf(o, n, "%s", os_net_mode_held() ? os_net_off_say("") : now_ms() - net_since > 60000 ? "No Wi-Fi to check and download \xc2\xb7 Turn on" : "Waiting for Wi-Fi…");
 		return;
 	}
 	if (dl_busy) {
@@ -1521,7 +1521,7 @@ static void search_done(int st, const char *out, void *ctx) {
 		char why[120] = "";
 		if (out) snprintf(why, sizeof(why), "%s", out), why[strcspn(why, "\n")] = 0;
 		logm("podcasts: search failed: %s", why);
-		say("%s", have_ip() ? "The search didn't answer" : wifi_off_say("No Wi-Fi: turn it on to search"));
+		say("%s", have_ip() ? "The search didn't answer" : os_net_off_say("No Wi-Fi: turn it on to search"));
 	}
 	if (nhits > 0) {   /* the pictures, small, in one child */
 		char cmd[16000], d[1200];

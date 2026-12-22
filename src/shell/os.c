@@ -150,6 +150,13 @@ int os_net_ip(char *out, size_t n) { return wifi_ip(out, n); }
 void os_net_auto_on(void) { wifi_auto_on(); }
 void os_net_need(const char *who, double ms, int user) { wifi_need_for(who, ms, user); }
 const char *os_net_mode_held(void) { return wifi_mode_held(); }
+int os_net_held(void) { return wifi_held(); }
+const char *os_net_off_say(const char *otherwise) { return wifi_off_say(otherwise); }
+void os_net_reached(void) { wifi_note_online(); }
+void os_net_check(void) { wifi_check_soon(); }
+void os_net_off(const char *why) { wifi_off(why); }
+void os_net_joining(int active) { wifi_note_joining(active); }
+void os_net_user_switch(int on) { if (wifi_user_switch) wifi_user_switch(on); }
 
 int os_net_on(void) { return netd_active() ? netd_cmd("on", NULL, 0) : -1; }
 int os_net_ensure(void) { return netd_active() ? netd_cmd("ensure", NULL, 0) : -1; }

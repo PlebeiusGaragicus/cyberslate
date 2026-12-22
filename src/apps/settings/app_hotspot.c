@@ -502,7 +502,7 @@ static void h_event(const Ev *e) {
 	else if (e->hot == HOT_FIND && st == S_READY) start_find(), redraw(RD_FAST);
 }
 static void h_enter(void) {
-	wifi_auto_on();
+	os_net_auto_on();
 	t_enter = now_ms();
 	samp = calloc(MAXS, sizeof(Sample));
 	nu = nb = ns = 0;

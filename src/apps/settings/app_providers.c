@@ -77,7 +77,7 @@ static void with_health(char *v, size_t n, const char *what) {   /* "This server
 static void status(char *o, size_t n) {
 	if (!origin[0]) { snprintf(o, n, "Not set up"); return; }
 	if (checking) { snprintf(o, n, "Checking\xe2\x80\xa6"); return; }
-	if (!health[0]) { snprintf(o, n, "%s", wifi_online() ? "Not checked" : "No Wi-Fi"); return; }
+	if (!health[0]) { snprintf(o, n, "%s", os_net_online() ? "Not checked" : "No Wi-Fi"); return; }
 	if (health[0] == '-' || !strstr(health, "\"ok\":true")) { snprintf(o, n, "Doesn't answer"); return; }
 	int up = 0, all = 0;   /* "llama_servers":{"qwen4":true,…}: the model servers it runs */
 	const char *s = strstr(health, "\"llama_servers\":{");
@@ -185,7 +185,7 @@ static void health_done(int st, const char *out, void *ctx) {
 static void health_check(void) {   /* GET ORIGIN/health, no key (never a request with the key just to look) */
 	char q[300], cmd[560];
 	gen++, checking = 0, health[0] = 0;
-	if (getenv("SHOT_NOW") || !origin[0] || !wifi_online()) return;
+	if (getenv("SHOT_NOW") || !origin[0] || !os_net_online()) return;
 	sh_quote(q, sizeof(q), origin);
 	snprintf(cmd, sizeof(cmd), "(command -v curl >/dev/null 2>&1 && curl -s -m 8 %s/health || wget -qO- -T 8 %s/health) 2>/dev/null", q, q);
 	checking = 1;

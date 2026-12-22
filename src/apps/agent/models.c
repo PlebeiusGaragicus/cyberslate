@@ -25,7 +25,7 @@ static int configured(void) {
 	secret_path(p, sizeof(p), "llm.env");
 	return exists(p);
 }
-static int online(void) { return wifi_online(); }
+static int online(void) { return os_net_online(); }
 static char *slurp_max(const char *p, long max) {
 	FILE *f = fopen(p, "rb");
 	if (!f) return NULL;
@@ -120,7 +120,7 @@ static void models_fetch(void) {   /* the cached list at once, the endpoint's in
 	free(cached);
 	md_gen++, md_busy = 0;
 	if (!configured()) snprintf(md_msg, sizeof(md_msg), "No endpoint set up (llm.env, over SSH).");
-	else if (!online()) snprintf(md_msg, sizeof(md_msg), "%s", wifi_off_say("No Wi-Fi: the list may be out of date."));
+	else if (!online()) snprintf(md_msg, sizeof(md_msg), "%s", os_net_off_say("No Wi-Fi: the list may be out of date."));
 	else {
 		char exe[700], cmd[800];
 		sh_quote(exe, sizeof(exe), self_exe);

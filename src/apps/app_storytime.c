@@ -306,8 +306,8 @@ static void synced(int status, const char *out, void *ctx) {
 	if (sscanf(last, "%23s %d %d", w, &a, &n) >= 1) snprintf(result, sizeof(result), "%s", w);
 	result_code[0] = 0;
 	if (!strcmp(w, "server")) sscanf(last, "%*s %7s", result_code);
-	if (!strcmp(w, "ok")) building = a, wifi_note_online();
-	else if (!strcmp(w, "net")) wifi_check_soon();
+	if (!strcmp(w, "ok")) building = a, os_net_reached();
+	else if (!strcmp(w, "net")) os_net_check();
 	logm("storytime: sync: %.*s", (int)strcspn(last, "\n"), last);
 	load();
 	covers_free();
@@ -315,7 +315,7 @@ static void synced(int status, const char *out, void *ctx) {
 }
 static void sync_now(void) {
 	if (syncing) return;
-	if (!wifi_online()) return;   /* (it starts once Wi-Fi has an address: the tick) */
+	if (!os_net_online()) return;   /* (it starts once Wi-Fi has an address: the tick) */
 	char cmd[700];
 	snprintf(cmd, sizeof(cmd), "sh %s/storytime-sync.sh 2>>%s/logs/storytime.txt", cs_dir, cs_home);
 	syncing = 1;
@@ -365,7 +365,7 @@ static void when(long t, char *o, size_t n) {
 static int minutes_of(const Story *s) { return s->words > 0 ? (s->words + 75) / 150 : s->minutes; }
 static void status_line(char *t, size_t n) {
 	if (syncing) snprintf(t, n, "Syncing with ABVStudio…");
-	else if (!wifi_online() && (npend || synced_at < 0)) snprintf(t, n, "Waiting for Wi-Fi");
+	else if (!os_net_online() && (npend || synced_at < 0)) snprintf(t, n, "Waiting for Wi-Fi");
 	else if (!strcmp(result, "net")) snprintf(t, n, "ABVStudio isn't answering · tap to try again");
 	else if (!strcmp(result, "auth")) snprintf(t, n, "ABVStudio refused the key (storytime.env, over SSH)");
 	else if (!strcmp(result, "server")) snprintf(t, n, "ABVStudio answered %s · tap to try again", result_code);
@@ -668,7 +668,7 @@ static void shelf_event(const Ev *e) {
 	}
 }
 static void shelf_tick(void) {
-	int on = wifi_online();
+	int on = os_net_online();
 	double every = npend ? 60000 : 600000;
 	if ((on && !was_online) || (on && now_ms() - synced_at > every)) sync_now();
 	if (on != was_online && !redraw_pending()) redraw(RD_FAST);
@@ -681,7 +681,7 @@ static void shelf_enter(void) {
 	load_styles();
 	page = 0;
 	reload();
-	was_online = wifi_online();
+	was_online = os_net_online();
 	synced_at = -1e12;
 	sync_now();
 }
