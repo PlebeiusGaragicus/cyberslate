@@ -15,6 +15,7 @@
 #include "cfg.h"
 #include "icons.h"
 #include "os.h"
+#include "call.h"
 #include "cyberslate.h"
 
 static int bt_idle_on(void) {
@@ -267,6 +268,9 @@ void bt_changed(int v) {
 	}
 	asked_at = 0;
 	if (was > 0 && st == 0) headset_event(1);
+	/* A call has no microphone and no voice without its headset, and its helper is not told the link is gone (the
+	 * daemon's socket stays open): left on, it stayed the standby for as long as it ran. */
+	if (was == 2 && st != 2 && call_busy()) logm("call: the headset has gone: the call ends"), call_end();
 }
 
 int bt_state(void) { return want == 1 && st < 1 ? 3 : want == 0 && st > 0 ? 4 : st; }

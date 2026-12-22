@@ -6,7 +6,8 @@ connected, and the recorder, the transcriber and the call each stood in for by a
   left held on the face: Journal's notebook records, shown in standby, no face over it, and the dock shows Done
   alone; right: the turn ends (the recorder paused), and the dock shows Send and Hang up; right again: sent to the
   Assistant, whose call begins with those words, still in standby; left while it answers: interrupted, a turn asked
-  for; right twice, quickly: ended and sent; right held: hung up, both closed, the face again.
+  for; right twice, quickly: ended and sent; the headset gone: the call ends; right held: hung up, both closed,
+  the face again.
 Usage: python3 -I tests/standby-voice-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, os, shutil, sys, tempfile, threading, time
@@ -125,9 +126,18 @@ try:
     check("4. left while it answers: interrupted, a turn asked for", "talk" in called(), called())
     button("right", wait=0.12); button("right", wait=2.5)   # (the second before the dock could be drawn again)
     check("5. right twice, quickly: the turn ended and sent", called().count("pause") == 1 and "send" in called().split("pause")[-1], called())
+    with md.lock:
+        md.bt_slots[0]["conn"], md.bt_state = 0, 1
+    s._line("radio 401")   # (the daemon's `event state ON`: on, and nothing connected)
+    time.sleep(3.0)
+    check("6. the headset goes while the call is on: the call ends (it has no voice and no microphone without it)",
+          "call: the headset has gone: the call ends" in since() and "call: ended (Assistant)" in since(), since()[-400:])
+    with md.lock:
+        md.bt_slots[0]["conn"], md.bt_state = 1, 2
+    s._line("radio 402")
     button("right", secs=0.9, wait=2.5)
-    check("6. right held: hung up, the chat and the recording under it both closed, standby's face again",
-          "standby: the right button held: Hang up" in since() and "call: ended (Assistant)" in since()
+    check("7. right held: hung up, the chat and the recording under it both closed, standby's face again",
+          "standby: the right button held: Hang up" in since() and "pyapp assistant: ended" in since()
           and "pyapp journal: ended" in since() and "open standby\n" in since(), since()[-400:])
 finally:
     s.close(); d.close()
@@ -136,29 +146,29 @@ finally:
 d, s = slate()
 try:
     s._line("headset 2"); time.sleep(3.0)
-    check("7. awake, the headset's button held: Journal's notebook records", s.logged("record: listening") and not s.logged("a session's dock"), s.logtext()[-300:])
+    check("8. awake, the headset's button held: Journal's notebook records", s.logged("record: listening") and not s.logged("a session's dock"), s.logtext()[-300:])
     n = len(s.logtext())
     since = lambda: s.logtext()[n:]
     s._line("powerkey 1 0 0"); time.sleep(1.5)
-    check("8. a tap of the power button: the session stays in front, drawn as standby's",
+    check("9. a tap of the power button: the session stays in front, drawn as standby's",
           "standby: the power button" in since() and "a session's dock: recording" in since() and "open standby\n" not in since(), since()[-300:])
     s._line("headset 2"); time.sleep(1.5)
-    check("9. the headset's button in standby: its turn ends, and the slate stays in standby",
+    check("10. the headset's button in standby: its turn ends, and the slate stays in standby",
           "a session's dock: paused" in since() and "awake again" not in since() and "state=standby " in d.cmd("status"), since()[-300:])
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n2 = len(s.logtext())
     s.tap(60, 44, 2.0)   # (‹ Save, the header's: a finger works again)
-    check("10. a tap of the power button: awake, and a finger works on the session again",
+    check("11. a tap of the power button: awake, and a finger works on the session again",
           "standby: awake again" in since() and "state=active " in d.cmd("status") and "a voice memo saved" in s.logtext()[n2:], s.logtext()[n2:][-300:])
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n = len(s.logtext())
     s._line("headset 2"); time.sleep(3.0)
-    check("11. on standby's face, the headset's button held: a recording, shown in standby",
+    check("12. on standby's face, the headset's button held: a recording, shown in standby",
           "record: listening" in since() and "a session's dock: recording" in since() and "awake again" not in since()
           and "open standby\n" not in since(), since()[-300:])
     button("right", secs=0.9, wait=1.5)   # (while it records the dock has Done alone: a long press is a press)
     button("right", secs=0.9, wait=3.0)
-    check("12. right, then right held: the turn ended, then hung up, the memo saved, the face again",
+    check("13. right, then right held: the turn ended, then hung up, the memo saved, the face again",
           "standby: the right button: Done" in since() and "standby: the right button held: Hang up" in since()
           and "a voice memo saved" in since() and "open standby\n" in since(), since()[-400:])
 finally:
