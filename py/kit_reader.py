@@ -411,8 +411,10 @@ class ArticleScreen(KitScreen):
                 if not self.sheet: d.hot(HOT_ART_LINK0 + k, x + lx - 4, ART_TOP + ly - y0 - 4, lw + 8, lh + 8, 6)
                 k += 1
         if self.sheet: self.draw_sheet(d); return
+        d.dock_pages(-1, n)   # (the front buttons' marks, grey under a page that is read; its place is the button between them)
         label = "%d of %d" % (self.page + 1, n)
-        bw = self.app.text_w(SANS, 10, label) + 60
+        tw = self.app.text_w(SANS, 10, label)
+        bw = min(tw + 60, max(tw + 24, 126.0))   # (between the two Page marks)
         d.small_button(HOT_ART_PAGE, (DW - bw) / 2, DH - 62, bw, 52, label)
         if self.card: self.draw_card(d)
 

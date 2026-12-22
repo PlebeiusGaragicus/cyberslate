@@ -105,15 +105,22 @@ double standby_face_h(void);
  * stays a standby from sleeping for as long as it runs (src/boot/awake.c: a job). Not for a screen that is only open. */
 void awake_working(const char *why);
 /* ---- The dock (src/shell/standby.c): what the two front buttons do on this screen, drawn over them ----
- * A screen whose pages or player the front buttons work draws the dock as the last thing of its draw and lays itself
- * out above dock_top(). It is the dock standby shows, in the same place, so going to standby and back moves nothing
- * of it; awake a place also answers a finger. Over each button, from the middle out: a press, two quick presses (one
- * pill), and at the edge a hold (a pill of its own). Left held is the system's everywhere, a voice memo: HOLD names
- * it on this screen ("Record" if NULL; "+ New" in Journal, where it makes an entry). */
+ * A screen whose pages or player the front buttons work draws the dock as the last thing of its draw. Over each
+ * button, from the middle out: a press, two quick presses (one pill), and at the edge a hold (a pill of its own). Left
+ * held is the system's everywhere, a voice memo: HOLD names it on this screen ("Record" if NULL; "+ New" in Journal,
+ * where it makes an entry). It comes in two sizes:
+ *   whole   a player's and a screen's own places: the dock standby shows, in the same place, so going to standby and
+ *           back moves nothing of it; awake a place also answers a finger. The screen is laid out above dock_top().
+ *   marks   a screen that turns pages (a list, a book's page): the same places at half the size, low on the edge,
+ *           saying what the buttons do and answering no finger. The screen is laid out above dock_marks_top().
+ * Upright, where the buttons are at the screen's side, there are no places: only where a screen is in its pages. */
 double dock_top(void);
-void dock_pages(int page, int pages, const char *hold);                 /* ‹ Page · the page of how many · Page › */
-void dock_player(int playing, int back_s, int fwd_s, const char *hold); /* Pause, Play; pressed twice, the skips (0: none) */
-/* … or place by place ([left | right][press | two presses | hold]; no label: no place). KEY: the place is the screen's
+double dock_marks_top(void);
+/* marks: ‹ Page · the page of how many · Page ›. PAGE < 0: a page that is read: where it is is not said here, and the
+ * marks are grey */
+void dock_pages(int page, int pages, const char *hold);
+void dock_player(int playing, int back_s, int fwd_s, const char *hold); /* whole: Pause, Play; pressed twice, the skips (0: none) */
+/* … or whole, place by place ([left | right][press | two presses | hold]; no label: no place). KEY: the place is the screen's
  * own, and the button pressed so sends it that key (NULL: what the button does everywhere: a page, the player's
  * pause and play, the system's holds). ICON: r record · p pause · t play · b f skips · < > a page · u send · x end ·
  * + new · 0 none. NOW: 0 grey, not at the moment · 1 · 2 the press expected next. BETWEEN: "2/7", the page. */

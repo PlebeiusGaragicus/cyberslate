@@ -167,65 +167,87 @@ static void dock_set(int session) {
 	}
 	dock[0][D_HOLD] = (DockCell){"Record", 'r', 1, k_record};
 }
-#define DOCK_GAP 64.0   /* between the two buttons' places */
-#define DOCK_SEP 14.0   /* between a button's presses and its hold */
-#define DOCK_BH 62.0
-static const double dock_w[3] = {172, 114, 158};
+/* The dock has two sizes. Whole: standby's, a player's, a session's and a screen's own places, each a finger wide, and
+ * awake each answers one. Marks: under a screen that turns pages (a list, a book's page) the same places at half the
+ * size, low on the edge. They say what the buttons do and are not buttons: no finger is answered, and the screen above
+ * keeps nearly all of its room. A mark sits over the middle of the whole place it stands for, so neither sits
+ * differently over its button. Under a page that is read the marks are grey, as its title and its percent are. */
+typedef struct {
+	double h, bh;      /* the band at the screen's foot, and a pill in it */
+	double pt, k;      /* a label, and the scale of an icon */
+	double gap, sep;   /* between the two buttons' places, and between a button's presses and its hold */
+	double w[3];       /* a press, two presses, a hold */
+	int ink, off;      /* what it is drawn in, and a place with nothing to do at the moment */
+} DockSize;
+static const DockSize WHOLE = {DOCK_H, 62, 9.5, 1, 64, 14, {172, 114, 158}, BLACK, GRAY},
+		      MARKS = {44, 32, 6.6, 0.6, 146, 132, {90, 64, 104}, BLACK, GRAY},
+		      QUIET = {44, 32, 6.6, 0.6, 146, 132, {90, 64, 104}, GRAY, LIGHT};
+static const DockSize *dz = &WHOLE;      /* the one being drawn */
+static const DockSize *asize = &WHOLE;   /* the awake dock's */
 static double cell_x(int side, int n) {
-	double off = n == D_TAP ? 0 : n == D_TWICE ? dock_w[D_TAP] : dock_w[D_TAP] + dock_w[D_TWICE] + DOCK_SEP;
-	return side ? DW / 2 + DOCK_GAP / 2 + off : DW / 2 - DOCK_GAP / 2 - off - dock_w[n];
+	double off = n == D_TAP ? 0 : n == D_TWICE ? dz->w[D_TAP] : dz->w[D_TAP] + dz->w[D_TWICE] + dz->sep;
+	return side ? DW / 2 + dz->gap / 2 + off : DW / 2 - dz->gap / 2 - off - dz->w[n];
 }
+static double dock_by(void) { return DH - dz->h + (dz->h - dz->bh) / 2; }   /* a pill's top */
 static void cell_ink(const DockCell *c, int n, double x, double by, int g) {
-	double w = dock_w[n], tw = text_w(SEMI, 9.5, c->label), ix = x + (w - 26 - tw) / 2, cy = by + DOCK_BH / 2 - 5;
+	int small = dz->k < 1;
+	/* (a label over how it is pressed; in a mark the label sits higher, clear of that) */
+	double k = dz->k, lw = small ? 2.0 : 2.8, iw = 26 * k, th = dz->bh - (small ? 8 : 10), cy = by + th / 2;
+	double w = dz->w[n], tw = text_w(SEMI, dz->pt, c->label), ix = x + (w - iw - tw) / 2;
+#define K(v) ((v) * k)
 	switch (c->icon) {
-	case 'r': disc(ix + 9, cy, 8, g); break;
-	case 's': round_rect(ix + 2, cy - 7.5, 15, 15, 2.5, g); break;
-	case 'p': round_rect(ix + 2, cy - 9, 5.5, 18, 2, g), round_rect(ix + 11, cy - 9, 5.5, 18, 2, g); break;
-	case 't': { double p[] = {ix + 3, cy - 9, ix + 18, cy, ix + 3, cy + 9}; polygon(p, 3, g); } break;
-	case 'u': line(ix + 9, cy + 8, ix + 9, cy - 7, 2.8, g), line(ix + 3, cy - 1, ix + 9, cy - 7, 2.8, g), line(ix + 15, cy - 1, ix + 9, cy - 7, 2.8, g); break;
-	case 'x': line(ix + 3, cy - 6.5, ix + 16, cy + 6.5, 2.8, g), line(ix + 16, cy - 6.5, ix + 3, cy + 6.5, 2.8, g); break;
+	case 'r': disc(ix + K(9), cy, K(8), g); break;
+	case 's': round_rect(ix + K(2), cy - K(7.5), K(15), K(15), K(2.5), g); break;
+	case 'p': round_rect(ix + K(2), cy - K(9), K(5.5), K(18), K(2), g), round_rect(ix + K(11), cy - K(9), K(5.5), K(18), K(2), g); break;
+	case 't': { double p[] = {ix + K(3), cy - K(9), ix + K(18), cy, ix + K(3), cy + K(9)}; polygon(p, 3, g); } break;
+	case 'u':
+		line(ix + K(9), cy + K(8), ix + K(9), cy - K(7), lw, g);
+		line(ix + K(3), cy - K(1), ix + K(9), cy - K(7), lw, g), line(ix + K(15), cy - K(1), ix + K(9), cy - K(7), lw, g);
+		break;
+	case 'x': line(ix + K(3), cy - K(6.5), ix + K(16), cy + K(6.5), lw, g), line(ix + K(16), cy - K(6.5), ix + K(3), cy + K(6.5), lw, g); break;
 	case 'b': case 'f':
-		for (int k = 0; k < 2; k++) {
-			double d = c->icon == 'f' ? 1 : -1, ax = ix + 9 + d * (k * 8 - 1);
-			line(ax - d * 4, cy - 7, ax + d * 3, cy, 2.8, g), line(ax + d * 3, cy, ax - d * 4, cy + 7, 2.8, g);
+		for (int j = 0; j < 2; j++) {
+			double d = c->icon == 'f' ? 1 : -1, ax = ix + K(9) + d * K(j * 8 - 1);
+			line(ax - d * K(4), cy - K(7), ax + d * K(3), cy, lw, g), line(ax + d * K(3), cy, ax - d * K(4), cy + K(7), lw, g);
 		}
 		break;
-	case '<': line(ix + 13, cy - 8, ix + 5, cy, 2.8, g), line(ix + 5, cy, ix + 13, cy + 8, 2.8, g); break;
-	case '+': line(ix + 2, cy, ix + 17, cy, 2.8, g), line(ix + 9.5, cy - 7.5, ix + 9.5, cy + 7.5, 2.8, g); break;
+	case '<': line(ix + K(13), cy - K(8), ix + K(5), cy, lw, g), line(ix + K(5), cy, ix + K(13), cy + K(8), lw, g); break;
+	case '+': line(ix + K(2), cy, ix + K(17), cy, lw, g), line(ix + K(9.5), cy - K(7.5), ix + K(9.5), cy + K(7.5), lw, g); break;
 	case '>': {   /* (after its label: the way the page goes) */
-		double ax = ix + tw + 14;
-		line(ax, cy - 8, ax + 8, cy, 2.8, g), line(ax + 8, cy, ax, cy + 8, 2.8, g);
-		text_box(SEMI, 9.5, ix, by, tw + 8, DOCK_BH - 10, LEFT, g, c->label);
+		double ax = ix + tw + K(14);
+		line(ax, cy - K(8), ax + K(8), cy, lw, g), line(ax + K(8), cy, ax, cy + K(8), lw, g);
+		text_box(SEMI, dz->pt, ix, by, tw + 8, th, LEFT, g, c->label);
 	} break;
 	}
-	if (c->icon != '>') text_box(SEMI, 9.5, ix + (c->icon ? 26 : 13), by, tw + 8, DOCK_BH - 10, LEFT, g, c->label);
-	double px = x + w / 2, py = by + DOCK_BH - 10;   /* how it is pressed: once, twice, held */
-	if (n == D_TAP) disc(px, py, 2.6, g);
-	else if (n == D_TWICE) disc(px - 5, py, 2.6, g), disc(px + 5, py, 2.6, g);
-	else round_rect(px - 11, py - 2.6, 22, 5.2, 2.6, g);
+#undef K
+	if (c->icon != '>') text_box(SEMI, dz->pt, ix + (c->icon ? iw : iw / 2), by, tw + 8, th, LEFT, g, c->label);
+	double px = x + w / 2, py = by + dz->bh - (small ? 5 : 10), r = small ? 1.7 : 2.6, m = small ? 0.7 : 1;   /* how it is pressed: once, twice, held */
+	if (n == D_TAP) disc(px, py, r, g);
+	else if (n == D_TWICE) disc(px - 5 * m, py, r, g), disc(px + 5 * m, py, r, g);
+	else round_rect(px - 11 * m, py - r, 22 * m, 2 * r, r, g);
 }
 /* one button's places: its press and its two presses a pill, its hold another; FILL: how far the hold has come (0…1) */
 static void dock_side(const DockCell *c, int side, double fill) {
-	double by = DH - DOCK_H + (DOCK_H - DOCK_BH) / 2, r = DOCK_BH / 2;
+	double by = dock_by(), bh = dz->bh, r = bh / 2, k = dz->k;
 	for (int a = 0, b; a < 3; a = b + 1) {
 		for (b = a; b < D_TWICE && c[a].label && c[b + 1].label; b++) {}
 		if (!c[a].label) continue;
-		double x0 = cell_x(side, side ? a : b), pw = cell_x(side, side ? b : a) + dock_w[side ? b : a] - x0;
-		round_rect(x0, by, pw, DOCK_BH, r, WHITE);
+		double x0 = cell_x(side, side ? a : b), pw = cell_x(side, side ? b : a) + dz->w[side ? b : a] - x0;
+		round_rect(x0, by, pw, bh, r, WHITE);
 		for (int n = a; n <= b; n++) {
 			/* (a place at a pill's rounded end: its label a little towards the pill's middle) */
-			double x = cell_x(side, n), w = dock_w[n], in = a == b ? 0 : (side ? -4.0 : 4.0) * ((n == b) - (n == a));
+			double x = cell_x(side, n), w = dz->w[n], in = a == b ? 0 : (side ? -4.0 : 4.0) * k * ((n == b) - (n == a));
 			double f = n == D_HOLD ? fill : c[n].now == 2 ? 1 : 0;
-			if (n > a && f < 1) line(side ? x : x + w, by + 12, side ? x : x + w, by + DOCK_BH - 12, 2.0, LIGHT);
-			cell_ink(c + n, n, x + in, by, c[n].now ? BLACK : GRAY);
+			if (n > a && f < 1) line(side ? x : x + w, by + 12 * k, side ? x : x + w, by + bh - 12 * k, 2.0, LIGHT);
+			cell_ink(c + n, n, x + in, by, c[n].now ? dz->ink : dz->off);
 			if (f <= 0) continue;
 			Rect was = current_clip();   /* the part in black: the pill's own shape, from the place's outer edge in */
-			set_clip(drect(side ? x + w * (1 - f) : x, by, w * f, DOCK_BH));
-			round_rect(x0, by, pw, DOCK_BH, r, BLACK);
+			set_clip(drect(side ? x + w * (1 - f) : x, by, w * f, bh));
+			round_rect(x0, by, pw, bh, r, BLACK);
 			cell_ink(c + n, n, x + in, by, WHITE);
 			set_clip(was);
 		}
-		round_frame(x0, by, pw, DOCK_BH, r, 2.5, BLACK);
+		round_frame(x0, by, pw, bh, r, k < 1 ? 1.8 : 2.5, dz->ink);
 	}
 }
 /* … and the power button's mark, on the screen beside where it sits on the slate's top right corner: the way back to
@@ -235,26 +257,31 @@ static void power_mark(void) {
 	disc(cx, cy, rad + 3, WHITE), disc(cx, cy, rad, LIGHT);
 	power_glyph(cx, cy, 42, BLACK);
 }
-/* the whole dock: both buttons' places and, between them, where the screen is in its pages ("1/3": dots up to four,
- * the page's number of how many beyond). HOTS: awake, a place answers a finger as it answers its button. */
+/* where the screen is in its pages, between the two buttons' places ("1/3": dots up to four, the page's number of how
+ * many beyond) */
+static void dock_between(const char *between) {
+	double by = dock_by(), bh = dz->bh;
+	int small = dz->k < 1, page = 0, pages = 0;
+	if (!between || sscanf(between, "%d/%d", &page, &pages) != 2 || pages < 2) return;
+	if (pages <= 4) {
+		double gap = small ? 12 : 15, r = small ? 3.6 : 5, x0 = DW / 2 - (pages - 1) * gap / 2, cy = by + bh / 2;
+		for (int i = 0; i < pages; i++) {
+			if (i + 1 == page) disc(x0 + i * gap, cy, r, BLACK);
+			else ring(x0 + i * gap, cy, r, small ? 1.5 : 2, GRAY);
+		}
+	} else text_box(SEMI, small ? 6.4 : 8.2, DW / 2 - dz->gap / 2, by, dz->gap, bh, CENTRE, BLACK, between);
+}
+/* the dock in the size DZ: both buttons' places and that. HOTS: awake, a whole place answers a finger as it answers
+ * its button. */
 static void dock_draw(const DockCell t[2][3], const char *between, int hots) {
-	double by = DH - DOCK_H + (DOCK_H - DOCK_BH) / 2;
-	fill_rect(0, DH - DOCK_H, DW, DOCK_H, WHITE);
+	double by = dock_by(), bh = dz->bh;
+	fill_rect(0, DH - dz->h, DW, dz->h, WHITE);
 	for (int w = 0; w < 2; w++) {
 		dock_side(t[w], w, w == fill_w && t[w][D_HOLD].label ? fill_f : 0);
-		for (int n = 0; hots && n < 3; n++)
-			if (t[w][n].label && t[w][n].now) hot(HOT_DOCK0 + w * 3 + n, cell_x(w, n) + 3, by + 3, dock_w[n] - 6, DOCK_BH - 6, 14);
+		for (int n = 0; hots && dz->k >= 1 && n < 3; n++)
+			if (t[w][n].label && t[w][n].now) hot(HOT_DOCK0 + w * 3 + n, cell_x(w, n) + 3, by + 3, dz->w[n] - 6, bh - 6, 14);
 	}
-	int page = 0, pages = 0;
-	if (between && sscanf(between, "%d/%d", &page, &pages) == 2 && pages > 1) {
-		if (pages <= 4) {
-			double gap = 15, x0 = DW / 2 - (pages - 1) * gap / 2, cy = by + DOCK_BH / 2;
-			for (int i = 0; i < pages; i++) {
-				if (i + 1 == page) disc(x0 + i * gap, cy, 5, BLACK);
-				else ring(x0 + i * gap, cy, 5, 2, GRAY);
-			}
-		} else text_box(SEMI, 8.2, DW / 2 - DOCK_GAP / 2, by, DOCK_GAP, DOCK_BH, CENTRE, BLACK, between);
-	}
+	dock_between(between);
 }
 void standby_dock(const char *turn, const char *act) {   /* (os.h) a session draws its screen: the dock at its foot */
 	char t = turn && *turn ? *turn : 'i';
@@ -264,13 +291,21 @@ void standby_dock(const char *turn, const char *act) {   /* (os.h) a session dra
 		     t == 'i' && act[0] ? ", to " : "", t == 'i' ? act : "");
 	sess_turn = t, snprintf(sess_act, sizeof(sess_act), "%s", act);
 	dock_set(1);
+	dz = &WHOLE;
 	dock_draw(dock, NULL, 0);
 	power_mark();
 }
 
 /* ---- the dock awake (os.h) ------------------------------------------------------------------------------------------- */
-double dock_top(void) { return DH - DOCK_H; }
-void dock_cells(const DockSpec spec[2][3], const char *between) {
+double dock_top(void) { return DH - WHOLE.h; }
+double dock_marks_top(void) { return DH - MARKS.h; }
+/* (ui.c, before a screen is drawn) the dock it drew last time is forgotten: it has one again if this draw draws one */
+void dock_forget(Screen *s) { if (adock_on == s) adock_on = NULL; }
+static void adock_set(const DockSpec spec[2][3], const char *between, const DockSize *size) {
+	if (DW < 900) {   /* upright the buttons are at the screen's side, not under it: no places, only where its pages are */
+		if (size != &WHOLE) dz = size, fill_rect(0, DH - dz->h, DW, dz->h, WHITE), dock_between(between);
+		return;
+	}
 	memset(adock, 0, sizeof(adock)), memset(akey, 0, sizeof(akey));
 	for (int w = 0; w < 2; w++)
 		for (int n = 0; n < 3; n++) {
@@ -282,17 +317,19 @@ void dock_cells(const DockSpec spec[2][3], const char *between) {
 		}
 	snprintf(amid, sizeof(amid), "%s", between ? between : "");
 	adock_on = top_drawn(), adock_plays = 0;
+	dz = asize = size;
 	dock_draw(adock, amid, !on);
 }
+void dock_cells(const DockSpec spec[2][3], const char *between) { adock_set(spec, between, &WHOLE); }
 void dock_pages(int page, int pages, const char *hold) {
 	int back = !pagebtn_swapped(), turns = pages > 1 ? 1 : 0;
-	char at[16];
-	snprintf(at, sizeof(at), "%d/%d", page + 1, pages);
+	char at[16] = "";
+	if (page >= 0) snprintf(at, sizeof(at), "%d/%d", page + 1, pages);
 	DockSpec c[2][3] = {{{0}}};
 	c[0][D_TAP] = (DockSpec){"Page", back ? '<' : '>', turns, NULL};
 	c[1][D_TAP] = (DockSpec){"Page", back ? '>' : '<', turns, NULL};
 	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Record", hold && *hold == '+' ? 0 : 'r', 1, NULL};
-	dock_cells(c, at);
+	adock_set(c, at, page < 0 ? &QUIET : &MARKS);
 }
 int dock_pager(int page, int pages) { dock_pages(page, pages, NULL); return !pagebtn_swapped(); }   /* (ui.c's pager) */
 void dock_player(int playing, int back_s, int fwd_s, const char *hold) {
@@ -337,6 +374,7 @@ static void look_now(char *o, size_t n) {
 }
 static void foot_draw(void) {   /* the foot of a face: the dock, or a line said for a few seconds */
 	dock_set(0);
+	dz = &WHOLE;
 	dock_draw(dock, NULL, 0);
 	power_mark();
 	if (now_ms() < note_until) fill_rect(0, DH - DOCK_H, DW, DOCK_H, WHITE), text_box(SEMI, 10.5, 0, DH - DOCK_H, DW, DOCK_H, CENTRE, BLACK, note);
@@ -415,8 +453,9 @@ void dock_fill(int w, double f) {
 	if (on) dock_set(session_top());
 	const DockCell *c = on ? dock[w] : adock[w];
 	if (!c[D_HOLD].label) return;
+	dz = on ? &WHOLE : asize;
 	dock_side(c, w, fill_w == w ? fill_f : 0);
-	update(drect(cell_x(w, D_HOLD) - 4, DH - DOCK_H, dock_w[D_HOLD] + 8, DOCK_H), WF_GL16, 0);
+	update(drect(cell_x(w, D_HOLD) - 4, DH - dz->h, dz->w[D_HOLD] + 8, dz->h), WF_GL16, 0);
 }
 
 void standby_say(const char *s) {

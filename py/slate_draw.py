@@ -269,7 +269,7 @@ class Draw:
         self._op("vglyph", x, y, rows, cols)
 
     def dock(self, left: "tuple", right: "tuple", between: str = "") -> None:
-        """The front buttons' dock, in the lowest 86 units of the screen (drawn last; the screen is laid out above
+        """The front buttons' dock whole, in the lowest 86 units of the screen (drawn last; the screen is laid out above
         DH - 86): what the two buttons do here, each place where standby has it, and awake a finger on a place does
         what the button does. LEFT and RIGHT: (press, two quick presses, hold), each None or (label, icon, now, key).
         icon: "r" record · "p" pause · "t" play · "b" "f" skips · "<" ">" a page · "u" send · "x" end · "+" new · "".
@@ -279,11 +279,12 @@ class Draw:
         self._op("dock", [list(c) if c else None for c in left], [list(c) if c else None for c in right], between)
 
     def dock_pages(self, page: int, pages: int, hold: str = "Record") -> None:
-        """The dock of a screen with pages: ‹ Page, Page › (the keys "pageup" and "pagedown", as ever), where it is of
-        how many, and the system's hold (HOLD names it here: "+ New" where it makes something of this app's)."""
-        on = 1 if pages > 1 else 0
-        self.dock((("Page", "<", on, None), None, (hold, "" if hold.startswith("+") else "r", 1, None)),
-                  (("Page", ">", on, None), None, None), "%d/%d" % (page + 1, pages))
+        """The front buttons' marks under a screen with pages, in the lowest 44 units: ‹ Page, Page ›
+        (the keys "pageup" and "pagedown", as ever), where it is of how many (PAGE < 0: a page that is read: not said,
+        and the marks grey), and the system's
+        hold (HOLD names it here: "+ New" where it makes something of this app's). Half the dock's size: they say
+        what the buttons do and answer no finger."""
+        self._op("dock_pages", page, pages, hold)
 
     def dock_player(self, playing: bool, back_s: int = 15, fwd_s: int = 15, hold: str = "Record",
                     right_hold: "tuple[str, str] | None" = None) -> None:

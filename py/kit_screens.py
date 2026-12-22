@@ -13,7 +13,7 @@ from slate import (
 )
 from kit_settings import _Field
 
-DOCK_H = 86.0   # the front buttons' dock at a screen's foot (Draw.dock…)
+DOCK_H = 44.0   # the front buttons' marks at a list's foot (Draw.dock_pages)
 
 CallButton = tuple[str, str, str]   # a CallScreen button: (its label, the typed turn it sends, the note shown for it)
 
@@ -318,7 +318,7 @@ class ListScreen(KitScreen):
         """ITEM is the one show() was given (when items() makes new objects each time: compare their ids)."""
         return item is shown
 
-    # The front buttons' dock at the list's foot (‹ Page, Page ›, where it is of how many, and the system's hold: its
+    # The front buttons' marks at the list's foot (‹ Page, Page ›, where it is of how many, and the system's hold: its
     # name here, "+ New" where it makes something of this app's). False: a screen with a foot of its own there.
     dock = True
     dock_hold = "Record"

@@ -372,6 +372,7 @@ enum { HOT_HEADER_GENIE = 9005 };
 /* the front buttons' dock at a screen's foot (the shell's): a tap on one of its places (HOT_DOCK0 + button * 3 + press,
  * two presses, hold) is not the screen's but this hook's */
 enum { HOT_DOCK0 = 9010 };
+extern void (*ui_before_draw)(Screen *s);   /* a screen is about to be drawn again (the shell forgets the dock it drew) */
 extern void (*ui_dock_tap)(int which, int how);
 extern int (*ui_dock_pages)(int page, int pages);   /* the shell draws a foot pager as the dock; 1: the left button turns back */
 extern int (*header_genie_show)(void);

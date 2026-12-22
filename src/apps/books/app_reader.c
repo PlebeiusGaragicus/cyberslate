@@ -682,7 +682,8 @@ static void draw_sheet(void) {
 }
 
 /* the chrome around the page: title centred at the top, % at top right, hairline progress along the top edge, and
- * at the bottom either the listening controls (volume, speed, wide pause|resume) or the Read Aloud pill */
+ * at the bottom either the listening controls (volume, speed, wide pause|resume) or the front buttons' marks and
+ * the Read Aloud pill */
 static const RowHots F_ROW = {HOT_FVOLDOWN, HOT_FVOLUP, HOT_FSLOWER, HOT_FFASTER, 0, 0, HOT_FPLAY};
 #define F_ROW_Y (DH - FOOT_TALL / 2)   /* (the pills DH-78…DH-14) */
 static void draw_footer(void) {
@@ -699,12 +700,15 @@ static void draw_footer(void) {
 		rd_bottom_row(F_ROW_Y, &F_ROW);
 		return;
 	}
-	double bx = DW - MARGIN;   /* (the Read Aloud button's right edge; centred unless there is an error beside it) */
-	if (rd_tts_err[0]) text_box(SANS, 7.5, m, reader_tts_cmd ? F_ROW_Y - 15 : FOOT_Y, DW - 2 * m - (reader_tts_cmd ? 300 : 0), 30,
+	/* the front buttons' marks, low on the edge under the page's text: a page each way, and the hold */
+	dock_pages(-1, 2, NULL);
+	int marks = DW >= 900;     /* (upright there are none: the buttons are at the side) */
+	double bx = DW - MARGIN;   /* (the Read Aloud button's right edge: beside the marks, or beside an error; else centred) */
+	if (rd_tts_err[0]) text_box(SANS, 7.5, m, reader_tts_cmd ? F_ROW_Y - 15 : FOOT_Y - (marks ? 26 : 0), DW - 2 * m - (reader_tts_cmd ? 300 : 0), 30,
 				 LEFT, DARK, rd_tts_err);
 	if (!reader_tts_cmd || rd_listening) return;
 	/* Read Aloud pill while reading silently */
-	double bw = 268, hh = PLAYER_ROW_H, x = rd_tts_err[0] ? bx - bw : (DW - bw) / 2;
+	double bw = 268, hh = PLAYER_ROW_H, x = rd_tts_err[0] || marks ? bx - bw : (DW - bw) / 2;
 	round_frame(x, F_ROW_Y - hh / 2, bw, hh, hh / 2, 2.5, BLACK);
 	icon_speaking_head(x + 46, F_ROW_Y, 44, BLACK);
 	text_box(SEMI, 10.5, x + 78, F_ROW_Y - 25, bw - 94, 50, LEFT, BLACK, "Read Aloud");

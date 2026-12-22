@@ -252,6 +252,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 	case 'd':
 		if (!strcmp(op, "disc")) disc(N(1), N(2), N(3), (int)N(4));
 		else if (!strcmp(op, "dashed_line")) dashed_line(N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7));
+		else if (!strcmp(op, "dock_pages")) dock_pages((int)N(1), (int)N(2), S(3, s1) ? s1 : NULL);   /* (os.h: the marks of a screen with pages) */
 		else if (!strcmp(op, "dock")) {   /* ["dock", [left's 3 places], [right's 3], between]; a place: [label, icon, now, key] | null (os.h) */
 			DockSpec c[2][3];
 			static char lab[2][3][24], key[2][3][16];

@@ -486,6 +486,7 @@ static void call_sc_ev(Screen *s, const Ev *e) {
 	active_screen = prev;
 }
 
+void (*ui_before_draw)(Screen *s);   /* (app) a screen is about to be drawn again: what it drew for the front buttons goes */
 static void draw_stack(void) {
 	int base = sp - 1;
 	while (base > 0 && stack[base]->overlay) base--;
@@ -497,6 +498,7 @@ static void draw_stack(void) {
 		clear_clip();
 		draw_tint_reset();
 		blur_under(i);
+		if (ui_before_draw) ui_before_draw(stack[i]);
 		call_sc(stack[i], stack[i]->draw);
 		draw_tint_reset();
 	}
@@ -523,6 +525,7 @@ static void do_redraw(void) {
 		drawing = t;
 		clear_clip();
 		blur_under(sp - 1);
+		if (ui_before_draw) ui_before_draw(t);
 		call_sc(t, t->draw);
 		drawing = NULL;
 		clear_clip();
@@ -805,17 +808,18 @@ void progress_bar(double x, double y, double w, double h, double frac) {
 	if (iw > 0) round_rect(x + 5, y + 5, iw < h - 10 ? h - 10 : iw, h - 10, (h - 10) / 2, BLACK);
 }
 /* A screen's pages. At the screen's foot it is the front buttons' dock (‹ Page, Page ›, where it is of how many, and
- * the hold: the shell's, src/shell/standby.c), there with one page too, since the hold is always the button's; a
- * finger on Page is the pager's tap as ever. A player's screen keeps the buttons for what plays, and a pager higher
- * up is not at the buttons: page dots (or "2 / 15") between two wide ‹ › buttons, none for one page. */
+ * the hold: the shell's marks, src/shell/standby.c), there with one page too, since the hold is always the button's.
+ * The marks answer no finger, but one on either half of their strip is the pager's tap as ever. A player's screen
+ * keeps the buttons for what plays, and a pager higher up is not at the buttons: page dots (or "2 / 15") between two
+ * wide ‹ › buttons, none for one page. */
 int (*ui_dock_pages)(int page, int pages);
 void pager(double y, int page, int npages) {
 	Screen *t = top();
 	if (y >= DH - 90 && ui_dock_pages && !(t && t->player)) {
 		int back = ui_dock_pages(page, npages < 1 ? 1 : npages);   /* (1: the left one turns back) */
 		if (npages > 1) {
-			hot(back ? HOT_PREV : HOT_NEXT, DW / 2 - 210, DH - 80, 200, 74, 0);
-			hot(back ? HOT_NEXT : HOT_PREV, DW / 2 + 10, DH - 80, 200, 74, 0);
+			hot(back ? HOT_PREV : HOT_NEXT, 0, DH - 44, DW / 2, 44, 0);
+			hot(back ? HOT_NEXT : HOT_PREV, DW / 2, DH - 44, DW / 2, 44, 0);
 		}
 		return;
 	}

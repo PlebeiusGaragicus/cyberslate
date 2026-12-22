@@ -53,7 +53,6 @@ extern Screen book_sheet_screen;
 #define ROWS (DH < 900 ? 2 : 4)
 #define PER_PAGE (COLS * ROWS)
 #define GRID_Y (HEADER_H + 22)
-#define PAGER_Y (DH - 64)
 #define CW ((DW - 2 * MARGIN) / COLS)
 #define GRID_BOT (DH - 48)
 #define RH ((GRID_BOT - GRID_Y) / ROWS)
@@ -325,20 +324,7 @@ static void draw(void) {
 	covers_for_page();
 	int i0 = page_start(page), i1 = page_end(page);
 	for (int i = i0; i < i1; i++) draw_book(i, i - i0);
-	int np = npages();
-	if (np > 1) {   /* subtle page indicator dots at the foot (swipe or page-turn buttons change pages) */
-		double y = DH - 26;
-		if (np <= 12) {
-			double gap = 24, x0 = DW / 2 - (np - 1) * gap / 2;
-			for (int k = 0; k < np; k++)
-				if (k == page) disc(x0 + k * gap, y, 6, BLACK);
-				else ring(x0 + k * gap, y, 6, 2, GRAY);
-		} else {
-			char s[32];
-			snprintf(s, sizeof(s), "%d / %d", page + 1, np);
-			text_box(SANS, 8.5, MARGIN, DH - 42, DW - 2 * MARGIN, 32, CENTRE, GRAY, s);
-		}
-	}
+	dock_pages(page, npages(), NULL);   /* (the front buttons' marks under the shelf: they turn its pages, as a swipe does) */
 }
 
 

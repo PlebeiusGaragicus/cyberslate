@@ -508,6 +508,7 @@ void prog_setup_late(void) {
 	ui_on_pagebtn = pagebtn_event;   /* (buttons.c: awake and in standby) */
 	ui_dock_tap = pagebtn_do;        /* (… and a finger on the dock's place) */
 	ui_dock_pages = dock_pager;      /* (… and a screen's pager at its foot is that dock) */
+	ui_before_draw = dock_forget;    /* (… which a screen has only while its last draw drew it) */
 	ui_pagebtn_timeout = pagebtn_timeout;
 	ui_pagebtn_tick = pagebtn_tick;
 	awake_charger_hook = on_charger;

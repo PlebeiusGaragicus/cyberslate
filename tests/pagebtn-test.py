@@ -7,10 +7,11 @@ front buttons"; src/shell/buttons.c). cyberslate-host with the buttons as input 
   On a player's own screen left pauses and right plays, and pressed twice they skip without pausing; each is heard
   (the player's click); on its list a press is a page again, playing or not.
   In standby with that player the dock does the same, and its pressed-twice places are the skips.
-  A screen with pages has them on the same dock awake (‹ Page, Page ›), a page turned is heard in the headset (the
-  slate's own click to the Bluetooth daemon), a finger on a place does what the button does, and both buttons held 2 s
-  take a screenshot, heard too. An app's screen gives a place a key of its own (Journal's memo: Share on the right
-  one held). Every list has the dock: the toolkit's pager at a screen's foot, and a Python app's list.
+  Awake a player's screen has that same dock, whole, and a finger on a place does what the button does. A screen
+  with pages has the dock's marks (‹ Page, Page ›, Record at half the size, which answer no finger); a page turned is
+  heard in the headset (the slate's own click to the Bluetooth daemon), and both buttons held 2 s take a screenshot,
+  heard too. An app's screen gives a place a key of its own (Journal's memo: Share on the right one held). Every
+  list has the marks: the toolkit's pager at a screen's foot, a Python app's list, Books' shelf, and a book's page.
 Usage: python3 -I tests/pagebtn-test.py [BUILD_DIR/cyberslate-host]
 """
 import json, os, shutil, socket, struct, sys, tempfile, threading, time
@@ -73,8 +74,8 @@ try:
           since().count("apps: page ") == 2 and "the right one: pagedown" in since() and "the left one: pageup" in since()
           and [c[0] for c in clicks] == [5, 5], since()[-300:] + str(clicks))
     n = len(s.logtext())
-    s.tap(634, 720, wait=0.8)   # (a finger on the dock's Page ›)
-    check("1b. the pages are on the dock, and a finger on its place turns one", "the right one: pagedown" in since() and "apps: page " in since(), since()[-300:])
+    s.tap(634, 736, wait=0.8)   # (a finger on the mark Page ›)
+    check("1b. the pages' marks are not buttons: a finger on one turns nothing", "pagedown" not in since() and "apps: page " not in since(), since()[-300:])
     n, k = len(s.logtext()), len(clicks)
     s._line("pagebtn left 1 0 0"); s._line("pagebtn right 1 0 0"); time.sleep(2.4)
     s._line("pagebtn left 0 0 0"); s._line("pagebtn right 0 0 0"); time.sleep(1.0)
@@ -163,6 +164,10 @@ try:
           and "headphone button 7" in since() and "headphone button 1" not in since() and "headphone button 5" not in since()
           and "click fwd" in told() and "click back" in told(), since()[-400:] + told()[-200:])
     n = len(s.logtext())
+    s.tap(394, 715, wait=0.8); s.tap(630, 715, wait=0.8)   # (a finger on the dock's Pause, then on its Play)
+    check("6b. the player's dock is whole awake: a finger on a place does what the button does",
+          "the left one: pause" in since() and "the right one: play" in since(), since()[-300:])
+    n = len(s.logtext())
     s._line("powerkey 1 0 0"); time.sleep(1.2)
     button("left"); twice("right")
     check("7. in standby the player's dock does the same: Pause, and its skip pressed twice",
@@ -210,14 +215,22 @@ shutil.rmtree(seed); shutil.copytree(os.path.join(ROOT, "tools/shots-seed"), see
 def look(name):
     f = os.path.join(seed, name); s.shot(f)
     return open(f, "rb").read()
-for app, what in (("papers", "10. Papers' list"), ("journal", "11. Journal's list")):
+for app, what in (("papers", "10. Papers' list"), ("journal", "11. Journal's list"), ("reader", "12. Books' shelf")):
     s = drive.Slate(app, host=HOST, seed=seed, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=3.0)
     try:
         n = len(s.logtext())
         a = look("a.png"); button("right", wait=1.0); b = look("b.png")
-        s.tap(366, 720, wait=1.0); c = look("c.png")   # (a finger on the dock's ‹ Page)
-        check(what + ": the right button turns its page, and a finger on the dock's ‹ Page turns it back",
-              "the right one: pagedown" in since() and a != b and c == a, since()[-300:])
+        button("left", wait=1.0); c = look("c.png")
+        check(what + ": the right button turns its page and the left one turns it back",
+              "the right one: pagedown" in since() and "the left one: pageup" in since() and a != b and c == a, since()[-300:])
+        if app == "papers":   # (the toolkit's pager: a finger on either half of the marks' strip is its tap as ever)
+            s.tap(700, 740, wait=1.0); d = look("d.png")
+            check("10b. … and a finger on the right half of the strip under it turns it too", d == b, "")
+        if app == "reader":
+            n = len(s.logtext())
+            s.tap(120, 250, wait=1.5); s.tap(150, 690, wait=4.0)   # (the first book's card, and its Read: the book's page)
+            button("right", wait=1.0)
+            check("13. a book's page: the right button is its next page", "open reader" in since() and "the right one: pagedown" in since(), since()[-300:])
     finally:
         s.close()
 shutil.rmtree(seed, ignore_errors=True)

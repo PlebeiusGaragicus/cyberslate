@@ -25,7 +25,7 @@
 #define AU_SUB_Y     (AU_TAB_Y + AU_TAB_H + 10.0)
 #define AU_SUB_H     40.0
 #define AU_LIST_Y    (AU_SUB_Y + AU_SUB_H + 8.0)
-#define AU_ROW_H     92.0   /* (five rows from AU_LIST_Y to the dock) */
+#define AU_ROW_H     102.0  /* (five rows from AU_LIST_Y to the front buttons' marks) */
 #define AU_PER       5
 #define AU_SHOW_COLS 5
 #define AU_SHOW_ROWS 2
@@ -515,10 +515,7 @@ static void draw_ep_row(int idx, PodShow *s, PodEp *e, double y, int with_art, i
 		fmt_len_short(l - (active ? now->at : e->at), len, sizeof(len));
 		if (len[0]) strncat(len, " left", sizeof(len) - strlen(len) - 1);
 	} else fmt_len_short(e->ms, len, sizeof(len));
-	snprintf(meta, sizeof(meta), "%s%s%s%s%s",
-		 with_art && s->title[0] ? s->title : "",
-		 (with_art && s->title[0] && (d[0] || len[0])) ? " \xc2\xb7 " : "",
-		 d, d[0] && len[0] ? " \xc2\xb7 " : "", len);
+	snprintf(meta, sizeof(meta), "%s%s%s", d, d[0] && len[0] ? " \xc2\xb7 " : "", len);   /* (the show: its picture) */
 
 	double sy = y + AU_ROW_H - 38.0;
 	double mw = draw_ep_mark(s, e, tx, sy + 14.0), mx = tx + (mw > 0 ? mw + 10.0 : 0);

@@ -81,12 +81,13 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   with every event (`sb`: `app.standby`), has the front buttons as the keys `sb_left` (take a turn) and `sb_right`
   (end it, then send: decided by the session's own state as the press arrives), and draws the dock with
   `Draw.standby_dock(turn, act)`; a header in standby is its title alone (`header_n`, `src/toolkit/ui.c`). Hanging up,
-  and a sleep, close every session in front (`sessions_close`). Awake, a screen draws the same dock at its foot
-  (`dock_pages`, `dock_player`, `dock_cells` in `src/shell/os.h`; `Draw.dock…` for a Python app, `kit.Player.dock`):
-  Apps and its folders, the Audio library and its player, Books' Listen, Journal's entries; and every list, since
-  the toolkit's `pager` at a screen's foot is the dock (`ui_dock_pages`, `src/toolkit/ui.c`) and so is the foot of a
-  Python app's `kit.ListScreen`. A place may name a key of
-  the screen's own; a finger on a place is the button's press (`ui_dock_tap`). A page turned and a screenshot (both
+  and a sleep, close every session in front (`sessions_close`). Awake, a screen draws the dock at its foot
+  (`src/shell/os.h`; `Draw.dock…` for a Python app, `kit.Player.dock`), in one of two sizes. Whole, the one standby
+  shows (`dock_player`, `dock_cells`): the audio player, Books' Listen, Journal's entries; a place may name a key
+  of the screen's own, and a finger on a place is the button's press (`ui_dock_tap`). Marks, half the size and
+  answering no finger (`dock_pages`): Apps and its folders, the Audio library, Books' shelf, a book's page, and every
+  list, since the toolkit's `pager` at a screen's foot draws them (`ui_dock_pages`, `src/toolkit/ui.c`) and so does a
+  Python app's `kit.ListScreen`. A screen has a dock only while its last draw drew one (`ui_before_draw`). A page turned and a screenshot (both
   buttons held 2 s) are heard through the shell's own click to the Bluetooth daemon (`os_click`).
 - **Scheduled RTC wakes:** At `readyToSuspend`, Shell arms `rtc +N` when `screensaver_updates() > 0` and Wi-Fi is not
   held off by a radio mode. On `rtc_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync` in the background
