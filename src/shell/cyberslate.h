@@ -77,7 +77,7 @@ int cyberslate_awake(void);             /* 0 from sleep power 1 until wake repai
 void apps_page_head(const char *id, int hot_open);   /* (app_apps.c) the top row of app ID's page: tile, name, a small Open (for a page a Python app draws) */
 extern Screen apps_screen, settings_screen, experiments_screen, app_info_screen;   /* (app_info_screen: an app's Settings, from holding it) */
 /* The table of apps (app_apps.c APPS_). id: what `cyberslate ID`, cyberslate_open(ID) and `kobo-startup.sh app ID` take; name, what, icon:
- * its tile; util: 0 on Apps' grid, 1 in the Settings folder, 2 in the Experiments folder, -1 no tile; screen: its first
+ * its tile; util: 0 on Apps' grid, 1 in the Settings folder, 2 in the Beta folder, -1 no tile; screen: its first
  * screen (NULL: opened by code of its own: cyberslate_open, Apps); net: opening it turns Wi-Fi on if it's off; tick:
  * called each second whatever is in front (work that outlives its screens); online: called when Wi-Fi connects or drops
  * (both NULL for most) */
@@ -155,10 +155,13 @@ extern Screen screensaver_screen;
 /* the power button, the CyberSlate's all the time (powermenu.c) */
 extern Screen power_opts_screen, power_going_screen;   /* the power pop-up; the screen a restart or a power-off leaves */
 /* Apps › Settings › Button (app_button.c): the hardware page-turn buttons' gestures */
-void pagebtn_event(int btn, int down);   /* btn: 0=top, 1=lower; down: 1=press, 0=release */
+/* the two front buttons (buttons.c) */
+void pagebtn_event(int btn, int down);   /* btn: 0 left, 1 right; down: 1, then 0 */
 int pagebtn_timeout(void);
 void pagebtn_tick(void);
-void pagebtn_reset(void);
+void pagebtn_reset(void);                /* a button that is down: its press is dropped (the state it was pressed in is over) */
+int pagebtn_swapped(void);               /* the one setting: the left one turns to the next page, the right one back */
+void pagebtn_swap(int on);
 extern Screen button_screen;
 void icon_button(double cx, double cy, double s, int g);
 /* the power button's screenshot (screenshot.c): the screen copied, then what to do with it; Markup draws on it */
@@ -169,9 +172,9 @@ extern Screen screenshot_screen, markup_screen;
 void power_tap(void);            /* a tap (prog_powerkey): awake to standby, standby to awake (docs/device-contract.md) */
 void power_held(void);           /* the button held: the power pop-up */
 void power_released(void);       /* … and let go */
+void power_glyph(double cx, double cy, double s, int g);   /* ⏻, S across */
 void power_menu_toggle(void);    /* open or close Shortcuts overlay directly (page-turn gesture) */
-void power_go_home(void);        /* return straight to Apps Home (page-turn gesture) */
-void power_take_screenshot(void);/* take a screenshot directly (page-turn gesture) */
+void power_go_home(void);        /* return straight to Apps Home */
 void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */
@@ -183,6 +186,10 @@ void standby_began(const char *why);     /* (watchers.c) the daemon: `standby WH
 void standby_ended(const char *why);     /* (watchers.c) the daemon: `awake WHY` */
 void standby_sleeping(void);             /* (power_state.c) a sleep is coming: the face goes before the sleep face is drawn */
 void standby_lower(void), standby_raise(void);   /* around opening a screen in standby: it goes under the face */
+enum { BTN_TAP, BTN_TWICE, BTN_HOLD };   /* how a front button is pressed: once, twice quickly, held (buttons.c) */
+int standby_button_has(int w, int how);  /* (buttons.c) the dock has something for front button W pressed so, now */
+void standby_button(int w, int how);     /* … and it is done */
+void standby_button_fill(int w, double f);   /* … its hold's place drawn F full (0: let go) */
 void standby_tick(void);                 /* (prog_tick) the face back when a voice session shown in standby has closed */
 void standby_init(void);                 /* as the shell starts: a slate already in standby shows its face */
 void display_conf_apply(void);           /* (app_display.c) config/display.conf's tap and flash settings, to the toolkit */

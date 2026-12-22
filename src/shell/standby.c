@@ -12,7 +12,7 @@
  * standby and is shown as it is, in place of a face (session_top): the live words, the answer, the whole exchange.
  *
  * At the foot of either, the system's dock: what the two front buttons do now, drawn over them (dock_set), and nothing
- * else says it. What is drawn there is what a button does (sb_button).
+ * else says it. What is drawn there is what a button does (standby_button; the buttons are read in buttons.c).
  *
  * Not here yet: the pen's quick note; a recording begun here starts in Journal's notebook, not in a chat.
  */
@@ -86,57 +86,77 @@ static void line_now(char *o, size_t n) {
  * Nothing on it answers a finger (ui_input_off); the front buttons run it. An app that is still starting counts, and
  * one with the microphone open: the face is not put over a session before it has said what it is. */
 static int session_top(void) {
-	Screen *t = top_base();   /* (under a hold's fill, if that is up) */
+	Screen *t = top_base();
 	return t && t != &standby_screen && pyapp_has(t) && (pyapp_voice_session() || recording());
 }
 
 /* ---- the dock: what the two front buttons do now, drawn over them --------------------------------------------------
  * The buttons sit side by side under the middle of the bottom edge. Over each, a pill of up to three places, from the
- * middle out: a press, a second press (within SB_DOUBLE_MS of the first), a hold (SB_HOLD_MS); under each label a mark
- * of which (a dot, two, a bar). A place is drawn only where the button does something by it on this screen: grey when
- * not at the moment, inverted when it is the press expected next. While a button with a hold is down, its hold's place
- * fills from the edge towards the button, full when the press has become a hold. Nothing on the dock answers a finger. */
-#define SB_HOLD_MS 600.0
-#define SB_DOUBLE_MS 5000.0
-enum { D_TAP, D_TWICE, D_HOLD };
+ * middle out: what a press does, what two quick presses do, what a hold does; under each label a mark of which (a dot,
+ * two, a bar). A place is drawn only where the button does something by it at this moment, so the dock changes as a
+ * session does: Done alone while it records, then Send and Hang up. Grey: not now (Pause with nothing playing).
+ * Inverted: the press expected next. While a button with a hold is down, the hold's place fills from the edge towards
+ * the button, and the hold is done when it is full. Nothing on the dock answers a finger. */
+enum { D_TAP = BTN_TAP, D_TWICE = BTN_TWICE, D_HOLD = BTN_HOLD };
 typedef struct {
 	const char *label;
-	char icon;           /* r: a disc (record) · s: a square (stop) · u: an arrow up (send) · x (hang up) · p (pause) · t (play) */
+	char icon;           /* r: a disc (record) · s: a square (stop) · u: an arrow up (send) · x (hang up) · p (pause) · t (play) · b, f: « » (skip) */
 	char now;            /* 0: not at the moment · 1: yes · 2: the one expected next */
-	void (*act)(void);
+	void (*act)(void);   /* (with no label: a press the dock doesn't show, the session's all the same) */
 } DockCell;
-static DockCell dock[2][3];   /* [left | right][D_…]; no label: the button has no such press here */
+static DockCell dock[2][3];   /* [left | right][D_…] */
 static char sess_turn;        /* a session's turn as its last draw said (standby_dock): r, a, i; 0: not said yet */
-static int sess_send;         /* … and that it has an agent to send to */
+static char sess_act[12];     /* … and what its right button would do with what was said ("Send"); "": nothing to */
+static int fill_w = -1;       /* the button whose hold's place is drawn filling (-1: none) … */
+static double fill_f;         /* … and how far (0…1) */
 static void k_left(void) { ui_send_key("sb_left"); }     /* (the session's standby keys: py/kit_audio.py's dock) */
 static void k_right(void) { ui_send_key("sb_right"); }
-static void k_send(void) { ui_send_key("sb_send"); }
-static void k_hangup(void) { pop(), standby_raise(); }   /* (the session closed: it saves what it has; the face again) */
+static int session_top(void);
+static void sessions_close(void) {   /* the exchange is over: each closes, saving what it has (a recording under its chat too) */
+	for (int i = 0; i < 4 && depth() > 1 && session_top(); i++) pop();
+}
+static void k_hangup(void) { sessions_close(), standby_raise(); }   /* (the face is standby's own again) */
 static void k_pause(void) { os_media_route_button(OS_MEDIA_PAUSE); }   /* (media_session.c's, as the headset's buttons are) */
 static void k_play(void) { os_media_route_button(OS_MEDIA_PLAY); }
+static void k_back(void) { os_media_route_button(OS_MEDIA_SEEK_BACK); }
+static void k_fwd(void) { os_media_route_button(OS_MEDIA_SEEK_FWD); }
 static void k_record(void) {   /* (Journal's voice memo, as the headset's hold starts one) */
 	if (bt_state() == 2) { journal_voice_press(); return; }
 	logm("standby: no microphone connected");   /* (the slate has none of its own) */
 	snprintf(note, sizeof(note), "No microphone connected"), note_until = now_ms() + 4000;
 }
-/* what the buttons do: on a session, left asks for a turn (record, or interrupt the answer), right ends it (what was
- * said is kept), right again sends it to the agent, right held hangs up; on a face, left pauses and right plays what
- * is in a player, and left held starts a recording */
+/* What the buttons do. On a session a press is the session's, which knows its own turn at that moment: left takes a
+ * turn (the microphone open; the agent's answer cut short), right ends it (the microphone shut, what was said kept)
+ * and, pressed with nothing being recorded, gives what was said to the agent. So two quick presses of the right one
+ * are Done and Send, whatever the dock had time to draw between them. Right held hangs up. On a face: left pauses and
+ * right plays what is in a player, pressed twice they skip back and forward by the player's own seconds, and left held
+ * starts a recording. */
 static void dock_set(int session) {
 	memset(dock, 0, sizeof(dock));
 	if (session) {
 		char t = sess_turn ? sess_turn : recording() ? 'r' : 'i';
-		dock[0][D_TAP] = (DockCell){t == 'a' ? "Interrupt" : "Record", t == 'a' ? 's' : 'r', t == 'r' ? 0 : 2, k_left};
-		dock[1][D_TAP] = (DockCell){"Done", 's', t == 'r' ? 2 : 0, k_right};
-		if (sess_send) dock[1][D_TWICE] = (DockCell){"Send", 'u', t != 'a', k_send};
+		dock[0][D_TAP].act = k_left, dock[1][D_TAP].act = k_right;
+		if (t == 'r') {
+			dock[1][D_TAP] = (DockCell){"Done", 's', 2, k_right};
+			return;
+		}
+		dock[0][D_TAP] = (DockCell){t == 'a' ? "Interrupt" : "Record", t == 'a' ? 's' : 'r', t == 'i' && !sess_act[0] ? 2 : 1, k_left};
+		if (t == 'i' && sess_act[0]) dock[1][D_TAP] = (DockCell){sess_act, 'u', 2, k_right};
 		dock[1][D_HOLD] = (DockCell){"Hang up", 'x', 1, k_hangup};
 		return;
 	}
-	sess_turn = 0, sess_send = 0;
+	sess_turn = 0, sess_act[0] = 0;
 	if (has_audio()) {
 		int playing = media_sounding() != NULL;
 		dock[0][D_TAP] = (DockCell){"Pause", 'p', playing ? 2 : 0, k_pause};
 		dock[1][D_TAP] = (DockCell){"Play", 't', playing ? 0 : 2, k_play};
+		static char skip[2][8];
+		const StandbyFace *f = face_now();
+		int back_s = 0, fwd_s = 0;
+		if (f && f->skips) f->skips(&back_s, &fwd_s);
+		snprintf(skip[0], sizeof(skip[0]), "%ds", back_s), snprintf(skip[1], sizeof(skip[1]), "%ds", fwd_s);
+		if (back_s > 0) dock[0][D_TWICE] = (DockCell){skip[0], 'b', 1, k_back};
+		if (fwd_s > 0) dock[1][D_TWICE] = (DockCell){skip[1], 'f', 1, k_fwd};
 	}
 	dock[0][D_HOLD] = (DockCell){"Record", 'r', 1, k_record};
 }
@@ -156,6 +176,12 @@ static void cell_ink(const DockCell *c, int n, double x, double by, int g) {
 	case 't': { double p[] = {ix + 3, cy - 9, ix + 18, cy, ix + 3, cy + 9}; polygon(p, 3, g); } break;
 	case 'u': line(ix + 9, cy + 8, ix + 9, cy - 7, 2.8, g), line(ix + 3, cy - 1, ix + 9, cy - 7, 2.8, g), line(ix + 15, cy - 1, ix + 9, cy - 7, 2.8, g); break;
 	case 'x': line(ix + 3, cy - 6.5, ix + 16, cy + 6.5, 2.8, g), line(ix + 16, cy - 6.5, ix + 3, cy + 6.5, 2.8, g); break;
+	case 'b': case 'f':
+		for (int k = 0; k < 2; k++) {
+			double d = c->icon == 'f' ? 1 : -1, ax = ix + 9 + d * (k * 8 - 1);
+			line(ax - d * 4, cy - 7, ax + d * 3, cy, 2.8, g), line(ax + d * 3, cy, ax - d * 4, cy + 7, 2.8, g);
+		}
+		break;
 	}
 	text_box(SEMI, 9.5, ix + 26, by, tw + 8, DOCK_BH - 10, LEFT, g, c->label);
 	double px = x + w / 2, py = by + DOCK_BH - 10;   /* how it is pressed: once, twice, held */
@@ -188,14 +214,25 @@ static void dock_side(int side, double fill) {
 		round_frame(x0, by, pw, DOCK_BH, r, 2.5, BLACK);
 	}
 }
+/* … and the power button's mark, on the screen beside where it sits on the slate's top right corner: the way back to
+ * awake, on a face and on a session alike */
+static void power_mark(void) {
+	double cx = DW * 0.92, cy = 56, rad = 25;   /* (clear of a header's rule) */
+	disc(cx, cy, rad + 3, WHITE), disc(cx, cy, rad, LIGHT);
+	power_glyph(cx, cy, 42, BLACK);
+}
 static void dock_draw(void) {
 	fill_rect(0, DH - DOCK_H, DW, DOCK_H, WHITE);
-	dock_side(0, 0), dock_side(1, 0);
+	for (int w = 0; w < 2; w++) dock_side(w, w == fill_w && dock[w][D_HOLD].label ? fill_f : 0);
+	power_mark();
 }
-void standby_dock(const char *turn, int can_send) {   /* (os.h) a session draws its screen: the dock at its foot */
+void standby_dock(const char *turn, const char *act) {   /* (os.h) a session draws its screen: the dock at its foot */
 	char t = turn && *turn ? *turn : 'i';
-	if (t != sess_turn) logm("standby: a session's dock: %s", t == 'r' ? "recording" : t == 'a' ? "the agent answering" : "paused");
-	sess_turn = t, sess_send = can_send;
+	if (!act) act = "";
+	if (t != sess_turn || !act[0] != !sess_act[0])
+		logm("standby: a session's dock: %s%s%s", t == 'r' ? "recording" : t == 'a' ? "the agent answering" : "paused",
+		     t == 'i' && act[0] ? ", to " : "", t == 'i' ? act : "");
+	sess_turn = t, snprintf(sess_act, sizeof(sess_act), "%s", act);
 	dock_set(1);
 	dock_draw();
 }
@@ -217,7 +254,6 @@ static void foot_draw(void) {   /* the foot of a face: the dock, or a line said 
 	dock_set(0);
 	dock_draw();
 	if (now_ms() < note_until) fill_rect(0, DH - DOCK_H, DW, DOCK_H, WHITE), text_box(SEMI, 10.5, 0, DH - DOCK_H, DW, DOCK_H, CENTRE, BLACK, note);
-	else if (!dock[1][D_TAP].label) text_box(SANS, 9.5, DW / 2 + DOCK_GAP / 2, DH - DOCK_H, DW / 2 - DOCK_GAP / 2 - MARGIN, DOCK_H, LEFT, DARK, "Power button: come back");
 }
 static void sb_enter(void) {
 	if (!relaying) bg = face_now() ? NULL : blur_take();
@@ -280,42 +316,35 @@ static void sb_event(const Ev *e) { (void)e; }   /* (nothing reaches it: ui_inpu
 Screen standby_screen = {.name = "standby", .enter = sb_enter, .draw = sb_draw, .event = sb_event, .tick = sb_tick,
 			 .leave = sb_leave, .no_home = 1};
 
-/* A front button in standby (ui.c's ui_on_pagebtn_off): acted on when it is let go, by the dock's table: its hold if it
- * has one and was held, its second press if it has one and this is one, otherwise its press. While a button with a
- * hold is down, a small overlay of its own draws that place filling, every 60 ms, over the face or the session alike. */
-static int hold_which;
-static double hold_from;
-static Rect hold_area(void) { return drect(cell_x(hold_which, D_HOLD) - 4, DH - DOCK_H, dock_w[D_HOLD] + 8, DOCK_H); }
-static void hold_draw(void) {
-	double f = (now_ms() - hold_from) / SB_HOLD_MS;
-	dock_side(hold_which, f > 1 ? 1 : f);
-}
-static void hold_tick(void) { redraw_overlay(); }
-static void hold_event(const Ev *e) { (void)e; }
-static Screen hold_screen = {.name = "standby_hold", .draw = hold_draw, .event = hold_event, .tick = hold_tick, .tick_ms = 60,
-			     .overlay = 1, .area = hold_area, .no_home = 1};
-static void sb_button(int which, int down) {
-	static double down_at[2], tap_at[2];
-	if (!on) return;
-	if (down) {
-		down_at[which] = now_ms();
-		dock_set(session_top());
-		if (dock[which][D_HOLD].label && top() != &hold_screen) hold_which = which, hold_from = down_at[which], push(&hold_screen);
-		return;
-	}
-	if (top() == &hold_screen) pop();
-	if (down_at[which] <= 0) return;   /* (pressed before the standby) */
-	double t = now_ms();
-	int held = t - down_at[which] >= SB_HOLD_MS, twice = t - tap_at[which] < SB_DOUBLE_MS;
-	down_at[which] = 0;
+/* A front button in standby (buttons.c reads it): what the dock has for it pressed so (BTN_…), and that done. On a
+ * session a press is always the session's, shown on the dock or not. */
+int standby_button_has(int w, int how) {
+	if (!on) return 0;
 	dock_set(session_top());
-	const DockCell *c = dock[which];
-	int n = held && c[D_HOLD].label ? D_HOLD : twice && c[D_TWICE].label ? D_TWICE : D_TAP;
-	tap_at[which] = n == D_TAP ? t : 0;
-	if (!c[n].label) return;
-	logm("standby: the %s button%s: %s", which ? "right" : "left", n == D_HOLD ? " held" : n == D_TWICE ? " again" : "", c[n].label);
-	c[n].act();
+	return dock[w][how].act != NULL;
+}
+void standby_button(int w, int how) {
+	if (!on) return;
+	fill_w = -1;
+	dock_set(session_top());
+	const DockCell *c = &dock[w][how];
+	if (!c->act) return;
+	logm("standby: the %s button%s: %s", w ? "right" : "left", how == BTN_HOLD ? " held" : how == BTN_TWICE ? " twice" : "",
+	     c->label ? c->label : "the session's (not on the dock)");
+	c->act();
 	if (top() == &standby_screen) redraw(RD_FAST);
+}
+/* Its hold's place drawn F full (0: as it is with no button down), over the face or a session alike, and that part of
+ * the panel alone refreshed. Not a Screen: a session that opens another meanwhile (a recording sent to an agent)
+ * opens it over itself, with nothing of the dock's left in between. */
+void standby_button_fill(int w, double f) {
+	if (!on || (f <= 0 && fill_w != w)) return;
+	fill_w = f > 0 ? w : -1, fill_f = f > 1 ? 1 : f;
+	if (redraw_pending()) return;   /* (the screen is about to be drawn, the dock with it) */
+	dock_set(session_top());
+	if (!dock[w][D_HOLD].label) return;
+	dock_side(w, fill_w == w ? fill_f : 0);
+	update(drect(cell_x(w, D_HOLD) - 4, DH - DOCK_H, dock_w[D_HOLD] + 8, DOCK_H), WF_GL16, 0);
 }
 
 /* Something opens a screen while the face is up (a recording's): the face is taken down for the opening and put back
@@ -331,7 +360,7 @@ void standby_raise(void) {   /* (not over a voice session: that is shown as it i
 	relaying = 0;
 }
 void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again … */
-	if (!on || top() == &hold_screen) return;   /* (not under a hold's fill: that comes off when the button is let go) */
+	if (!on) return;
 	if (!stack_has(&standby_screen) && !session_top()) push(&standby_screen);
 	/* … and a session that came to be recording under the face (its app took longer to start than the opening waited)
 	 * is shown: the face comes off it */
@@ -344,11 +373,12 @@ void standby_tick(void) {   /* (prog_tick) a session that closed by itself leave
 }
 
 static void face_down(void) {
-	on = 0;
-	if (top() == &hold_screen) pop();
+	on = 0, fill_w = -1;
+	pagebtn_reset();   /* (a front button down across the change: its press is dropped) */
 	ui_input_set_off(0);
 	if (top() == &standby_screen) pop();
 	else if (stack_has(&standby_screen)) logm("standby: its face is under %s: left there", top()->name ? top()->name : "a screen");
+	if (pyapp_has(top())) ui_send_key("sb_off");   /* (an app shown through the standby: its own buttons drawn again) */
 }
 
 void standby_began(const char *why) {   /* (the daemon: `standby WHY`) */
@@ -368,19 +398,20 @@ void standby_ended(const char *why) {   /* (the daemon: `awake WHY`) */
 	if (!on) return;
 	logm("standby: awake again (%s)", why && *why ? why : "asked");
 	face_down();
-	if (pyapp_has(top())) ui_send_key("sb_off");   /* (a session shown through the standby: its buttons drawn again) */
 	wifi_retry("back to awake");
 	redraw(RD_FULL);
 }
 
-void standby_sleeping(void) {   /* (the daemon: `sleep_prepare`, before the sleep face is drawn) the face goes first */
+/* (the daemon: `sleep_prepare`, before the sleep face is drawn) An exchange shown through the standby ends with it:
+ * nothing held the slate, so its headset has gone. Then the face goes. */
+void standby_sleeping(void) {
 	if (!on) return;
 	logm("standby: the slate sleeps");
+	sessions_close();
 	face_down();
 }
 
 void standby_init(void) {   /* (as the shell starts) a shell started over a slate already in standby shows it */
-	ui_on_pagebtn_off = sb_button;
 	char st[32] = "";
 	if (powerd_active() && powerd_state(st, sizeof(st)) == 0 && !strcmp(st, "standby")) standby_began("found so as the shell starts");
 }

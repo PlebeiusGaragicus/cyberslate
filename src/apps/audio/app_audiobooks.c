@@ -903,7 +903,7 @@ static void p_enter(void) {
 		ab_ret_kept = !!getenv("CYBERSLATE_AB_KEPT");   /* (… a bookmark's, kept: its pill too) */
 }
 static void p_resume(void) { ab_prog_shown = -1; }
-Screen audiobook_screen = {.name = "audiobook", .enter = p_enter, .draw = p_draw, .event = p_event, .tick = ab_tick,
+Screen audiobook_screen = {.name = "audiobook", .player = 1, .enter = p_enter, .draw = p_draw, .event = p_event, .tick = ab_tick,
 			   .resume = p_resume, .moves = 1};
 
 /* ---- standby's face while something is in the player (standby.c) ----------------------------------------------------
@@ -969,5 +969,6 @@ static void dz_draw(void) {
 		title_card((DW - ah) / 2.0, ay, ah, ah, ab_pb.title, 22, 6);
 	}
 }
-const StandbyFace ab_standby_face = {dz_on, dz_draw, dz_key};
+static void dz_skips(int *back_s, int *fwd_s) { *back_s = ab_as.back, *fwd_s = ab_as.fwd; }
+const StandbyFace ab_standby_face = {dz_on, dz_draw, dz_key, dz_skips};
 

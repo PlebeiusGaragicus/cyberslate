@@ -835,7 +835,8 @@ class VoiceDock:
                 d.vglyph(DW - MARGIN - cols * 12.0, y + (h - 60.0) / 2.0, rows=2, cols=cols)
             else:
                 d.text_box(SEMI, 9.5, MARGIN, y, DOCK_W, h, LEFT, BLACK, status or ("Answering" if interrupting else "Paused"))
-            d.standby_dock("rec" if rec else "ans" if interrupting else "idle", self.on_action is not None)
+            act = action_label.split()[0] if (self.on_action is not None and action_enabled and not rec) else ""
+            d.standby_dock("rec" if rec else "ans" if interrupting else "idle", act)
             return
 
         # Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status
@@ -984,26 +985,22 @@ class VoiceDock:
                 return True
             return True
 
-        # The slate in standby (src/shell/standby.c sends these in place of pageup / pagedown): left asks for a turn
-        # (the microphone open, or shut if it is), right ends it (the microphone shut: what was said is kept), right
-        # pressed again sends. sb_on and sb_off only bring the change of state (app.standby).
+        # The slate in standby (src/shell/standby.c sends these in place of pageup / pagedown): left takes a turn (the
+        # microphone open), right ends it (the microphone shut: what was said is kept) and, pressed with nothing being
+        # recorded, does the action with what was said (Send). Which it is is decided here, by the dock's own state as
+        # the press arrives, so two quick presses of the right one are Done and Send whatever was drawn in between.
+        # sb_on and sb_off only bring the change of state (app.standby).
         if e.type == "key" and e.key in ("sb_on", "sb_off"):
             return True
-        if e.type == "key" and e.key in ("sb_left", "sb_right", "sb_send"):
+        if e.type == "key" and e.key in ("sb_left", "sb_right"):
             if self.holding:
                 self._finish_hold(enabled)
-            if e.key == "sb_send":
-                if self.continuous:
-                    self.continuous = False
-                    self.timer_pause()
-                    self.sync_capturing(enabled)
-                    if self.on_continuous_change:
-                        self.on_continuous_change(False)
+            want = e.key == "sb_left"
+            if not want and not self.continuous:
                 if self.on_action:
-                    self.on_action()
+                    self.on_action()   # (it does nothing with nothing to send)
                 self.app.redraw(RD_FAST)
                 return True
-            want = (not self.continuous) if e.key == "sb_left" else False
             if want != self.continuous:
                 self.continuous = want
                 if want:

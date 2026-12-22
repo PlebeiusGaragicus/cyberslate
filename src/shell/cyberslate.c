@@ -354,7 +354,7 @@ static int sleep_sync(int argc, char **argv) {
  *   storytime:new, storytime:pick (New story; its book picker over that), storytime:story:ID (a story's page),
  *   storytime:read:ID (that story opened in the Reader); photos:album:ID[:N] (that album; its picture N);
  *   apps:status / apps:light (Apps with the quick-settings panel), apps:utilities / apps:settings (Settings folder),
- *   apps:experiments (Experiments folder), apps:info:ID (an app's Settings) */
+ *   apps:experiments (the Beta folder), apps:info:ID (an app's Settings) */
 int prog_start_parse(const char *app, Start *st) {
 	static const char *OPENS[] = {"journal", "wordmark", "resume"};   /* (resume: the last played, playing) */
 	memset(st, 0, sizeof(*st));
@@ -505,7 +505,7 @@ void prog_setup_late(void) {
 	header_genie_tap = apps_genie_open;
 	pop_root = root_to_apps;
 	ui_home = home_swipe;
-	ui_on_pagebtn = pagebtn_event;
+	ui_on_pagebtn = pagebtn_event;   /* (buttons.c: awake and in standby) */
 	ui_pagebtn_timeout = pagebtn_timeout;
 	ui_pagebtn_tick = pagebtn_tick;
 	awake_charger_hook = on_charger;

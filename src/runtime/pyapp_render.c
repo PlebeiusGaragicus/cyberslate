@@ -371,7 +371,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		}
 		break;
 	case 's':
-		if (!strcmp(op, "standby_dock")) { standby_dock(S(1, s1), (int)N(2)); break; }   /* ["standby_dock", turn, can_send] (os.h) */
+		if (!strcmp(op, "standby_dock")) { standby_dock(S(1, s1), S(2, s2)); break; }   /* ["standby_dock", turn, act] (os.h) */
 		if (!strcmp(op, "stroke")) {   /* ["stroke", mode(0=ink,1=hl), r, g, b, [x0,y0,w0,...]] */
 			int mode = (int)N(1), rr = (int)N(2), gg = (int)N(3), bb = (int)N(4);
 			int pk = json_at(t, 0, 5);

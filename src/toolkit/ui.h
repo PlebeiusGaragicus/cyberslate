@@ -238,6 +238,7 @@ struct Screen {
 	int stylus;                 /* wants EV_PEN_DOWN/EV_PEN_MOVE/EV_PEN_UP (stylus input is ignored elsewhere) */
 	int stylus_ui;              /* allow real stylus tip contact outside paper to tap UI buttons (Scratch exception) */
 	int (*stylus_on_paper)(double x, double y); /* optional: 1 if (x,y) is on the drawing paper (else UI if stylus_ui) */
+	int player;                 /* a player's own screen: awake, the front buttons are its Pause and Play (shell/buttons.c) */
 	int no_home;                /* a swipe down from the top edge is its own, not Home (the lock, player sleep, a canvas): ui_home */
 	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
 	void *ctx;                  /* optional per-instance owner (read via ui_active_screen()->ctx inside callbacks) */
@@ -276,7 +277,7 @@ int redraw_pending(void);       /* a full redraw is coming (skip partial ones) *
 extern void (*ui_after_draw)(void);   /* drawn over every full redraw, after the screens (NULL: nothing) */
 extern void (*ui_on_frame)(void);     /* called after a frame is refreshed to the panel (NULL: nothing) */
 extern void (*ui_on_input)(void);     /* called when a real user touch, key, or button press is handled (NULL: nothing) */
-extern void (*ui_on_pagebtn)(int btn, int down);   /* hardware page-turn button: btn 0=top, 1=lower; down 1=press, 0=release */
+extern void (*ui_on_pagebtn)(int btn, int down);   /* a front button: btn 0 left, 1 right; down 1, then 0. With ui_input_off too: it is not input then */
 extern int (*ui_pagebtn_timeout)(void);            /* ms until next page-button gesture deadline, or -1 if idle */
 extern void (*ui_pagebtn_tick)(void);              /* fire any expired page-button hold / single-press deadline */
 void ui_send_key(const char *k);                   /* deliver an EV_KEY ("pageup" / "pagedown") to the top screen */
@@ -459,7 +460,6 @@ double ui_last_input(void);
 extern int ui_tap_settle, ui_flash_every;
 extern int ui_input_off;
 void ui_input_set_off(int off);
-extern void (*ui_on_pagebtn_off)(int which, int down);   /* a front button meanwhile (0 left, 1 right; down, then up): standby's own uses */
 void ui_run_jobs(double ms);  /* wait for background jobs (screenshots) */
 /* a screen that wants its own job's answer before its first draw: `unsigned m = spawn_mark(); ask(); ui_run_since(m, MS);`
  * waits (input unread!) for the jobs started after M only, MS at most. Keep MS short, or draw first and redraw */

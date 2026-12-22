@@ -211,11 +211,12 @@ try:
     check("5a. on the face a press of a button with nothing in a player does nothing", s.logged("open standby") and not s.logged("the left button") and not s.logged("the right button"), s.logtext()[-300:])
     button(s, "left", secs=0.9)
     check("5b. the left button held: a recording asked for (here: no microphone)",
-          s.logged("open standby_hold") and s.logged("standby: the left button held: Record") and s.logged("no microphone connected"), s.logtext()[-300:])
+          s.logged("standby: the left button held: Record") and s.logged("no microphone connected"), s.logtext()[-300:])
     s._line("powerkey 1 0 0"); time.sleep(1.0)
     check("5c. a voice session in front stays in front through a standby: no face over it", memo_then_standby(s), s.logtext()[-400:])
-    button(s, "right"); button(s, "right")
-    check("5d. right ends the turn, right again sends", s.logged("standby: the right button: Done") and s.logged("standby: the right button again: Send"), s.logtext()[-300:])
+    button(s, "right")
+    check("5d. a press the dock has no place for (nothing recorded, so nothing to end or send) is the session's all the same",
+          s.logged("standby: the right button: the session's (not on the dock)"), s.logtext()[-300:])
 finally:
     s.close(); d.close()
 d, s = front()
@@ -224,6 +225,15 @@ try:
     button(s, "left"); button(s, "right", secs=0.9, wait=1.5)
     check("5e. on a session left asks for a turn, and right held hangs up: the face again",
           up and s.logged("standby: the left button: Record") and s.logged("standby: the right button held: Hang up") and s.logged("open standby\n"), s.logtext()[-400:])
+finally:
+    s.close(); d.close()
+d, s = front()
+try:
+    up = memo_then_standby(s)
+    n = len(s.logtext())
+    s._line("power 1 0 0"); time.sleep(2.0)   # (the daemon's line, as the slate sleeps)
+    check("5g. the slate sleeps with a session in front: the session ends with the standby",
+          up and "standby: the slate sleeps" in s.logtext()[n:] and "pyapp journal: ended" in s.logtext()[n:], s.logtext()[n:][-500:])
 finally:
     s.close(); d.close()
 d, s = front(app="todo")

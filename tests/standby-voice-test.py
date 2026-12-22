@@ -3,9 +3,10 @@
 tests/standby-voice-test.py — a whole voice exchange in standby, by the front buttons alone (docs/device-contract.md,
 "Quick entry"): cyberslate-host against the real cyberslate-powerd-host, a stand-in Bluetooth daemon with a headset
 connected, and the recorder, the transcriber and the call each stood in for by a script here.
-  left held on the face: Journal's notebook records, shown in standby, no face over it; right: the turn ends (the
-  recorder paused); right again: sent to the Assistant, whose call begins with those words, still in standby; left
-  while it answers: interrupted, a turn asked for; right, right: sent; right held: hung up, the face again.
+  left held on the face: Journal's notebook records, shown in standby, no face over it, and the dock shows Done
+  alone; right: the turn ends (the recorder paused), and the dock shows Send and Hang up; right again: sent to the
+  Assistant, whose call begins with those words, still in standby; left while it answers: interrupted, a turn asked
+  for; right twice, quickly: ended and sent; right held: hung up, both closed, the face again.
 Usage: python3 -I tests/standby-voice-test.py [BUILD_DIR/cyberslate-host]
 """
 import http.server, os, shutil, sys, tempfile, threading, time
@@ -111,20 +112,23 @@ try:
           "standby: the left button held: Record" in since() and "record: listening" in since() and "open standby\n" not in since()
           and "a session's dock: recording" in since(), since()[-400:])
     button("right", wait=1.5)
-    check("2. right: the turn ends, the recorder paused and nothing sent", "pause" in mic_cmds() and "sent to Assistant" not in since(), mic_cmds())
+    check("2. right: the turn ends, the recorder paused and nothing sent, and the dock now has Send",
+          "standby: the right button: Done" in since() and "pause" in mic_cmds() and "sent to Assistant" not in since()
+          and "a session's dock: paused, to Send" in since(), mic_cmds() + since()[-300:])
     button("right", wait=3.5)
     check("3. right again: sent to the Assistant, whose call begins with the words, the slate in standby throughout",
-          "journal: sent to Assistant" in since() and "first It was low tide and the herons were out" in called()
+          "standby: the right button: Send" in since() and "journal: sent to Assistant" in since() and "first It was low tide and the herons were out" in called()
           and "open standby\n" not in since() and "awake again" not in since() and "state=standby " in d.cmd("status")
           and "a session's dock: the agent answering" in since().split("open assistant")[-1],   # (drawn as standby's from its start)
           since()[-400:] + called())
     button("left", wait=2.0)
     check("4. left while it answers: interrupted, a turn asked for", "talk" in called(), called())
-    button("right", wait=1.0); button("right", wait=2.5)
-    check("5. right, right again: the turn ended and sent", "send" in called(), called())
-    button("right", secs=0.9, wait=2.0)
-    check("6. right held: hung up, standby's face again", "standby: the right button held: Hang up" in since()
-          and "call: ended (Assistant)" in since() and "open standby\n" in since(), since()[-300:])
+    button("right", wait=0.12); button("right", wait=2.5)   # (the second before the dock could be drawn again)
+    check("5. right twice, quickly: the turn ended and sent", called().count("pause") == 1 and "send" in called().split("pause")[-1], called())
+    button("right", secs=0.9, wait=2.5)
+    check("6. right held: hung up, the chat and the recording under it both closed, standby's face again",
+          "standby: the right button held: Hang up" in since() and "call: ended (Assistant)" in since()
+          and "pyapp journal: ended" in since() and "open standby\n" in since(), since()[-400:])
 finally:
     s.close(); d.close()
 
@@ -152,9 +156,11 @@ try:
     check("11. on standby's face, the headset's button held: a recording, shown in standby",
           "record: listening" in since() and "a session's dock: recording" in since() and "awake again" not in since()
           and "open standby\n" not in since(), since()[-300:])
+    button("right", secs=0.9, wait=1.5)   # (while it records the dock has Done alone: a long press is a press)
     button("right", secs=0.9, wait=3.0)
-    check("12. right held while it records: hung up, the memo saved, the face again",
-          "standby: the right button held: Hang up" in since() and "a voice memo saved" in since() and "open standby\n" in since(), since()[-400:])
+    check("12. right, then right held: the turn ended, then hung up, the memo saved, the face again",
+          "standby: the right button: Done" in since() and "standby: the right button held: Hang up" in since()
+          and "a voice memo saved" in since() and "open standby\n" in since(), since()[-400:])
 finally:
     s.close(); d.close(); md.close()
     shutil.rmtree(tmp, ignore_errors=True)

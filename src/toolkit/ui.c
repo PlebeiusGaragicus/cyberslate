@@ -1267,7 +1267,6 @@ void ui_inject_wake(void) {
 }
 
 int ui_input_off;   /* (ui.h) */
-void (*ui_on_pagebtn_off)(int which, int down);
 void ui_input_set_off(int off) {
 	off = off != 0;
 	if (off == ui_input_off) return;
@@ -1288,11 +1287,7 @@ void ui_inject_kbd(int present) {
 void ui_inject_pagebtn(int which, int down) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pagebtn %s %d", cs, which == 0 ? "top" : "bot", down ? 1 : 0);
-	if (ui_input_off) {
-		if (ui_on_pagebtn_off) ui_on_pagebtn_off(which ? 1 : 0, down ? 1 : 0);
-		return;
-	}
-	if (down) {
+	if (down && !ui_input_off) {
 		last_input_ms = now_ms();
 		if (ui_on_input) ui_on_input();
 	}
@@ -1406,13 +1401,9 @@ static void handle_line(char *line) {
 		on_power(what, atoi(a));
 		return;
 	}
-	if (ui_input_off) {
-		if (!strcmp(what, "pagebtn") && ui_on_pagebtn_off)
-			ui_on_pagebtn_off((!strcmp(a, "top") || !strcmp(a, "left") || !strcmp(a, "0")) ? 0 : 1, b ? 1 : 0);
-		return;
-	}
+	if (ui_input_off && strcmp(what, "pagebtn")) return;
 	if (!strcmp(what, "pagebtn")) {
-		if (b) {
+		if (b && !ui_input_off) {
 			last_input_ms = now_ms();
 			if (ui_on_input) ui_on_input();
 		}

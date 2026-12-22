@@ -87,6 +87,7 @@ typedef struct {
 	int (*on)(void);
 	void (*draw)(void);
 	long (*look)(void);
+	void (*skips)(int *back_s, int *fwd_s);   /* a player's: the seconds a front button pressed twice skips (NULL: no skips) */
 } StandbyFace;
 void standby_face(const StandbyFace *f);
 double standby_face_h(void);
@@ -94,9 +95,9 @@ double standby_face_h(void);
  * stays a standby from sleeping for as long as it runs (src/boot/awake.c: a job). Not for a screen that is only open. */
 void awake_working(const char *why);
 /* A voice session shown in standby draws the system's dock at the foot of its screen (the lowest 86 units): what the two
- * front buttons do now. TURN: "rec" (the microphone is open), "ans" (the agent is answering), "idle"; CAN_SEND: there is
- * an agent to send to. */
-void standby_dock(const char *turn, int can_send);
+ * front buttons do now. TURN: "rec" (the microphone is open), "ans" (the agent is answering), "idle"; ACT: one word for
+ * what the right button would do with what was said ("Send", "Save"), or "" when there is nothing to do it with. */
+void standby_dock(const char *turn, const char *act);
 
 /* ---- Navigation (src/shell/cyberslate.c) ---- */
 void os_open(const char *target);

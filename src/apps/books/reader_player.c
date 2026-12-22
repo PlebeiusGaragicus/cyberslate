@@ -373,7 +373,7 @@ static void player_enter(void) {
 }
 static void player_leave(void) { gray_free(&pl_cover); pl_open = 0; }
 static void player_resume(void) { rd_player_dirty = 0; }   /* (back from Bookmarks or Light) */
-Screen rd_player_screen = {.name = "player", .enter = player_enter, .draw = player_draw, .event = player_event,
+Screen rd_player_screen = {.name = "player", .player = 1, .enter = player_enter, .draw = player_draw, .event = player_event,
 			       .tick = player_tick, .leave = player_leave, .resume = player_resume};
 
 /* ---- standby's face while the voice reads (standby.c) ---------------------------------------------------------------
@@ -416,7 +416,7 @@ static void rz_draw(void) {
 		text_wrap(SEMI, 18, bx + 28, by + bh * 0.2, bw - 56, 5, 0, CENTRE, BLACK, rd_rtitle);
 	}
 }
-const StandbyFace reader_standby_face = {rz_on, rz_draw, rz_key};
+const StandbyFace reader_standby_face = {rz_on, rz_draw, rz_key, NULL};
 
 /* ---- Contents | Bookmarks ----------------------------------------------------------------------------------------
  * Two tabs: Contents lists the book's sections (current marked; tap plays from its heading); Bookmarks lists saved

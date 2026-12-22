@@ -40,14 +40,14 @@ static void menu_close(void) {
 void power_menu_close(void) {
 	while (top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen) pop();
 }
-void power_menu_toggle(void) {   /* open or close Control Center directly (Hold Left button gesture) */
+void power_menu_toggle(void) {   /* the control center, opened or shut (the left front button held: buttons.c) */
 	if (going || !cyberslate_awake() || lock_showing()) return;
 	dictate_cancel("the page button");
 	if (menu_up()) { logm("page button: %s closed", top()->name); menu_close(); return; }
 	logm("page button: control center");
 	status_open();
 }
-void power_go_home(void) {   /* return straight to Apps Home (page-turn button gesture) */
+void power_go_home(void) {   /* straight to Apps Home (the control center's Home) */
 	if (going || !cyberslate_awake() || lock_showing()) return;
 	dictate_cancel("the page button");
 	menu_close();
@@ -55,18 +55,6 @@ void power_go_home(void) {   /* return straight to Apps Home (page-turn button g
 	logm("page button: Home");
 	cyberslate_close_app();
 }
-void power_take_screenshot(void) {   /* capture the visible screen directly (page-turn button gesture) */
-	if (going || !cyberslate_awake() || lock_showing() || stack_has_secure()) return;
-	dictate_cancel("the page button");
-	if (menu_up()) menu_close(), redraw_now(RD_FAST);
-	screenshot_stage();
-	int ok = screenshot_take();
-	if (ok == 0) {
-		logm("page button: screenshot");
-		push(&screenshot_screen);
-	}
-}
-
 
 /* the slate sleeps (awake.c's awake_sleep) */
 static void power_sleep(const char *why) {
@@ -99,7 +87,7 @@ void power_woke(void) {   /* (prog_woke, power 0) */
 }
 
 
-static void power_glyph(double cx, double cy, double s, int g) {   /* ⏻ */
+void power_glyph(double cx, double cy, double s, int g) {   /* ⏻ */
 	arc(cx, cy + s * 0.04, s * 0.27, s * 0.075, -60, 240, g);
 	line(cx, cy - s * 0.34, cx, cy + s * 0.02, s * 0.075, g);
 }

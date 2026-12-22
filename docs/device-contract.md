@@ -103,6 +103,9 @@ the standby, shown as it is. A hold opens the power pop-up, a card of its own in
 is safe to let go, and counts down to the forced restart the hardware makes by itself (20 to 40 seconds, below
 anything the software decides), so that one is never a surprise.
 
+In standby the button's place is marked on the screen beside it, in the top right corner: a grey disc with the power
+sign. It is the way back to awake, on a face and on a session alike.
+
 The cover's sensor does nothing. For an owner with a cover (a setting, not built): the cover gives standby and the
 power button sleep.
 
@@ -113,22 +116,34 @@ is minimal, on the edge, and is also where the page or the place in the list is 
 and a player it is a large label.
 
 In standby the mark is a dock at the foot of the screen, under a face and under a voice session alike. Over each
-button, from the middle of the screen out: what a press does, beside it what a second press does, and at the edge
-what a hold does. A place is drawn only where the button does something, grey when not at this moment. While a
-button is held, its hold's place fills from the edge towards the button, and the hold counts when it is full. The
-dock is drawn, never touched, and no sentence explains a button: what the dock shows is what the button does.
+button, from the middle of the screen out: what a press does, beside it what two quick presses do, and at the edge
+what a hold does, each with its mark (a dot, two dots, a bar). A place is drawn only where the button does that
+now, so the dock changes with what is going on: while a recording runs it is Done alone, and Send and Hang up appear
+when the recording has ended. Grey is a press that has nothing to do at this moment (Pause, with nothing playing).
+While a button is held, its hold's place fills from the edge towards the button, and the hold is done when it is
+full. The dock is drawn, never touched, and no sentence explains a button: what the dock shows is what the button
+does.
+
+The buttons are read one way everywhere. Let go within half a second it is a press; still down at half a second it
+is a hold, done then and not when it is let go. Where two presses mean something (a player's skips), the first waits
+a third of a second to be told from the second, so a skip never pauses. Nothing about them is set but which side
+turns to the next page (Settings › Buttons, which otherwise only shows these rules).
 
 | Where | Left | Right |
 |---|---|---|
 | Awake: pages or a list | previous | next |
-| Awake: a player's own screen (not its list) | pause | play |
+| Awake: a player's own screen (not its list) | pause; twice: skip back | play; twice: skip forward |
 | Awake: nothing marked | nothing | nothing |
-| Standby: something in a player | a press pauses; held: a recording starts | a press plays |
+| Standby: something in a player | pause; twice: skip back; held: a recording starts | play; twice: skip forward |
 | Standby: nothing in a player | held: a recording starts | nothing |
-| Standby: recording | | a press ends it and saves it; for 5 seconds after, a double press sends it to the agent |
-| Standby: the agent answering | interrupts it and starts a recording again | a press ends and saves, a double press sends |
-| Standby: an exchange on the face | held: the same chat goes on | held: hang up. What is being recorded is saved, the chat is kept in the agent's history, and the face is standby's own again |
+| Standby: recording | | a press ends it (Done): what was said is kept |
+| Standby: a recording ended | a press records again | a press sends it to the agent (Send); held: hang up |
+| Standby: the agent answering | a press interrupts it and records again | held: hang up |
 | No microphone connected | a short message saying so | |
+
+So two quick presses of the right button while recording are Done and Send. Hanging up closes the whole exchange,
+the chat and the recording it began from: what was recorded is saved, the chat is kept in the agent's history, and
+the face is standby's own again.
 
 Awake, two holds are the system's, the same over every app, and need no mark: the left button held opens the control
 center, the right button held starts a voice memo. In standby the holds are the dock's: the left one records, the
@@ -162,8 +177,9 @@ and the front buttons are all there is. Nothing drawn is a button to touch: the 
 it happens, the owner's words as they are transcribed, a mark for whose turn it is, the agent's answer, and at its
 foot the dock of what the two buttons do now. Left asks for a turn;
 right ends it: send, or hang up. An exchange stays on the face, to be glanced at or shown, until the right button is
-held, the power button is tapped (awake, in that chat), or the slate sleeps because the headset has gone. Ending
-one returns to where it was begun, the standby face included. A recording pauses audio that was playing and the audio
+held, the power button is tapped (awake, in that chat), or the slate sleeps because the headset has gone: it ends
+with that standby, and the wake finds what was under it. Ending one returns to where it was begun, the standby face
+included. A recording pauses audio that was playing and the audio
 goes on after it. Sent to an agent by the right button, a recording becomes a chat and the answer is spoken in the
 headset as soon as it is ready; it is kept as a Journal entry all the same, so that nothing said is lost. Sending asks
 which agent: the Assistant, which is personal and whose settings stay as they are, or a one-off question that is

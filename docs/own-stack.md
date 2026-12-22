@@ -76,10 +76,14 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
 - **Standby's faces** (`src/shell/standby.c`, `StandbyFace` in `src/shell/os.h`): the app in front gives its own (the
   players: what plays and its artwork); the screen under the face keeps its tick. A voice session (Journal's voice
   notebook, a conversation) is shown as it is in place of a face (`session_top`). At the foot of either is the dock:
-  one table (`dock_set`) of what each front button does by a press, a second press and a hold is what is drawn
-  (`dock_side`) and what a button does (`sb_button`). A Python app is told the state with every event (`sb`:
-  `app.standby`), has the front buttons as the keys `sb_left`, `sb_right`, `sb_send`, and draws the dock with
-  `Draw.standby_dock(turn, can_send)`; a header in standby is its title alone (`header_n`, `src/toolkit/ui.c`).
+  one table (`dock_set`) of what each front button does by a press, two quick presses and a hold is what is drawn
+  (`dock_side`) and what a button does (`standby_button`). The buttons themselves are read in one place, awake and
+  in standby (`src/shell/buttons.c`), and a hold's filling place is drawn straight onto the dock, never as a screen
+  of its own: an app that opens another while a button is down opens it over itself. A Python app is told the state
+  with every event (`sb`: `app.standby`), has the front buttons as the keys `sb_left` (take a turn) and `sb_right`
+  (end it, then send: decided by the session's own state as the press arrives), and draws the dock with
+  `Draw.standby_dock(turn, act)`; a header in standby is its title alone (`header_n`, `src/toolkit/ui.c`). Hanging up,
+  and a sleep, close every session in front (`sessions_close`).
 - **Scheduled RTC wakes:** At `readyToSuspend`, Shell arms `rtc +N` when `screensaver_updates() > 0` and Wi-Fi is not
   held off by a radio mode. On `rtc_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync` in the background
   (the sleep face's own fetch, which needs no key, and nothing else), draws the face again, and releases

@@ -625,7 +625,7 @@ static void pn_tick(void) {
 	else if (m != shown_m && !redraw_pending()) redraw(RD_FAST);
 	shown_m = m;
 }
-Screen pinknoise_screen = {.name = "pinknoise", .enter = pn_enter, .leave = pn_leave, .draw = pn_draw, .event = pn_event,
+Screen pinknoise_screen = {.name = "pinknoise", .player = 1, .enter = pn_enter, .leave = pn_leave, .draw = pn_draw, .event = pn_event,
 			   .tick = pn_tick};
 
 /* ---- Mixes: the built-in ones and saved mixes (Save this mix; delete asks in a popup) ------------------------------- */
@@ -822,4 +822,4 @@ static void dz_draw(void) {
 	if (!playing) snprintf(t + strlen(t), sizeof(t) - strlen(t), "  \xc2\xb7  Paused");
 	text_wrap(BOLD, 11.5, MARGIN, top0 + side + 14, DW - 2 * MARGIN, 2, 0, CENTRE, BLACK, t);
 }
-const StandbyFace pinknoise_standby_face = {dz_on, dz_draw, dz_key};
+const StandbyFace pinknoise_standby_face = {dz_on, dz_draw, dz_key, NULL};

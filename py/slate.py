@@ -73,7 +73,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         self.over = False
         self.data = ""          # its data folder (CYBERSLATE_HOME/ID/): the one place it can write, and all it keeps
         self.visible = False
-        self.standby = False    # the slate is in standby: no finger is answered, the front buttons' keys are sb_left, sb_right, sb_send
+        self.standby = False    # the slate is in standby: no finger is answered, the front buttons' keys are sb_left, sb_right
         self.kb = 0
         self.text = ""          # the editor's text, as the last event brought it
         self._want = RD_NONE
