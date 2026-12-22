@@ -81,16 +81,13 @@ static void line_now(char *o, size_t n) {
 	else snprintf(o, n, "Nothing is keeping it: asleep in 2 minutes");
 }
 
-/* A voice session is in front: Journal's voice notebook, or a conversation with the Assistant or Blank Slate. In standby
- * it is shown as it is, in place of a face: the words as they are transcribed, the answer, the whole exchange. Nothing
- * on it answers a finger (ui_input_off); the front buttons run it. */
+/* A voice session is in front: Journal's voice notebook, a conversation (a Python screen that says it is one). In
+ * standby it is shown as it is, in place of a face: the words as they are transcribed, the answer, the whole exchange.
+ * Nothing on it answers a finger (ui_input_off); the front buttons run it. An app that is still starting counts, and
+ * one with the microphone open: the face is not put over a session before it has said what it is. */
 static int session_top(void) {
 	Screen *t = top_base();   /* (under a hold's fill, if that is up) */
-	/* (a Python app's screen with the microphone open counts too: Journal's notebook has not said its name yet while it
-	 * is starting, and the face must not be put over it then) */
-	return t && t != &standby_screen && pyapp_has(t) &&
-	       (recording() || pyapp_screen_is("journal", "journal_voice") || pyapp_screen_is("assistant", "assistant_session") ||
-		pyapp_screen_is("blankslate", "blankslate_session"));
+	return t && t != &standby_screen && pyapp_has(t) && (pyapp_voice_session() || recording());
 }
 
 /* ---- the dock: what the two front buttons do now, drawn over them --------------------------------------------------

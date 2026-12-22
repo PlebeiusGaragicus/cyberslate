@@ -187,10 +187,10 @@ finally:
     stop(t)
 
 # ---- 5. the front buttons in standby do what the dock over them shows (input as lines: the buttons are not a device here) ----
-def front(headset=None):   # (HEADSET: a stand-in Bluetooth daemon with one connected)
+def front(headset=None, app="apps"):   # (HEADSET: a stand-in Bluetooth daemon with one connected)
     d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
     env = dict(headset.env() if headset else {}, CYBERSLATE_POWERD_SOCK=d.sock_path, CYBERSLATE_PAGEKEYS="1")
-    return d, drive.Slate("apps", host=HOST, env=env, wait=4.0 if headset else 3.0)
+    return d, drive.Slate(app, host=HOST, env=env, wait=4.0 if headset else 3.0)
 
 
 def button(s, which, secs=0.05, wait=0.8):
@@ -224,6 +224,12 @@ try:
     button(s, "left"); button(s, "right", secs=0.9, wait=1.5)
     check("5e. on a session left asks for a turn, and right held hangs up: the face again",
           up and s.logged("standby: the left button: Record") and s.logged("standby: the right button held: Hang up") and s.logged("open standby\n"), s.logtext()[-400:])
+finally:
+    s.close(); d.close()
+d, s = front(app="todo")
+try:
+    s._line("powerkey 1 0 0"); time.sleep(2.5)
+    check("5h. a Python app that is no voice session gets the face over it", s.logged("open standby\n"), s.logtext()[-300:])
 finally:
     s.close(); d.close()
 from mock_daemons import MockDaemons

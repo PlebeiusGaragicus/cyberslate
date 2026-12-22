@@ -74,6 +74,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
     name = "session"
     moves = True
     ticks = True
+    voice = True
 
     def __init__(self, app: "SessionApp", seed_doc: str = "", seed_item: dict[str, Any] | None = None, preview_kind: str = "") -> None:
         super().__init__(app)

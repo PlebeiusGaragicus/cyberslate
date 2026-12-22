@@ -294,6 +294,13 @@ int pyapp_power_stop(void) {
 	pa_send_json(a, "{\"ev\":\"stop_capture\"}");
 	return 1;
 }
+/* (pyapp.h) the Python screen in front is a voice session (Journal's voice notebook, a conversation: its screen says
+ * `voice = True`): 1; its app is still starting and has drawn nothing yet: -1; anything else: 0 */
+int pyapp_voice_session(void) {
+	PyApp *a = pa_by_screen(top_base());
+	if (!a || !pa_alive(a)) return 0;
+	return a->state != PA_RUNNING || !a->screen_name[0] ? -1 : a->screen_voice;
+}
 int pyapp_screen_is(const char *app_id, const char *screen_name) {
 	PyApp *a = pa_by_screen(top_base());   /* (in front, under any card or pill over it) */
 	return a && a->state == PA_RUNNING && pa_alive(a) && !strcmp(a->id, app_id) && !strcmp(a->screen_name, screen_name);

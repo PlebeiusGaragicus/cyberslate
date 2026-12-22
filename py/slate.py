@@ -573,7 +573,8 @@ class App(_AppNetMixin, _AppAudioMixin):
         sys.stdout.write("\n".join(d.ops) + ("\n" if d.ops else ""))
         self._send({"f": "end", "redraw": how, "depth": len(self.stack), "screen": s.name, "moves": 1 if s.moves else 0,
                     "fingers": 1 if s.fingers else 0, "stylus": 1 if s.stylus else 0,
-                    "stylus_ui": 1 if (s.stylus_ui or self.stylus_ui) else 0, "sync": 1 if s.sync_arrows else 0})
+                    "stylus_ui": 1 if (s.stylus_ui or self.stylus_ui) else 0, "sync": 1 if s.sync_arrows else 0,
+                    "voice": 1 if s.voice else 0})
         if _trace: log("frame %s: %d ops, %.1f ms" % (s.name, len(d.ops), (time.monotonic() - t) * 1000))
 
     def _dispatch(self, d):

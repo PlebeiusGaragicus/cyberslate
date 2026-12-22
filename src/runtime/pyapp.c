@@ -417,7 +417,7 @@ void pa_stop(PyApp *a, const char *why) {
 	a->exiting = 1;   /* (stopped by us: not its crash) */
 	pa_halt(a);
 	a->state = PA_OFF;
-	a->capturing = 0, a->screen_name[0] = 0;
+	a->capturing = 0, a->screen_name[0] = 0, a->screen_voice = 0;
 	pa_frame_clear(a);
 	/* pa_ended isn't called for an explicit stop, so clear sync_busy here or later pyapp_sync_now calls will skip it */
 	if (a->mode == PA_BG_SYNC) {

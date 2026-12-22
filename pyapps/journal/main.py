@@ -1398,7 +1398,7 @@ class NotebookScreen(Screen):
       "Off the record", and under the bar `[ On the record ]`; said alone, "on the record" does the same.
     - Headset press enters in State C (`Continuous: On`); 2nd headset press pauses to State A without closing.
     - Manual `+` voice entry restores the remembered Continuous/PTT preference (`voice-dock.conf`)."""
-    name, ticks, moves = "journal_voice", True, True
+    name, ticks, moves, voice = "journal_voice", True, True, True
 
     def __init__(self, app, under=None, force_continuous=None, preview_state=""):
         Screen.__init__(self, app)

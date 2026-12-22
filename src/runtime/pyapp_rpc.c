@@ -432,6 +432,8 @@ void pa_on_line(PyApp *a, char *l) {
 			a->depth = d >= 0 ? (int)json_int(l, t, d) : 1;
 			if (sn >= 0 && t[sn].type == J_STR) json_str(l, t, sn, a->screen_name, sizeof(a->screen_name));
 			else a->screen_name[0] = 0;
+			int vo = json_get(l, t, 0, "voice");
+			a->screen_voice = vo >= 0 && json_int(l, t, vo) != 0;
 			a->back_at = 0;
 			if (!a->frames++) {
 				a->first_at = now_ms();

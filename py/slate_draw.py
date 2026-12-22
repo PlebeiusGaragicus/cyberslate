@@ -80,6 +80,8 @@ class Screen:
     stylus: bool = False          # True: active stylus strokes on app.paper() are inked in C and delivered as "pen_stroke"/"pen_erase"
     stylus_ui: bool = False       # True: real stylus contact outside paper taps UI controls (Scratch exception)
     sync_arrows: bool = False     # the header shows the sync arrows for this app's own sync (App(sync=)): a tap runs it
+    voice: bool = False           # True: a voice session (a kit.VoiceDock at its foot): standby shows it as it is, in place of a
+                                  # face, and the front buttons run it (app.standby; the keys sb_left, sb_right, sb_send)
     app: "App"
 
     def __init__(self, app: "App") -> None:

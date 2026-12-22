@@ -181,9 +181,7 @@ void pagebtn_reset(void) { memset(pb, 0, sizeof(pb)); }
 static int voice_dock_active(void) {
 	Screen *t = top();
 	if (!t || t->overlay || !pyapp_has(t) || pyapp_play_hears_buttons()) return 0;
-	return pyapp_screen_is("assistant", "assistant_session") ||
-	       pyapp_screen_is("blankslate", "blankslate_session") ||
-	       pyapp_screen_is("journal", "journal_voice");
+	return pyapp_voice_session() == 1;
 }
 static int audio_active(void) {
 	Screen *t = top();

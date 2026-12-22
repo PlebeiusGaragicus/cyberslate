@@ -137,6 +137,7 @@ typedef struct {
 	double pen_last_flush, pen_last_erase_ms;
 	int capturing;            /* active voice capture (PTT held or Continuous): power button sends stop_capture */
 	char screen_name[48];     /* the app's current top screen's name (from {"f":"end","screen":…}) */
+	int screen_voice;         /* … and it is a voice session ("voice": 1; pyapp_voice_session) */
 	char ed_id[64];
 	char goto_first[200];     /* (shots: the screens further in, sent with the hello) */
 	int over;                 /* pushed over another app (a quick note): its close pops just it, back to what was there */
