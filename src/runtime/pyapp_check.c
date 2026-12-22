@@ -38,7 +38,7 @@ int pyapp_exec_main(int argc, char **argv) {
 	 * never reads EOF on its pipe and would otherwise burn CPU indefinitely after cyberslate exits. */
 	prctl(PR_SET_PDEATHSIG, SIGTERM);
 	if (getppid() == 1) return 1;
-	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
+	cs_tz_set();
 	char run[700];
 	snprintf(run, sizeof(run), "%s/py/run.py", kd);
 	time_t t = time(NULL);
@@ -387,7 +387,7 @@ int pyapp_zygote_main(int argc, char **argv) {
 	 * socket's recv never sees the other end close, so it would wait forever, one more for each cyberslate process */
 	prctl(PR_SET_PDEATHSIG, SIGHUP);
 	if (getppid() == 1) return 1;
-	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
+	cs_tz_set();
 	const char *py = pa_py_find();
 	char z[700];
 	snprintf(z, sizeof(z), "%s/py/zygote.py", kd);

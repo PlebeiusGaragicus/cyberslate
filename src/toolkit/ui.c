@@ -1548,7 +1548,7 @@ static void on_signal(int sig) { got_signal = sig; quit = 1; }
 int ui_init(void) {
 	cs_dir = env_or("CYBERSLATE_DIR", "/opt/cyberslate");
 	cs_home = env_or("CYBERSLATE_HOME", "/mnt/onboard/cyberslate");
-	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);   /* the device clock is UTC; show Pacific */
+	cs_tz_set();
 	tzset();
 	tlog_check();
 	ui_mode_pause = strcmp(env_or("CYBERSLATE_UI_MODE", "pause"), "stop") != 0;

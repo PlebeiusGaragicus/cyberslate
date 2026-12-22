@@ -319,7 +319,7 @@ static int sleep_sync(int argc, char **argv) {
 	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("CYBERSLATE_HOME"));
 	defenv("CYBERSLATE_LOG", p);
 	cs_dir = getenv("CYBERSLATE_DIR"), cs_home = getenv("CYBERSLATE_HOME");
-	setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
+	cs_tz_set();
 	tzset();
 	if (!force && !sleep_state_ok()) return 3;
 	double t0 = now_ms();
@@ -616,7 +616,7 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 	if (!strcmp(app, "agent-models")) {   /* (no window: the models the slate can ask, a line each: models.c) */
 		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
 		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
-		setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
+		cs_tz_set();
 		tzset();
 		return agent_models_main(argc, argv);
 	}

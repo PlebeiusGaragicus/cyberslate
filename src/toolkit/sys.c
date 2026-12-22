@@ -382,6 +382,9 @@ char *slurp_file(const char *path, size_t max_bytes, size_t *len_out) {
 	return b;
 }
 const char *cs_run_dir(void) { return env_or("CYBERSLATE_RUN_DIR", "/tmp/cyberslate"); }
+/* The owner's time zone for this process: the slate's clock is UTC, and the times it shows and logs are Pacific. The
+ * one place the zone is written, until it is a setting. */
+void cs_tz_set(void) { setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1); }
 const char *run_path(const char *name) {
 	static char ring[8][256];
 	static int idx;
