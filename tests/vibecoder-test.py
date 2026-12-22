@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tests/vibecoder-test.py — the Vibe code app writing and changing an app, on the Mac by taps, with a scripted model in
+tests/vibecoder-test.py — the Vibe app (pyapps/vibecoder) writing and changing an app, on the Mac by presses of its words, with a scripted model in
 the real one's place (tests/fake_coder.py, run where `cyberslate llm-stream` would be: CYBERSLATE_LLM_STREAM_CMD). In a
 CYBERSLATE_DIR of its own: nothing is written into the repo.
 
@@ -183,134 +183,125 @@ os.remove(f"{H0}/cache/llm-refused.txt")
 
 # ---- a new app, from Apps ----
 s = Slate("apps", host=host, env=ENV, wait=2.5)
-D = f"{KD}/vibe/dice"
-bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/dice.json"))
-s.swipe(600, 500, 150, 500)                    # Apps' second page: the Vibe code app, then the vibe-coded apps
-s.tap(117, 148, wait=1.5)                      # the Vibe code tile: its first
-s.tap(200, 157, wait=0.8)                      # New app
-s.type("Dice"); s.key("enter"); s.type("Roll a die with a tap")
-s.tap(507, 44, wait=1.5)                       # Build
-check("Build: the app's folder with its name, marked as being written", os.path.isfile(f"{D}/app.json") and json.load(open(f"{D}/app.json")) == {"name": "Dice"}
-      and os.path.isfile(f"{D}/.building") and not os.path.exists(f"{D}/main.py"), os.listdir(KD + "/vibe"))
-s.tap(40, 44, wait=0.8); s.tap(40, 44, wait=1.2)   # ‹ (to the app's home), ✕ (to Apps): the build goes on
-a_wait = f"{T}/apps-wait.png"; s.shot(a_wait)
-check("its tile waits on Apps while it is written (the app closed, its process staying up)", os.path.isfile(f"{D}/.building") and s.logged("pyapp: a new app: dice")
-      and "closed, still working" in open(f"{s.home}/logs/pyapp-vibecoder.txt").read(), s.logtext()[-300:])
-s.tap(117, 324, wait=1.2)                      # the waiting tile (that page's fifth: after Vibe code, Pink Noise, Hotspot Hunt, Quizme): the Vibe code app, on its build
-check("a tap on the waiting tile opens the Vibe code app on it", s.logged("apps: open vibecoder:build:dice"), s.logtext()[-300:])
-t = time.time()
-while time.time() - t < 40 and bj()["status"] == "running": time.sleep(0.5)
-st = bj()
-steps = [x["text"] for x in st["steps"]]
-check("the build ends done: the code, the icon, no mark", st["status"] == "done" and 'd.header("Dice")' in open(f"{D}/main.py").read() and os.path.isfile(f"{D}/icon.svg")
-      and not os.path.exists(f"{D}/.building"), (st["status"], st["note"], steps[-3:]))
-check("its steps: the tools, the refusals, the failed check, the fix, the check that passed", "ls /skills" in steps and "write /app/main.py (39 lines)" in steps
-      and any("read-only" in x for x in steps) and "It doesn't start: NameError: name 'TITLE' is not defined" in steps and "edit /app/main.py" in steps
-      and "It starts (and its sleep face draws)" in steps and steps[-1].startswith("Done in"), steps)
-check("its state: the model's last words, the rounds, the tokens", st["note"].startswith("Dice rolls a die") and st["rounds"] == 6 and st["tokens_in"] == 7500 and st["tokens_out"] == 300
-      and st["repairs"] == 0 and st["checked"], {k: st[k] for k in ("note", "rounds", "tokens_in", "tokens_out", "repairs")})
-check("app.json: the icon named (tidied by the builder), the name kept", json.load(open(f"{D}/app.json")) == {"name": "Dice", "icon": "icon.svg"}, open(f"{D}/app.json").read())
-chat = [json.loads(l) for l in open(f"{s.home}/vibecoder/builds/dice/chat-1.jsonl")]
-res = {b["tool_use_id"]: b for m in chat if m["role"] == "user" and isinstance(m["content"], list) for b in m["content"]}
-ex_py = res["call_0_2"]["content"].splitlines()
-check("the conversation: the request, each tool's result in one message a round", chat[0]["content"].startswith("Make a new app.\n\nName: Dice\nId (its folder's name, and `id` in its code): dice")
-      and len(chat[2]["content"]) == 7 and res["call_0_0"]["content"].startswith("ai/\nassets/\ndates/\nicon/\nlists/") and "## class" in res["call_0_1"]["content"]
-      and "hangman/main.py" in ex_py and "quizme/main.py" in ex_py and res["call_0_4"].get("is_error") and res["call_0_6"].get("is_error"), [m.get("content") for m in chat[:3]][2])
-check("… the check's words: FAILED with the error and the log, then OK with what was drawn", res["call_2_0"].get("is_error") and res["call_2_0"]["content"].startswith("FAILED: the app does not start.\nNameError: name 'TITLE' is not defined\nFile \"/app/main.py\", line 17, in draw")
-      and isinstance(res["call_4_0"]["content"], list) and res["call_4_0"]["content"][0]["text"].startswith("OK: the app starts (on an empty data folder: a first start). Its first screen: 4 drawing calls (clear 1, header 1, text_box 1, button 1); texts: \"Dice\", \"1\", \"Roll\"; tones: 9"),
-      (res["call_2_0"]["content"][:200], res["call_4_0"]["content"] if isinstance(res["call_4_0"]["content"], str) else res["call_4_0"]["content"][0]))
-c4 = res["call_4_0"]["content"] if isinstance(res["call_4_0"]["content"], list) else []
-check("… the check tapped where the model said, and its pictures go back with its words (the first screen, after the tap, the face)", "Tap 1 at (512, 680) on touch area 1: the screen after it" in (c4[0]["text"] if c4 else "")
-      and [b.get("text", b["type"]) for b in c4[1:]] == ["The first screen (half size):", "image", "The screen after tap 1 (half size):", "image", "The sleep face (half size):", "image"]
-      and all(b["source"]["media_type"] == "image/png" and len(b["source"]["data"]) > 500 for b in c4 if b["type"] == "image"), [b.get("text", b["type"])[:60] for b in c4])
-reqs = sorted(f for f in os.listdir(T) if f.startswith("req-"))
-r0 = json.load(open(f"{T}/{reqs[0]}"))
-check("the request: the instructions with the skills listed, pi's tools and check", "<available_skills>" in r0["system"] and "<name>sleep-face</name>" in r0["system"]
-      and "<location>/skills/icon/SKILL.md</location>" in r0["system"] and "{{SKILLS}}" not in r0["system"]
-      and [x["name"] for x in r0["tools"]] == ["check", "download", "edit", "find", "grep", "ls", "read", "web_fetch", "web_search", "write"] and r0["model"] == "open-model-large", [x["name"] for x in r0["tools"]])
-s.shot(f"{T}/build.png")
-s.tap(150, 968, wait=1.5)                      # Open
-check("Open: the new app opens", s.logged("apps: open dice") and "first frame" in open(f"{s.home}/logs/pyapp-dice.txt").read(), s.logtext()[-300:])
-s.tap(40, 44, wait=1.0)
-a_done = f"{T}/apps-done.png"; s.shot(a_done)
-os.rename(f"{D}/icon.svg", f"{D}/icon.svg.off"); a_noicon = f"{T}/apps-noicon.png"
-e = dict(s.env, CYBERSLATE_APPS_PAGE="2"); e.pop("CYBERSLATE_INPUT", None)   # (the vibe-coded apps' page: Dice's tile is there)
-subprocess.run([host, "shot", "apps", a_noicon], env=e, capture_output=True, timeout=60)
-subprocess.run([host, "shot", "apps", f"{T}/apps-icon0.png"], env=e, capture_output=True, timeout=60)
-os.rename(f"{D}/icon.svg.off", f"{D}/icon.svg")
-subprocess.run([host, "shot", "apps", f"{T}/apps-icon.png"], env=e, capture_output=True, timeout=60)
-same = lambda a, b: open(a, "rb").read() == open(b, "rb").read()
-check("Apps draws its icon.svg (the tile differs from the one with its initial)", same(a_noicon, f"{T}/apps-icon0.png") and not same(a_noicon, f"{T}/apps-icon.png"))
-check("its sleep face is offered to Screensaver", open(f"{s.home}/pyapps/dice.caps").read().startswith("face=1"))
-H1 = f"{T}/home1"
-shutil.copytree(s.home, H1, symlinks=True)
-s.close()
-
-# ---- a change ----
-s = Slate("vibecoder:change:dice", host=host, env=ENV, seed=H1, wait=2.5)
-bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/dice.json"))
-s.type("Add an exclamation mark to the title")
-s.tap(480, 44, wait=1.0)                       # Change
-t = time.time()
-while time.time() - t < 30 and bj()["status"] == "running": time.sleep(0.5)
-st = bj()
-check("a change: asked on the app's files, edited, checked, done", st["status"] == "done" and st["change"] and st["n"] == 2 and 'd.header("Dice!")' in open(f"{D}/main.py").read()
-      and json.loads(open(f"{s.home}/vibecoder/builds/dice/chat-2.jsonl").readline())["content"].startswith('Change the app "Dice". It is in /app'),
-      (st["status"], st["change"], st["n"], open(f"{s.home}/vibecoder/builds/dice/chat-2.jsonl").readline()[:120]))
-check("… the files as they were, kept aside", 'd.header("Dice")' in open(f"{s.home}/vibecoder/builds/dice/before-2/main.py").read())
-s.shot(f"{T}/changed.png")
-s.tap(630, 968, wait=1.2)                      # Put it back (the third button)
-check("Put it back: the app as it was before the change", 'd.header("Dice")' in open(f"{D}/main.py").read() and not os.path.exists(f"{s.home}/vibecoder/builds/dice/before-2")
-      and os.path.isfile(f"{D}/icon.svg"), open(f"{D}/main.py").read()[400:700])
-s.close()
-
-# ---- a model that never writes anything ----
-s = Slate("vibecoder", host=host, env=ENV, wait=2.5)
-N = f"{KD}/vibe/nope"
-s.tap(200, 157, wait=0.8)
-s.type("Nope"); s.key("enter"); s.type("An app that never finishes")
-s.tap(507, 44, wait=1.5)
-bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/nope.json"))
-t = time.time()
-while time.time() - t < 30 and bj()["status"] == "running": time.sleep(0.5)
-st = bj()
-check("no code after three reminders: failed, its tile still waiting", st["status"] == "failed" and st["repairs"] == 3 and "after 3 tries" in st["note"]
-      and os.path.isfile(f"{N}/.building") and not os.path.exists(f"{N}/main.py"), (st["status"], st["note"], st["repairs"]))
-s.shot(f"{T}/failed.png")
-s.tap(570, 968, wait=0.8)                      # Delete -> confirm card in upper half
-check("Delete asks first", os.path.isdir(N))
-s.tap(519, 502, wait=1.0)                      # confirm card's Delete
-check("… confirm card deletes the unfinished app and its record", not os.path.exists(N) and not os.path.exists(f"{s.home}/vibecoder/builds/nope.json"))
-
-# ---- a model that goes on changing an app that works ----
-P = f"{KD}/vibe/polish"                        # (Delete left the app's home showing)
-s.tap(200, 157, wait=0.8)
-s.type("Polish"); s.key("enter"); s.type("An app to polish forever")
-s.tap(507, 44, wait=1.5)
-bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/polish.json"))
-t = time.time()
-while time.time() - t < 40 and bj()["status"] == "running": time.sleep(0.5)
-st = bj()
-steps = [x["text"] for x in st["steps"]]
-check("a model that keeps changing an app that passed: ended by the harness, done", st["status"] == "done" and any("enough polishing" in x for x in steps)
-      and st["rounds"] <= 12, (st["status"], st["rounds"], steps[-4:]))
-check("… its last change broke the app: the files that passed are put back", "undefined_name" not in open(f"{P}/main.py").read() and 'id = "polish"' in open(f"{P}/main.py").read()
-      and any("put back to when it worked" in x for x in steps) and not os.path.exists(f"{P}/.building"), steps[-4:])
-s.close()
-
-# ---- the store ----
-s = Slate("vibecoder", host=host, env=ENV, wait=2.5)
 try:
+    D = f"{KD}/vibe/dice"
+    bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/dice.json"))
+    s.swipe(700, 400, 300, 400)                    # (a swipe across Apps, right to left) its second page: the Vibe app, then the vibe-coded apps
+    s.press("Vibe app", 1.5)
+    s.press("New app", 0.8)
+    s.type("Dice"); s.key("enter"); s.type("Roll a die with a tap")
+    s.press("Build", 1.5)
+    check("Build: the app's folder with its name, marked as being written", os.path.isfile(f"{D}/app.json") and json.load(open(f"{D}/app.json")) == {"name": "Dice"}
+          and os.path.isfile(f"{D}/.building") and not os.path.exists(f"{D}/main.py"), os.listdir(KD + "/vibe"))
+    s.back(); s.back(1.2)                          # ‹ (to the app's home), ✕ (to Apps): the build goes on
+    a_wait = f"{T}/apps-wait.png"; s.shot(a_wait)
+    check("its tile waits on Apps while it is written (the app closed, its process staying up)", os.path.isfile(f"{D}/.building") and s.logged("pyapp: a new app: dice")
+          and "closed, still working" in open(f"{s.home}/logs/pyapp-vibecoder.txt").read(), s.logtext()[-300:])
+    s.press("Dice", 1.2)                          # the waiting tile: the Vibe app, on its build
+    check("a tap on the waiting tile opens the Vibe app on it", s.logged("apps: open vibecoder:build:dice"), s.logtext()[-300:])
+    s.wait_for(lambda: bj()["status"] != "running", 40)
+    st = bj()
+    steps = [x["text"] for x in st["steps"]]
+    check("the build ends done: the code, the icon, no mark", st["status"] == "done" and 'd.header("Dice")' in open(f"{D}/main.py").read() and os.path.isfile(f"{D}/icon.svg")
+          and not os.path.exists(f"{D}/.building"), (st["status"], st["note"], steps[-3:]))
+    check("its steps: the tools, the refusals, the failed check, the fix, the check that passed", "ls /skills" in steps and "write /app/main.py (39 lines)" in steps
+          and any("read-only" in x for x in steps) and "It doesn't start: NameError: name 'TITLE' is not defined" in steps and "edit /app/main.py" in steps
+          and "It starts (and its sleep face draws)" in steps and steps[-1].startswith("Done in"), steps)
+    check("its state: the model's last words, the rounds, the tokens", st["note"].startswith("Dice rolls a die") and st["rounds"] == 6 and st["tokens_in"] == 7500 and st["tokens_out"] == 300
+          and st["repairs"] == 0 and st["checked"], {k: st[k] for k in ("note", "rounds", "tokens_in", "tokens_out", "repairs")})
+    check("app.json: the icon named (tidied by the builder), the name kept", json.load(open(f"{D}/app.json")) == {"name": "Dice", "icon": "icon.svg"}, open(f"{D}/app.json").read())
+    chat = [json.loads(l) for l in open(f"{s.home}/vibecoder/builds/dice/chat-1.jsonl")]
+    res = {b["tool_use_id"]: b for m in chat if m["role"] == "user" and isinstance(m["content"], list) for b in m["content"]}
+    ex_py = res["call_0_2"]["content"].splitlines()
+    check("the conversation: the request, each tool's result in one message a round", chat[0]["content"].startswith("Make a new app.\n\nName: Dice\nId (its folder's name, and `id` in its code): dice")
+          and len(chat[2]["content"]) == 7 and res["call_0_0"]["content"].startswith("ai/\nassets/\ndates/\nicon/\nlists/") and "## class" in res["call_0_1"]["content"]
+          and "hangman/main.py" in ex_py and "quizme/main.py" in ex_py and res["call_0_4"].get("is_error") and res["call_0_6"].get("is_error"), [m.get("content") for m in chat[:3]][2])
+    check("… the check's words: FAILED with the error and the log, then OK with what was drawn", res["call_2_0"].get("is_error") and res["call_2_0"]["content"].startswith("FAILED: the app does not start.\nNameError: name 'TITLE' is not defined\nFile \"/app/main.py\", line 17, in draw")
+          and isinstance(res["call_4_0"]["content"], list) and res["call_4_0"]["content"][0]["text"].startswith("OK: the app starts (on an empty data folder: a first start). Its first screen: 4 drawing calls (clear 1, header 1, text_box 1, button 1); texts: \"Dice\", \"1\", \"Roll\"; tones: 88% white, 12% black"),
+          (res["call_2_0"]["content"][:200], res["call_4_0"]["content"] if isinstance(res["call_4_0"]["content"], str) else res["call_4_0"]["content"][0]))
+    c4 = res["call_4_0"]["content"] if isinstance(res["call_4_0"]["content"], list) else []
+    check("… the check tapped where the model said, and its pictures go back with its words (the first screen, after the tap, the face)", "Tap 1 at (512, 680) on touch area 1: the screen after it" in (c4[0]["text"] if c4 else "")
+          and [b.get("text", b["type"]) for b in c4[1:]] == ["The first screen (half size):", "image", "The screen after tap 1 (half size):", "image", "The sleep face (half size):", "image"]
+          and all(b["source"]["media_type"] == "image/png" and len(b["source"]["data"]) > 500 for b in c4 if b["type"] == "image"), [b.get("text", b["type"])[:60] for b in c4])
+    reqs = sorted(f for f in os.listdir(T) if f.startswith("req-"))
+    r0 = json.load(open(f"{T}/{reqs[0]}"))
+    check("the request: the instructions with the skills listed, pi's tools and check", "<available_skills>" in r0["system"] and "<name>sleep-face</name>" in r0["system"]
+          and "<location>/skills/icon/SKILL.md</location>" in r0["system"] and "{{SKILLS}}" not in r0["system"]
+          and [x["name"] for x in r0["tools"]] == ["check", "download", "edit", "find", "grep", "ls", "read", "web_fetch", "web_search", "write"] and r0["model"] == "open-model-large", [x["name"] for x in r0["tools"]])
+    s.shot(f"{T}/build.png")
+    s.press("Open", 1.5)
+    check("Open: the new app opens", s.logged("apps: open dice") and "first frame" in open(f"{s.home}/logs/pyapp-dice.txt").read(), s.logtext()[-300:])
+    s.back(1.0)
+    a_done = f"{T}/apps-done.png"; s.shot(a_done)
+    os.rename(f"{D}/icon.svg", f"{D}/icon.svg.off"); a_noicon = f"{T}/apps-noicon.png"
+    e = dict(s.env, CYBERSLATE_APPS_PAGE="2"); e.pop("CYBERSLATE_INPUT", None)   # (the vibe-coded apps' page: Dice's tile is there)
+    subprocess.run([host, "shot", "apps", a_noicon], env=e, capture_output=True, timeout=60)
+    subprocess.run([host, "shot", "apps", f"{T}/apps-icon0.png"], env=e, capture_output=True, timeout=60)
+    os.rename(f"{D}/icon.svg.off", f"{D}/icon.svg")
+    subprocess.run([host, "shot", "apps", f"{T}/apps-icon.png"], env=e, capture_output=True, timeout=60)
+    same = lambda a, b: open(a, "rb").read() == open(b, "rb").read()
+    check("Apps draws its icon.svg (the tile differs from the one with its initial)", same(a_noicon, f"{T}/apps-icon0.png") and not same(a_noicon, f"{T}/apps-icon.png"))
+    check("its sleep face is offered to Screensaver", open(f"{s.home}/pyapps/dice.caps").read().startswith("face=1"))
+    H1 = f"{T}/home1"
+    shutil.copytree(s.home, H1, symlinks=True)
+    s.close()
+
+    # ---- a change ----
+    s = Slate("vibecoder:change:dice", host=host, env=ENV, seed=H1, wait=2.5)
+    bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/dice.json"))
+    s.type("Add an exclamation mark to the title")
+    s.press("Change", 1.0)                         # (the header's button; the title is "Change Dice")
+    s.wait_for(lambda: bj()["status"] != "running", 30)
+    st = bj()
+    check("a change: asked on the app's files, edited, checked, done", st["status"] == "done" and st["change"] and st["n"] == 2 and 'd.header("Dice!")' in open(f"{D}/main.py").read()
+          and json.loads(open(f"{s.home}/vibecoder/builds/dice/chat-2.jsonl").readline())["content"].startswith('Change the app "Dice". It is in /app'),
+          (st["status"], st["change"], st["n"], open(f"{s.home}/vibecoder/builds/dice/chat-2.jsonl").readline()[:120]))
+    check("… the files as they were, kept aside", 'd.header("Dice")' in open(f"{s.home}/vibecoder/builds/dice/before-2/main.py").read())
+    s.shot(f"{T}/changed.png")
+    s.press("Put it back", 1.2)
+    check("Put it back: the app as it was before the change", 'd.header("Dice")' in open(f"{D}/main.py").read() and not os.path.exists(f"{s.home}/vibecoder/builds/dice/before-2")
+          and os.path.isfile(f"{D}/icon.svg"), open(f"{D}/main.py").read()[400:700])
+    s.close()
+
+    # ---- a model that never writes anything ----
+    s = Slate("vibecoder", host=host, env=ENV, wait=2.5)
+    N = f"{KD}/vibe/nope"
+    s.press("New app", 0.8)
+    s.type("Nope"); s.key("enter"); s.type("An app that never finishes")
+    s.press("Build", 1.5)
+    bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/nope.json"))
+    s.wait_for(lambda: bj()["status"] != "running", 30)
+    st = bj()
+    check("no code after three reminders: failed, its tile still waiting", st["status"] == "failed" and st["repairs"] == 3 and "after 3 tries" in st["note"]
+          and os.path.isfile(f"{N}/.building") and not os.path.exists(f"{N}/main.py"), (st["status"], st["note"], st["repairs"]))
+    s.shot(f"{T}/failed.png")
+    s.press("Delete", 0.8)
+    check("Delete asks first", os.path.isdir(N))
+    s.press("Delete", 1.0)                        # the card's own (the screen under it is not drawn with words)
+    check("… confirm card deletes the unfinished app and its record", not os.path.exists(N) and not os.path.exists(f"{s.home}/vibecoder/builds/nope.json"))
+
+    # ---- a model that goes on changing an app that works ----
+    P = f"{KD}/vibe/polish"                        # (Delete left the app's home showing)
+    s.press("New app", 0.8)
+    s.type("Polish"); s.key("enter"); s.type("An app to polish forever")
+    s.press("Build", 1.5)
+    bj = lambda: json.load(open(f"{s.home}/vibecoder/builds/polish.json"))
+    s.wait_for(lambda: bj()["status"] != "running", 40)
+    st = bj()
+    steps = [x["text"] for x in st["steps"]]
+    check("a model that keeps changing an app that passed: ended by the harness, done", st["status"] == "done" and any("enough polishing" in x for x in steps)
+          and st["rounds"] <= 12, (st["status"], st["rounds"], steps[-4:]))
+    check("… its last change broke the app: the files that passed are put back", "undefined_name" not in open(f"{P}/main.py").read() and 'id = "polish"' in open(f"{P}/main.py").read()
+          and any("put back to when it worked" in x for x in steps) and not os.path.exists(f"{P}/.building"), steps[-4:])
+    s.close()
+
+    # ---- the store ----
+    s = Slate("vibecoder", host=host, env=ENV, wait=2.5)
     Hm = f"{KD}/vibe/hangman"
-    store_ids = sorted(
-        (i for i in os.listdir(f"{ROOT}/examples") if not i.startswith(".") and os.path.isfile(f"{ROOT}/examples/{i}/main.py")),
-        key=lambda i: (json.load(open(f"{ROOT}/examples/{i}/app.json")).get("name") or i).lower(),
-    )
-    hm_row = store_ids.index("hangman")
-    s.tap(560, 157, wait=1.0)                      # Vibe store
-    s.tap(379, 88 + hm_row * 104 + 52, wait=1.0)   # Hangman's row in the sorted store list
+    s.press("Vibe store", 1.0)
+    s.press("Hangman", 1.0)                        # its row in the store's list
     check("the store lists the repo's examples; nothing is installed by looking", not os.path.exists(Hm) and "vibecoder_store_item" in s.logtext() or not os.path.exists(Hm))
-    s.tap(200, 945, wait=1.5)                      # Add
+    s.press("Add", 1.5)
     check("Add: the app copied to the vibe-coded apps as it is (not its picture, not the store's own lines)", os.path.isdir(Hm)
           and sorted(f for f in os.listdir(Hm) if f != "__pycache__") == ["app.json", "icon.svg", "main.py"]
           and json.load(open(f"{Hm}/app.json")) == {"name": "Hangman", "what": "Guess the word before the figure is drawn", "icon": "icon.svg"}
@@ -319,7 +310,7 @@ try:
     r, rc = app_check("hangman", s.home)
     check("… and it starts: its 26 letters each a touch area, no text cut", rc == 0 and r.get("ok") == 1 and "hot 26" in r.get("kinds", "") and r.get("cut") == [], r)
     time.sleep(2.5)                                # (the toast gone)
-    s.tap(200, 945, wait=1.5)                      # the same button is Open now
+    s.press("Open", 1.5)                          # the same button is Open now
     check("added, its page offers Open, which opens it", s.logged("apps: open hangman"), s.logtext()[-300:])
 finally:
     s.close()

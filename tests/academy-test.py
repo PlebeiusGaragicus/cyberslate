@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""tests/academy-test.py — The Academy driven by taps on the Mac (cyberslate-host; no voice there, so it plays silent,
-step by step via ›):
-  Bookshelf Home -> tap book cover -> SeriesScreen (Answer aloud and back to Pause and think) -> tap Lesson 01
-  -> LessonOverview (contents) -> Begin lesson -> Lesson player:
-    - open & close Agent TTS voice/speed dropdown
-    - tap Type (raised hand) -> Teacher -> Back to lesson
-    - step through every passage & multi-page quote via ›
-    - on Thinking Pauses: Another way -> Hear it again -> Type to answer -> Back -> Continue
-    - reach Socrates' questions at the end.
+"""tests/academy-test.py — The Academy by real touches on the Mac (cyberslate-host; no voice there, so it plays silent,
+step by step via ⏭):
+  Home's first book -> its lessons (Answer aloud and back to Pause and think; the Book Overview opened and left, if
+  the book has one) -> Lesson 01 -> its contents -> Begin lesson -> the lesson player:
+    - the voice dropdown and the Aa card each opened, and closed by a tap outside
+    - the microphone glyph held: the teacher (a raised hand), and back
+    - every passage and quote stepped through with ⏭; the glyph held once on a quote (unpacking it) and once on a
+      thinking pause (answering it); each pause left by its right button (Skip / Continue)
+    - Socrates' questions at the end.
 Run: python3 -I tests/academy-test.py [BUILD_DIR/cyberslate-host]."""
 import json
 import os
@@ -36,53 +36,46 @@ _SHELF_ARTS = sorted(
 HAS_OVERVIEW = bool(_SHELF_ARTS and (_SHELF_ARTS[0].get("order") == 0 or _SHELF_ARTS[0].get("kind") == "overview"))
 ART = _SHELF_ARTS[1] if (HAS_OVERVIEW and len(_SHELF_ARTS) > 1) else _SHELF_ARTS[0]   # Lesson 01 on the first book's shelf
 
-# Coordinates in 758x1024 design space
-BOOK0 = (190, 310)         # First book cover on Home bookshelf (below 2-button action row)
-MODE_MASTERY = (620, 122)  # Answer aloud, in SeriesScreen's engagement pill (y=100..144; a course has no size strip over it)
-MODE_UNDER = (380, 122)    # Pause and think
-LESSON0 = (380, 264)       # First lesson card on SeriesScreen (y=186..346)
-LESSON1 = (380, 434)       # Second lesson card on SeriesScreen (y=358..518)
-BEGIN = (260, 965)         # Begin lesson button on LessonOverview
-BACK = (40, 44)            # Header ‹ Back
-TTS_PILL = (136, 44)       # Left-aligned header Agent TTS dropdown pill (x=84..188)
-AA_PILL = (243, 44)        # Header (Aa) font adjuster pill right beside TTS (x=202..280)
-TTS_DISMISS = (200, 500)   # Tap outside TTS/Aa dropdown to dismiss
-GLYPH = (230, 948)         # Left dock Visual Microphone Glyph (press & hold)
-NEXT_BTN = (680, 948)      # Right dock ⏭ next section/block button
-PAU_GLYPH = (379, 858)     # Pause card full-width Visual Microphone Glyph (y=804..912)
-PAUSE_LEFT = (215, 956)    # Pause card left button (Another way / Original quote / Hint / Hear again)
-PAUSE_RIGHT = (543, 956)   # Pause card right button (Continue / Skip)
+# pyapps/academy/main.py's ids for what has no words
+BOOK0 = 100          # Home: the first book's cover
+MODE0 = 30           # the lessons screen's pill: 30 Listen, 31 Pause and think, 32 Answer aloud
+TTS, AA = 1, 60      # the player's header: the voice dropdown, the Aa card
+TTS_OUT, AA_OUT = 9504, 62   # … and all the screen outside each, which closes it
+PLAY, NEXT, GO = 2, 4, 8     # the dock's ▶ and ⏭; a pause card's right button (Skip / Continue)
+
+
+def glyph(s):
+    """The dock's microphone glyph, which has neither id nor words: left of ▶, in its row"""
+    x, y = s.seen().hot(PLAY)
+    return x / 2, y
+
+
+def pause_glyph(s):
+    """A pause card's glyph (no id, no words): under its prompt, half-way down to the buttons' row"""
+    x, y = s.find("Hold glyph")
+    return x, (y + s.seen().hot(GO)[1]) / 2
 
 
 def main():
     host = sys.argv[1] if len(sys.argv) > 1 else None
-    s = Slate("academy", env={"ACADEMY_HEARD": "Why does that happen?|In my own words it means self-interest guides trade.|He wants security and gain."}, **({"host": host} if host else {}))
+    s = Slate("academy", host=host, env={"ACADEMY_HEARD": "Why does that happen?|In my own words it means self-interest guides trade.|He wants security and gain."})
     fails = []
     try:
-        # 1. Bookshelf Home -> SeriesScreen
-        s.tap(*BOOK0)
-        # 3. Switch study mode to Mastery and back to Understand
-        s.tap(*MODE_MASTERY)
+        s.press_id(BOOK0)
+        s.press("Answer aloud")
         if not s.logged("series: mode mastery"): fails.append("mode switch to mastery failed")
-        s.tap(*MODE_UNDER)
+        s.press("Pause and think")
         if not s.logged("series: mode understand"): fails.append("mode switch to understand failed")
-        # 4. If Book Overview (00) exists, open it once and return; then tap Lesson 01 -> LessonOverview -> Begin lesson
         if HAS_OVERVIEW:
-            s.tap(*LESSON0)
-            s.tap(*BACK)
-            s.tap(*LESSON1)
-        else:
-            s.tap(*LESSON0)
-        s.tap(*BEGIN)
-        # 4. Open & close left-aligned Agent TTS dropdown and (Aa) font adjuster in header
-        s.tap(*TTS_PILL)
-        s.tap(*TTS_DISMISS)
-        s.tap(*AA_PILL)
-        s.tap(*TTS_DISMISS)
-        # 5. Raised hand by holding the Visual Microphone Glyph -> Teacher -> Back
-        s.hold(*GLYPH, secs=0.5)
+            s.press("Book Overview")
+            s.back()
+        s.press(ART["title"])
+        s.press("Begin lesson")
+        s.press_id(TTS); s.press_id(TTS_OUT)
+        s.press_id(AA); s.press_id(AA_OUT)
+        s.hold(*glyph(s), secs=0.5)
         if not s.logged("step 0: a raised hand"): fails.append("Holding glyph didn't open Teacher (raised hand)")
-        s.tap(*BACK)
+        s.back()
 
         answered = False
         unpacked = False
@@ -95,44 +88,44 @@ def main():
                 break
             if "quote" in st:
                 if not unpacked:
-                    s.hold(*GLYPH, secs=0.5)
+                    s.hold(*glyph(s), secs=0.5)
                     if not s.logged("step %d: unpacking the quote" % i): fails.append("Holding glyph on quote didn't open quote mode")
-                    s.tap(*BACK)
+                    s.back()
                     unpacked = True
                 if "think" in st:
                     tp_msg = "step %d (%s): a thinking pause" % (i, st["part_id"])
                     for _ in range(4):
-                        s.tap(*NEXT_BTN)
+                        s.press_id(NEXT)
                         if s.logged(tp_msg): break
                     if not s.logged(tp_msg):
                         fails.append("no thinking pause at %d" % i); break
                     if not answered:
-                        s.hold(*PAU_GLYPH, secs=0.5)
+                        s.hold(*pause_glyph(s), secs=0.5)
                         if not s.logged("step %d: answering the pause" % i): fails.append("Holding glyph during think pause didn't open answer mode")
-                        s.tap(*BACK)
+                        s.back()
                         answered = True
-                    s.tap(*PAUSE_RIGHT)  # Skip / Continue -> next step
+                    s.press_id(GO)
                 else:
-                    s.tap(*NEXT_BTN)
+                    s.press_id(NEXT)
                 i += 1
             elif "think" in st:
                 if not s.logged("step %d (%s): a thinking pause" % (i, st["part_id"])):
                     fails.append("think step %d" % i)
                 if not answered:
-                    s.hold(*PAU_GLYPH, secs=0.5)
+                    s.hold(*pause_glyph(s), secs=0.5)
                     if not s.logged("step %d: answering the pause" % i): fails.append("Holding glyph during think pause didn't open answer mode")
-                    s.tap(*BACK)
+                    s.back()
                     answered = True
-                s.tap(*PAUSE_RIGHT)
+                s.press_id(GO)
                 i += 1
             else:
-                # Contiguous 'say' steps in the same part render as one flowing textbook block!
+                # the 'say' steps of one part that follow each other are drawn as one block
                 j = i
                 while j + 1 < len(steps) and steps[j + 1]["part"] == st["part"] and steps[j + 1].get("say"):
                     j += 1
                 nxt = j + 1
                 for _ in range(5):
-                    s.tap(*NEXT_BTN)
+                    s.press_id(NEXT)
                     if nxt < len(steps) and (s.logged("step %d " % nxt) or s.logged("step %d:" % nxt)): break
                     if nxt == len(steps) and s.logged("the end: Socrates' questions"): break
                 i = nxt

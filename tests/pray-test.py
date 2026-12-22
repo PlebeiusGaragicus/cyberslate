@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """
-tests/pray-test.py — Unit + end-to-end cyberslate-host tap & screenshot verification for Pray (pyapps/pray/).
+tests/pray-test.py — Pray (pyapps/pray/): its modules' own rules, then the app in cyberslate-host by real touches, the
+LLM a stand-in (tests/fake_pray.py).
 
-Tests:
-  1. Unit invariants: BASE_LAYER always prepended for built-ins, Timeline/Learning Mode, and custom guides;
-     all 6 starter portraits + custom.jpg present; all 8 Timeline eras (30 traditions) resolve cleanly;
-     PrayStore atomic save/load/delete + feedback.jsonl persistence.
-  2. Home 2x3 visual card gallery ('Pray' tab) -> 'Timeline' tab (paging + tapping a tradition opens Learning Mode).
-  3. FigureDetail ('The Zen Teacher') -> 'Sit · Quiet' -> compose & send -> mock LLM reply (asserts BASE_LAYER) ->
-     FeedbackSheet ('Helpful' + 'Save & Close') -> verifies feedback.jsonl written.
-  4. FigureDetail ('Loving-Kindness') -> 'Meditation Hall' -> Phase 1 Short Talk -> Phase 2 Practice Timer ('2 m' + 'Start Bell') ->
-     Phase 3 1-on-1 transition.
-  5. SpokenSitting with PRAY_HEARD & PRAY_PACE=0 -> push-to-talk hold + Send -> mock LLM spoken reply.
-  6. '+ New' custom guide creation -> saved in custom_personas.json & visible on Home Page 2.
-  7. 'Log' tab -> renders saved sittings -> trash button opens kit.Confirm popup (no single-tap delete!) -> Delete removes sitting.
+  1. The modules: BASE_LAYER in every guide's prompt (built-in, Timeline's Learning Mode, custom); the 6 starter
+     portraits and custom.jpg; the Timeline's 8 eras; PrayStore's save, list, delete and feedback.jsonl.
+  2. Home's Timeline tab -> a tradition opens (Learning Mode), and back.
+  3. The Zen Teacher -> Sit · Quiet -> a reflection written and sent -> the stand-in's reply -> Note: Helpful, Save &
+     Close -> feedback.jsonl written.
+  4. Loving-Kindness -> Meditation Hall -> Sit · Quiet: the short talk -> Begin Quiet Practice: 2 m, Start Bell ->
+     1-on-1 Now.
+  5. Sit · Spoken with PRAY_HEARD and PRAY_PACE=0: the glyph held, Send -> the stand-in's spoken reply.
+  6. + New: a guide named and saved in custom_personas.json; Home's Next page.
+  7. The Log tab: a sitting's trash asks first (nothing deleted by the one tap) -> Delete removes it.
 
 Run: python3 -I tests/pray-test.py [BUILD_DIR/cyberslate-host] [--shots DIR]
 """
@@ -21,7 +20,6 @@ import json
 import os
 import sys
 import tempfile
-import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,13 +32,15 @@ import timeline
 from drive import Slate
 
 
-def wait_for(s: Slate, needle: str, secs: float = 15.0, n: int = 1) -> bool:
-    t = time.monotonic() + secs
-    while time.monotonic() < t:
-        if s.logtext().count(needle) >= n:
-            return True
-        time.sleep(0.15)
-    return False
+# ids of what has no words (pyapps/pray/main.py, sitting.py)
+TAB_PRAY = 10                 # Home's tabs: 10 Pray (the header says "Pray" too), 11 Timeline, 12 Log
+NOTE = 10                     # a quiet sitting's header button (the feedback sheet)
+G_SAVE, G_NAME, G_TRAD = 10, 11, 12   # New Guide: Save, the name's row, the tradition's
+LOG_DEL0 = 100                # the Log: 100 + n, a row's trash
+
+
+def toast_gone(s: Slate) -> None:
+    s.wait_for(lambda: s.seen().screen != "toast", 5)
 
 
 def run_unit_tests() -> "list[str]":
@@ -119,7 +119,7 @@ def main() -> None:
         "PRAY_HEARD": "I feel scattered today and want to pause.",
     }
 
-    s = Slate("pray", env=env, **({"host": host} if host else {}))
+    s = Slate("pray", host=host, env=env)
 
     def shot(name: str) -> None:
         if shots:
@@ -127,142 +127,97 @@ def main() -> None:
             s.shot(os.path.join(shots, name + ".png"))
 
     try:
-        time.sleep(0.6)
         shot("1-home-pray")
 
-        # 1. Timeline tab + tap tradition (Learning Mode)
-        s.tap(379, 125)   # Timeline tab (center of 3 tabs at y=100..150)
-        time.sleep(0.4)
+        # 2. the Timeline tab, a tradition (Learning Mode), and back
+        s.press("Timeline")
         shot("2-home-timeline")
-        s.tap(300, 240)   # First tradition row under Before 3000 BCE
-        time.sleep(0.4)
+        s.press("Indigenous & Animist Traditions")
         shot("3-tradition-detail")
-        s.tap(44, 44)     # Back to Timeline
-        time.sleep(0.3)
+        s.back()
 
-        # 2. Pray tab -> Zen Teacher detail -> Quiet sitting -> compose & send -> Feedback sheet
-        s.tap(140, 125)   # Pray tab
-        time.sleep(0.35)
-        s.tap(195, 290)   # Top-left card: The Zen Teacher
-        time.sleep(0.4)
+        # 3. the Pray tab -> The Zen Teacher -> a quiet sitting: written, sent, answered; its feedback sheet
+        s.press_id(TAB_PRAY)
+        s.press("The Zen Teacher")
         shot("4-figure-zen")
-
-        s.tap(560, 520)   # Sit · Quiet button (right button: y~480..566)
-        time.sleep(0.4)
-        s.tap(280, 960)   # Tap 'Write a reflection or prayer...' bar
-        time.sleep(0.4)
+        s.press("Sit · Quiet")
+        s.press("Write a reflection or prayer")
         s.type("My mind has been racing about work all evening.")
-        time.sleep(0.3)
         shot("5a-quiet-compose")
-        s.tap(660, 391)   # Send button (above editor bar: bar_y = KB_TOP(564) - 200 = 364 -> y=366..416)
-        if not wait_for(s, "pray: quiet reply", 12.0, 1):
+        s.press("Send")
+        if not s.wait_log("pray: quiet reply", 12):
             fails.append("quiet sitting did not get mock LLM reply")
-        time.sleep(0.4)
+        s.wait(0.4)
         shot("5-quiet-sitting")
-
-        # Open FeedbackSheet via header 'Note' button (left of status pill: x~500, y=44)
-        s.tap(500, 44)
-        time.sleep(0.4)
+        s.press_id(NOTE)
         shot("6-feedback-sheet")
-        s.tap(240, 336)   # Helpful button inside SheetScreen (y~296..378)
-        time.sleep(0.25)
-        s.tap(379, 822)   # Save & Close button at foot of SheetScreen (y~780..864)
-        if not wait_for(s, "pray: feedback saved", 8.0, 1):
+        s.press("Helpful")
+        s.press("Save & Close")
+        if not s.wait_log("pray: feedback saved", 8):
             fails.append("feedback sheet did not save feedback")
-        time.sleep(2.3)   # wait for 'Saved locally' toast to clear
-        s.tap(44, 44)     # Back to FigureDetail
-        time.sleep(0.3)
-        s.tap(44, 44)     # Back to Home
-        time.sleep(0.35)
+        toast_gone(s)             # "Saved locally"
+        s.back(); s.back()        # to the guide, to Home
 
-        # 3. Loving-Kindness -> Meditation Hall -> Talk -> Practice Timer -> 1-on-1
-        s.tap(555, 290)   # Top-right card: Loving-Kindness
-        time.sleep(0.35)
-        s.tap(379, 385)   # 'Meditation Hall' segment in Session Style pill
-        time.sleep(0.3)
-        s.tap(560, 520)   # Sit · Quiet (opens Hall Phase 1 Talk)
-        if not wait_for(s, "pray: hall talk ready", 12.0, 1):
+        # 4. Loving-Kindness -> Meditation Hall: the talk, the timed silence, the 1-on-1
+        s.press("Loving-Kindness")
+        s.press("Meditation Hall")
+        s.press("Sit · Quiet")
+        if not s.wait_log("pray: hall talk ready", 12):
             fails.append("hall Phase 1 talk did not complete")
-        time.sleep(0.4)
+        s.wait(0.4)
         shot("7-hall-talk")
-
-        s.tap(379, 945)   # Begin Quiet Practice -> Phase 2
-        time.sleep(0.35)
-        s.tap(240, 215)   # Select '2 m' duration pill
-        time.sleep(0.25)
-        s.tap(195, 945)   # Start Bell
-        if not wait_for(s, "pray: hall timer started (2m)", 8.0, 1):
+        s.press("Begin Quiet Practice")
+        s.press("2 m")
+        s.press("Start Bell")
+        if not s.wait_log("pray: hall timer started (2m)", 8):
             fails.append("hall timer did not start at 2m")
-        time.sleep(0.35)
         shot("8-hall-practice")
+        s.press("1-on-1 Now")
+        s.back()                  # to Loving-Kindness
 
-        s.tap(560, 945)   # 1-on-1 Now -> transitions into Phase 3 Sitting
-        time.sleep(0.4)
-        s.tap(44, 44)     # Back to Loving-Kindness detail
-        time.sleep(0.3)
-
-        # 4. SpokenSitting with PRAY_HEARD
-        s.tap(140, 385)   # Select 'Open' style
-        time.sleep(0.25)
-        s.tap(195, 520)   # Sit · Spoken
-        time.sleep(0.8)
-        s.hold(220, 946, secs=0.4)   # Hold PTT glyph -> triggers PRAY_HEARD
-        if not wait_for(s, "pray: heard", 8.0, 1):
+        # 5. a spoken sitting, heard by PRAY_HEARD
+        s.press("Open")
+        s.press("Sit · Spoken")
+        x, y = s.find("Send")
+        s.hold(x / 2, y, secs=0.4)   # the glyph (no words, no id): the frame left of Send, in its row
+        if not s.wait_log("pray: heard", 8):
             fails.append("spoken sitting PTT hold did not hear PRAY_HEARD")
-        s.tap(653, 946)   # Send
-        if not wait_for(s, "pray: spoken reply", 12.0, 1):
+        s.press("Send")
+        if not s.wait_log("pray: spoken reply", 12):
             fails.append("spoken sitting did not get mock LLM reply")
-        time.sleep(0.5)
+        s.wait(0.5)
         shot("9-spoken-sitting")
-        s.tap(44, 44)     # Back to detail
-        time.sleep(0.3)
-        s.tap(44, 44)     # Back to Home
-        time.sleep(0.35)
+        s.back(); s.back()        # to the guide, to Home
 
-        # 5. '+ New' Custom Guide creation (header button left of status pill: x~500, y=44)
-        s.tap(500, 44)    # '+ New' header button
-        time.sleep(0.35)
+        # 6. + New: a guide of one's own
+        s.press("+ New")
         shot("10-new-guide")
-        s.tap(300, 145)   # Name row
-        time.sleep(0.3)
+        s.press_id(G_NAME)
         s.type("Stoic Mentor")
-        time.sleep(0.2)
-        s.tap(500, 44)    # Done
-        time.sleep(0.3)
-        s.tap(300, 235)   # Tradition row
-        time.sleep(0.3)
+        s.press("Done")
+        s.press_id(G_TRAD)
         s.type("Stoicism")
-        time.sleep(0.2)
-        s.tap(500, 44)    # Done
-        time.sleep(0.3)
-        s.tap(500, 44)    # Save guide
-        if not wait_for(s, "pray: custom guide saved (Stoic Mentor)", 8.0, 1):
+        s.press("Done")
+        s.press_id(G_SAVE)
+        if not s.wait_log("pray: custom guide saved (Stoic Mentor)", 8):
             fails.append("custom guide save failed")
-        time.sleep(2.4)   # wait for 'Guide saved' toast to clear
-
-        # Verify Page 2 shows the newly created custom guide card
-        s.tap(686, 976)   # Next button in Home footer
-        time.sleep(0.35)
+        toast_gone(s)             # "Guide saved"
+        s.press("Next")           # Home's second page, where the new guide's card is
         shot("10b-home-custom-page2")
 
-        # 6. Log tab -> popup confirm delete (verify NO single-tap delete!)
-        s.tap(615, 130)   # Log tab
-        time.sleep(0.4)
+        # 7. the Log: a trash asks first, its Delete deletes
+        s.press("Log")
         shot("11-home-log")
-        # Tap trash button on first log row (top row: y=166..278, right side x=642..730)
-        s.tap(686, 222)
-        time.sleep(0.35)
+        s.press_id(LOG_DEL0)
         shot("12-log-confirm-delete")
-        # Confirm card appears in LOWER half because tap was in upper half (y=560..890, Delete button at x~510, y~812)
         if "pray: sitting deleted" in s.logtext():
             fails.append("single-tap delete violated! sitting deleted before Confirm")
-        s.tap(510, 812)   # Confirm 'Delete'
-        if not wait_for(s, "pray: sitting deleted", 8.0, 1):
+        s.press("Delete")
+        if not s.wait_log("pray: sitting deleted", 8):
             fails.append("Confirm Delete did not remove sitting")
-        time.sleep(0.3)
         shot("13-log-after-delete")
 
-        # Verify on-disk persistence inside the test home
+        # what was saved is in the home
         pray_dir = os.path.join(s.home, "pray")
         fb = os.path.join(pray_dir, "feedback.jsonl")
         cp = os.path.join(pray_dir, "custom_personas.json")

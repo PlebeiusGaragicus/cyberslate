@@ -5,12 +5,13 @@ chapters are the book, the ratio's words shared out by weight and by a reader's 
 narration sent back for a name that is not in the book, a name outside the lesson's cast and a passed-over stretch
 left unnamed, a variant spelling put right by code, a number's paragraph found for it, the finished artifact's
 shape, and a second run that asks the model nothing. Then, on the Mac build (cyberslate-host), that lesson played by
-taps: its bottom lines and cast as lists, the bottom lines a tap away, a pause and its Continue, the end; and a raised
+presses of its words: its bottom lines and cast as lists, the bottom lines a tap away, a pause and its Continue, the end; and a raised
 hand whose teacher (tests/fake_llm.py) is given the book's own paragraphs for the step and looks further with grep.
 Run: python3 -I tests/lesson-test.py [BUILD_DIR/cyberslate-host]
 """
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -83,16 +84,7 @@ So the meeting was a welcome and a trap at once, and the war that followed was n
 
 ok: "list[bool]" = []
 ROOT = os.path.dirname(TOOLS)
-BOOK2 = (190, 710)         # Home: the third cover (the seed's two shipped books come first)
-MODE_LISTEN = (150, 178)   # SeriesScreen's engagement pill: Listen
-MODE_UNDER = (380, 178)    # … Pause and think
-LESSON1 = (380, 490)       # SeriesScreen: the second card (after the Book Overview)
-BEGIN = (260, 965)
-BACK = (40, 44)
-GLYPH = (230, 948)
-NEXT_BTN = (680, 948)
-PAUSE_RIGHT = (543, 956)
-LINES_PILL = (424, 122)    # the lesson's "Bottom lines" pill, left of the engagement pill
+HOT_PAUSE, HOT_NEXT = 2, 4   # pyapps/academy/main.py: the lesson's ⏸ and ⏭, which have no words
 
 
 def check(name: str, good: bool, detail: str = "") -> None:
@@ -414,7 +406,7 @@ def main() -> None:
 
 
 def play(host: str, arts: "list[dict]", src: str, p1: "list[str]", p2: "list[str]") -> None:
-    """The compiled lesson on the Mac build, by taps (no voice there: each step waits for ⏭)."""
+    """The compiled lesson on the Mac build, by presses of its words (no voice there: each step waits for ⏭)."""
     sys.path.insert(0, TOOLS)
     import fake_llm
     from drive import Slate
@@ -433,23 +425,36 @@ def play(host: str, arts: "list[dict]", src: str, p1: "list[str]", p2: "list[str
                                                          ACADEMY_HEARD='use tool: grep {"pattern": "counterfeited"}'))
     art = arts[1]
     steps = [dict(st, part_id=p["id"]) for p in art["parts"] for st in p["flow"]]
+
+    def nxt() -> None:
+        """⏭: the next step (a step on more than one page, "1 / 2", turns its pages first)"""
+        for at, of in (w.split(" / ") for w in s.seen().words() if re.fullmatch(r"\d+ / \d+", w)):
+            for _ in range(int(of) - int(at)): s.press_id(HOT_NEXT)
+        s.press_id(HOT_NEXT)
+
+    def reach(k: int) -> None:
+        """⏭ until step K is on (plain narration in a row is one block: a press goes past all of it)"""
+        for _ in range(len(steps)):
+            if s.logged("step %d (" % k): return
+            nxt()
+
     try:
-        s.tap(*BOOK2)
-        s.tap(*MODE_LISTEN)
+        s.press("Meeting")   # Home: the book's cover (its title is drawn a word a line)
+        s.press("Listen")    # the series' engagement pill
         check("the engagement dial: Listen", s.logged("series: mode explore"))
-        s.tap(*MODE_UNDER)
-        s.tap(*LESSON1)
-        s.tap(*BEGIN)
+        s.press("Pause and think")
+        s.press(art["title"])   # the lesson's card
+        s.press("Begin lesson")
         check("the lesson opens on its bottom lines", s.logged("step 0 (bottom-line):"), s.logtext()[-600:])
-        s.tap(*NEXT_BTN)
+        nxt()
         check("then its cast", s.logged("step 1 (cast):"))
-        s.tap(*NEXT_BTN)
+        nxt()
         check("then the body", s.logged("step 2 (s1-the-causeway):"))
-        s.tap(*LINES_PILL)
+        s.press("Bottom lines")
         check("the bottom lines are a tap away", s.logged("lesson: the bottom lines"))
-        s.tap(380, 500)
+        s.tap(512, 400)   # (anywhere: the card closes)
         # a raised hand: the teacher has the step's own paragraphs, and the book to look in
-        s.hold(*GLYPH, secs=0.5, wait=4.0)
+        s.hold(200, s.seen().hot(HOT_PAUSE)[1], secs=0.5, wait=4.0)   # the glyph (no words, no id): the dock's frame left of ⏸
         check("a raised hand opens the teacher", s.logged("step 2: a raised hand"))
         reqs = [r for r in srv.requests if "chat/completions" in r["path"]]
         sysm = [m for m in reqs[0]["body"]["messages"] if m["role"] == "system"][0]["content"] if reqs else ""
@@ -458,17 +463,15 @@ def play(host: str, arts: "list[dict]", src: str, p1: "list[str]", p2: "list[str
         check("and the book's tools", reqs and sorted(t["function"]["name"] for t in reqs[0]["body"].get("tools", [])) == ["grep", "ls", "read", "search"])
         check("the teacher looked in the book", s.logged("talk: grep") and len(reqs) >= 2
               and "ch/04-chapter-2-the-price-of-feathers.md:2:" in json.dumps(reqs[-1]["body"]["messages"]), s.logtext()[-800:])
-        s.tap(*BACK)
-        k = 2
-        while k < len(steps) - 1:
-            s.tap(*NEXT_BTN)
-            k += 1
+        s.back()
+        for k in range(3, len(steps) - 1):
             if steps[k].get("think") and not steps[k].get("say"):
+                reach(k)
                 check("a pause comes after its part (step %d)" % k, s.logged("step %d (%s): a thinking pause" % (k, steps[k]["part_id"])))
-                s.tap(*PAUSE_RIGHT)   # Continue
-                k += 1
+                s.press("Continue")
+        reach(len(steps) - 1)
         check("the lesson ends on its bottom lines again", s.logged("step %d (recap):" % (len(steps) - 1)), s.logtext()[-600:])
-        s.tap(*NEXT_BTN)
+        nxt()
         check("and then the oral exam's questions", s.logged("the end: Socrates' questions"))
     finally:
         s.close(); srv.stop(); shutil.rmtree(tmp, ignore_errors=True)

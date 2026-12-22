@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-tests/images-studio-test.py — End-to-end tap + network test of CyberSlate's Images Studio:
-  1. Agent-style Home fetches capabilities, batches & recent images mosaic
-  2. CreateScreen: Template dropdown, Idea typing, Asset attach + Per-Asset Scene Note,
-     Style & Aspect cards, `[n varieties ▾] × [m seeds ▾] = n·m [Queue]` bar -> Qwen4 Auto compile + grouped batch
-  3. Prompt-grouped BatchScreen polls status
-  4. Per-group `+ Seeds` calls POST /studio/batches/{id}/groups/{node_id}/more
-  5. `+ Make Another Prompt Variety` opens AddVarietiesScreen, submits direction + n×m to /studio/batches/{id}/varieties
-  6. `Edit` on BatchScreen restores saved draft into CreateScreen (including sketch & asset notes)
-  7. View: ★ Star, Info (palette & lineage), Refine -> Finish 40-step
-  8. ★ Favorites hero button queries /studio/assets?starred=1
-  9. Sketch Pad pins + Loose/Medium toggle uploads /studio/sketches and queues Medium ControlNet batch
+tests/images-studio-test.py — Images' Studio (pyapps/photos) by real touches on the Mac, the Studio a stand-in on
+127.0.0.1 that keeps every call:
+  1. Home asks for the capabilities, the batches and the recent pictures
+  2. Create: the template chosen, the idea typed, an asset attached and given a scene note; Queue -> the Sending card
+     (this server has no /studio/submit: the slate asks the compile and the batch itself) -> See progress
+  3. the batch screen, grouped by prompt, asks for its status
+  4. a group's More seeds -> +2 seeds: POST /studio/batches/{id}/groups/{node_id}/more
+  5. + Make Another Prompt Variety: a direction typed, Queue: POST /studio/batches/{id}/varieties
+  6. a picture's view: its star, Info (palette and lineage), Refine -> Finish in 40-step Full
+  7. the batch's Edit: its draft back in Create (sketch and asset note), Med chosen, Queue (a server with
+     /studio/submit now: all handed over) -> See progress follows the sending to its batch
+  8. Home's ★ Favorites asks /studio/assets?starred=1
+  9. the sketch pad: a stroke kept without a Done; Strict; 2 attempts × 3 variations × 2 seeds; Vary by… -> Camera
+     angles; Queue uploads the sketch and sends the twelve
 
 Usage: python3 -I tests/images-studio-test.py [BUILD_DIR/cyberslate-host]
 """
@@ -21,7 +24,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
@@ -284,151 +286,174 @@ os.makedirs(f"{sec}/grants", mode=0o700, exist_ok=True)
 open(f"{sec}/photos.env", "w").write(f"PHOTOS_URL={URL}\nPHOTOS_KEY={KEY}\n")
 open(f"{sec}/grants/photos", "w").write("keys=photos.env:PHOTOS_KEY\nhost=127.0.0.1\n")
 
+V_STAR, V_CLOSE = 9, 6   # a picture's view (pyapps/photos/main.py): its star, its ✕ (it has no header)
+THUMB0 = 100             # the batch screen: 100 + n, a picture
+
+
+def called(m, path, since=0):
+    """A call of method M to exactly PATH is among the stand-in's (those after the first SINCE)"""
+    return any(mm == m and pp == path for mm, pp, _ in calls[since:])
+
+
+def posts(path): return [b for m, pp, b in calls if m == "POST" and pp == path]
+
+
 s = Slate("photos", host=host, seed=seed, env={"CYBERSLATE_FAKE_IP": "192.168.1.9", "CYBERSLATE_SECRETS": sec}, wait=2.5)
-time.sleep(1.0)
+try:
+    # 1. Home asks for the capabilities, the batches and the recent pictures
+    s.wait_for(lambda: any(p.startswith("/photos/studio/recent") for _, p, _ in calls), 5)
+    check("1. Home fetches capabilities, batches & recent mosaic",
+          any(p == "/photos/studio/capabilities" for _, p, _ in calls)
+          and any(p.startswith("/photos/studio/batches") for _, p, _ in calls)
+          and any(p.startswith("/photos/studio/recent") for _, p, _ in calls), calls[:10])
 
-# 1. Agent-style Home fetches capabilities, batches & recent images mosaic.
-check("1. Home fetches capabilities, batches & recent mosaic",
-      any(p == "/photos/studio/capabilities" for _, p, _ in calls)
-      and any(p.startswith("/photos/studio/batches") for _, p, _ in calls)
-      and any(p.startswith("/photos/studio/recent") for _, p, _ in calls), calls[:10])
+    # 2. Create: Character Sheet, the idea, the asset Mara with a note of its own
+    s.press("+ Create", 0.8)
+    s.press("Freeform")                       # the template's pill: its choices
+    s.press("Character Sh")
+    s.press("Speak or tap your idea")
+    s.type("weary courier Mara in patched green coat")
+    s.press("Save", 0.8)
+    s.press("+ Asset", 0.8)
+    s.press("character · Mara", 0.5)
+    s.press("Done (1)", 0.8)
+    s.press("★ Mara")                         # the attached asset's chip: its note
+    s.press("Type Note")
+    s.type("holding a yellow umbrella")
+    s.press("Save")
+    s.press("Save Note")
+    # Queue -> the Sending card; this server has no /studio/submit, so Qwen4's compile and the batch are asked from
+    # the slate (3 varieties, Auto model, asset note, 3×2=6), the card waiting
+    s.press("Queue", 0.3)
+    s.wait_sees("See progress", 6)
+    s.shot(f"{TMP}/sent.png")
+    check("2a. the card: not closable while sending, then Close Images | See progress",
+          not any(m == "GET" and p.startswith("/photos/studio/batches/b1") for m, p, _ in calls)
+          and called("POST", "/photos/studio/submit"))
+    s.press("See progress", 0.3)
+    s.wait_for(lambda: called("GET", "/photos/studio/batches/b1"), 4)
+    comp_call = next(iter(posts("/photos/studio/compile")), None)
+    batch_call = next(iter(posts("/photos/studio/batches")), None)
+    check("2. Auto Qwen4 compile sends engine=auto, varieties=3, spread=attempts & per-asset note",
+          comp_call is not None and comp_call.get("engine") == "auto" and comp_call.get("varieties") == 3
+          and comp_call.get("spread") == "attempts"
+          and any("yellow umbrella" in (r.get("note") or "") for r in (comp_call.get("refs") or [])), comp_call)
+    check("3. Queue submits 3 varieties × 2 seeds grouped batch with fresh auto canvas",
+          batch_call is not None and batch_call.get("varieties") == 3 and batch_call.get("seeds") == 2
+          and batch_call.get("engine_requested") == "auto"
+          and batch_call.get("new_project") is True and batch_call.get("project_name") == "", batch_call)
+    check("4. Grouped BatchScreen polls /studio/batches/b1", called("GET", "/photos/studio/batches/b1"), calls[-6:])
 
-# 2. Tap "+ Create" hero button (left hero ~x=198, y=139) -> CreateScreen!
-s.tap(198, 139, wait=0.8)
-# Tap Template pill ("Freeform ▾", right end of Assets strip ~x=640, y=502) -> ChoicePopup -> Character Sheet (row 0, col 1 ~x=500, y=446)
-s.tap(640, 502, wait=0.6)
-s.tap(500, 446, wait=0.6)
-# Tap Idea box text area (~x=200, y=220) -> type idea -> Save (~x=508, y=44)
-s.tap(200, 220, wait=0.6)
-s.type("weary courier Mara in patched green coat")
-s.tap(508, 44, wait=0.8)
-# Tap "+ Asset" (~x=82, y=502) -> AssetPickerScreen -> pick Mara (row 0, col 0 ~x=200, y=300) -> Done (1) (~x=508, y=44)
-s.tap(82, 502, wait=0.8)
-s.tap(200, 300, wait=0.5)
-s.tap(508, 44, wait=0.8)
-# Tap attached Mara chip (~x=190, y=502) -> AssetNoteSheet -> Type Note (~x=500, y=578) -> type note -> Save (~x=508, y=44) -> Save Note (~x=500, y=710)
-s.tap(190, 502, wait=0.6)
-s.tap(500, 578, wait=0.6)
-s.type("holding a yellow umbrella")
-s.tap(508, 44, wait=0.6)
-s.tap(500, 710, wait=0.6)
-# Tap Queue button (bottom right ~x=608, y=960) -> the Sending card; this server has no /studio/submit, so Qwen4's
-# compile and the batch are asked from the slate (3 varieties, Auto model, asset note, 3×2=6), the card waiting
-s.tap(608, 960, wait=2.2)
-s.shot(f"{TMP}/sent.png")
-check("2a. the card: not closable while sending, then Close Images | See progress",
-      not any(m == "GET" and p.startswith("/photos/studio/batches/b1") for m, p, _ in calls)
-      and any(m == "POST" and p == "/photos/studio/submit" for m, p, _ in calls))
-s.tap(470, 664, wait=1.2)   # See progress
-comp_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/compile"), None)
-batch_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches"), None)
-check("2. Auto Qwen4 compile sends engine=auto, varieties=3, spread=attempts & per-asset note",
-      comp_call is not None and comp_call.get("engine") == "auto" and comp_call.get("varieties") == 3
-      and comp_call.get("spread") == "attempts"
-      and any("yellow umbrella" in (r.get("note") or "") for r in (comp_call.get("refs") or [])), comp_call)
-check("3. Queue submits 3 varieties × 2 seeds grouped batch with fresh auto canvas",
-      batch_call is not None and batch_call.get("varieties") == 3 and batch_call.get("seeds") == 2
-      and batch_call.get("engine_requested") == "auto"
-      and batch_call.get("new_project") is True and batch_call.get("project_name") == "", batch_call)
-check("4. Grouped BatchScreen polls /studio/batches/b1",
-      any(m == "GET" and p == "/photos/studio/batches/b1" for m, p, _ in calls), calls[-6:])
+    # 4. the first group's More seeds -> +2 seeds
+    s.press("More seeds")
+    s.press("+2 seeds", 0.3)
+    s.wait_for(lambda: called("POST", "/photos/studio/batches/b1/groups/n1/more"), 4)
+    check("5. Per-group + Seeds calls /studio/batches/b1/groups/n1/more",
+          any(m == "POST" and p == "/photos/studio/batches/b1/groups/n1/more" and b.get("count") == 2 for m, p, b in calls), calls[-6:])
 
-# 3. Tap "+ Seeds" tile on Group 1 (col 2 ~x=470, y=300) -> ChoicePopup -> "+2 seeds" (row 0, col 1 ~x=500, y=482)
-s.tap(470, 300, wait=0.6)
-s.tap(500, 482, wait=1.0)
-check("5. Per-group + Seeds calls /studio/batches/b1/groups/n1/more",
-      any(m == "POST" and p == "/photos/studio/batches/b1/groups/n1/more" and b.get("count") == 2 for m, p, b in calls), calls[-6:])
+    # 5. + Make Another Prompt Variety: a direction typed, Queue
+    s.press("+ Make Another Prompt Variety", 0.8)
+    s.press("Optional steering")              # the direction's box
+    s.type("darker rainstorm, closer camera")
+    s.press("Save")
+    s.press("Queue", 0.3)
+    s.wait_for(lambda: called("POST", "/photos/studio/batches/b1/varieties"), 4)
+    var_call = next(iter(posts("/photos/studio/batches/b1/varieties")), None)
+    check("6. Add Prompt Varieties sends direction + varieties × seeds",
+          var_call is not None and "darker rainstorm" in (var_call.get("direction") or "")
+          and var_call.get("varieties") == 2 and var_call.get("seeds") == 2, var_call)
 
-# 4. Tap "+ Make Another Prompt Variety" (bottom ~x=379, y=982) -> AddVarietiesScreen -> type steering -> Queue (~x=608, y=960)
-s.tap(379, 982, wait=0.8)
-s.tap(379, 440, wait=0.6)
-s.type("darker rainstorm, closer camera")
-s.tap(508, 44, wait=0.6)
-s.tap(608, 960, wait=1.5)
-var_call = next((b for m, p, b in calls if m == "POST" and p == "/photos/studio/batches/b1/varieties"), None)
-check("6. Add Prompt Varieties sends direction + varieties × seeds",
-      var_call is not None and "darker rainstorm" in (var_call.get("direction") or "")
-      and var_call.get("varieties") == 2 and var_call.get("seeds") == 2, var_call)
+    # 6. the first picture's view: its star, Info, Refine -> Finish in 40-step Full
+    s.wait_sees("More seeds", 4)
+    s.press_id(THUMB0, 1.0)
+    s.press_id(V_STAR, 0.3)
+    s.wait_for(lambda: called("POST", "/photos/studio/takes/st1/star"), 4)
+    check("7. Starring a draft calls /studio/takes/st1/star",
+          any(m == "POST" and p == "/photos/studio/takes/st1/star" and b.get("starred") is True for m, p, b in calls), calls[-5:])
+    s.press("Info", 0.3)
+    s.wait_for(lambda: called("GET", "/photos/studio/takes/st1/info"), 4)
+    check("8. Info fetches palette & lineage (/studio/takes/st1/info)", called("GET", "/photos/studio/takes/st1/info"), calls[-5:])
+    s.press("Hide")                           # Info, shut
+    s.press("Refine", 0.8)
+    s.press("Finish in 40-step Full", 0.3)
+    s.wait_for(lambda: called("POST", "/photos/studio/takes/st1/finish"), 4)
+    check("9. Refine -> Finish 40-step calls /studio/takes/st1/finish", called("POST", "/photos/studio/takes/st1/finish"), calls[-6:])
 
-# 5. Tap first thumbnail in Group 1 (~x=100, y=310) -> View -> ★ Star (~x=222, y=958) -> Info (~x=589, y=958) -> Refine -> Finish 40-step
-s.tap(100, 310, wait=1.0)
-s.tap(222, 958, wait=0.8)
-check("7. Starring a draft calls /studio/takes/st1/star",
-      any(m == "POST" and p == "/photos/studio/takes/st1/star" and b.get("starred") is True for m, p, b in calls), calls[-5:])
-s.tap(589, 958, wait=1.0)
-check("8. Info fetches palette & lineage (/studio/takes/st1/info)",
-      any(m == "GET" and p == "/photos/studio/takes/st1/info" for m, p, _ in calls), calls[-5:])
-s.tap(620, 120, wait=0.6)    # close Info
-s.tap(475, 958, wait=0.8)    # Refine
-s.tap(380, 427, wait=1.2)    # Finish 40-step
-check("9. Refine -> Finish 40-step calls /studio/takes/st1/finish",
-      any(m == "POST" and p == "/photos/studio/takes/st1/finish" for m, p, _ in calls), calls[-6:])
+    # 7. back to the batch -> Edit: Create with its draft and sketch -> Med -> Queue
+    s.wait_sees("Finish · Mara", 4)
+    s.back(0.6)                               # the Finish batch -> the view
+    s.press_id(V_CLOSE, 0.6)                  # the view -> the batch b1
+    s.press("Edit", 0.8)
+    s.press("Med", 0.5)                       # how closely the sketch is followed
+    state["submit"] = True                    # (now a server with /studio/submit: the slate hands it all over)
+    n_compile = len(posts("/photos/studio/compile"))
+    n_submit = len(posts("/photos/studio/submit"))
+    s.press("Queue", 0.3)
+    s.wait_for(lambda: len(posts("/photos/studio/submit")) > n_submit, 5)
+    s.wait_sees("See progress", 6)
+    edit_sub = posts("/photos/studio/submit")[-1]
+    edit_batch = edit_sub.get("batch") or {}
+    check("10. Batch Edit restores sketch/draft, toggles Medium adherence & requests fresh auto canvas",
+          edit_batch.get("sketch_mode") == "control_turbo_loose" and "Mara" in (edit_batch.get("intent") or "")
+          and edit_batch.get("new_project") is True and edit_batch.get("project_id") == ""
+          and (edit_sub.get("compile") or {}).get("sketch_mode") == "control_turbo_loose"
+          and len(posts("/photos/studio/compile")) == n_compile, edit_sub)
+    s.press("See progress", 0.3)              # the sending, then its batch
+    check("10a. See progress follows the sending to its batch",
+          s.wait_for(lambda: called("GET", "/photos/studio/batches/s-1"), 4), calls[-6:])
 
-# 6. Pop back to BatchScreen -> tap "Edit" in header (~x=508, y=44) -> restores CreateScreen with sketch -> toggle Medium (~x=618, y=426) -> Queue!
-s.tap(48, 48, wait=0.6)      # pop Finish batch -> View
-s.tap(48, 48, wait=0.6)      # pop View -> BatchScreen b1
-s.tap(508, 44, wait=0.8)     # Edit -> CreateScreen pre-populated with sketch & draft!
-s.tap(618, 426, wait=0.5)    # Medium sketch adherence toggle inside Sketch card
-state["submit"] = True       # (now a server with /studio/submit: the slate hands it all over)
-n_compile = sum(1 for m, p, _ in calls if p == "/photos/studio/compile")
-s.tap(608, 960, wait=1.8)    # Queue again with Medium sketch adherence!
-edit_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]
-edit_batch = edit_sub.get("batch") or {}
-check("10. Batch Edit restores sketch/draft, toggles Medium adherence & requests fresh auto canvas",
-      edit_batch.get("sketch_mode") == "control_turbo_loose" and "Mara" in (edit_batch.get("intent") or "")
-      and edit_batch.get("new_project") is True and edit_batch.get("project_id") == ""
-      and (edit_sub.get("compile") or {}).get("sketch_mode") == "control_turbo_loose"
-      and sum(1 for m, p, _ in calls if p == "/photos/studio/compile") == n_compile, edit_sub)
-s.tap(470, 664, wait=1.2)   # See progress: the sending, then its batch
-check("10a. See progress follows the sending to its batch",
-      any(m == "GET" and p == "/photos/studio/batches/s-1" for m, p, _ in calls), calls[-6:])
+    # 8. back to Home (the sending's batch -> the batch b1 -> Home) -> ★ Favorites
+    s.wait_sees("More seeds", 4)
+    s.back(0.6); s.back(0.6)
+    n_before_fav = len(calls)
+    s.press("★ Favorites", 0.3)
+    check("11. Favorites hero button queries /studio/assets?starred=1",
+          s.wait_for(lambda: any(m == "GET" and p.startswith("/photos/studio/assets") and "starred=1" in p for m, p, _ in calls[n_before_fav:]), 4),
+          calls[n_before_fav:])
 
-# 7. Pop back to Home (Batch s-1 -> Batch b1 -> Home) -> tap ★ Favorites hero button (right hero ~x=560, y=139) -> queries /studio/assets?starred=1
-for _ in range(2):
-    s.tap(48, 48, wait=0.6)
-n_before_fav = len(calls)
-s.tap(560, 139, wait=1.2)
-check("11. Favorites hero button queries /studio/assets?starred=1",
-      any(m == "GET" and p.startswith("/photos/studio/assets") and "starred=1" in p for m, p, _ in calls[n_before_fav:]), calls[n_before_fav:])
-
-# 8. Auto-save on SketchScreen + Strict lock + 2 attempts × 3 variations × 2 seeds = 12 w/ Vary by… steering:
-#    Back to Home -> Create -> + Sketch -> draw swipe -> ‹ Back (no Done!) -> tap Strict ->
-#    tap attempts (2) -> tap variations (3) -> Vary by… -> Camera angles -> Save -> type idea -> Queue!
-s.tap(48, 48, wait=0.6)       # pop Favorites -> Home
-s.tap(195, 139, wait=0.8)     # Create hero button
-s.tap(580, 260, wait=0.8)     # + Sketch card -> SketchScreen
-s.swipe(180, 560, 460, 580, wait=0.5)   # Draw a stroke (auto-saved immediately)
-s.tap(44, 44, wait=0.8)       # Tap ‹ Back (no Done button) -> returns to CreateScreen with stroke saved
-s.tap(674, 426, wait=0.5)     # Tap Strict pill on Sketch card!
-s.tap(98, 968, wait=0.5)      # Tap attempts pill -> ChoicePopup
-s.tap(379, 482, wait=0.5)     # Pick "2 attempts"
-s.tap(250, 968, wait=0.5)     # Tap variations pill -> ChoicePopup
-s.tap(567, 482, wait=0.5)     # Pick "3 variations"
-s.tap(380, 838, wait=0.6)     # Tap Vary by… bar -> VaryDirectionSheet
-s.tap(200, 312, wait=0.5)     # Tap "Camera angles" preset chip
-s.tap(500, 795, wait=0.6)     # Tap Save
-s.tap(210, 240, wait=0.6)     # Tap Idea card -> PromptEditScreen
-s.type("rocky shore at dusk")
-s.tap(508, 44, wait=0.6)      # Save prompt
-n_sk = sum(1 for m, p, _ in calls if m == "POST" and p == "/photos/studio/sketches")
-s.tap(626, 968, wait=1.8)     # Queue -> uploads auto-saved sketch + Strict + 2×3×2=12 steered batch!
-sk_calls = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/sketches"]
-last_sub = [b for m, p, b in calls if m == "POST" and p == "/photos/studio/submit"][-1]
-last_comp = last_sub.get("compile") or {}
-last_batch = last_sub.get("batch") or {}
-check("12. Sketch auto-save + Strict + 2 attempts × 3 variations × 2 seeds = 12 + Vary by… + auto canvas",
-      len(sk_calls) > n_sk and len(sk_calls[-1].get("strokes") or []) >= 1
-      and sk_calls[-1].get("new_project") is True
-      and last_batch.get("project_id") == "p_auto1" and last_batch.get("auto_name_project") is True
-      and last_comp.get("attempts") == 2 and last_comp.get("variations") == 3
-      and last_batch.get("attempts") == 2 and last_batch.get("variations") == 3
-      and last_batch.get("seeds") == 2 and last_batch.get("count") == 12
-      and last_comp.get("sketch_mode") == "control_turbo_strict"
-      and last_comp.get("spread") == "explore"
-      and "camera vantage point" in (last_comp.get("direction") or "").lower(),
-      (sk_calls[-1:] if sk_calls else [], last_comp, last_batch))
-
-s.close()
-shutil.rmtree(TMP, ignore_errors=True)
+    # 9. the sketch pad keeps a stroke with no Done; Strict; 2 attempts × 3 variations × 2 seeds = 12, steered by
+    #    Vary by… -> Camera angles
+    s.back(0.6)                               # Favorites -> Home
+    s.press("+ Create", 0.8)
+    s.press("+ Sketch", 0.8)
+    s.swipe(420, 380, 600, 400, wait=0.5)     # a stroke drawn across the middle of the paper
+    s.back(0.8)                               # ‹: Create again, the stroke kept
+    s.press("Strict", 0.5)
+    s.press("3 ▾", 0.5)                       # attempts
+    s.press("2 attempts", 0.5)
+    s.press("1 ▾", 0.5)                       # variations
+    s.press("3 variations", 0.5)
+    vary = ""
+    try:
+        s.press("Vary by")                    # the steering bar, there once there are variations
+        s.press("Camera angles", 0.5)
+        s.press("Save")
+    except AssertionError as e: vary = "no Vary by… to press: " + str(e)[:200]
+    s.press("Speak or tap your idea")
+    s.type("rocky shore at dusk")
+    s.press("Save")
+    n_sk = len(posts("/photos/studio/sketches"))
+    n_submit = len(posts("/photos/studio/submit"))
+    s.press("Queue", 0.3)                     # uploads the sketch, sends the twelve
+    s.wait_for(lambda: len(posts("/photos/studio/submit")) > n_submit, 5)
+    sk_calls = posts("/photos/studio/sketches")
+    last_sub = posts("/photos/studio/submit")[-1]
+    last_comp = last_sub.get("compile") or {}
+    last_batch = last_sub.get("batch") or {}
+    check("12. Sketch auto-save + Strict + 2 attempts × 3 variations × 2 seeds = 12 + Vary by… + auto canvas",
+          len(sk_calls) > n_sk and len(sk_calls[-1].get("strokes") or []) >= 1
+          and sk_calls[-1].get("new_project") is True
+          and last_batch.get("project_id") == "p_auto1" and last_batch.get("auto_name_project") is True
+          and last_comp.get("attempts") == 2 and last_comp.get("variations") == 3
+          and last_batch.get("attempts") == 2 and last_batch.get("variations") == 3
+          and last_batch.get("seeds") == 2 and last_batch.get("count") == 12
+          and last_comp.get("sketch_mode") == "control_turbo_strict"
+          and last_comp.get("spread") == "explore"
+          and "camera vantage point" in (last_comp.get("direction") or "").lower(),
+          vary or (sk_calls[-1:] if sk_calls else [], last_comp, last_batch))
+finally:
+    s.close()
+    srv.shutdown()
+    shutil.rmtree(TMP, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

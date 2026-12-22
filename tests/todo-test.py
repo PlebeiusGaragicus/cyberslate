@@ -31,13 +31,14 @@ for p in ("done.jsonl",):
     try: os.unlink(f"{SEED}/calendar/{p}")
     except OSError: pass
 
-# (design units) the list: ASAP's heading 156, Alpha 200–284, Beta 284–348, Soon's heading 348–392, Gamma (done)
-# 392–456, Clear 456–548
-CIRCLE_X, STAR_X, TITLE_X = 52, 702, 300
-ALPHA_Y, BETA_Y, GAMMA_Y, CLEAR_Y = 242, 316, 424, 505
-PLUS, DONE, DELETE, ASAP_BTN = (465, 44), (507, 44), (379, 945), (110, 254)
+NEW, CHECK0, STAR0, BIN = 1, 100, 2000, 4     # todo.py's ids: the list's +, a row's circle and star (from these up), an item's bin
 
 
+def on_row(s, title, base):
+    """The middle of the control (ids from BASE up) on the row that has TITLE: a circle and a star have no words"""
+    v = s.seen()
+    y = v.where(title)[1]
+    return next((x + w / 2, top + h / 2) for i, x, top, w, h, _ in v.hots if base <= i < base + 500 and top <= y < top + h)
 def items(s):
     try: return [json.loads(l) for l in open(f"{s.home}/calendar/todo.jsonl") if l.strip()]
     except (OSError, ValueError): return []
@@ -47,90 +48,99 @@ def pylog(s):
     except OSError: return ""
 
 
-s = Slate("todo", host=host, seed=SEED, wait=2.5)
-check("opens (its first frame)", s.logged("pyapp calendar: first frame"), s.logtext()[-300:])
-s.tap(CIRCLE_X, BETA_Y, wait=0.8)
-b = item(s, "Beta")
-check("the circle: done today, to the end of the file, to be synced", b and b.get("done") == TODAY and items(s)[-1].get("title") == "Beta"
-      and b.get("dirty", 0) > 0, items(s))
-s.tap(CIRCLE_X, BETA_Y, wait=0.8)   # (in place until a pause: the same row)
-b = item(s, "Beta")
-check("… tapped again (before the list sorts itself): open again", b and not b.get("done"), b)
-s.tap(STAR_X, ALPHA_Y, wait=0.8)
-a = item(s, "Alpha")
-check("the star: today's, not to be synced", a and a.get("star") == TODAY and not a.get("dirty"), a)
-s.tap(STAR_X, ALPHA_Y, wait=0.8)
-check("… again: gone", not item(s, "Alpha").get("star"), item(s, "Alpha"))
+opened = []
+def start(app, seed):
+    opened.append(Slate(app, host=host, seed=seed, wait=2.5))
+    return opened[-1]
 
-s.tap(*PLUS, wait=1.0)
-s.type("Buy milk")
-s.key("enter", wait=0.6)
-s.type("two litres")
-s.tap(*DONE, wait=1.0)
-m = item(s, "Buy milk")
-check("+, a title, Enter, notes, Done: a new item", m and m.get("notes") == "two litres" and m.get("priority") == "soon"
-      and m.get("created") == TODAY and m.get("dirty", 0) > 0 and m.get("uid"), items(s))
-check("… said (Saved in To-do)", s.logged("open toast"), s.logtext()[-300:])
 
-# a sync's change (another process writes the file): the list shows it by itself
-L = items(s)
-L.insert(0, {"title": "From the phone", "priority": "asap", "created": "2026-01-04", "uid": "U9", "href": "/c/U9.ics", "etag": "e9"})
-with open(f"{s.home}/calendar/todo.jsonl.tmp", "w") as f:
-    for t in L: f.write(json.dumps(t) + "\n")
-os.rename(f"{s.home}/calendar/todo.jsonl.tmp", f"{s.home}/calendar/todo.jsonl")
-time.sleep(2.5)
-check("a file changed by a sync: read again by itself", "the file changed under us" in pylog(s), pylog(s)[-300:])
-n = next((i for i, t in enumerate(items(s)) if t.get("title") == "Buy milk"), 0)
-shutil.copytree(s.home, f"{TMP}/h1", symlinks=True)   # (a session's home goes with it)
-s.close()
+try:
+    s = start("todo", SEED)
+    check("opens (its first frame)", s.logged("pyapp calendar: first frame"), s.logtext()[-300:])
+    circle = on_row(s, "Beta", CHECK0)
+    s.tap(*circle, wait=0.8)
+    b = item(s, "Beta")
+    check("the circle: done today, to the end of the file, to be synced", b and b.get("done") == TODAY and items(s)[-1].get("title") == "Beta"
+          and b.get("dirty", 0) > 0, items(s))
+    s.tap(*circle, wait=0.8)            # (in place until a pause: the same row)
+    b = item(s, "Beta")
+    check("… tapped again (before the list sorts itself): open again", b and not b.get("done"), b)
+    s.tap(*on_row(s, "Alpha", STAR0), wait=0.8)
+    a = item(s, "Alpha")
+    check("the star: today's, not to be synced", a and a.get("star") == TODAY and not a.get("dirty"), a)
+    s.tap(*on_row(s, "Alpha", STAR0), wait=0.8)
+    check("… again: gone", not item(s, "Alpha").get("star"), item(s, "Alpha"))
 
-s2 = Slate(f"todo:item:{n}", host=host, seed=f"{TMP}/h1", wait=2.5)
-s2.tap(*ASAP_BTN, wait=0.6)
-s2.tap(*DONE, wait=1.0)
-check("todo:N opens item N; its priority changed", (item(s2, "Buy milk") or {}).get("priority") == "asap", item(s2, "Buy milk"))
-n = next((i for i, t in enumerate(items(s2)) if t.get("title") == "Buy milk"), 0)
-shutil.copytree(s2.home, f"{TMP}/h2", symlinks=True)
-s2.close()
-s3 = Slate(f"todo:item:{n}", host=host, seed=f"{TMP}/h2", wait=2.5)
-s3.tap(*DELETE, wait=0.6)
-check("Delete once: kept", item(s3, "Buy milk"))
-s3.tap(519, 502, wait=1.0)
-check("Delete confirm: gone", not item(s3, "Buy milk"), items(s3))
-s3.close()
+    s.press_id(NEW, wait=1.0)
+    s.type("Buy milk")
+    s.key("enter", wait=0.6)
+    s.type("two litres")
+    s.press("Done", wait=1.0)
+    m = item(s, "Buy milk")
+    check("+, a title, Enter, notes, Done: a new item", m and m.get("notes") == "two litres" and m.get("priority") == "soon"
+          and m.get("created") == TODAY and m.get("dirty", 0) > 0 and m.get("uid"), items(s))
+    check("… said (Saved in To-do)", s.logged("open toast"), s.logtext()[-300:])
 
-s4 = Slate("todo", host=host, seed=SEED, wait=2.5)   # (the small list again: Clear where it was drawn)
-s4.tap(CIRCLE_X + 300, CLEAR_Y, wait=0.6)
-check("Clear once: kept", item(s4, "Gamma"))
-s4.tap(519, 812, wait=1.0)
-done = open(f"{s4.home}/calendar/done.jsonl").read() if os.path.exists(f"{s4.home}/calendar/done.jsonl") else ""
-check("Clear confirm: the done ones gone, kept in done.jsonl", not item(s4, "Gamma") and "Gamma" in done, (items(s4), done))
-s4.tap(312, 125, wait=1.5)   # Calendar's Day tab
-check("Calendar's Day tab: the calendar there, the same app", "events in" in pylog(s4) and pylog(s4).count("started ") == 1 and "CRASH" not in pylog(s4),
-      pylog(s4)[-300:] + s4.logtext()[-300:])
-s4.close()
+    # a sync's change (another process writes the file): the list shows it by itself
+    L = items(s)
+    L.insert(0, {"title": "From the phone", "priority": "asap", "created": "2026-01-04", "uid": "U9", "href": "/c/U9.ics", "etag": "e9"})
+    with open(f"{s.home}/calendar/todo.jsonl.tmp", "w") as f:
+        for t in L: f.write(json.dumps(t) + "\n")
+    os.rename(f"{s.home}/calendar/todo.jsonl.tmp", f"{s.home}/calendar/todo.jsonl")
+    check("a file changed by a sync: read again by itself", s.wait_for(lambda: "the file changed under us" in pylog(s), 6), pylog(s)[-300:])
+    n = next((i for i, t in enumerate(items(s)) if t.get("title") == "Buy milk"), 0)
+    shutil.copytree(s.home, f"{TMP}/h1", symlinks=True)   # (a session's home goes with it)
+    s.close()
 
-s5 = Slate("todo", host=host, seed=SEED, wait=2.5)
-s5.tap(30, 44, wait=1.5)   # ✕
-check("✕ closes the app", s5.logged("apps: close") or s5.logged("pyapp calendar: ended") or "closed" in pylog(s5), s5.logtext()[-400:])
-check("no crash", "CRASH" not in pylog(s5), pylog(s5)[-500:])
-s5.close()
+    s2 = start(f"todo:item:{n}", f"{TMP}/h1")
+    s2.press("ASAP", wait=0.6)
+    s2.press("Done", wait=1.0)
+    check("todo:N opens item N; its priority changed", (item(s2, "Buy milk") or {}).get("priority") == "asap", item(s2, "Buy milk"))
+    n = next((i for i, t in enumerate(items(s2)) if t.get("title") == "Buy milk"), 0)
+    shutil.copytree(s2.home, f"{TMP}/h2", symlinks=True)
+    s2.close()
+    s3 = start(f"todo:item:{n}", f"{TMP}/h2")
+    s3.press_id(BIN, wait=0.6)
+    check("Delete once: kept", item(s3, "Buy milk"))
+    s3.press("Delete", wait=1.0)             # the card's own
+    check("Delete confirm: gone", not item(s3, "Buy milk"), items(s3))
+    s3.close()
 
-# its settings (rows on Calendar's page: from 268, a heading 64, then Server, Username, Password, 78 each):
-# the server (caldav.conf in its data folder), the login (the app's secret, kept by cyberslate: root's, never read back)
-s6 = Slate("todo:settings", host=host, seed=SEED, wait=2.5)
-s6.tap(380, 371, wait=1.0); [s6.key(c, wait=0.2) for c in ("https://dav.", "example.org/me", "/todo/")]   # (a typed word: 15 characters at most)
-s6.wait(1.0); s6.tap(*DONE, wait=1.0)
-s6.tap(380, 449, wait=1.0); s6.type("kindle", wait=1.5); s6.tap(*DONE, wait=1.0)
-s6.tap(380, 527, wait=1.0); s6.type("s3cret-pw", wait=1.5); s6.tap(*DONE, wait=1.0)
-conf = open(f"{s6.home}/calendar/caldav.conf").read() if os.path.exists(f"{s6.home}/calendar/caldav.conf") else ""
-nf = f"{s6.env['CYBERSLATE_SECRETS']}/pyapps/calendar/caldav.netrc"
-net = open(nf).read() if os.path.exists(nf) else ""
-check("Settings: the server kept", "https://dav.example.org/me/todo/" in conf, conf)
-check("… the login kept by cyberslate for that host (0600)", net == 'machine "dav.example.org" login "kindle" password "s3cret-pw"\n'
-      and oct(os.stat(nf).st_mode & 0o777) == "0o600", net)
-s6.shot(f"{TMP}/settings.png")
-check("… the password in no log", "s3cret-pw" not in pylog(s6) + s6.logtext())
-s6.close()
-shutil.rmtree(TMP, ignore_errors=True)
+    s4 = start("todo", SEED)                 # (the small list again)
+    s4.press("Clear 1 done", wait=0.6)
+    check("Clear once: kept", item(s4, "Gamma"))
+    s4.press("Clear", wait=1.0)              # the card's own
+    done = open(f"{s4.home}/calendar/done.jsonl").read() if os.path.exists(f"{s4.home}/calendar/done.jsonl") else ""
+    check("Clear confirm: the done ones gone, kept in done.jsonl", not item(s4, "Gamma") and "Gamma" in done, (items(s4), done))
+    s4.press("Day", wait=1.5)                # Calendar's Day tab
+    check("Calendar's Day tab: the calendar there, the same app", "events in" in pylog(s4) and pylog(s4).count("started ") == 1 and "CRASH" not in pylog(s4),
+          pylog(s4)[-300:] + s4.logtext()[-300:])
+    s4.close()
+
+    s5 = start("todo", SEED)
+    s5.back(wait=1.5)                         # ✕
+    check("✕ closes the app", s5.logged("apps: close") or s5.logged("pyapp calendar: ended") or "closed" in pylog(s5), s5.logtext()[-400:])
+    check("no crash", "CRASH" not in pylog(s5), pylog(s5)[-500:])
+    s5.close()
+
+    # its settings (rows on Calendar's page: Server, Username, Password):
+    # the server (caldav.conf in its data folder), the login (the app's secret, kept by cyberslate: root's, never read back)
+    s6 = start("todo:settings", SEED)
+    s6.press("Server", wait=1.0); [s6.key(c, wait=0.2) for c in ("https://dav.", "example.org/me", "/todo/")]   # (a typed word: 15 characters at most)
+    s6.wait(1.0); s6.press("Done", wait=1.0)
+    s6.press("Username", wait=1.0); s6.type("kindle", wait=1.5); s6.press("Done", wait=1.0)
+    s6.press("Password", wait=1.0); s6.type("s3cret-pw", wait=1.5); s6.press("Done", wait=1.0)
+    conf = open(f"{s6.home}/calendar/caldav.conf").read() if os.path.exists(f"{s6.home}/calendar/caldav.conf") else ""
+    nf = f"{s6.env['CYBERSLATE_SECRETS']}/pyapps/calendar/caldav.netrc"
+    net = open(nf).read() if os.path.exists(nf) else ""
+    check("Settings: the server kept", "https://dav.example.org/me/todo/" in conf, conf)
+    check("… the login kept by cyberslate for that host (0600)", net == 'machine "dav.example.org" login "kindle" password "s3cret-pw"\n'
+          and oct(os.stat(nf).st_mode & 0o777) == "0o600", net)
+    s6.shot(f"{TMP}/settings.png")
+    check("… the password in no log", "s3cret-pw" not in pylog(s6) + s6.logtext())
+    s6.close()
+finally:
+    for x in opened: x.close()
+    shutil.rmtree(TMP, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

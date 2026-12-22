@@ -8,16 +8,16 @@ CYBERSLATE_YT_SITE and CYBERSLATE_YT_THUMBS point there).
     not a dubbed one or the evened-out one; a refusal's reason), chapters from a description, a pasted link's id
   m4a.py: a fragmented AAC file (ffmpeg's, in three pieces) made one plain M4A; ffmpeg decodes it; the host build's
     abook-index reads its title, author, cover and chapters
-  the app by taps: a search (its request has the words; the rows), a video's card, Download: the player asked with the
+  the app by presses of words: a search (its request has the words; the rows), a video's card, Download: the player asked with the
     visitor id, the audio in ranged pieces (one refused with 403: a new address asked for, then it goes on), the book in
     AUDIOBOOKS/YouTube/TITLE/TITLE.m4a and the list says so; downloads.json kept
-  Audiobooks' +: the card; Search YouTube opens the app over the library; Over the slate's own network starts the
-    network (a stand-in hostnet.sh) and the upload page on it, Done stops both
+  Audiobooks' + (with every app shown, CYBERSLATE_ALL_APPS): the card; Search YouTube opens the app over the library;
+    Direct Wi-Fi hotspot starts the slate's own network (a stand-in hostnet.sh) and the upload page on it, Done stops both
 Usage: python3 -I tests/youtube-test.py [BUILD_DIR/cyberslate-host]
 Live (optional, against the real YouTube when downloads stop working):
 python3 -I tests/youtube-test.py --live [BUILD_DIR/cyberslate-host]
 """
-import http.server, json, os, shutil, ssl, struct, subprocess, sys, tempfile, threading, time
+import http.server, json, os, shutil, ssl, struct, subprocess, sys, tempfile, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from drive import ROOT, Slate
 sys.path.insert(0, f"{ROOT}/pyapps/youtube")
@@ -177,94 +177,110 @@ U = "https://localhost:%d" % srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 ENV = {"CYBERSLATE_CA_FILE": f"{T}/c.pem", "CYBERSLATE_YT_SITE": U, "CYBERSLATE_YT_THUMBS": U, "CYBERSLATE_YT_CHUNK": "40000"}
 
+CLEAR = 9310               # py/kit: a search field's ✕, which has no words
+ADD, CONTENTS = 62, 73     # src/apps/audio/app_audiobooks.c: the library's + (HOT_ADD), the player's contents glyph (HOT_MARKS)
 if have_ffmpeg:
     s = Slate("youtube", host=host, env=ENV, wait=2.5)
-    s.type("tide tables"); s.key("enter"); time.sleep(3)
-    applog = lambda: open(s.home + "/logs/pyapp-youtube.txt", encoding="utf-8").read()
-    check("a search: its words sent, two videos", seen["search"] == ["tide tables"] and "search: 2 videos" in applog(), (seen, applog()[-600:]))
-    s.tap(706, 140, 1.0)                  # the field's ✕: emptied, the keyboard up
-    s.type("tide tables"); s.key("enter"); time.sleep(3)
-    check("the field's ✕ empties it: the words typed after it are the search's, alone", seen["search"] == ["tide tables", "tide tables"], seen)
-    check("the results' pictures made grey JPEGs", all(os.path.exists(f"{s.home}/youtube/thumbs/{v}.jpg") for v in ("tideTalk001", "lampTalk002")))
-    s.shot(f"{T}/results.png")
-    s.tap(400, 300); time.sleep(1.5)
-    s.shot(f"{T}/card.png")
-    s.tap(379, 800); time.sleep(12)
-    lg = applog()
-    book = f"{s.home}/media/audiobooks/YouTube/Tide tables, read aloud/Tide tables, read aloud.m4a"
-    check("the player asked as VISIONOS with the search's visitor id", seen["player"] and seen["player"][0] == ("tideTalk001", "VISIONOS", "CgtWSVNJVE9SLTEyMw%3D%3D"), seen["player"])
-    n = (len(AUDIO) + 39999) // 40000
-    check("the audio came in ranged pieces of 40000", seen["ranges"] and seen["ranges"][0][1] == "bytes=0-39999" and len({r for _, r in seen["ranges"]}) == n, seen["ranges"])
-    check("a 403: a new address asked for, then it went on from that piece", len(seen["player"]) == 2 and "a new address" in lg
-          and seen["ranges"][-1][0].endswith("id=2"), (seen["player"], lg[-900:]))
-    check("the book handed to Audiobooks: AUDIOBOOKS/YouTube/TITLE/TITLE.m4a, the same samples",
-          os.path.exists(book) and "add_audiobook" in open(s.home + "/logs/pyapp-youtube.txt").read(), lg[-1200:])
-    if os.path.exists(book):
-        r = subprocess.run(["ffmpeg", "-v", "error", "-i", book, "-f", "null", "-"], capture_output=True, text=True)
-        p = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-show_format", "-of", "json", book], capture_output=True, text=True)
-        info = json.loads(p.stdout or "{}")
-        check("the book decodes; its tags and the description's three chapters", r.returncode == 0 and len(info.get("chapters", [])) == 3
-              and info["format"]["tags"].get("title") == "Tide tables, read aloud" and info["format"]["tags"].get("artist") == "Harbour Talks", (r.stderr, p.stdout[:500]))
-    left = [f for f in os.listdir(f"{s.home}/youtube") if not f.startswith((".", "thumbs", "downloads"))] + os.listdir(f"{s.home}/youtube/.dl")
-    check("nothing left behind (pieces, cover, the made file)", left == [], left)
-    kept = json.load(open(f"{s.home}/youtube/downloads.json"))
-    check("downloads.json: done", kept and kept[0]["id"] == "tideTalk001" and kept[0]["state"] == "done", kept)
-    s.shot(f"{T}/after.png")
-    s.close()
+    try:
+        applog = lambda: open(s.home + "/logs/pyapp-youtube.txt", encoding="utf-8").read()
+        s.type("tide tables"); s.key("enter"); s.wait_for(lambda: "search: 2 videos" in applog(), 6)
+        check("a search: its words sent, two videos", seen["search"] == ["tide tables"] and "search: 2 videos" in applog(), (seen, applog()[-600:]))
+        s.press_id(CLEAR, 1.0)                # emptied, the keyboard up
+        s.type("tide tables"); s.key("enter"); s.wait_for(lambda: len(seen["search"]) > 1, 6); s.wait(1.5)
+        check("the field's ✕ empties it: the words typed after it are the search's, alone", seen["search"] == ["tide tables", "tide tables"], seen)
+        check("the results' pictures made grey JPEGs", all(os.path.exists(f"{s.home}/youtube/thumbs/{v}.jpg") for v in ("tideTalk001", "lampTalk002")))
+        s.shot(f"{T}/results.png")
+        s.press("Tide tables, read aloud", 1.5)   # the first video's row: its card
+        s.shot(f"{T}/card.png")
+        s.press("Download")
+        def kept():
+            try: return json.load(open(f"{s.home}/youtube/downloads.json"))
+            except (OSError, ValueError): return []
+        s.wait_for(lambda: kept() and kept()[0].get("state") == "done", 30); s.wait(1.0)
+        lg = applog()
+        book = f"{s.home}/media/audiobooks/YouTube/Tide tables, read aloud/Tide tables, read aloud.m4a"
+        check("the player asked as VISIONOS with the search's visitor id", seen["player"] and seen["player"][0] == ("tideTalk001", "VISIONOS", "CgtWSVNJVE9SLTEyMw%3D%3D"), seen["player"])
+        n = (len(AUDIO) + 39999) // 40000
+        check("the audio came in ranged pieces of 40000", seen["ranges"] and seen["ranges"][0][1] == "bytes=0-39999" and len({r for _, r in seen["ranges"]}) == n, seen["ranges"])
+        check("a 403: a new address asked for, then it went on from that piece", len(seen["player"]) == 2 and "a new address" in lg
+              and seen["ranges"][-1][0].endswith("id=2"), (seen["player"], lg[-900:]))
+        check("the book handed to Audiobooks: AUDIOBOOKS/YouTube/TITLE/TITLE.m4a, the same samples",
+              os.path.exists(book) and "add_audiobook" in open(s.home + "/logs/pyapp-youtube.txt").read(), lg[-1200:])
+        if os.path.exists(book):
+            r = subprocess.run(["ffmpeg", "-v", "error", "-i", book, "-f", "null", "-"], capture_output=True, text=True)
+            p = subprocess.run(["ffprobe", "-v", "error", "-show_chapters", "-show_format", "-of", "json", book], capture_output=True, text=True)
+            info = json.loads(p.stdout or "{}")
+            check("the book decodes; its tags and the description's three chapters", r.returncode == 0 and len(info.get("chapters", [])) == 3
+                  and info["format"]["tags"].get("title") == "Tide tables, read aloud" and info["format"]["tags"].get("artist") == "Harbour Talks", (r.stderr, p.stdout[:500]))
+        dl = f"{s.home}/youtube/.dl"
+        left = [f for f in os.listdir(f"{s.home}/youtube") if not f.startswith((".", "thumbs", "downloads"))] + (os.listdir(dl) if os.path.isdir(dl) else ["no .dl"])
+        check("nothing left behind (pieces, cover, the made file)", left == [], left)
+        check("downloads.json: done", kept() and kept()[0]["id"] == "tideTalk001" and kept()[0]["state"] == "done", kept())
+        s.shot(f"{T}/after.png")
+    finally:
+        s.close()
 
     # ---- YouTube chaptered M4A playback: one tape, chapter markers on timeline, state migration, no mid-video doze sleep ---
     ab_home = f"{T}/ab_home"
     os.makedirs(f"{ab_home}/audiobooks", exist_ok=True)
     os.makedirs(f"{ab_home}/logs", exist_ok=True)
-    # simulate a saved place from when chapters were split into parts (file=1, at=1500 ms -> chapter 1 at 4000 + 1500 = 5500 ms)
+    # a saved place of a book whose chapters were parts (file=1, at=1500 ms -> chapter 1 at 4000 + 1500 = 5500 ms)
     bid = b[0][1]
     open(f"{ab_home}/audiobooks/{bid}.state", "w").write("1 1500 1797200000 0\n")
     s = Slate("audiobooks", host=host, seed=ab_home, env={"AUDIOBOOKS_DIR": f"{T}/book"}, wait=2.5)
-    s.shot(f"{T}/ab-lib.png")
-    s.tap(190, 220, 1.5)   # open the YouTube book in the player
-    s.shot(f"{T}/ab-player.png")
-    s.tap(78, 138, 1.0)    # Contents -> Chapters tab
-    s.shot(f"{T}/ab-chapters.png")
-    s.tap(40, 44, 0.8)     # back to player
-    st_after = open(f"{s.home}/audiobooks/{bid}.state").read().strip()
-    check("YouTube M4A: old multi-part .state migrated into single timeline (file 0, >= 5500 ms)",
-          st_after.startswith("0 ") and float(st_after.split()[1]) >= 5000, st_after)
-    check("YouTube M4A: player uses single timeline without splitting into parts",
-          "audiobooks: playing Tide tables, read aloud" in s.logtext() and "to the end of the chapter" not in s.logtext(), s.logtext()[-600:])
-    s.close()
+    try:
+        s.shot(f"{T}/ab-lib.png")
+        s.press("Harbour Talks", 1.5)         # the YouTube book's tile: the player
+        s.shot(f"{T}/ab-player.png")
+        s.press_id(CONTENTS, 1.0)             # Contents: its Chapters tab
+        s.shot(f"{T}/ab-chapters.png")
+        s.back()                              # back to the player
+        st_after = open(f"{s.home}/audiobooks/{bid}.state").read().strip()
+        check("YouTube M4A: old multi-part .state migrated into single timeline (file 0, >= 5500 ms)",
+              st_after.startswith("0 ") and float(st_after.split()[1]) >= 5000, st_after)
+        check("YouTube M4A: player uses single timeline without splitting into parts",
+              "audiobooks: playing Tide tables, read aloud" in s.logtext() and "to the end of the chapter" not in s.logtext(), s.logtext()[-600:])
+    finally:
+        s.close()
 
     # ---- Audiobooks' + ---------------------------------------------------------------------------------------------------
     hn = f"{T}/hostnet"; os.makedirs(hn)
     stub = f"{T}/hostnet.sh"
     open(stub, "w").write('#!/bin/sh\necho "$@" >> %s/calls\ncase "$1" in start) touch %s/state; echo "on CyberSlate-T3ST pw12345678 127.0.0.1";; stop) rm -f %s/state;; esac\n' % (hn, hn, hn))
-    s = Slate("audiobooks", host=host, env=dict(ENV, CYBERSLATE_HOSTNET=stub, HOSTNET_RUN=hn), wait=2.5)
-    s.tap(534, 44); time.sleep(1)
-    s.shot(f"{T}/plus.png")
-    # the card: Search YouTube, Over Wi-Fi, From the LocalSend app, Over the slate's own network (rows 128 apart, from the card's top + 110)
-    h = 110 + 4 * 128 + 40; top = (1024 - h) / 2
-    s.tap(379, top + 110 + 3 * 128 + 36); time.sleep(3)
-    s.shot(f"{T}/own.png")
-    calls = open(f"{hn}/calls").read() if os.path.exists(f"{hn}/calls") else ""
-    check("Over the slate's own network: hostnet.sh start PID local, then the upload page on it", "start" in calls and "local" in calls
-          and s.logged("abook-serve started") and s.logged("ownnet: up for audiobooks"), (calls, s.logtext()[-800:]))
-    s.tap(379, 1024 - 64); time.sleep(1.5)
-    calls = open(f"{hn}/calls").read()
-    check("Done: the page and the network stopped", "stop ownnet" in calls and s.logged("ownnet: stopped"), calls)
-    s.tap(534, 44); time.sleep(1)
-    s.tap(379, top + 110 + 36); time.sleep(3)
-    check("Search YouTube: the app over Audiobooks", s.logged("youtube") and os.path.exists(f"{s.home}/logs/pyapp-youtube.txt"), s.logtext()[-600:])
-    s.shot(f"{T}/over.png")
-    s.tap(40, 44); time.sleep(1.5)
-    s.shot(f"{T}/back.png")
-    s.close()
+    s = Slate("audiobooks", host=host, env=dict(ENV, CYBERSLATE_HOSTNET=stub, HOSTNET_RUN=hn, CYBERSLATE_ALL_APPS="1"), wait=2.5)
+    try:
+        s.press_id(ADD, 1.0)
+        s.shot(f"{T}/plus.png")               # the card: Search YouTube, Over Wi-Fi, From the LocalSend app, Direct Wi-Fi hotspot
+        s.press("Direct Wi-Fi hotspot")       # over the slate's own network
+        s.wait_log("ownnet: up for audiobooks", 6)
+        s.shot(f"{T}/own.png")
+        calls = open(f"{hn}/calls").read() if os.path.exists(f"{hn}/calls") else ""
+        check("Over the slate's own network: hostnet.sh start PID local, then the upload page on it", "start" in calls and "local" in calls
+              and s.logged("abook-serve started") and s.logged("ownnet: up for audiobooks"), (calls, s.logtext()[-800:]))
+        s.press("Done")
+        s.wait_log("ownnet: stopped", 4)
+        calls = open(f"{hn}/calls").read()
+        check("Done: the page and the network stopped", "stop ownnet" in calls and s.logged("ownnet: stopped"), calls)
+        s.press_id(ADD, 1.0)
+        s.press("Search YouTube")
+        s.wait_for(lambda: os.path.exists(f"{s.home}/logs/pyapp-youtube.txt"), 6)
+        check("Search YouTube: the app over Audiobooks", s.logged("youtube") and os.path.exists(f"{s.home}/logs/pyapp-youtube.txt"), s.logtext()[-600:])
+        s.shot(f"{T}/over.png")
+        s.back(1.5)
+        s.shot(f"{T}/back.png")
+    finally:
+        s.close()
 
 if LIVE:   # the real YouTube: a search, and a short video's download (needs the internet)
     s = Slate("youtube", host=host, env={"CYBERSLATE_CA_FILE": "/etc/ssl/cert.pem"}, wait=2.5)
-    s.type("https://www.youtube.com/watch?v=jNQXAC9IVRw"); s.key("enter"); time.sleep(6)
-    s.tap(400, 300); time.sleep(1.5); s.tap(379, 800); time.sleep(25)
-    lg = open(s.home + "/logs/pyapp-youtube.txt").read()
-    check("live: a pasted link downloaded into Audiobooks", "add_audiobook" in lg, lg[-1500:])
-    s.close()
+    try:
+        s.type("https://www.youtube.com/watch?v=jNQXAC9IVRw"); s.key("enter"); s.wait(6)
+        s.press_id(9200, 1.5)                 # the list's first row
+        s.press("Download"); s.wait(25)
+        lg = open(s.home + "/logs/pyapp-youtube.txt").read()
+        check("live: a pasted link downloaded into Audiobooks", "add_audiobook" in lg, lg[-1500:])
+    finally:
+        s.close()
 
 srv.shutdown()
 print("%d/%d" % (sum(ok), len(ok)), "pictures in", T)

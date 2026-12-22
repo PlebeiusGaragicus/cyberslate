@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """
-tests/transcript-test.py — the players' AI button and Blank Slate about a recording, on the Mac by taps,
+tests/transcript-test.py — the players' AI button and Blank Slate about a recording, on the Mac by presses of words,
 against a stand-in for ABVStudio's transcripts (uploads in pieces, jobs, sentences: docs/abvstudio-voice-api.md) and
 tests/fake_llm.py:
   Podcasts' player › AI: its card (Transcribe, Chats); + New chat: Blank Slate on a chat about the episode, which
   waits for the transcript (transcribe.sh: the file sent in pieces); once made, paper.md with a time a paragraph; Send
   then: the transcript in the instructions; a time in the answer ("[0:12]") a link: a tap plays the episode from
-  there (Podcasts opened); the player's AI again: the card lists the chat, and its row takes it up again; the
+  there (Audio opened, its player behind the header's pill); the player's AI again: the card lists the chat, and its
+  row takes it up again; the
   transcript read along: a sentence tapped plays from there, the transcript staying in
   front (the sentence playing underlined), ⏯ in its top bar.
 Usage: python3 -I tests/transcript-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]
 """
-import glob, http.server, json, os, re, shutil, sys, tempfile, threading, time
+import glob, http.server, json, os, re, shutil, sys, tempfile, threading
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fake_llm
 from drive import Slate, ROOT
-host = sys.argv[1] if len(sys.argv) > 1 else f"{ROOT}/.build/cyberslate/cyberslate-host"
+host = sys.argv[1] if len(sys.argv) > 1 else None
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g or not why else "   " + str(why)[:700]))
@@ -102,72 +103,73 @@ def listen_dir():
     d = glob.glob(f"{s.home}/cache/books/listen-*")
     return d[0] if d else ""
 
-s.tap(334, 44, 2.0)                       # the header pill: the player
-shot("tr-1-player")
-s.tap(693, 338, 1.8)                      # its AI button: always opens the popup card (Transcribe + Chats)
-check("AI (before transcript): always opens popup card", s.logged("open audiobook_ai") and not s.logged("open blankslate"))
-shot("tr-1b-popup-empty")
-s.tap(379, 454, 1.5)                      # Transcribe button inside the popup (stays in popup with live progress)
-d = listen_dir()
-meta = open(f"{d}/meta").read() if d else ""
-check("…Transcribe starts transcript in place: kind=transcript, key, url, files",
-      "kind=transcript" in meta and "key=podcast:" in meta and "\nurl=http" in meta and os.path.exists(f"{d}/files"), meta)
-shot("tr-1c-popup-progress")
-s.tap(571, 560, 2.5)                      # + New chat button inside the popup
-check("…+ New chat opens Blank Slate about the episode", s.logged("audiobooks: AI:") and s.logged("chat: about listen-") and s.logged("open blankslate"))
-shot("tr-2-chat")
-for _ in range(60):
-    if d and os.path.exists(f"{d}/paper.md"): break
-    time.sleep(0.5)
-paper = open(f"{d}/paper.md").read() if d and os.path.exists(f"{d}/paper.md") else ""
-check("the local podcast file was uploaded in pieces directly (no URL DAI mismatch)",
-      not any("url" in j for j in STUDIO["jobs"].values()) and STUDIO["pieces"] >= 1
-      and any(j.get("upload") for j in STUDIO["jobs"].values()), STUDIO["seen"][-12:])
-check("the key in a header only (never on a command line: the log has no key)", all(a == "Bearer test-key" for _, _, a in STUDIO["seen"])
-      and "test-key" not in s.logtext())
-check("made: paper.md, a paragraph led by its time", "[0:00] Welcome to the harbour. The storm came at night." in paper and "[1:00] Pier four" in paper, paper)
-check("…the job deleted at the Studio once fetched", all(j.get("deleted") for j in STUDIO["jobs"].values() if j.get("upload")))
-time.sleep(4.5)                           # (the chat asks again every 3 s, then begins)
-shot("tr-3-made")
-s.tap(276, 962, 1.0); s.type("Where is [0:12] said?"); time.sleep(0.4)
-s.tap(595, 549, 4.0)                      # Send (the keyboard up)
-r = [x for x in srv.requests if "chat/completions" in x["path"]]
-sysm = [m for m in r[-1]["body"]["messages"] if m["role"] == "system"][0]["content"] if r else ""
-check("Send: the transcript in the instructions, times and all", "<transcript>" in sysm and "[1:00] Pier four was gone by morning." in sysm
-      and "like [12:34]" in sysm, sysm[:300])
-shot("tr-4-answer")                      # (the answer: "You said: Where is [0:12] said?", its time a link)
-def tap_time():   # the time in the answer's first line: tapped along the line until the link is hit
-    n = s.logtext().count("about_open: listen-")
-    for x in range(60, 700, 24):
-        s.tap(x, 262, 0.15)
-        if s.logtext().count("about_open: listen-") > n: break
-    time.sleep(3.5)
-tap_time()
-check("a time in the answer tapped: Podcasts opened, the episode from there", s.logged("about_open: listen-") and s.logged("from 12 s")
-      and s.logged("podcasts: a bookmark:") and "from 12 s" in s.logtext().split("podcasts: a bookmark:")[-1][:200], s.logtext()[-900:])
-shot("tr-5-played")
-s.tap(693, 338, 2.0)                      # the AI button again: popup shows Read transcript, Redo, and existing chat thread
-check("…the AI again, transcript made: popup with chats", s.logtext().count("open audiobook_ai") >= 2)
-shot("tr-6-card")
-s.tap(379, 639, 2.5)                      # tap existing chat thread row -> reopens that thread
-check("…tapping existing chat row reopens that thread", s.logged(", thread ") and s.logged("chat: held taken up") and s.logtext().count("open blankslate") >= 2, s.logtext()[-900:])
-shot("tr-6b-reopened-chat")
-tap_time()                                # back to Podcasts by the time's link
-s.tap(693, 338, 2.0)                      # open AI popup again
-s.tap(379, 445, 2.0)                      # Read transcript button
-shot("tr-7-transcript")
-check("the transcript, a paragraph a time", s.logged("open audiobook_transcript"))
-s.tap(379, 245, 2.0)                      # its second paragraph ([1:00])
-check("…a sentence tapped: played from there, the transcript still in front (read along)", s.logged("audiobooks: the transcript: from 60 s")
-      and s.logtext().rstrip().splitlines()[-1].find("open audiobook\n") < 0 and not s.logtext().split("the transcript: from 60 s")[-1].count("open audiobook "))
-shot("tr-7b-reading")
-s.tap(660, 423, 1.5)                      # "Sentence 3", mid-paragraph, mid-line
-check("…a sentence in a paragraph's middle tapped: from its own start", s.logged("audiobooks: the transcript: from 82 s"))
-n0 = s.logtext().count("audiobooks: playing") + s.logtext().count("audiobooks: player: pause")
-s.tap(415, 44, 1.5)                       # ⏯ in the top bar (the Mac's player stops at once: ⏯ plays again)
-check("…⏯ in the top bar: the player toggled, the transcript still in front", s.logtext().count("audiobooks: playing") + s.logtext().count("audiobooks: player: pause") > n0
-      and not s.logtext().split("the transcript: from 60 s")[-1].count("open audiobook "), s.logtext()[-600:])
-shot("tr-7c-paused")
-s.close(); srv.stop(); studio.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
+MINI, MINI_PLAY = 60, 61   # src/apps/audio/abook.h: the header's pill (the player), its ⏯: no words
+AI, CHAT0 = 82, 100        # app_audiobooks.c HOT_AI: the player's AI glyph; ab_ai.c HOT_AI_CHAT0: the card's first chat row
+def link(): s.press("0:12", 3.5)   # the time in the answer, a link of its own
+
+try:
+    s.press_id(MINI, 2.0)                     # the header pill: the player
+    shot("tr-1-player")
+    s.press_id(AI, 1.8)                       # its AI button: always opens the popup card (Transcribe + Chats)
+    check("AI (before transcript): always opens popup card", s.logged("open audiobook_ai") and not s.logged("open blankslate"))
+    shot("tr-1b-popup-empty")
+    s.press("Transcribe", 1.5)                # inside the popup (it stays, with live progress)
+    d = listen_dir()
+    meta = open(f"{d}/meta").read() if d else ""
+    check("…Transcribe starts transcript in place: kind=transcript, key, url, files",
+          "kind=transcript" in meta and "key=podcast:" in meta and "\nurl=http" in meta and os.path.exists(f"{d}/files"), meta)
+    shot("tr-1c-popup-progress")
+    s.press("+ New chat")                     # inside the popup
+    check("…+ New chat opens Blank Slate about the episode", s.wait_log("open blankslate", 5) and s.logged("audiobooks: AI:") and s.logged("chat: about listen-"))
+    shot("tr-2-chat")
+    s.wait_for(lambda: d and os.path.exists(f"{d}/paper.md"), 30)
+    paper = open(f"{d}/paper.md").read() if d and os.path.exists(f"{d}/paper.md") else ""
+    check("the local podcast file was uploaded in pieces directly (no URL DAI mismatch)",
+          not any("url" in j for j in STUDIO["jobs"].values()) and STUDIO["pieces"] >= 1
+          and any(j.get("upload") for j in STUDIO["jobs"].values()), STUDIO["seen"][-12:])
+    check("the key in a header only (never on a command line: the log has no key)", all(a == "Bearer test-key" for _, _, a in STUDIO["seen"])
+          and "test-key" not in s.logtext())
+    check("made: paper.md, a paragraph led by its time", "[0:00] Welcome to the harbour. The storm came at night." in paper and "[1:00] Pier four" in paper, paper)
+    check("…the job deleted at the Studio once fetched", all(j.get("deleted") for j in STUDIO["jobs"].values() if j.get("upload")))
+    s.wait_log("about: listen-", 8)           # (the chat asks again every 3 s, then begins)
+    shot("tr-3-made")
+    n = len(srv.requests)
+    s.type("Where is [0:12] said?"); s.press("Send")   # (typing opens the keyboard; Send is beside the words)
+    s.wait_for(lambda: len(srv.requests) > n and s.sees("said:"), 8)
+    r = [x for x in srv.requests if "chat/completions" in x["path"]]
+    sysm = [m for m in r[-1]["body"]["messages"] if m["role"] == "system"][0]["content"] if r else ""
+    check("Send: the transcript in the instructions, times and all", "<transcript>" in sysm and "[1:00] Pier four was gone by morning." in sysm
+          and "like [12:34]" in sysm, sysm[:300])
+    shot("tr-4-answer")                      # (the answer: "You said: Where is [0:12] said?", its time a link)
+    link()
+    check("a time in the answer tapped: Podcasts opened, the episode from there", s.logged("about_open: listen-") and s.logged("from 12 s")
+          and s.logged("podcasts: a bookmark:") and "from 12 s" in s.logtext().split("podcasts: a bookmark:")[-1][:200], s.logtext()[-900:])
+    shot("tr-5-played")
+    s.press_id(MINI, 1.5)                     # the player
+    s.press_id(AI, 2.0)                       # the AI button again: Read transcript, Redo, and the chat's row
+    check("…the AI again, transcript made: popup with chats", s.logtext().count("open audiobook_ai") >= 2)
+    shot("tr-6-card")
+    s.press_id(CHAT0, 2.5)                    # the chat's row: that thread again
+    check("…tapping existing chat row reopens that thread", s.logged(", thread ") and s.logged("chat: held taken up") and s.logtext().count("open blankslate") >= 2, s.logtext()[-900:])
+    shot("tr-6b-reopened-chat")
+    link()                                    # back to the episode by the time's link
+    s.press_id(MINI, 1.5)
+    s.press_id(AI, 2.0)
+    s.press("Read transcript", 2.0)
+    shot("tr-7-transcript")
+    check("the transcript, a paragraph a time", s.logged("open audiobook_transcript"))
+    s.press("Pier", 2.0)                      # its second paragraph ([1:00])
+    check("…a sentence tapped: played from there, the transcript still in front (read along)", s.logged("audiobooks: the transcript: from 60 s")
+          and s.logtext().rstrip().splitlines()[-1].find("open audiobook\n") < 0 and not s.logtext().split("the transcript: from 60 s")[-1].count("open audiobook "))
+    shot("tr-7b-reading")
+    s.press("3", 1.5)                         # "Sentence 3", mid-paragraph, mid-line
+    check("…a sentence in a paragraph's middle tapped: from its own start", s.logged("audiobooks: the transcript: from 82 s"))
+    n0 = s.logtext().count("audiobooks: playing") + s.logtext().count("audiobooks: player: pause")
+    s.press_id(MINI_PLAY, 1.5)                # ⏯ in the top bar (the Mac's player stops at once: ⏯ plays again)
+    check("…⏯ in the top bar: the player toggled, the transcript still in front", s.logtext().count("audiobooks: playing") + s.logtext().count("audiobooks: player: pause") > n0
+          and not s.logtext().split("the transcript: from 60 s")[-1].count("open audiobook "), s.logtext()[-600:])
+    shot("tr-7c-paused")
+finally:
+    s.close(); srv.stop(); studio.shutdown(); shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

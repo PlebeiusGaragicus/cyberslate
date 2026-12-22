@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""tests/academy-remote-test.py — End-to-end test of Academy's ABVStudio background compiler client
-(pyapps/academy/builder.py + main.py) running inside the real cyberslate-host binary against a local HTTP stub
-implementing /academy/jobs, /build, /pause, /resume, /cover, /artifacts/{aid}, and DELETE:
-  1. Opening Academy auto-syncs GET /academy/jobs with Bearer key (grants/academy), mirrors the active Studio
-     build onto Home, pulls already-finished Lesson 1 + book cover automatically.
-  2. Tapping the Studio build opens BuildScreen (showing 'Hosted on ABVStudio' + Blueprint with ✓ Lesson 1),
-     tapping 'Build Lesson 2 next' sends POST /build {"units": [1]}, and tapping Refresh pulls Lesson 2.
-  3. Tapping '+' -> 'Build from a book' -> picking sample.md uploads the book bytes via POST /academy/jobs,
-     transitions seamlessly to BuildScreen ('Running on ABVStudio · safe to close Academy or sleep'), pauses via
-     POST /pause, and deletes cleanly via the trash popup confirmation (DELETE /academy/jobs/{jid}).
+"""tests/academy-remote-test.py — Academy's client of the Studio's lesson builder (pyapps/academy/builder.py + main.py)
+in the real cyberslate-host, by real touches, against a stand-in on 127.0.0.1 for /academy/jobs, /build, /pause,
+/resume, /cover, /artifacts/{aid} and DELETE:
+  1. Opening Academy asks GET /academy/jobs with its Bearer key (grants/academy), and pulls the Studio build's
+     finished Lesson 1 and the book's cover.
+  2. That book's cover -> its lessons, with the build's strip -> View › -> the build: "Build Lesson 2 next" sends
+     POST /build {"units": [1]} and Lesson 2 is pulled.
+  3. Build a lesson -> on-liberty -> the first size (1/8) uploads the book's bytes with POST /academy/jobs; Pause
+     build sends POST /pause; the trash, then Delete in its card, sends DELETE /academy/jobs/{jid}.
+  4. BuildManager.start_ask(): the Studio's on a 202; the slate's own maker on a 404 or with no Studio.
 Run: python3 -I tests/academy-remote-test.py [BUILD_DIR/cyberslate-host] [SHOT_DIR]."""
 import http.server
 import json
@@ -83,13 +83,9 @@ The sole end for which mankind are warranted, individually or collectively, in i
 """
 
 
-def wait_for(pred, timeout=8.0):
-    t0 = time.monotonic()
-    while time.monotonic() - t0 < timeout:
-        if pred():
-            return True
-        time.sleep(0.08)
-    return False
+BOOK0 = 100      # Home: 100 + n, a book's cover (this one is a picture: no words on it)
+SIZE0 = 16       # "Choose a size": 16 + n, a size's card
+TRASH = 26       # a build's trash button
 
 
 def main():
@@ -294,81 +290,62 @@ def main():
         if not cond:
             fails.append(f"{name}" + (f" ({detail})" if detail else ""))
 
-    s = Slate("academy", seed=seed_dir, env={"CYBERSLATE_SECRETS": sec, "CYBERSLATE_BOOKS": f"{seed_dir}/books {seed_dir}/documents"}, **({"host": host} if host else {}))
+    s = Slate("academy", host=host, seed=seed_dir, env={"CYBERSLATE_SECRETS": sec, "CYBERSLATE_BOOKS": f"{seed_dir}/books {seed_dir}/documents"})
     try:
         art1_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART1["id"] + ".json")
         art2_path = os.path.join(s.home, "academy", "artifacts", SAMPLE_ART2["id"] + ".json")
         cov_path = os.path.join(s.home, "academy", "covers", "wealth-of-nations.jpg")
 
         # 1. Home.enter() auto-syncs GET /academy/jobs and pulls Lesson 1 + cover
-        check("1a auto-pulled Lesson 1 artifact", wait_for(lambda: os.path.isfile(art1_path)), state["events"])
-        check("1b auto-pulled EPUB cover", wait_for(lambda: os.path.isfile(cov_path)), state["events"])
-        s.wait(0.3)
-        if shot_dir:
-            s.shot(os.path.join(shot_dir, "01-home-with-studio-build.png"))
+        def shot(name):
+            if shot_dir: s.shot(os.path.join(shot_dir, name))
 
-        # 2. Tap The Wealth of Nations cover (slot 2 alphabetically: How to Think Out Loud, How You Learn, The Wealth of Nations)
-        #    -> opens SeriesScreen with slim in-book build status strip -> tap strip -> opens BuildScreen with Blueprint!
-        s.tap(190, 720)
+        # 1. Home asks GET /academy/jobs as it opens, and pulls Lesson 1 and the cover
+        check("1a auto-pulled Lesson 1 artifact", s.wait_for(lambda: os.path.isfile(art1_path), 8), state["events"])
+        check("1b auto-pulled EPUB cover", s.wait_for(lambda: os.path.isfile(cov_path), 8), state["events"])
         s.wait(0.3)
-        if shot_dir:
-            s.shot(os.path.join(shot_dir, "01b-series-with-build-strip.png"))
-        s.tap(380, 217)
-        s.wait(0.3)
-        if shot_dir:
-            s.shot(os.path.join(shot_dir, "02-build-plan-ready.png"))
+        shot("01-home-with-studio-build.png")
 
-        # 3. Tap "Build Lesson 2 next" (HOT_BUILD_ONE at y = DH - 176 + 37 = 885)
-        s.tap(380, 885)
-        check("2a POST /build units:[1] sent", wait_for(lambda: any("POST /build:job1111111111111" in e for e in state["events"])), state["events"])
-        check("2b auto-pulled Lesson 2 artifact", wait_for(lambda: os.path.isfile(art2_path)), state["events"])
-        # Let "Ready: The Invisible Hand" toast clear before navigating back
-        s.wait(2.4)
+        # 2. The Wealth of Nations, the third book of the shelf (after How to Think Out Loud and How You Learn) -> its
+        #    lessons, with the build's strip -> the build and its plan
+        s.press_id(BOOK0 + 2)
+        shot("01b-series-with-build-strip.png")
+        s.press("View ›")
+        shot("02-build-plan-ready.png")
+        s.press("Build Lesson 2 next")
+        check("2a POST /build units:[1] sent", s.wait_for(lambda: any("POST /build:job1111111111111" in e for e in state["events"]), 8), state["events"])
+        check("2b auto-pulled Lesson 2 artifact", s.wait_for(lambda: os.path.isfile(art2_path), 8), state["events"])
+        s.wait_sees("Ready: The Invisible Hand", 3)
+        s.wait_for(lambda: s.seen().screen != "toast", 5)   # the toast gone before the header is pressed
+        s.back(); s.back()                                  # to the lessons, to Home
 
-        # Back to SeriesScreen, then back to Home via header ‹
-        s.tap(40, 44)
-        s.wait(0.3)
-        s.tap(40, 44)
-        s.wait(0.4)
-
-        # 4. Tap "Build a lesson" button on Home (x=200, y=129) -> Select a book -> tap on-liberty.md (y=315)
-        #    -> SizePickScreen ("Choose a size") -> tap its first card, 1/8 (a book this short is not offered in 30 minutes)
-        s.tap(200, 129)
-        s.wait(0.3)
-        if shot_dir:
-            s.shot(os.path.join(shot_dir, "02b-select-book.png"))
-        s.tap(380, 315)
-        s.wait(0.3)
-        if shot_dir:
-            s.shot(os.path.join(shot_dir, "02c-pick-size.png"))
-        s.tap(380, 345)
-        check("3a uploaded book via POST /jobs", wait_for(lambda: any(e.startswith("POST /jobs") for e in state["events"])), state["events"])
+        # 3. Build a lesson -> Select a book -> on-liberty -> Choose a size: its first card, 1/8 (a book this short is
+        #    not offered in 30 minutes)
+        s.press("Build a lesson")
+        shot("02b-select-book.png")
+        s.press("on-liberty")
+        shot("02c-pick-size.png")
+        s.press_id(SIZE0)
+        check("3a uploaded book via POST /jobs", s.wait_for(lambda: any(e.startswith("POST /jobs") for e in state["events"]), 8), state["events"])
         check("3b uploaded full book bytes", state["uploaded_bytes"] >= len(SAMPLE_BOOK_MD) - 5, state["uploaded_bytes"])
         uq = state.get("upload_qs") or {}
         check("3c asked for lessons at 1/8, made whole", (uq.get("style"), uq.get("ratio"), uq.get("auto_build")) == ("lesson", "8", "all"), uq)
-        s.wait(0.5)
-        if shot_dir:
-            s.shot(os.path.join(shot_dir, "03-build-running-on-studio.png"))
+        shot("03-build-running-on-studio.png")
 
-        # 5. Tap "Pause build" (HOT_PAUSE_RUN: left button at DH - 104 + 37 = 957, x = 220)
-        s.tap(220, 957)
-        check("4 POST /pause sent", wait_for(lambda: "POST /pause:job2222222222222" in state["events"]), state["events"])
-        s.wait(0.3)
-
-        # 6. Tap Trash button (right side at x = 688, y = 957) -> Confirm popup -> tap Delete (519, 502)
-        s.tap(688, 957)
-        s.wait(0.3)
-        if shot_dir:
-            s.shot(os.path.join(shot_dir, "04-confirm-delete.png"))
-        s.tap(519, 502)
-        check("5 DELETE /job2222222222222 sent", wait_for(lambda: "DELETE /job2222222222222" in state["events"]), state["events"])
+        s.press("Pause build")
+        check("4 POST /pause sent", s.wait_for(lambda: "POST /pause:job2222222222222" in state["events"], 8), state["events"])
+        s.wait_sees("Resume build", 3)
+        s.press_id(TRASH)
+        shot("04-confirm-delete.png")
+        s.press("Delete")
+        check("5 DELETE /job2222222222222 sent", s.wait_for(lambda: "DELETE /job2222222222222" in state["events"], 8), state["events"])
         check("6 zero bad-auth requests", state["auth_bad"] == 0, state["auth_bad"])
     finally:
         s.close()
         srv.shutdown()
         shutil.rmtree(tmp, ignore_errors=True)
 
-    # 7. Verify BuildManager.start_ask(): hands off to Studio on 202, falls back cleanly on 404 / no Studio!
+    # 4. BuildManager.start_ask(): the Studio's on a 202; the slate's own maker on a 404 or with no Studio
     sys.path[:0] = [os.path.join(ROOT, "py"), os.path.join(ROOT, "pyapps", "academy")]
     import builder as bmod
     t2 = tempfile.mkdtemp(prefix="ask-fallback-")
@@ -398,19 +375,19 @@ def main():
             def toast(self, *_a): pass
             def reload_arts(self): pass
 
-        # 7a: Studio supports /jobs/ask -> returns (True, "srv-ask1234567890abc")
+        # 7a: the Studio takes /jobs/ask -> (True, "srv-ask1234567890abc")
         res_a = []
         bm_a = bmod.BuildManager(_FakeApp("studio_202"))
         bm_a.start_ask({"title": "Stoicism", "question": "What is Stoicism?"}, lambda ok, sl: res_a.append((ok, sl)))
         check("7a start_ask -> Studio 202", res_a == [(True, "srv-ask1234567890abc")], res_a)
 
-        # 7b: Older Studio returns 404 -> triggers transparent local fallback (False, "")
+        # 7b: a Studio that answers 404 -> the slate's own maker: (False, "")
         res_b = []
         bm_b = bmod.BuildManager(_FakeApp("studio_404"))
         bm_b.start_ask({"title": "Stoicism", "question": "What is Stoicism?"}, lambda ok, sl: res_b.append((ok, sl)))
         check("7b start_ask -> 404 fallback", res_b == [(False, "")], res_b)
 
-        # 7c: Plain LLM endpoint only (no Studio grant) -> triggers transparent local fallback & disables remote
+        # 7c: no Studio at all -> the slate's own maker, and the Studio not asked again
         res_c = []
         bm_c = bmod.BuildManager(_FakeApp("no_studio"))
         bm_c.start_ask({"title": "Stoicism", "question": "What is Stoicism?"}, lambda ok, sl: res_c.append((ok, sl)))

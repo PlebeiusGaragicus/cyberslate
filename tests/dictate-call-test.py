@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 tests/dictate-call-test.py — a session's call (Blank Slate, a headset on): Send while thinking, and keyboard
-dictation over the active call, tested on the Mac by real taps:
+dictation over the active call, tested on the Mac by presses of words:
   1. Holding the glyph and tapping Send sends once: Send is off while the model thinks.
-  2. Opening Power › Screenshot › Ticket while the call is still thinking, then tapping the keyboard microphone
+  2. Opening the header's status panel › Screenshot › Ticket while the call is still thinking, then tapping the keyboard microphone
      key, borrows the active call's SCO link (`dictate` / `dictate_stop` / `dictate_cancel` to cyberslate-call) instead
      of spawning a competing cyberslate-mic: logs `dictate: listening`, animates the dictation glyph in A2, transcribes
      the WAV into the ticket editor on Done, and cancels cleanly on Cancel.
@@ -11,12 +11,12 @@ dictation over the active call, tested on the Mac by real taps:
      Talk, then Send; ✕ ends the call cleanly.
 Usage: python3 -I tests/dictate-call-test.py [BUILD_DIR/cyberslate-host] [SHOTS_DIR]
 """
-import http.server, os, shutil, sys, tempfile, threading, time
+import glob, http.server, os, re, shutil, sys, tempfile, threading
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
-import drive
+from drive import Slate, make_cs_dir
 
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
+host = sys.argv[1] if len(sys.argv) > 1 else None
 shots = sys.argv[2] if len(sys.argv) > 2 else None
 ok = []
 def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
@@ -41,7 +41,7 @@ seed, kd, sec = f"{tmp}/seed", f"{tmp}/kd", f"{tmp}/sec"
 shutil.copytree(f"{root}/tools/shots-seed", seed)
 os.makedirs(f"{kd}/bin", exist_ok=True)
 os.makedirs(sec, exist_ok=True)
-drive.make_cs_dir(kd, root, skip=("bin",))
+make_cs_dir(kd, root, skip=("bin",))
 
 # VOICE_URL points at Mac discard port so nothing reaches real api.abvstudio.net
 voice_env = (
@@ -136,10 +136,13 @@ os.chmod(f"{kd}/bin/cyberslate-call", 0o755)
 
 def read(p): return open(p).read() if os.path.exists(p) else ""
 
-s = drive.Slate(
+STATUS = 9003   # src/toolkit/ui.h HOT_HEADER_EXTRA: the header's status pill (icons, no words)
+s = Slate(
     "blankslate",
     host=host,
     seed=seed,
+    wait=2.5,
+    files={"touchlog": ""},   # (the touch recorder: every refresh in logs/touch.txt)
     env={
         "CYBERSLATE_DIR": kd,
         "CYBERSLATE_HEADSET": "60 100 1 6",
@@ -154,102 +157,100 @@ def shot(name):
     if shots:
         os.makedirs(shots, exist_ok=True)
         s.shot(f"{shots}/{name}.png")
-open(f"{s.home}/touchlog", "w").close()
-s.wait(2.2)
 
 def upds():
     try: return [l.split("upd #", 1)[1].split()[1:] for l in open(f"{s.home}/logs/touch.txt") if "upd #" in l]
     except OSError: return []
 
-# 1. Blank Slate with a headset on: the call at once
-check("the call opened", s.logged("open blankslate") and os.path.exists(call_log))
-shot("1-ptt-idle")
+def mic(wait):
+    """The keyboard's microphone key, which has neither words nor an id: the key left of the comma, a key's width from it"""
+    x, y = s.find(",")
+    s.tap(x - (s.find("X")[0] - s.find("Z")[0]), s.find("space")[1], wait)
 
-# 2. Hold glyph -> release -> Send
-s.hold(250, 950, 0.8, 1.2)
-check("held phrase heard", "in talk" in read(call_log) and "in pause" in read(call_log))
-shot("2-ptt-held")
+def called(line, n=1, secs=3.0): return s.wait_for(lambda: read(call_log).count(line) >= n, secs)
 
-s.tap(650, 950, 1.2)         # Send
-check("Send sent to call helper", "in send" in read(call_log))
-shot("3-ptt-thinking")
+try:
+    # 1. Blank Slate with a headset on: the call at once
+    check("the call opened", s.logged("open blankslate") and os.path.exists(call_log))
+    shot("1-ptt-idle")
 
-# Tapping Send again while thinking should do nothing (disabled button)
-send_count = read(call_log).count("in send")
-s.tap(650, 950, 0.6)
-check("Send disabled while thinking (second tap ignored)", read(call_log).count("in send") == send_count)
+    # 2. Hold the glyph -> release -> Send
+    s.hold(*s.find("Push to talk"), 0.8, 1.2)
+    check("held phrase heard", "in talk" in read(call_log) and "in pause" in read(call_log))
+    shot("2-ptt-held")
 
-# 3. Power menu -> Screenshot -> Ticket while call is still thinking
-s._line("powerkey 1 0 0 0")
-s.wait(0.9)
-check("Power menu opened over active call", s.logged("open power_menu"))
-s.tap(550, 790, 1.0)         # Screenshot button (right half of row 1 in power menu)
-check("Screenshot screen opened", s.logged("open screenshot"))
-s.tap(550, 954, 1.0)         # Ticket button (bottom right of screenshot actions)
-check("New ticket screen opened over active call", s.logged("open vibecode_new"))
+    s.press("Send", 1.2)
+    check("Send sent to call helper", "in send" in read(call_log))
+    shot("3-ptt-thinking")
 
-# 4. Tap keyboard microphone key -> borrows active call's mic!
-u0 = len(upds())
-s.tap(230, 965, 2.0)         # Keyboard mic key
-import re
-check("Dictation borrowed active call (no cyberslate-mic spawned)",
-      not os.path.exists(mic_log) and bool(re.search(rf"in dictate {re.escape(s.env['CYBERSLATE_RUN_DIR'])}/dictate-\d+\.wav 120", read(call_log))))
-check("Dictation started and listening",
-      s.logged("dictate: sharing the call's microphone") and s.logged("dictate: listening"))
-shot("4-dictate-over-call")
+    # Send again while thinking does nothing (the button is off)
+    send_count = read(call_log).count("in send")
+    s.press("Send")
+    check("Send disabled while thinking (second tap ignored)", read(call_log).count("in send") == send_count)
 
-a2_dict = [u for u in upds()[u0:] if u[0] == "A2"]
-check("Dictation glyph animated in A2 (%d frames)" % len(a2_dict), len(a2_dict) >= 3)
+    # 3. The status panel -> Screenshot -> Ticket while the call is still thinking
+    s.press_id(STATUS, 1.0)
+    s.press("Screenshot", 1.0)
+    check("Screenshot screen opened", s.logged("open screenshot"))
+    s.press("Ticket", 1.0)
+    check("New ticket screen opened over active call", s.logged("open vibecode_new"))
 
-# 5. Tap Done -> transcribed words land in ticket editor
-s.tap(379, 810, 2.0)         # Dictation card Done
-check("Done stopped call-backed dictation and transcribed",
-      "in dictate_stop" in read(call_log) and asked["n"] == 1 and s.logged("dictate: 23 characters"))
-shot("5-ticket-dictated")
+    # 4. The keyboard's microphone key borrows the active call's mic
+    u0 = len(upds())
+    mic(2.0)
+    check("Dictation borrowed active call (no cyberslate-mic spawned)",
+          not os.path.exists(mic_log) and bool(re.search(rf"in dictate {re.escape(s.env['CYBERSLATE_RUN_DIR'])}/dictate-\d+\.wav 120", read(call_log))))
+    check("Dictation started and listening",
+          s.logged("dictate: sharing the call's microphone") and s.logged("dictate: listening"))
+    shot("4-dictate-over-call")
 
-# 6. Start dictation again and Cancel -> call stays alive, nothing sent to STT
-s.tap(230, 965, 1.5)
-s.tap(379, 912, 1.0)         # Dictation card Cancel
-check("Cancel sent dictate_cancel without touching STT",
-      "in dictate_cancel" in read(call_log) and asked["n"] == 1 and s.logged("dictate: cancelled"))
+    a2_dict = [u for u in upds()[u0:] if u[0] == "A2"]
+    check("Dictation glyph animated in A2 (%d frames)" % len(a2_dict), len(a2_dict) >= 3)
 
-# 7. Save ticket -> returns to the still-live (still thinking) call: tap Interrupt, then hold Push to talk
-s.tap(510, 44, 2.5)          # Save ticket (header button left of status pill)
-s.tap(379, 512, 1.0)         # dismiss filed toast if still up
-s.tap(250, 950, 0.8)         # Interrupt the still-thinking reply back to Paused (Push to talk)
-check("Back in the call: Interrupt stops thinking reply (`cut`)", "in cut" in read(call_log))
-# Hold Push to talk briefly -> full-width State B glyph morphs in and animates in A2
-u1 = len(upds())
-s._touch("down", 250, 950)
-s.wait(2.8)
-s._touch("up", 250, 950)
-s.wait(0.8)
-a2_call = [u for u in upds()[u1:] if u[0] == "A2"]
-check("Back in the call: its mic glyph still responsive (%d frames)" % len(a2_call), len(a2_call) >= 2)
+    # 5. The card's Done -> transcribed words land in the ticket's editor
+    s.press("Done")
+    check("Done stopped call-backed dictation and transcribed",
+          s.wait_log("dictate: 23 characters", 4) and "in dictate_stop" in read(call_log) and asked["n"] == 1)
+    shot("5-ticket-dictated")
 
-# Verify the ticket file actually contains the dictated text
-import glob
-tks = sorted(glob.glob(f"{s.home}/vibecode/T-*.txt"))
-check("Ticket saved with dictated words", bool(tks) and "Fix the send indicator." in read(tks[-1]))
+    # 6. Dictation again and Cancel -> the call stays alive, nothing sent to STT
+    mic(1.5)
+    s.press("Cancel", 1.0)
+    check("Cancel sent dictate_cancel without touching STT",
+          "in dictate_cancel" in read(call_log) and asked["n"] == 1 and s.logged("dictate: cancelled"))
 
-# 7b. The headset's Play in the call: Talk, then Send (not the call's end)
-t0, s0 = read(call_log).count("in talk"), read(call_log).count("in send")
-s._line("hpbutton 0"); s.wait(1.0)
-check("the headset's Play in the call: Talk", read(call_log).count("in talk") == t0 + 1 and "in end" not in read(call_log))
-s._line("hpbutton 0"); s.wait(1.0)
-check("… and again: Send", read(call_log).count("in send") == s0 + 1 and "in end" not in read(call_log))
+    # 7. Save the ticket -> back in the still-live (still thinking) call: Interrupt, then hold Push to talk
+    s.press("Save")
+    s.wait_for(lambda: s.seen().screen == "blankslate", 6)   # (the "filed" toast goes by itself)
+    s.press("Interrupt")                                     # the still-thinking reply, back to Paused
+    check("Back in the call: Interrupt stops thinking reply (`cut`)", called("in cut"))
+    u1 = len(upds())
+    s.hold(*s.find("Push to talk"), 2.8, 0.8)                # the full-width glyph comes in and moves in A2
+    a2_call = [u for u in upds()[u1:] if u[0] == "A2"]
+    check("Back in the call: its mic glyph still responsive (%d frames)" % len(a2_call), len(a2_call) >= 2)
 
-# 8. End call cleanly
-s.tap(44, 44, 2.0)
-check("Call ended cleanly after returning", "in end" in read(call_log) and s.logged("call: ended"))
+    tks = sorted(glob.glob(f"{s.home}/vibecode/T-*.txt"))
+    check("Ticket saved with dictated words", bool(tks) and "Fix the send indicator." in read(tks[-1]))
 
-if not all(ok):
-    print("--- apps.txt tail ---")
-    print(s.logtext()[-2500:])
-    print("--- call.log ---")
-    print(read(call_log))
-s.close()
-srv.shutdown()
-shutil.rmtree(tmp, ignore_errors=True)
+    # 7b. The headset's Play in the call: Talk, then Send (not the call's end)
+    t0, s0 = read(call_log).count("in talk"), read(call_log).count("in send")
+    s.line("hpbutton 0", 1.0)
+    check("the headset's Play in the call: Talk", read(call_log).count("in talk") == t0 + 1 and "in end" not in read(call_log))
+    s.line("hpbutton 0", 1.0)
+    check("… and again: Send", read(call_log).count("in send") == s0 + 1 and "in end" not in read(call_log))
+
+    # 8. The header's close ends the call cleanly
+    s.back(2.0)
+    check("Call ended cleanly after returning", "in end" in read(call_log) and s.logged("call: ended"))
+
+    if not all(ok):
+        print("--- the log's tail ---")
+        print(s.logtext()[-2500:])
+        print("--- call.log ---")
+        print(read(call_log))
+finally:
+    s.close()
+    srv.shutdown()
+    shutil.rmtree(tmp, ignore_errors=True)
 print("all as expected" if all(ok) else "%d FAILED" % ok.count(False))
 sys.exit(0 if all(ok) else 1)
