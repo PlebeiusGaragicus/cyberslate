@@ -242,6 +242,13 @@ try:
     check("5f. a Python app that is no voice session gets the face over it", s.logged("open standby\n"), s.logtext()[-300:])
 finally:
     s.close(); d.close()
+d, s = front(app="assistant")
+try:
+    time.sleep(1.5)
+    s._line("powerkey 1 0 0"); time.sleep(2.5)
+    check("5h. a chat that is typed (no headset) is no voice session either: the face over it", s.logged("open standby\n"), s.logtext()[-300:])
+finally:
+    s.close(); d.close()
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

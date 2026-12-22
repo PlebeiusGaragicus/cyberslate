@@ -74,7 +74,9 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
     name = "session"
     moves = True
     ticks = True
-    voice = True
+    # A voice session to the system (shown through a standby, run by the front buttons, ended with it) while it is
+    # spoken; a typed chat is a screen like any other, with standby's face over it.
+    voice = property(lambda self: getattr(self, "mode", "voice") == "voice")
 
     def __init__(self, app: "SessionApp", seed_doc: str = "", seed_item: dict[str, Any] | None = None, preview_kind: str = "") -> None:
         super().__init__(app)
@@ -648,6 +650,10 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
                 return
             self.voice_card_open = False
             self.a.redraw(RD_FAST)
+            return
+
+        if self.mode == "voice" and self.call_state == "off" and e.type == "key" and e.key == "sb_left":
+            self._start_call()   # (standby's Record on a chat whose call has ended: the same chat goes on)
             return
 
         # Unified Voice Capture Dock (screen-wide PTT latch, Continuous pill, Send, Left/Right buttons)

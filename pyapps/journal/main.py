@@ -1757,7 +1757,8 @@ class NotebookScreen(Screen):
         if st == "err":
             msg = (vo or {}).get("msg") or "Couldn't open the headset microphone."
             d.text_wrap(SEMI, 11.5, MARGIN + 20, y + 80, w - 40, 3, 0, CENTRE, BLACK, msg)
-            d.button(HOT_REC, (DW - 280) / 2, y + 210, 280, 84, "Try again", 1)
+            if not a.standby:   # (in standby nothing is a button to touch: the dock's Record is the way to try again)
+                d.button(HOT_REC, (DW - 280) / 2, y + 210, 280, 84, "Try again", 1)
             self.dock.draw(d, enabled=False, status="Mic unavailable", action_label="Send to\nAssistant", action_enabled=False)
             return
 
@@ -1941,6 +1942,13 @@ class NotebookScreen(Screen):
             return
 
         if self.dock.event(e, enabled=dock_en):
+            return
+        if e.type == "key" and e.key == "sb_left":   # (standby's Record with no recording to go on with: tried again)
+            vo = a.rec_voice
+            if not vo or vo["state"] in ("idle", "err"):
+                a.rec_voice = None
+                self.enter()
+                a.redraw(RD_FAST)
             return
 
         if e.type == "swipe" and e.dir in ("u", "d") and self.scroll_max > 4 and self.tx_top <= e.y0 <= self.tx_bot:

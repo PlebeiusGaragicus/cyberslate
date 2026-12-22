@@ -139,7 +139,11 @@ turns to the next page (Settings › Buttons, which otherwise only shows these r
 | Standby: recording | | a press ends it (Done): what was said is kept |
 | Standby: a recording ended | a press records again | a press sends it to the agent (Send); held: hang up |
 | Standby: the agent answering | a press interrupts it and records again | held: hang up |
+| Standby: a chat whose call has ended, or a microphone that did not open | a press tries again: the same chat goes on | held: hang up |
 | No microphone connected | a short message saying so | |
+
+A call ends when its headset goes: it has no voice and no microphone without it. A chat that is typed, with no
+headset, is a screen like any other: standby puts its face over it.
 
 So two quick presses of the right button while recording are Done and Send. Hanging up closes the whole exchange,
 the chat and the recording it began from: what was recorded is saved, the chat is kept in the agent's history, and

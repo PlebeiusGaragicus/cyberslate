@@ -44,7 +44,7 @@ from kit_audio import (
     HOT_FASTER, HOT_BTN0, LINE_PT, BUB_PX, BUB_PY, TAIL_H, GAP, ROW_Y, BTN_H, CallScreen,
     HOT_ART_TTS_MORE, HOT_ART_SLOWER, HOT_ART_FASTER, HOT_ART_VOICE, HOT_ART_CARD, TTS_S,
     TTS_CARET, SP_W, SP_H, SP_PILL_W, voice_card, voice_card_tap, last_lines, DOCK_BOT, DOCK_R2_H,
-    DOCK_R2_Y, DOCK_GAP, DOCK_R1_H, DOCK_R1_Y, DOCK_TOP, DOCK_W, DOCK_BGAP, DOCK_A_L, DOCK_A_R,
+    DOCK_R2_Y, DOCK_GAP, DOCK_R1_H, DOCK_R1_Y, DOCK_TOP, DOCK_W, DOCK_BGAP, DOCK_A_L, DOCK_A_R, SB_DOCK_H,
     DOCK_C_L, DOCK_C_R, HOT_DOCK_CONT, HOT_DOCK_ACTION, HOT_DOCK_INTERRUPT, VoiceDock,
     split_live_partial, live_text_lines, draw_live_text,
 )
