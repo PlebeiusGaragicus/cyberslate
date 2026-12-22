@@ -3,8 +3,8 @@
  * status_sync).
  *
  * The core sync is what the owner never thinks of: Messages (White Noise: `wnkit.sh check`: start, catch up, unread
- * count, stop), the to-do list and calendar and the recordings waiting (the Python apps in CORE: their own syncs,
- * pyapp_sync_now), and the sleep face's data. It runs by itself when Apps or a synced app opens AUTO_SYNC_S (6 h)
+ * count, stop), the to-do list and calendar and the recordings waiting (the Python apps whose app.json says "core": 1: their own
+ * syncs, pyapp_sync_now), and the sleep face's data. It runs by itself when Apps or a synced app opens AUTO_SYNC_S (6 h)
  * after the last one, and at the charger, unless Wi-Fi is held off (srow_sync_if_stale, srow_sync_charger).
  * The control center's Sync, and only it, pulls everything: every Python app with a sync of its own and Podcasts'
  * feeds (podcasts_sync, whose downloads go on in the background), for before a trip; it overrides a Wi-Fi hold.
@@ -31,12 +31,6 @@
 
 static int burst, cal_started, cal_done, wn_started, wn_done, burst_bad, burst_gen;   /* the sync */
 static int burst_all;   /* this one is the owner's: everything, not the core alone */
-static const char *const CORE[] = {"calendar", "journal"};   /* the to-do list and calendar; the recordings waiting */
-static int is_core(const char *id) {
-	for (size_t i = 0; i < sizeof(CORE) / sizeof(*CORE); i++)
-		if (!strcmp(id, CORE[i])) return 1;
-	return !strcmp(id, screensaver_mode());   /* (the sleep face's data) */
-}
 static int sync_result = -1;   /* the last sync: 1 good, 0 bad, -1 none yet (the arrows' ✓ / !) */
 static double burst_t0;
 static void (*sync_changed)(void);   /* (status.c: the panel redraws) */
@@ -147,13 +141,8 @@ void srow_sync_tick(void) {
 			if (ni) ids = ni, capids = need;
 		}
 		nids = 0;
-		if (ids && capids > 0) pyapp_sync_ids(ids, &nids, capids);
-		if (!burst_all) {   /* (the core alone: the rest sync when they are opened) */
-			int k = 0;
-			for (int i = 0; i < nids; i++)
-				if (is_core(ids[i])) ids[k++] = ids[i];
-			nids = k;
-		}
+		/* (the core alone, and the sleep face's data: the rest sync when they are opened) */
+		if (ids && capids > 0) pyapp_sync_ids(ids, &nids, capids, burst_all ? NULL : screensaver_mode());
 		for (int i = 0; i < nids; i++) pyapp_sync_now(ids[i]);
 		if (!nids) cal_done = 1;
 	} else if (!cal_done && now_ms() - asked > 1500) {

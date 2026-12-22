@@ -85,6 +85,7 @@ typedef struct {
 	double making;            /* being written by the Vibe code app (its folder's .building: how far, 0–1); < 0: not */
 	int unmade;               /* … and it has no main.py yet: a tile that only waits (a tap opens the Vibe code app on it) */
 	int online;               /* its sync runs when Wi-Fi comes up ("online": 1; Journal's: memos' words) */
+	int core;                 /* its sync is part of the core sync, the one the owner never asks for ("core": 1) */
 	int sleep_face;           /* manifest declares a sleep face ("sleep": 1) so Screensaver sees it before first launch */
 	int sleep_sync;           /* manifest declares sleep_sync ("sleep_sync": 1) so wake sync works before first launch */
 	int color_ref;            /* disable frontlight warmth while in foreground for accurate color (e.g. Images) */

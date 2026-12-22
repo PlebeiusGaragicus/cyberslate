@@ -63,7 +63,7 @@ static void manifest_load(PyApp *a) {
 	snprintf(p, sizeof(p), "%s/%s/%s/app.json", pa_root(), PA_ROOT(a->vibe), a->id);
 	a->name[0] = a->what[0] = a->settings[0] = a->after[0] = a->icon[0] = a->icon_svg[0] = 0;
 	free(a->icon_ops), a->icon_ops = NULL;
-	a->net = a->notile = a->online = a->sleep_face = a->sleep_sync = a->color_ref = a->nsw = a->last = a->util = 0;
+	a->net = a->notile = a->online = a->core = a->sleep_face = a->sleep_sync = a->color_ref = a->nsw = a->last = a->util = 0;
 	int n = read_file(p, b, sizeof(b)), nt = n > 0 ? json_parse(b, (size_t)n, t, 4096) : -1;
 	if (n > 0 && (nt < 1 || t[0].type != J_OBJ)) logm("pyapp %s: its app.json isn't a JSON object: its folder's name stands for it", a->id);
 	else if (n > 0) {
@@ -86,6 +86,7 @@ static void manifest_load(PyApp *a) {
 			if (access(cp, R_OK) == 0) snprintf(a->icon_svg, sizeof(a->icon_svg), "%s", cp);
 		}
 		a->net = pa_mf_flag(b, t, "net", 0), a->notile = !pa_mf_flag(b, t, "tile", 1), a->online = pa_mf_flag(b, t, "online", 0);
+		a->core = pa_mf_flag(b, t, "core", 0);
 		a->sleep_face = pa_mf_flag(b, t, "sleep", 0), a->sleep_sync = pa_mf_flag(b, t, "sleep_sync", 0);
 		a->color_ref = pa_mf_flag(b, t, "color_ref", !strcmp(a->id, "photos") ? 1 : 0);
 		a->last = !a->vibe && pa_mf_flag(b, t, "last", 0), a->util = !a->vibe && pa_mf_flag(b, t, "util", 0);
@@ -479,10 +480,12 @@ static int bg_maybe(const char *id) {   /* true if the app declares bg=1 or its 
 	caps_path(id, p, sizeof(p));
 	return read_file(p, b, sizeof(b)) <= 0 || !strstr(b, "bg=") || strstr(b, "bg=1");
 }
-void pyapp_sync_ids(const char **ids, int *n, int max) {   /* (cyberslate.h) the apps with a sync of their own */
+/* (cyberslate.h) the apps with a sync of their own; CORE_OR: only those of the core sync ("core": 1 in app.json) and the
+ * app CORE_OR (the sleep face's) */
+void pyapp_sync_ids(const char **ids, int *n, int max, const char *core_or) {
 	*n = 0;
 	for (int i = 0; i < pa_npa() && *n < max; i++)
-		if (!PA[i]->gone && bg_maybe(PA[i]->id)) ids[(*n)++] = PA[i]->id;
+		if (!PA[i]->gone && bg_maybe(PA[i]->id) && (!core_or || PA[i]->core || !strcmp(PA[i]->id, core_or))) ids[(*n)++] = PA[i]->id;
 }
 void pyapp_sync_now(const char *id) {   /* (cyberslate.h) now: the running app is asked; else it runs with no screen, not waited for */
 	PyApp *a = pa_by_id(id);

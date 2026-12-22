@@ -3,5 +3,6 @@
  "what": "Plan the future",
  "icon": "calendar",
  "after": "chat",
+ "core": 1,
  "settings": "settings"
 }
