@@ -591,6 +591,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             self.color = bool(d.get("color"))
             self.touchlog = bool(d.get("touchlog"))
             self.over = bool(d.get("over"))   # (opened over another app: its close goes back there; d.backdrop() shows it)
+            self.standby = bool(d.get("sb"))   # (opened in standby: a recording handed to an agent there)
             self.data = d["data"]
             os.makedirs(self.data, exist_ok=True)
             self._mode = d.get("mode", "app")

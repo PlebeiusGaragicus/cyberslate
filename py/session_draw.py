@@ -101,7 +101,7 @@ class _SessionDrawMixin:
             return
         d.fill_rect(0, 0, DW, DH, WHITE)
         d.header_n(self.title, ([("+", HOT_NEW)] if self.new_button else []) + ([("…", HOT_KEPT)] if self.kept_list else []) + self.header_extra())
-        self._draw_voice_btn(d)
+        if not self.a.standby: self._draw_voice_btn(d)   # (in standby nothing that looks touchable is drawn)
 
         w = DW - 2 * MARGIN
         y = HEADER_H + 10.0

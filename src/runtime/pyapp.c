@@ -347,8 +347,8 @@ static void hello(PyApp *a, const char *goto_names) {
 		json_put(&o, &ol, &oc, m, strlen(m));
 	}
 	json_put(&o, &ol, &oc, ",\"data\":", 8), json_quote(&o, &ol, &oc, data, strlen(data));
-	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"dw\":%.3f,\"dh\":%.3f,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"color\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d",
-		 getenv("CYBERSLATE_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)DW, (double)DH, (double)KB_TOP, (double)KB_Y, W, H, fb_color ? 1 : 0, a->ver, a->fallback, a->over);   /* (a check is a
+	snprintf(b, sizeof(b), ",\"preview\":%d,\"touchlog\":%d,\"dw\":%.3f,\"dh\":%.3f,\"kb_top\":%.3f,\"kb_keys\":%.3f,\"fb_w\":%d,\"fb_h\":%d,\"color\":%d,\"version\":\"%llx\",\"fallback\":%d,\"over\":%d,\"sb\":%d",
+		 getenv("CYBERSLATE_PREVIEW") || pa_sandboxed() ? 1 : 0, tlog_on ? 1 : 0, (double)DW, (double)DH, (double)KB_TOP, (double)KB_Y, W, H, fb_color ? 1 : 0, a->ver, a->fallback, a->over, slate_standby());   /* (a check is a
 		  * preview too: nothing of it is done, so a call's screen shows its `preview` lines, not "Calling…" for ever) */
 	json_put(&o, &ol, &oc, b, strlen(b));
 	append_goto(&o, &ol, &oc, goto_names);

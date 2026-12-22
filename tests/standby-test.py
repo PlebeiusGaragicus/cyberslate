@@ -186,11 +186,11 @@ try:
 finally:
     stop(t)
 
-# ---- 5. the front buttons in standby do what the dock over them shows (input as lines: the buttons are not a device here) ----
-def front(headset=None, app="apps"):   # (HEADSET: a stand-in Bluetooth daemon with one connected)
+# ---- 5. the front buttons in standby do what the dock over them shows (input as lines: the buttons are not a device
+#         here; a recording and its exchange: tests/standby-voice-test.py) ----
+def front(app="apps"):
     d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STANDBY_LIGHT_MS": "60000"})
-    env = dict(headset.env() if headset else {}, CYBERSLATE_POWERD_SOCK=d.sock_path, CYBERSLATE_PAGEKEYS="1")
-    return d, drive.Slate(app, host=HOST, env=env, wait=4.0 if headset else 3.0)
+    return d, drive.Slate(app, host=HOST, env={"CYBERSLATE_POWERD_SOCK": d.sock_path, "CYBERSLATE_PAGEKEYS": "1"}, wait=3.0)
 
 
 def button(s, which, secs=0.05, wait=0.8):
@@ -229,25 +229,9 @@ finally:
 d, s = front(app="todo")
 try:
     s._line("powerkey 1 0 0"); time.sleep(2.5)
-    check("5h. a Python app that is no voice session gets the face over it", s.logged("open standby\n"), s.logtext()[-300:])
+    check("5f. a Python app that is no voice session gets the face over it", s.logged("open standby\n"), s.logtext()[-300:])
 finally:
     s.close(); d.close()
-from mock_daemons import MockDaemons
-md = MockDaemons(tempfile.mkdtemp(prefix="standby-bt-"), bt_state=2,
-                 bt_slots=[{"addr": "AA:BB:CC:DD:EE:FF", "conn": 1, "a2dp": 1, "hfp": 1, "vol": 60, "batt": 80, "name": "Test Buds"}])
-d, s = front(headset=md)
-try:
-    s._line("powerkey 1 0 0"); time.sleep(1.5)
-    n = len(s.logtext())
-    button(s, "left", secs=0.9, wait=4.0)
-    check("5f. with a headset, left held on the face: Journal's notebook opens and is shown in standby, no face over it",
-          "standby: the left button held: Record" in s.logtext()[n:] and "open journal" in s.logtext()[n:]
-          and "open standby\n" not in s.logtext()[n:] and "awake again" not in s.logtext()[n:], s.logtext()[n:][-400:])
-    button(s, "right", secs=0.9, wait=1.5)
-    check("5g. … and right held hangs it up: the face again", "standby: the right button held: Hang up" in s.logtext()[n:]
-          and "open standby\n" in s.logtext()[n:], s.logtext()[n:][-300:])
-finally:
-    s.close(); d.close(); md.close()
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

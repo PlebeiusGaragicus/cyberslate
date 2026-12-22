@@ -142,7 +142,7 @@ static void dock_set(int session) {
 }
 #define DOCK_GAP 64.0   /* between the two buttons' places */
 #define DOCK_BH 62.0
-static const double dock_w[3] = {160, 122, 162};
+static const double dock_w[3] = {172, 114, 158};
 static double cell_x(int side, int n) {
 	double off = n == D_TAP ? 0 : n == D_TWICE ? dock_w[D_TAP] : dock_w[D_TAP] + dock_w[D_TWICE];
 	return side ? DW / 2 + DOCK_GAP / 2 + off : DW / 2 - DOCK_GAP / 2 - off - dock_w[n];
@@ -193,7 +193,9 @@ static void dock_draw(void) {
 	dock_side(0, 0), dock_side(1, 0);
 }
 void standby_dock(const char *turn, int can_send) {   /* (os.h) a session draws its screen: the dock at its foot */
-	sess_turn = turn && *turn ? *turn : 'i', sess_send = can_send;
+	char t = turn && *turn ? *turn : 'i';
+	if (t != sess_turn) logm("standby: a session's dock: %s", t == 'r' ? "recording" : t == 'a' ? "the agent answering" : "paused");
+	sess_turn = t, sess_send = can_send;
 	dock_set(1);
 	dock_draw();
 }
