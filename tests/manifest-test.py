@@ -114,7 +114,7 @@ s.tap(*cell(1))   # (Papers, then Hello: "after": "papers")
 check("1 a folder with an app.json: its tile is after the app it names, and a tap opens it",
       s.logged("apps: open hello") and "opened: main" in pylog(s, "hello"), s.logtext()[-400:])
 s.tap(*CLOSE)
-s.tap(*cell(2))   # (… then Plain: no "after", the last of the apps, before Experiments/Settings)
+s.tap(*cell(2))   # (… then Plain: no "after", the last of the apps, before Beta/Settings)
 check("2 a folder with only a main.py is an app: named after the folder, the last of the apps",
       s.logged("apps: open plain") and "opened: main" in pylog(s, "plain"), s.logtext()[-300:])
 s.close()
@@ -153,11 +153,12 @@ s.tap(*CLOSE)
 make("wander", {"name": "Wander", "after": "papers"}, where=f"{KD}/vibe")
 make("wander2", {"name": "Wander 2", "after": "wander"}, where=f"{KD}/vibe")
 make("first", {"name": "First", "last": 1})   # ("last": 1, the Vibe code app's: the first after Settings)
-ids = usage_ids()   # (Experiments and Settings have no id there: they sit between the last core app, "plain", and what follows)
+ids = usage_ids()   # (Beta and Settings have no id there: they sit after the last core app, "plain", with Beta's own Storytime)
 check("3b a vibe-coded app that names a built-in one: after Settings all the same, the last of the vibe-coded; the built-in order as it was",
       ids.index("wander") > ids.index("hotspot") and ids[ids.index("papers") + 1] == "hello", ids)
 check("3b … one that names a vibe-coded app is after it", ids[ids.index("wander") + 1] == "wander2", ids)
-check('3b "last": 1 is the first after Settings, before every vibe-coded app', ids[ids.index("plain") + 1] == "first" and ids.index("first") + 1 == ids.index("pinknoise"), ids)
+check('3b "last": 1 is the first after Settings, before every vibe-coded app',
+      ids[ids.index("plain") + 1:ids.index("first")] == ["storytime"] and ids.index("first") + 1 == ids.index("pinknoise"), ids)
 for d in ("vibe/wander", "vibe/wander2", "pyapps/first"): shutil.rmtree(f"{KD}/{d}")
 
 # ---- 4: its page in Apps: a Settings row (the row under the tile, app_apps.c info_draw: y = 268)

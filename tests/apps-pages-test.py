@@ -1,55 +1,49 @@
 #!/usr/bin/env python3
 """
-tests/apps-pages-test.py — Apps' paged home screen on the Mac by real touches, two rows a page (CYBERSLATE_APPS_ROWS=2) so
-the seed's apps make more than one: a swipe left shows the next page, its first tile opens the ninth app (Debate), a
-swipe right goes back, and there is no page before the first or after the last. The pages are in two parts: the 16
-built-in tiles (Agent..Settings, with Kindle tucked inside Settings) fill two 2×4 pages, and the third page starts
-with Vibe code followed by the vibe-coded apps.
+tests/apps-pages-test.py — Apps' home on the Mac by real touches (src/shell/app_apps.c): the first page is the
+first-party apps in the owner's order, ending with the Beta folder (the apps still being tried: Storytime among them)
+and Settings; the page after it begins with the Vibe app; there is no page before the first or after the last.
 Usage: python3 -I tests/apps-pages-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, sys
+import os, subprocess, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, f"{root}/tests")
 import drive
 host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
 ok = []
-def check(n, g, why=""): ok.append(g); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + why))
-s = drive.Slate("apps", host=host, env={"CYBERSLATE_APPS_ROWS": "2"})
+def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-400:]))
+
+COL, ROW = [176, 344, 512, 680, 848], [177, 356, 535]   # the grid's tiles: five across, three rows a page
+def tile(n): return COL[n % 5], ROW[n // 5]
+FIRST = ["chat", "calendar", "journal", "messages", "scratch", "reader", "papers", "audio", "photos", "debate", "academy", "logic"]
+
+s = drive.Slate("apps", host=host)
 def pages(): return [l.split("apps: page ")[1] for l in s.logtext().splitlines() if "apps: page " in l]
-s.swipe(150, 500, 600, 500)                      # right, on the first page: nowhere to go
-check("no page before the first", pages() == [])
-s.swipe(600, 500, 150, 500)                      # left: the second page (Debate, Academy, Logic, Math / Images, Messages, Experiments, Settings)
-check("a swipe left: the second page", pages() == ["2 of 3"], str(pages()))
-s.tap(117, 148, 1.2)                             # its first tile: the ninth app (Debate)
-check("its first tile opens Debate", s.logged("apps: open debate") or s.logged("open debate"))
-s.tap(40, 44, 1.0)                               # ✕: back to Apps, the page as it was
-s.swipe(600, 500, 150, 500)                      # page 3: Vibe code + vibe-coded apps
-s.swipe(600, 500, 150, 500)                      # nowhere past the last
-check("back in Apps on that page; swipes left: the third, and no page after the last", pages() == ["2 of 3", "3 of 3"], str(pages()))
-s.tap(117, 148, 1.5)                             # the third page's first tile: the Vibe code app
-check("the page after the built-in apps starts with Vibe code", s.logged("apps: open vibecoder"))
-s.tap(40, 44, 1.0)
-s.tap(292, 148, 1.2)                             # … then the vibe-coded apps: Pink Noise
-check("… and a vibe-coded app follows it", s.logged("apps: open pinknoise"))
-s.tap(40, 44, 1.0)
-s.swipe(150, 500, 600, 500)                      # back to page 2: Debate..Settings
+def since(): return s.logtext()[n:]
+
+r = subprocess.run([host, "nosuchapp"], env=s.env, capture_output=True, text=True)   # (its usage: the ids in Apps' order)
+ids = r.stderr.split("\n")[0].replace("usage: cyberslate ", "").split("|")
+check("the first-party apps in the owner's order", [i for i in ids if i in FIRST] == FIRST, ids)
 n = len(s.logtext())
-s.tap(467, 148, 1.2)                             # its third tile: Logic (after the Academy)
-check("Logic follows the Academy", "open logic" in s.logtext()[n:], s.logtext()[n:])
+s.tap(*tile(3), 1.2)
+check("the fourth tile is Messages", "open messages" in since(), since())
 s.tap(40, 44, 1.0)
 n = len(s.logtext())
-s.tap(467, 324, 1.2)                             # its seventh: the Experiments folder (before Settings)
-s.tap(117, 148, 1.2)                             # (the folder's first shown: Talk; Cashu is hidden in the seed)
-check("Experiments is the second-last of the built-in apps: Talk inside", "open talk" in s.logtext()[n:], s.logtext()[n:])
+s.tap(*tile(12), 1.0)                 # Beta, after Logic
+s.tap(680, 155, 1.5)                  # (the folder's fourth: Talk, Pray, Math, Storytime)
+check("after Logic the Beta folder, Storytime inside", "open experiments" in since() and "open storytime" in since(), since())
 s.tap(40, 44, 1.0); s.tap(40, 44, 1.0)
 n = len(s.logtext())
-s.tap(641, 324, 1.2)                             # its eighth (last): Settings
-s.tap(117, 324, 1.2)                             # (Settings row 2 col 1: Wi-Fi, below About | Demo | Start up | Kindle)
-check("Settings is the last of the built-in apps", "apps: open wifi" in s.logtext()[n:], s.logtext()[n:])
+s.tap(*tile(13), 1.0)
+check("Settings is the last of the first-party apps", "open utilities" in since(), since())
 s.tap(40, 44, 1.0)
-s.tap(641, 148, 0.8)                             # Kobo (Settings row 1 col 4: About | Demo | Start up | Kobo)
-s.tap(519, 812, 0.8)                             # confirm "Open Kobo" in the blurred popup card
-check("Kobo lives in Settings top row and returns to Kobo", s.logged("apps: return to Kobo"), s.logtext()[-400:])
-print(s.logtext()[-1500:]) if not all(ok) else None
+s.swipe(150, 400, 600, 400)           # right, on the first page: nowhere to go
+check("no page before the first", pages() == [], pages())
+s.swipe(600, 400, 150, 400); s.swipe(600, 400, 150, 400)
+check("a swipe left: the second page, and no page after the last", pages() == ["2 of 2"], pages())
+n = len(s.logtext())
+s.tap(*tile(0), 1.5)
+check("the page after the first-party apps starts with the Vibe app", "apps: open vibecoder" in since(), since())
 s.close()
-print("all as expected" if all(ok) else "NOT as expected")
+print("all as expected" if all(ok) else f"{ok.count(False)} FAILED")
+sys.exit(0 if all(ok) else 1)
