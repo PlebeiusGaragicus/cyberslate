@@ -1,10 +1,12 @@
 /*
  * buttons.c — the two front buttons, left and right (docs/device-contract.md, "The front buttons").
  *
- * One reader for both, awake and in standby. A button let go before BTN_HOLD_MS is a press, and where a second press
- * means something, two within AGAIN_MS are that: the first waits that long to be told from it, so a skip never
- * pauses. A button still down at BTN_HOLD_MS is a hold, which counts then and not when it is let go. What each does is
- * fixed, with nothing to set but which side turns a page on:
+ * One reader for both, awake and in standby. A button let go before BTN_HOLD_MS is a press. Where a second press means
+ * something, a press waits AGAIN_MS after it is let go to be told from the first of two, so a skip never pauses; a
+ * button that goes down again in that time is the second, done as it goes down (the time is from letting go to
+ * pressing again: measured to the second letting go, an unhurried pair was read as two presses). A button still
+ * down at BTN_HOLD_MS is a hold, which counts then and not when it is let go. What each does is fixed, with nothing
+ * to set but which side turns a page on:
  *
  *   awake     A press is the screen's. On a player's own screen (Screen.player, or an app whose player runs) the left
  *             one pauses and the right one plays, and pressed twice they skip back and forward. Anywhere else the
@@ -68,7 +70,7 @@ static void act(int w, int how) {
 		static const int CODE[2][2] = {{OS_MEDIA_PAUSE, OS_MEDIA_PLAY}, {OS_MEDIA_SEEK_BACK, OS_MEDIA_SEEK_FWD}};
 		int twice = how == BTN_TWICE;
 		logm("front buttons: the %s one%s: %s%s", side(w), twice ? " twice" : "", SAID[twice][w],
-		     os_media_route_button(CODE[twice][w]) ? "" : " (nothing in a player)");
+		     os_media_press(CODE[twice][w]) ? "" : " (nothing in a player)");
 	} else {
 		/* (a voice session's are its turns, left to take one and right to end it: never swapped) */
 		int back = (w == 0) ^ (pagebtn_swapped() && pyapp_voice_session() != 1);
@@ -84,15 +86,18 @@ void pagebtn_event(int w, int down) {   /* (ui.c: ui_on_pagebtn) */
 		if (b[1 - w].tap_at) b[1 - w].tap_at = 0, act(1 - w, BTN_TAP);   /* (the other one's press was not the first of two) */
 		b[w].down_at = now_ms(), b[w].held = 0;
 		b[w].drawn_at = b[w].down_at + FILL_WAIT_MS - FILL_MS;   /* (a plain press is over before anything fills) */
+		if (b[w].tap_at) {   /* the second of two: done now, and nothing more comes of this press */
+			b[w].tap_at = 0, b[w].held = 1;
+			act(w, BTN_TWICE);
+		}
 		return;
 	}
 	if (!b[w].down_at) return;
 	b[w].down_at = 0;
 	if (slate_standby()) standby_button_fill(w, 0);
 	if (b[w].held) return;
-	if (!has(w, BTN_TWICE)) act(w, BTN_TAP);
-	else if (b[w].tap_at) b[w].tap_at = 0, act(w, BTN_TWICE);
-	else b[w].tap_at = now_ms();
+	if (has(w, BTN_TWICE)) b[w].tap_at = now_ms();
+	else act(w, BTN_TAP);
 }
 int pagebtn_timeout(void) {   /* (ui.c's loop) ms until the reader next has something to do; -1: nothing */
 	double t = now_ms(), at = -1;

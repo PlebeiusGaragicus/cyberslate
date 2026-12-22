@@ -72,7 +72,7 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   never under 1, awake and in standby (the level told stays the user's), and the warmth is the night's if one is set.
   Dark mode switches with the hours only if Night Shift's own switch is on.
 - **Standby's faces** (`src/shell/standby.c`, `StandbyFace` in `src/shell/os.h`): the app in front gives its own (the
-  players: what plays and its artwork); the screen under the face keeps its tick. A voice session (Journal's voice
+  players: a bar of how far along, the artwork, what plays under it); the screen under the face keeps its tick. A voice session (Journal's voice
   notebook, a conversation) is shown as it is in place of a face (`session_top`). At the foot of either is the dock:
   one table (`dock_set`) of what each front button does by a press, two quick presses and a hold is what is drawn
   (`dock_side`) and what a button does (`standby_button`). The buttons themselves are read in one place, awake and

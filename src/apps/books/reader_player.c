@@ -580,6 +580,8 @@ void rd_listen_button(int code) {
 		if (w >= nw) w = nw - 1;
 		pl_go(sentence_start_from(w, d));
 	} else return;
+	if (os_media_by_hand && rd_listening)   /* (a front button of the slate's: heard, as a tap on the screen is) */
+		rd_tts_send("click %s", code == 3 ? "fwd" : code == 4 ? "back" : rd_listening == 1 ? "play" : "pause");
 	if (top() == &rd_player_screen || top() == &reader_screen) redraw(RD_FAST);
 }
 int reader_media_button(int b) {

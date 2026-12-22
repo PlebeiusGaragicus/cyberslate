@@ -414,6 +414,8 @@ static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pau
 		if (ab_pb_open && !strncmp(ab_pb.id, "musicqueue", 10) && ab_pb.nf > 1) ab_chapter(c == 3 ? 1 : -1);
 		else ab_skip(c == 3 ? ab_as.fwd * 1000.0 : -ab_as.back * 1000.0);
 	}
+	if (os_media_by_hand)   /* (a front button of the slate's: heard, as a tap on the screen is) */
+		ab_pl_send("click %s", c == 3 || c == 6 ? "fwd" : c == 4 || c == 7 ? "back" : ab_playing == 1 ? "play" : "pause");
 	ab_redraw(0);
 }
 int ab_media_button(int b) {

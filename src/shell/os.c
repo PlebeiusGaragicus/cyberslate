@@ -87,7 +87,13 @@ int os_accel_read(double *gx, double *gy, double *gz) {
 
 /* ---- Media Session ---------------------------------------------------------------------------------------------- */
 int os_media_is_playing(void) { return media_is_playing(); }
-int os_media_route_button(int avrcp_code) { return media_route_button(avrcp_code); }
+int os_media_by_hand;
+int os_media_press(int avrcp_code) {
+	os_media_by_hand = 1;
+	int r = media_route_button(avrcp_code);
+	os_media_by_hand = 0;
+	return r;
+}
 
 /* ---- Wi-Fi Network & Radio Policy ------------------------------------------------------------------------------- */
 int os_net_available(void) { return netd_active(); }

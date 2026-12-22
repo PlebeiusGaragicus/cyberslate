@@ -4,8 +4,8 @@ tests/pagebtn-test.py — the two front buttons awake, and from a player's stand
 front buttons"; src/shell/buttons.c). cyberslate-host with the buttons as input lines and a stand-in player.
   On Apps a press turns the page, swapped by Settings › Buttons' one switch; the right one held opens the control
   center and held again shuts it; the left one held starts a voice memo.
-  On a player's own screen left pauses and right plays, and pressed twice they skip without pausing; on its list a
-  press is a page again, playing or not.
+  On a player's own screen left pauses and right plays, and pressed twice they skip without pausing; each is heard
+  (the player's click); on its list a press is a page again, playing or not.
   In standby with that player the dock does the same, and its pressed-twice places are the skips.
 Usage: python3 -I tests/pagebtn-test.py [BUILD_DIR/cyberslate-host]
 """
@@ -30,8 +30,8 @@ def button(which, secs=0.05, wait=0.7):
     s._line(f"pagebtn {which} 1 0 0"); time.sleep(secs); s._line(f"pagebtn {which} 0 0 0"); time.sleep(wait)
 
 
-def twice(which, wait=0.8):
-    button(which, wait=0.12); button(which, wait=wait)
+def twice(which, wait=0.8):   # (an unhurried pair: 0.24 s from letting go to pressing again)
+    button(which, secs=0.12, wait=0.24); button(which, secs=0.12, wait=wait)
 
 
 def since():
@@ -86,6 +86,7 @@ open(f"{kd}/bin/cyberslate-play", "w").write(f"""#!/bin/sh
 echo "ready"
 echo "out 1 FakeBuds"
 while IFS= read -r line; do
+  echo "$line" >> "{tmp}/play.log"
   set -- $line
   case "$1" in
     go) echo "file $2 600000"; echo "pos $2 $3" ;;
@@ -94,6 +95,7 @@ while IFS= read -r line; do
 done
 """)
 os.chmod(f"{kd}/bin/cyberslate-play", 0o755)
+told = lambda: open(f"{tmp}/play.log").read() if os.path.exists(f"{tmp}/play.log") else ""
 d = MockPowerd(extra_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000"})
 s = drive.Slate("audiobooks", host=HOST, wait=2.0, env={"CYBERSLATE_PAGEKEYS": "1", "CYBERSLATE_DIR": kd,
                                                         "CYBERSLATE_PLAY_CMD": f"{kd}/bin/cyberslate-play", "CYBERSLATE_POWERD_SOCK": d.sock_path})
@@ -104,12 +106,15 @@ try:
     button("left")
     paused = "the left one: pause" in since() and "headphone button 1" in since()
     button("right")
-    check("5. on a player's own screen: left pauses, right plays", up and paused and "the right one: play" in since() and "headphone button 5" in since(), since()[-300:])
+    check("5. on a player's own screen: left pauses, right plays, and each is heard",
+          up and paused and "the right one: play" in since() and "headphone button 5" in since()
+          and "click pause" in told() and "click play" in told(), since()[-300:] + told()[-200:])
     n = len(s.logtext())
     twice("right"); twice("left")
-    check("6. pressed twice: a skip forward, a skip back, and neither pauses nor plays",
+    check("6. pressed twice, unhurried: a skip forward, a skip back, heard, and neither pauses nor plays",
           "the right one twice: skip forward" in since() and "headphone button 6" in since() and "the left one twice: skip back" in since()
-          and "headphone button 7" in since() and "headphone button 1" not in since() and "headphone button 5" not in since(), since()[-400:])
+          and "headphone button 7" in since() and "headphone button 1" not in since() and "headphone button 5" not in since()
+          and "click fwd" in told() and "click back" in told(), since()[-400:] + told()[-200:])
     n = len(s.logtext())
     s._line("powerkey 1 0 0"); time.sleep(1.2)
     button("left"); twice("right")

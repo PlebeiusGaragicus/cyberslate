@@ -907,9 +907,10 @@ Screen audiobook_screen = {.name = "audiobook", .player = 1, .enter = p_enter, .
 			   .resume = p_resume, .moves = 1};
 
 /* ---- standby's face while something is in the player (standby.c) ----------------------------------------------------
- * Along the top what plays (the show or the book over the episode or the chapter, "Paused" beside it, or what a
- * bookmark made by the headset just saved), and under it the artwork as large as the room allows. Nothing on it
- * answers a finger: the front buttons and the headset's pause and play. */
+ * Across the top a bar of how far along it is, drawn again every 30 seconds. Under it the artwork, as large as the
+ * room allows, and under that what plays (the episode, a book's chapter), or what a bookmark made by the headset just
+ * saved. Whose show it is the artwork says; that it is paused, the dock. Nothing on it answers a finger: the front
+ * buttons (the dock under it) and the headset's pause and play. */
 static Gray dz_art;
 static char dz_art_for[17];
 static long dz_art_mt;
@@ -919,32 +920,24 @@ void ab_cover_refresh(void) {
 	gray_free(&dz_art), dz_art_for[0] = 0, dz_art_mt = 0;
 	if (top() == &audiobook_screen || slate_standby() || top() == &audio_screen) redraw(RD_FAST);
 }
-#define DZ_HEAD 92.0
+#define DZ_BAR_Y 12.0
+#define DZ_BAR_H 10.0
+#define DZ_ART_Y 34.0
+#define DZ_NAME_H 78.0
 static int dz_on(void) { return ab_pb_open && (stack_has(&audiobook_screen) || stack_has(&audio_screen)); }
-static long dz_key(void) { return ab_pb_open ? (long)(ab_pb.nch > 0 ? ab_ch_now() : ab_pb.file) * 256 + ab_playing * 2 + player_doze_noting() * 8 : -1; }
-static void dz_lines(void) {
-	int c = ab_ch_now();
-	const char *base_over = ab_host ? ab_pb.author : ab_pb.title;
-	const char *main_t = ab_host ? ab_pb.title : (ab_pb.nf > 1 ? ab_pb.f[ab_pb.file].name : c >= 0 ? ab_pb.ch[c].name : ab_pb.title);
-	char over[360] = "";
-	if (player_doze_noting()) snprintf(over, sizeof(over), "%s", ab_note);
-	else if (base_over && base_over[0] && strcmp(base_over, main_t) != 0)
-		snprintf(over, sizeof(over), "%s%s", base_over, ab_playing == 1 ? "" : "  \xc2\xb7  Paused");
-	else if (ab_playing != 1) snprintf(over, sizeof(over), "Paused");
-	double tw = DW - 2 * MARGIN;
-	if (over[0]) {
-		fit_text(over, sizeof(over), SANS, 9.6, tw);
-		text_box(SANS, 9.6, MARGIN, 8, tw, 30, CENTRE, DARK, over);
-		char mt[360];
-		snprintf(mt, sizeof(mt), "%s", main_t);
-		fit_text(mt, sizeof(mt), BOLD, 12.6, tw);
-		text_box(BOLD, 12.6, MARGIN, 38, tw, 44, CENTRE, BLACK, mt);
-	} else {
-		text_wrap(BOLD, 12.6, MARGIN, 14, tw, 2, line_h(BOLD, 12.6) * 0.94, CENTRE, BLACK, main_t);
-	}
+static long dz_key(void) {
+	if (!ab_pb_open) return -1;
+	long along = ab_pb.ms > 0 ? (long)(abook_elapsed(&ab_pb) / 30000.0) : 0;
+	return (long)(ab_pb.nch > 0 ? ab_ch_now() : ab_pb.file) * 256 + ab_playing * 2 + player_doze_noting() * 8 + along * 65536;
 }
 static void dz_draw(void) {
-	double ay = DZ_HEAD, ah = standby_face_h() - DZ_HEAD - 10.0;
+	double w = DW - 2 * MARGIN, ay = DZ_ART_Y, ah = standby_face_h() - DZ_ART_Y - DZ_NAME_H - 8.0;
+	if (ab_pb.ms > 0) {
+		double f = abook_elapsed(&ab_pb) / ab_pb.ms;
+		f = f < 0 ? 0 : f > 1 ? 1 : f;
+		round_rect(MARGIN, DZ_BAR_Y, w, DZ_BAR_H, DZ_BAR_H / 2, LIGHT);
+		if (f * w >= DZ_BAR_H) round_rect(MARGIN, DZ_BAR_Y, f * w, DZ_BAR_H, DZ_BAR_H / 2, BLACK);
+	}
 	char p[1200] = "";
 	if (ab_host && ab_host->doze_art) ab_host->doze_art(&ab_pb, p, sizeof(p));
 	if (!p[0] || !exists(p)) snprintf(p, sizeof(p), "%s", ab_pb.cover);
@@ -953,9 +946,8 @@ static void dz_draw(void) {
 		gray_free(&dz_art);
 		snprintf(dz_art_for, sizeof(dz_art_for), "%s", ab_pb.id);
 		dz_art_mt = dmt;
-		if (dmt && p[0]) dz_art = image_load(p, px(DW - 2 * MARGIN), px(ah));
+		if (dmt && p[0]) dz_art = image_load(p, px(w), px(ah));
 	}
-	dz_lines();
 	if (dz_art.px) {
 		double cw = dz_art.w / U, ch = dz_art.h / U;
 		double ix = (DW - cw) / 2.0, iy = ay + (ah - ch) / 2.0;
@@ -968,6 +960,10 @@ static void dz_draw(void) {
 	} else {
 		title_card((DW - ah) / 2.0, ay, ah, ah, ab_pb.title, 22, 6);
 	}
+	int c = ab_ch_now();
+	const char *name = player_doze_noting() ? ab_note : ab_host ? ab_pb.title
+			 : ab_pb.nf > 1 ? ab_pb.f[ab_pb.file].name : c >= 0 ? ab_pb.ch[c].name : ab_pb.title;
+	text_wrap(BOLD, 12.6, MARGIN, ay + ah + 12, w, 2, line_h(BOLD, 12.6) * 0.94, CENTRE, BLACK, name);
 }
 static void dz_skips(int *back_s, int *fwd_s) { *back_s = ab_as.back, *fwd_s = ab_as.fwd; }
 const StandbyFace ab_standby_face = {dz_on, dz_draw, dz_key, dz_skips};

@@ -40,7 +40,11 @@ enum {
 	OS_MEDIA_SEEK_BACK = 7,   /* << time skip back (never changes tracks) */
 };
 int os_media_is_playing(void);
-int os_media_route_button(int avrcp_code);
+/* One of the slate's own front buttons, for whichever player has the audio (OS_MEDIA_…; 1: a player took it). The
+ * player answers with its click, as it does a tap on its own screen, so that the press is heard to have been taken
+ * (the headset's buttons make their own sound): its button handler reads os_media_by_hand. */
+int os_media_press(int avrcp_code);
+extern int os_media_by_hand;
 
 /* ---- Wi-Fi Network & Radio Policy (src/boot/{daemon_cli,wifi,wifi_need,radio}.c) ---- */
 int os_net_available(void);

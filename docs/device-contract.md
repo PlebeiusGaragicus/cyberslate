@@ -117,8 +117,9 @@ is minimal, on the edge, and is also where the page or the place in the list is 
 and a player it is a large label.
 
 In standby the mark is a dock at the foot of the screen, under a face and under a voice session alike. Over each
-button, from the middle of the screen out: what a press does, beside it what two quick presses do, and at the edge
-what a hold does, each with its mark (a dot, two dots, a bar). A place is drawn only where the button does that
+button, from the middle of the screen out: what a press does and beside it, in the same outline, what two quick
+presses do; and at the edge, in an outline of its own since it is another matter, what a hold does. Each has its
+mark (a dot, two dots, a bar). A place is drawn only where the button does that
 now, so the dock changes with what is going on: while a recording runs it is Done alone, and Send and Hang up appear
 when the recording has ended. Grey is a press that has nothing to do at this moment (Pause, with nothing playing).
 While a button is held, its hold's place fills from the edge towards the button, and the hold is done when it is
@@ -126,9 +127,11 @@ full. The dock is drawn, never touched, and no sentence explains a button: what 
 does.
 
 The buttons are read one way everywhere. Let go within half a second it is a press; still down at half a second it
-is a hold, done then and not when it is let go. Where two presses mean something (a player's skips), the first waits
-a third of a second to be told from the second, so a skip never pauses. Nothing about them is set but which side
-turns to the next page (Settings › Buttons, which otherwise only shows these rules).
+is a hold, done then and not when it is let go. Where two presses mean something (a player's skips), a press waits
+a third of a second after it is let go, and a button that goes down again in that time is the second of two: so a
+skip never pauses, and the pair need not be hurried. A press that a player takes is heard in the headset (the
+player's click, as for a tap on its screen), so that it is known to have been taken. Nothing about them is set but
+which side turns to the next page (Settings › Buttons, which otherwise only shows these rules).
 
 | Where | Left | Right |
 |---|---|---|

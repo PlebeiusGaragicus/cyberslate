@@ -90,9 +90,10 @@ static int session_top(void) {
 }
 
 /* ---- the dock: what the two front buttons do now, drawn over them --------------------------------------------------
- * The buttons sit side by side under the middle of the bottom edge. Over each, a pill of up to three places, from the
- * middle out: what a press does, what two quick presses do, what a hold does; under each label a mark of which (a dot,
- * two, a bar). A place is drawn only where the button does something by it at this moment, so the dock changes as a
+ * The buttons sit side by side under the middle of the bottom edge. Over each, up to three places, from the middle
+ * out: what a press does and what two quick presses do, in one pill (they are of a kind: Pause and its skip), and
+ * apart from it at the edge, a pill of its own, what a hold does (which is of another: Record); under each label a
+ * mark of which (a dot, two, a bar). A place is drawn only where the button does something by it at this moment, so the dock changes as a
  * session does: Done alone while it records, then Send and Hang up. Grey: not now (Pause with nothing playing).
  * Inverted: the press expected next. While a button with a hold is down, the hold's place fills from the edge towards
  * the button, and the hold is done when it is full. Nothing on the dock answers a finger. */
@@ -115,10 +116,10 @@ static void sessions_close(void) {   /* the exchange is over: each closes, savin
 	for (int i = 0; i < 4 && depth() > 1 && session_top(); i++) pop();
 }
 static void k_hangup(void) { sessions_close(), standby_raise(); }   /* (the face is standby's own again) */
-static void k_pause(void) { os_media_route_button(OS_MEDIA_PAUSE); }   /* (media_session.c's, as the headset's buttons are) */
-static void k_play(void) { os_media_route_button(OS_MEDIA_PLAY); }
-static void k_back(void) { os_media_route_button(OS_MEDIA_SEEK_BACK); }
-static void k_fwd(void) { os_media_route_button(OS_MEDIA_SEEK_FWD); }
+static void k_pause(void) { os_media_press(OS_MEDIA_PAUSE); }   /* (media_session.c's, as the headset's buttons are, and heard) */
+static void k_play(void) { os_media_press(OS_MEDIA_PLAY); }
+static void k_back(void) { os_media_press(OS_MEDIA_SEEK_BACK); }
+static void k_fwd(void) { os_media_press(OS_MEDIA_SEEK_FWD); }
 static void k_record(void) {   /* (Journal's voice memo, as the headset's hold starts one) */
 	if (bt_state() == 2) { journal_voice_press(); return; }
 	logm("standby: no microphone connected");   /* (the slate has none of its own) */
@@ -160,10 +161,11 @@ static void dock_set(int session) {
 	dock[0][D_HOLD] = (DockCell){"Record", 'r', 1, k_record};
 }
 #define DOCK_GAP 64.0   /* between the two buttons' places */
+#define DOCK_SEP 14.0   /* between a button's presses and its hold */
 #define DOCK_BH 62.0
 static const double dock_w[3] = {172, 114, 158};
 static double cell_x(int side, int n) {
-	double off = n == D_TAP ? 0 : n == D_TWICE ? dock_w[D_TAP] : dock_w[D_TAP] + dock_w[D_TWICE];
+	double off = n == D_TAP ? 0 : n == D_TWICE ? dock_w[D_TAP] : dock_w[D_TAP] + dock_w[D_TWICE] + DOCK_SEP;
 	return side ? DW / 2 + DOCK_GAP / 2 + off : DW / 2 - DOCK_GAP / 2 - off - dock_w[n];
 }
 static void cell_ink(const DockCell *c, int n, double x, double by, int g) {
@@ -188,12 +190,12 @@ static void cell_ink(const DockCell *c, int n, double x, double by, int g) {
 	else if (n == D_TWICE) disc(px - 5, py, 2.6, g), disc(px + 5, py, 2.6, g);
 	else round_rect(px - 11, py - 2.6, 22, 5.2, 2.6, g);
 }
-/* one button's places, each run of neighbours a pill; FILL: how far its hold has come (0…1) */
+/* one button's places: its press and its two presses a pill, its hold another; FILL: how far the hold has come (0…1) */
 static void dock_side(int side, double fill) {
 	const DockCell *c = dock[side];
 	double by = DH - DOCK_H + (DOCK_H - DOCK_BH) / 2, r = DOCK_BH / 2;
 	for (int a = 0, b; a < 3; a = b + 1) {
-		for (b = a; b < 2 && c[a].label && c[b + 1].label; b++) {}
+		for (b = a; b < D_TWICE && c[a].label && c[b + 1].label; b++) {}
 		if (!c[a].label) continue;
 		double x0 = cell_x(side, side ? a : b), pw = cell_x(side, side ? b : a) + dock_w[side ? b : a] - x0;
 		round_rect(x0, by, pw, DOCK_BH, r, WHITE);

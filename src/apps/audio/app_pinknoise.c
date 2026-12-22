@@ -392,6 +392,8 @@ static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause a
 	logm("pinknoise: headphone button %d", c);
 	if (c == 0) pn_toggle();
 	else if (c == 1 || c == 2) pn_play(0);
+	else if (c == 5) pn_play(1);   /* (Play, from a front button: playing stays playing) */
+	if (os_media_by_hand && helper_running(&hp)) say("click %s", playing ? "play" : "pause");
 	pn_redraw();
 }
 int pinknoise_media_button(int b) {
