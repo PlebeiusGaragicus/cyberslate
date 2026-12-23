@@ -390,10 +390,7 @@ void standby_dock(const char *turn, const char *act) {   /* (os.h) a session dra
 		sess_at = now_ms();
 	}
 	sess_turn = t, snprintf(sess_act, sizeof(sess_act), "%s", act);
-	dock_set(1);
-	dz = &WHOLE;
-	dock_draw(dock, NULL, 0);
-	power_mark();
+	foot_draw(1);
 }
 
 /* ---- the dock awake (os.h) ------------------------------------------------------------------------------------------- */
@@ -562,7 +559,7 @@ void dock_fill(int w, double f) {
 void standby_say(const char *s) {
 	snprintf(note, sizeof(note), "%s", s), note_until = now_ms() + 4000;
 	if (top() == &standby_screen) redraw(RD_FAST);
-	else if (note_top()) said_over = 1, ui_send_key("sb_on");   /* (a note's page draws its foot again: the line in it) */
+	else if (shown_kind()) said_over = 1, ui_send_key("sb_on");   /* (a note's page or a session draws its foot again: the line in it) */
 }
 /* Something opens a screen while the face is up (a recording's): the face is taken down for the opening and put back
  * over it. The slate stays in standby throughout: a finger still does nothing. */
@@ -592,7 +589,10 @@ void standby_tick(void) {   /* (prog_tick) a session that closed by itself leave
 			logm("standby: the quick note untouched for %d s: put away", (int)(idle / 1000));
 			k_saved();
 		} else if (still < NOTE_HOLD_MS) awake_working("a quick note");
-		if (said_over && now_ms() >= note_until && note_top()) said_over = 0, ui_send_key("sb_on");   /* (the line has gone) */
+	}
+	if (said_over && now_ms() >= note_until) {   /* (a line said over a note or a session has gone: its foot again) */
+		said_over = 0;
+		if (shown_kind()) ui_send_key("sb_on");
 	}
 	/* a new recording asked for over a session (k_new): begun as soon as that one's microphone is free */
 	if (new_at && !recording() && !pyapp_mic_owner() && !call_busy()) new_at = 0, k_record();

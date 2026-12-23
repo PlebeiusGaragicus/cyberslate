@@ -1141,6 +1141,7 @@ static int record(const char *out, double max_s, const char *copy)
 	char addr[18], inbuf[256];
 	size_t inlen = 0;
 	const char *why = NULL;
+	int lost = 0;	/* … and it is that the headset's link went */
 	int fd, t = out[0] == '@' ? atoi(out + 1) : open(out, O_RDWR | O_CREAT | O_TRUNC, 0644), stop = 0, discard = 0, sent = 0, peak = 0;
 	int t2 = !copy ? -1 : copy[0] == '@' ? atoi(copy + 1) : open(copy, O_RDWR | O_CREAT | O_TRUNC, 0644);
 	ScoRx rx;
@@ -1205,7 +1206,7 @@ static int record(const char *out, double max_s, const char *copy)
 
 		if (poll(p, 2, 1500) <= 0) {
 			if (!term)
-				why = "the headset stopped sending";
+				why = "the headset stopped sending", lost = 1;
 			break;
 		}
 		if ((did = off_sync(&off, &ms, &L, 0)) != 0) {
@@ -1418,7 +1419,7 @@ static int record(const char *out, double max_s, const char *copy)
 
 			if (r <= 0) {
 				if (!term)
-					why = "the call audio ended";
+					why = "the call audio ended", lost = 1;
 				break;
 			}
 			for (ssize_t i = 0; i + 32 <= r; i += 32) {
@@ -1483,7 +1484,9 @@ static int record(const char *out, double max_s, const char *copy)
 	n = live_end(&L);
 	/* Emit `done` as soon as the WAV is closed so the UI doesn't wait 2–4 s on the end beeps and SCO teardown; the
 	 * next call audio user waits for teardown to finish via sco_session.c's lock. */
-	if (valid && !why)
+	/* (the headset gone in the middle, by its link: as Stop does, what was recorded is kept) */
+	int kept = valid && (!why || (lost && n > 0));
+	if (kept)
 		say_line("done %.1f", (double)n / 16000);
 	if (term)
 		sco_close_quiet(fd, addr);
@@ -1493,7 +1496,7 @@ static int record(const char *out, double max_s, const char *copy)
 		sco_close(fd, addr);
 	dprintf(2, "cyberslate-mic: %lu packets, %lu valid, %s, %.1f s%s%s%s\n", packets, valid, rx.wide ? "mSBC" : "CVSD",
 		(double)n / 16000, term ? " (SIGTERM)" : "", why ? ": " : "", why ? why : "");
-	if (!valid || why) {	/* (nothing to keep: the caller removes an @N file) */
+	if (!kept) {	/* (nothing to keep: the caller removes an @N file) */
 		say_line("err %s", why ? why : "nothing came from the headset");
 		if (out[0] != '@')
 			unlink(out);
