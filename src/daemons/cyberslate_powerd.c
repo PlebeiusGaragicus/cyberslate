@@ -852,7 +852,7 @@ static void finish_enter_sleep(const char *reason) {
 	/* Save target level (if mid-fade, restore where fade was heading) and cut frontlight immediately */
 	g_fl_saved = g_fade_active ? g_fade_to_level : g_fl_level;
 	g_fade_active = 0;
-	if (g_led_blinking) led_set("off");
+	led_set("off");   /* (off in a sleep, blinking or steady: the shell says it again at the wake) */
 	fl_fade_raw(0, cfg_fade_ms);
 
 	g_state = ST_SCREENSAVER;
@@ -1502,7 +1502,7 @@ static void client_close(Client *c) {
 	c->shell_sub = 0;
 	c->len = 0;
 	hold_drop_owner(fd);
-	if (was_shell && g_led_blinking && !has_shell_subscriber()) led_set("off");
+	if (was_shell && !has_shell_subscriber()) led_set("off");   /* (what it lit was the shell's to say: gone with it) */
 	if (was_shell && (g_warm_ref || g_night) && !has_shell_subscriber()) {   /* (its app's colour, its clock: gone with it) */
 		g_warm_ref = 0, g_night = 0, g_night_warm = -1;
 		warm_apply();

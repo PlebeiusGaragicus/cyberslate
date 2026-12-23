@@ -14,7 +14,6 @@ images-studio-test.py
 journal-voice-test.py
 light-sleep-test.py
 piggyback-test.py
-pin-test.py
 player-buttons-test.py
 radio-test.py
 talk-test.py

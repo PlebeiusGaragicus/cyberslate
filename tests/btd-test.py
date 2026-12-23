@@ -177,7 +177,7 @@ def btd_cmd(sock_path, *args):
     return p.stdout.strip()
 
 
-def wait_for(fn, timeout=4.0, step=0.05):
+def wait_for(fn, timeout=8.0, step=0.05):   # (long: the whole suite runs beside it)
     end = time.time() + timeout
     last = None
     while time.time() < end:
