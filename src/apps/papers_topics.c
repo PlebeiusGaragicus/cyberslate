@@ -163,7 +163,8 @@ static const char *toggle(const char *id) {
 
 /* ---- the screen ----------------------------------------------------------------------------------------------------- */
 #define ROW 78.0
-#define PER 9
+#define PER 8      /* (a group's topics: what the landscape screen has room for above the pager's marks) */
+#define GROW 62.0  /* (the groups' own rows, all eight on one screen with the line of what is followed under them) */
 #define TOP_Y (HEADER_H + 4)
 enum { HOT_ROW0 = 100 };
 static int grp = -1, pg, ingrp[NCAT], ning;
@@ -190,19 +191,19 @@ static void choose_draw(void) {
 		snprintf(s, sizeof(s), "Following %d of %d at most. Every arXiv category, by group:", nfol, FOLLOW_MAX);
 		text_box(SANS, 9, MARGIN, y + 6, w, 50, LEFT, DARK, s);
 		y += 60;
-		for (int g = 0; g < NGRP; g++, y += ROW) {
+		for (int g = 0; g < NGRP; g++, y += GROW) {
 			int n = group_count(g);
 			char c[32] = "";
 			if (n) snprintf(c, sizeof(c), "%d followed", n);
-			text_box(n ? SEMI : SANS, 10.5, MARGIN, y, w - (n ? 200 : 40), ROW, LEFT, BLACK, GROUPS[g]);
-			text_box(SANS, 9, DW - MARGIN - 210, y, 180, ROW, RIGHT, DARK, c);
-			text_box(SEMI, 12, DW - MARGIN - 26, y, 26, ROW, RIGHT, BLACK, "\xe2\x80\xba");
-			hot(HOT_ROW0 + g, MARGIN - 12, y + 3, w + 24, ROW - 6, 14);
-			hline(MARGIN, DW - MARGIN, y + ROW, 1.5, LIGHT);
+			text_box(n ? SEMI : SANS, 10.5, MARGIN, y, w - (n ? 200 : 40), GROW, LEFT, BLACK, GROUPS[g]);
+			text_box(SANS, 9, DW - MARGIN - 210, y, 180, GROW, RIGHT, DARK, c);
+			text_box(SEMI, 12, DW - MARGIN - 26, y, 26, GROW, RIGHT, BLACK, "\xe2\x80\xba");
+			hot(HOT_ROW0 + g, MARGIN - 12, y + 3, w + 24, GROW - 6, 14);
+			hline(MARGIN, DW - MARGIN, y + GROW, 1.5, LIGHT);
 		}
 		char f[FOLLOW_MAX * 26 + 40] = "Now: ";
 		for (int i = 0; i < nfol; i++) snprintf(f + strlen(f), sizeof(f) - strlen(f), "%s%s", i ? ", " : "", fol[i]);
-		text_wrap(SANS, 8.5, MARGIN, y + 14, w, 7, 0, LEFT, GRAY, f);
+		text_wrap(SANS, 8.5, MARGIN, y + 12, w, 3, 0, LEFT, GRAY, f);
 	} else {
 		if (pg >= pages()) pg = pages() - 1;
 		for (int k = pg * PER; k < ning && k < (pg + 1) * PER; k++, y += ROW) {

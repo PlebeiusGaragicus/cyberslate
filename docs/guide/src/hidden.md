@@ -20,7 +20,7 @@ Apps › Utilities › **Hidden apps**.
 - Each row has the tile, the name, the app's line (a utility just says Utilities) and a switch. Black, knob to the
   right: shown.
 - Tap anywhere on a row to flip its switch. It takes effect at once and asks nothing.
-- Nine rows a page. The arrows at the bottom, or a swipe left or right, turn the page; **‹** goes back.
+- Seven rows a page. The arrows at the bottom, or a swipe left or right, turn the page; **‹** goes back.
 - Kindle, Utilities and Hidden apps itself aren't in the list: they can't be hidden.
 
 ## Hiding one

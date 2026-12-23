@@ -42,7 +42,7 @@ you follow; a group you follow from is in bold with its count. The line at the f
 
 <img src="img/papers-group.png" width="268">
 
-A group lists its topics with a switch each, nine to a page: tap a row to follow it or stop. You follow at least one
+A group lists its topics with a switch each, eight to a page: tap a row to follow it or stop. You follow at least one
 topic and at most 24; past either limit a black note says so. **‹** goes back to the groups, then to
 Papers. The new topics show at once, each with its line in the menu.
 

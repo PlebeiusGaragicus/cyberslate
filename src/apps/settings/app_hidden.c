@@ -54,7 +54,7 @@ void app_set_hidden(const char *id, int h) {
 
 /* ---- the screen ----------------------------------------------------------------------------------------------------- */
 #define ROW 78.0
-#define PER 9
+#define PER 7   /* (what the landscape screen has room for above the note under them and the pager's marks) */
 #define LIST_Y (HEADER_H + 4)
 enum { HOT_ROW0 = 100 };
 static int pg;
