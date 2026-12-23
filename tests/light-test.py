@@ -132,6 +132,9 @@ try:
         s.mark(); s.power(wait=0)
         check("2f. … and steady again at the wake, the message still waiting",
               s.wait_log("power 0: awake", 4.0, since=True) and s.wait_for(lambda: led() == ("none", "1")), str(led()))
+        s.mark(); wfile(f"{LED}/brightness", "0"); s.d.restart()   # (a daemon that starts knows nothing of the LED)
+        check("2g. the power daemon started again under the shell: it is told the LED again",
+              s.wait_log("power daemon: back", 8.0, since=True) and s.wait_for(lambda: led() == ("none", "1"), 5.0), str(led()) + s.since()[-300:])
     finally:
         s.close()
 

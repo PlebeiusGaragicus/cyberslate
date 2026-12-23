@@ -188,7 +188,8 @@ void on_power(const char *what, int value) {
 			     wifi_back ? (bt_back ? "Wi-Fi and Bluetooth back on" : "Wi-Fi back on")
 				       : bt_back ? "Bluetooth back on"
 				       : radio_cut ? "the radios stay off (a mode holds them)"
-				       : radio_wifi == 1 ? "Wi-Fi never went off (woken in time)" : "Wi-Fi left as it was");
+				       : radio_wifi == 1 ? "Wi-Fi never went off (woken in time)"
+				       : wifi_radio() == 1 ? "Wi-Fi on (nothing holds it off)" : "Wi-Fi left as it was");
 			radio_wifi = radio_bt = -1, radio_cut = 0;
 		}
 		return;

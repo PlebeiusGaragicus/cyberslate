@@ -92,6 +92,9 @@ try:
     check("1c. sleep: Wi-Fi and Bluetooth off",
           s.wait_log("power 1: sleeping", 5.0, since=True) and wifi_is(s, 0) and s.wait_for(lambda: s.md.bt_state == 0)
           and "state=active" not in s.d.cmd("status"), wifi(s) + str(bt_asked(s)) + s.d.cmd("status") + s.since()[-300:])
+    e = len(s.n.events); s.mark(); plug(s)
+    check("1c2. … and plugged in while it sleeps: Wi-Fi stays off",
+          s.wait_log("charger: plugged in", 12.0, since=True) and not s.n.wait_event("radio 1", 2.5, e) and wifi_is(s, 0), wifi(s) + s.since()[-300:])
     s.mark(); s.power(wait=0)
     check("1d. awake again: Wi-Fi on and joined, Bluetooth on",
           s.wait_log("power 0: awake", 4.0, since=True) and s.wait_state("active") and wifi_is(s, "joined")
@@ -144,6 +147,10 @@ try:
     check("3d. … until the slate is plugged in: Wi-Fi comes on to join and sync",
           off and s.wait_log("charger: plugged in: Wi-Fi on while it charges, a sync", 12.0, since=True) and comes_on(e, joined=True)
           and wifi_is(s, "joined") and s.wait_log("sync: starting (the core)", since=True), wifi(s) + s.since()[-400:])
+    e = len(n.events); s.mark(); n.cmd("off")   # (off, and not by a give-up the shell heard, a mode or the owner's switch)
+    off = wifi_is(s, 0)
+    check("3e. Wi-Fi that is off for any other reason comes on too, back in awake: nothing but a mode or the owner holds it off",
+          off and standby_and_back(s) and comes_on(e, joined=True) and wifi_is(s, "joined"), wifi(s) + s.since()[-300:])
 finally:
     end(s)
 

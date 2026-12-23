@@ -149,8 +149,9 @@ static int ensure_now(const char *why) {
 static void turn_on(const char *why) {
 	const char *h = wifi_mode_held();
 	if (h) { logm("wifi: on asked (%s): %s holds Wi-Fi off", why, h); return; }
+	/* (the daemon may refuse: it is hosting the slate's own network. Then nothing is on, and nothing here says it is) */
+	if (netd_active() && netd_cmd("on", NULL, 0) != 0) { logm("wifi: on asked (%s): the Wi-Fi daemon refused", why); return; }
 	logm("wifi: on (%s)", why);
-	if (netd_active()) netd_cmd("on", NULL, 0);
 	radio = 1, working_since = now_ms(), disc_since = now_ms(), ensure_tries = 0, state = W_SEARCHING, turned_on = 1, cm[0] = 0;
 	repaint();
 	if (wifi_changed) wifi_changed();
@@ -293,20 +294,19 @@ int wifi_cm_code(const char *s) {
 	return 9;
 }
 /* The daemon gave up looking for a network (15 minutes with none joined: its `gaveup`) and switched the radio off.
- * It is switched on again at the charger, when the slate comes back to awake, or when the owner asks: wifi_retry. */
-static int gave_up;
-void wifi_gave_up(void) { gave_up = 1; logm("wifi: no network found in 15 minutes: off until the charger, a wake or a tap"); }
+ * Awake and in standby Wi-Fi is on, so whatever switched it off, it is asked for again at the charger, at a wake,
+ * when the slate comes back to awake, and when the owner asks: wifi_retry. Why it is off is the daemon's to know and
+ * nothing is kept of it here; what holds it off (Boondocking, the owner's own switch) is asked each time. */
+void wifi_gave_up(void) { logm("wifi: no network found in 15 minutes: off until the charger, a wake or a tap"); }
 void wifi_retry(const char *why) {
-	if (!gave_up) return;
+	if (!awake) return;   /* (a sleeping slate is off: the charger plugged in under the sleep screen switches nothing on) */
 	if (wifi_mode_held() || wifi_held()) return;   /* (Boondocking, or switched off by hand: stays off) */
-	gave_up = 0;
-	logm("wifi: looking again (%s)", why);
+	if (radio == 0) logm("wifi: looking again (%s)", why);
 	wifi_on_if_off(why);
 }
 void wifi_event(int kind, int v) {
 	if (kind == 1) {
 		if (radio != v) logm("wifi: radio %s (event)", v ? "on" : "off");
-		if (v == 1) gave_up = 0;
 		radio = v;
 		if (v == 1 && !wifi_online()) working_since = now_ms(), disc_since = now_ms(), ensure_tries = 0;
 		else if (v == 0) working_since = 0, disc_since = 0, ensure_tries = 0;
@@ -371,6 +371,7 @@ void wifi_off_later(void) {
 int wifi_off_keeps_bt = 1;
 void wifi_off(const char *why) {
 	turned_on = 0, working_since = 0, disc_since = 0, ensure_tries = ENSURE_MAX;
+	want_on = 0;   /* (an on asked for and not yet answered is not done after this) */
 	logm("wifi: off (%s; via cyberslate-netd, Bluetooth untouched)", why);
 	if (netd_active()) netd_cmd("off", NULL, 0);
 	radio = 0, cm[0] = 0;

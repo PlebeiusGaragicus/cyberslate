@@ -105,17 +105,41 @@ class Powerd:
             env.update(extra_env)
 
         self._err = open(self.stderr_log, "w")
-        self.p = subprocess.Popen([POWERD], env=env, stdout=subprocess.DEVNULL, stderr=self._err)
+        self.env = env
+        self._start()
+        self.events = []
+        self.key_w = os.open(self.key_fifo, os.O_WRONLY)
+        self.uev_w = os.open(self.uev_fifo, os.O_WRONLY)
+
+    def _start(self):
+        self.p = subprocess.Popen([POWERD], env=self.env, stdout=subprocess.DEVNULL, stderr=self._err)
         for _ in range(50):
             if os.path.exists(self.sock_path):
                 break
             time.sleep(0.05)
-
         self.sub = self._connect()
         assert self.cmd_on(self.sub, "subscribe") == "ok subscribed"
-        self.events = []
-        self.key_w = os.open(self.key_fifo, os.O_WRONLY)
-        self.uev_w = os.open(self.uev_fifo, os.O_WRONLY)
+
+    def restart(self):
+        """The daemon stopped and started again over the same stand-ins, as an update or a crash does under a live shell"""
+        try:
+            self.cmd("quit")
+        except Exception:
+            pass
+        try:
+            self.sub.close()
+        except OSError:
+            pass
+        try:
+            self.p.wait(timeout=3.0)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+        try:
+            os.unlink(self.sock_path)
+        except OSError:
+            pass
+        self._start()
 
     def _connect(self):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

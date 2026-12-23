@@ -169,6 +169,7 @@ static void connect_daemons(int reconnect) {
 			g_pd.fd = fd;
 			g_pd.len = 0;
 			ui_poll_watch(fd, on_powerd_fd, NULL);
+			if (reconnect) logm("power daemon: back: told the LED again"), light_led_again();
 		}
 	}
 	if (g_nd.fd < 0 && netd_active()) {

@@ -605,6 +605,7 @@ int transcribe_endpoint(char *url, size_t un, char *key, size_t kn);   /* ABVStu
 /* (dictate.c, the CyberSlate's) dictation into whatever text is being typed: the keyboard's microphone key */
 int dictate_state(void);   /* -1 no headset mic; -2 disabled offline; 0 idle; 1 listening; 2 fetching */
 void light_mic_pulse(int hot);
+void light_led_again(void);   /* the power daemon is back after going: the LED is said to it again */
 void dictate_tap(void);    /* the key: start listening; again: stop, and the words go in where the cursor is */
 void dictate_cancel(const char *why);   /* dictation, if any, ends now with nothing typed (the power button) */
 double voice_settings(double y);             /* Settings › hold Bluetooth: headset mic stack switch */

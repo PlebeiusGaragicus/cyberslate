@@ -80,6 +80,7 @@ void light_mic_pulse(int hot) {
 	logm("led: %s", want == 2 ? "the microphone is hot: blinking" : want == 1 ? "a message waits: steady" : "off");
 }
 void light_sleeping(void) { led_said = 0; }   /* (power 1: the daemon has put the LED out) */
+void light_led_again(void) { led_said = -1; }   /* (the power daemon started again: it is told the LED anew, at the next look) */
 
 /* ---- warmth ----------------------------------------------------------------------------------------------------------- */
 int warmth_read(void) {
