@@ -160,7 +160,7 @@ try:
     s = slate("apps", headset=False)
     try:
         s.power(wait=0); there = s.wait_state("standby") and s.wait_log("open standby")
-        s.mark(); n = len(mic()); s.button("left", secs=0.9, wait=0.2)
+        s.mark(); n = len(mic()); s.button("left", secs=1.4, wait=0.2)
         check("3. there is no microphone without a headset: in standby the left button held says so, and no recorder starts",
               s.up and there and s.wait_log("standby: no microphone connected", since=True) and s.wait_sees("No microphone connected")
               and not s.wait_for(lambda: mic()[n:] or "open journal" in s.since(), 1.5), mic()[n:] + s.since()[-300:])

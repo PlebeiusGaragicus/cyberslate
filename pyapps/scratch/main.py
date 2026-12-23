@@ -406,11 +406,44 @@ class ScratchScreen(Screen):
         self._dirty_box = None
         self._dirty_needs_redraw = False
         self._settle_gen = 0
+        self._sb = False                   # the paper was last laid out for standby (its foot is the dock's)
+        self._back = None                  # a quick note is open over this page: (notebook id, page) to go back to
 
     def enter(self):
         self.store = ScratchStore(self.app.data)
         self._open_nb(self.store.current_nb()["id"])
         self._sync_paper()
+
+    def quick_note(self):
+        """A quick note (standby's right button held): a fresh page at the end of the notebook they are kept in.
+        Its last page is the one, if nothing was drawn on it. The page that was open is remembered, to go back to
+        when the note is put away (note_done)."""
+        if self._back is None and self.nb:
+            self._back = (self.nb["id"], self.page_idx)
+        self.nb = self.store.quick_nb()
+        last = len(self.nb["pages"]) - 1
+        blank = not self.store.load_page(self.nb["id"], self.nb["pages"][last], self.nb.get("template", "dot"))["strokes"]
+        self._load_page(last if blank else self.store.add_page(self.nb))
+        self.app.logm("scratch: a quick note: page %d of %d in %s" % (self.page_idx + 1, len(self.nb["pages"]), self.nb.get("title", "")))
+        self._sync_paper()
+        self.app.redraw(RD_FULL)
+
+    def note_done(self):
+        """The quick note was put away over a Scratch that was open before it: the page it was on again."""
+        back, self._back = self._back, None
+        if not back or not any(nb.get("id") == back[0] for nb in self.store.notebooks()):
+            return
+        self.nb = self.store.select_nb(back[0])
+        self._load_page(back[1])
+        self.app.logm("scratch: the quick note put away: back on page %d of %s" % (self.page_idx + 1, self.nb.get("title", "")))
+        self._sync_paper()
+        self.app.redraw(RD_FAST)
+
+    def _has_next(self) -> bool:   # a page after this one: the next, or a new one once something is drawn here
+        return self.page_idx < len(self.nb["pages"]) - 1 or bool(self.page["strokes"])
+
+    def _foot(self) -> float:   # in standby (a quick note): the system's dock over the front buttons
+        return 86.0 if self.app.standby else 0.0
 
     def resume(self):
         self._sync_paper()
@@ -445,9 +478,9 @@ class ScratchScreen(Screen):
     def _paper_rect(self):
         if slate.DW >= slate.DH:
             # Landscape (Kobo Libra Colour 1024x758): slim 86-du left tool rail + full paper right
-            return 94.0, HEADER_H + 8.0, slate.DW - 106.0, slate.DH - HEADER_H - 18.0
+            return 94.0, HEADER_H + 8.0, slate.DW - 106.0, slate.DH - HEADER_H - 18.0 - self._foot()
         # Portrait fallback (758x1024): bottom tool rail
-        return 12.0, HEADER_H + 8.0, slate.DW - 24.0, slate.DH - HEADER_H - 96.0
+        return 12.0, HEADER_H + 8.0, slate.DW - 24.0, slate.DH - HEADER_H - 96.0 - self._foot()
 
     def _active_tool_key(self) -> str:
         return self.erase_mode if self.tool == "erase_stroke" else self.tool
@@ -463,6 +496,7 @@ class ScratchScreen(Screen):
         return self.ink_color
 
     def _sync_paper(self):
+        self._sb = self.app.standby
         k = self._active_tool_key()
         self.app.paper(
             rect=self._paper_rect(),
@@ -528,6 +562,11 @@ class ScratchScreen(Screen):
         max_tw = max(120.0, slate.DW - STATUS_W - 490.0)
         shown = self.app.fit_text(title + " ▾", SEMI, 13.5, max_tw)
         tw = min(max_tw + 16.0, self.app.text_w(SEMI, 13.5, shown) + 18.0)
+        if self.app.standby:   # a quick note: the page and its tools are the pen's; the buttons turn its pages
+            n = len(self.nb["pages"]) if self.nb else 1
+            d.text_box(SEMI, 13.5, MARGIN, 0.0, slate.DW - 2 * MARGIN - 140.0, HEADER_H, LEFT, BLACK,
+                       "%s  ·  page %d of %d" % (self.app.fit_text(title, SEMI, 13.5, max_tw), self.page_idx + 1, n))
+            return
         d.text_box(SEMI, 13.5, 76.0, 0.0, tw, HEADER_H, LEFT, BLACK, shown)
         d.hot(HOT_NB_TITLE, 72.0, 12.0, tw + 8.0, HEADER_H - 24.0, 14.0)
 
@@ -626,7 +665,7 @@ class ScratchScreen(Screen):
         d.hot(HOT_COLOR, rx, y, rw, 54.0, 16.0)
 
         # Undo & Redo anchored at bottom of rail
-        uy = slate.DH - 18.0 - 116.0
+        uy = slate.DH - 18.0 - 116.0 - self._foot() + (10.0 if self._foot() else 0.0)
         can_u = bool(self.undo_stack)
         can_r = bool(self.redo_stack)
         d.round_rect(rx, uy, rw, 52.0, 14.0, WHITE)
@@ -643,6 +682,8 @@ class ScratchScreen(Screen):
             d.hot(HOT_REDO, rx, ry, rw, 52.0, 14.0)
 
     def draw(self, d):
+        if self._sb != self.app.standby:   # into standby or out of it: the paper ends above the dock, or at the foot
+            self._sync_paper()
         d.clear(PALE)
         self._draw_header(d)
         self._draw_rail(d)
@@ -658,6 +699,8 @@ class ScratchScreen(Screen):
                 if len(pts) >= 3:
                     d.stroke(pts, int(col[0]), int(col[1]), int(col[2]), mode)
         d.round_frame(px, py, pw, ph, 4.0, 2.0, BLACK)
+        if self.app.standby:   # (the dock: which of the buttons' presses has a page to turn to)
+            d.standby_dock("note", ("<" if self.page_idx > 0 else "") + (">" if self._has_next() else ""))
 
     # ---- Events ----
 
@@ -778,6 +821,7 @@ class ScratchScreen(Screen):
             if tool == "erase_area":
                 col = [255, 255, 255]
                 mode = 0
+            first = not self._has_next()
             self._push_undo()
             self.page["strokes"].append({
                 "t": tool,
@@ -788,10 +832,19 @@ class ScratchScreen(Screen):
             })
             self._save_page()
             self._schedule_settle(bbox, needs_redraw=(tool == "erase_area"))
+            if first and self.app.standby:   # (the dock's next page is there now: its place drawn again, alone)
+                self.app.redraw(RD_QUIET)
+                self.app.update(slate.DW / 2.0, slate.DH - 86.0, slate.DW / 2.0, 86.0, wf="GL16", flash=False)
             return
 
         if e.type == "key":
-            if e.key == "pageup" and self.page_idx > 0:
+            if e.key in ("sb_on", "sb_off"):   # (into standby or out of it, or its dock to be drawn again)
+                if e.key == "sb_off" and self._back:   # (awake on the quick note: it is the notebook being worked in)
+                    self._back = None
+                    self.store.select_nb(self.nb["id"])
+                self._sync_paper()
+                self.app.redraw(RD_FAST)
+            elif e.key == "pageup" and self.page_idx > 0:
                 self._load_page(self.page_idx - 1)
                 self.app.redraw(RD_FULL)
             elif e.key == "pagedown":
@@ -861,6 +914,22 @@ class ScratchScreen(Screen):
 
 
 app = App("scratch", ScratchScreen, stylus_ui=True)
+
+
+def goto_note(a):   # a quick note (standby's right button held: docs/device-contract.md, "Quick entry")
+    while len(a.stack) > 1:   # (a sheet or a list of notebooks open over the page)
+        a.pop()
+    s = a.top()
+    if isinstance(s, ScratchScreen):
+        s.quick_note()
+
+
+def goto_note_done(a):   # … put away, over a Scratch that was open before it: back on its page
+    while len(a.stack) > 1:
+        a.pop()
+    s = a.top()
+    if isinstance(s, ScratchScreen):
+        s.note_done()
 
 if __name__ == "__main__":
     app.run()

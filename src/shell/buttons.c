@@ -16,7 +16,8 @@
  *             A screen that draws the dock at its foot (os.h: its pages, its player) shows these same things there,
  *             in the places standby has them, and may give a place a key of its own (an app's Share on the right
  *             one held); a finger on a place does what the button does.
- *   standby   The dock's (standby.c): what it shows over a button is what that button does.
+ *   standby   The dock's (standby.c): what it shows over a button is what that button does. On a face the right one
+ *             held opens a quick note, and held again saves it.
  *   In both, while a button whose hold has a place on the screen is down, that place fills. Nothing is a Screen of its
  *   own for it: whatever opens meanwhile opens over what was there.
  *   both held BOTH_MS, awake or in standby: a screenshot, with its sound; in standby, where no card can be answered,
@@ -31,7 +32,7 @@
 #include "os.h"
 #include "pyapp.h"
 
-#define BTN_HOLD_MS 500.0
+#define BTN_HOLD_MS 1000.0
 #define AGAIN_MS 350.0
 #define FILL_MS 60.0   /* standby: a frame of a hold's place filling */
 #define FILL_WAIT_MS 150.0   /* … the first of them, after the button went down */

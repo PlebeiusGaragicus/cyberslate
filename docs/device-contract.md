@@ -137,11 +137,12 @@ The dock has two sizes.
   at the top.
 
 At the left edge always the hold, Record: a voice memo, awake as in standby. In Journal it reads "+ New", since
-there it makes an entry, and so it does over an exchange in standby, where it begins another. Upright, where the buttons are at the screen's side and not under it, there are no places: only where a
+there it makes an entry, and so it does over an exchange in standby, where it begins another. At the right edge
+on a standby face, Note: a quick note, for the pen. Upright, where the buttons are at the screen's side and not under it, there are no places: only where a
 screen is in its pages.
 
-The buttons are read one way everywhere. Let go within half a second it is a press; still down at half a second it
-is a hold, done then and not when it is let go. Where two presses mean something (a player's skips), a press waits
+The buttons are read one way everywhere. Let go within a second it is a press; still down at a second it is a
+hold, done then and not when it is let go. Where two presses mean something (a player's skips), a press waits
 a third of a second after it is let go, and a button that goes down again in that time is the second of two: so a
 skip never pauses, and the pair need not be hurried. A press that changes what a player does is heard in the
 headset (the player's click, as for a tap on its screen), so that it is known to have taken effect; one that
@@ -155,8 +156,9 @@ which side turns to the next page (Settings › Buttons, which otherwise only sh
 | Awake: a player's own screen (not its list) | pause; twice: skip back | play; twice: skip forward |
 | Awake: nothing marked | nothing | nothing |
 | Awake or standby: both held 2 seconds | a screenshot; in standby, where no card can be answered, it is kept in Images at once | |
-| Standby: something in a player | pause; twice: skip back; held: a recording starts | play; twice: skip forward |
-| Standby: nothing in a player | held: a recording starts | nothing |
+| Standby: something in a player | pause; twice: skip back; held: a recording starts | play; twice: skip forward; held: a quick note |
+| Standby: nothing in a player | held: a recording starts | held: a quick note |
+| Standby: a quick note | the page before; held: a recording starts | the next page, and after the last a new one, once something is drawn on that one; held: saved and put away |
 | Standby: recording | a press mutes; held: a new recording | a press ends the turn (Save, Send); held: put away |
 | Standby: muted | a press unmutes; held: a new recording | a press ends the turn (Save, Send); held: put away |
 | Standby: a memo saved, or the agent has answered | a press speaks on (a saved memo with no words yet: a new recording); held: a new recording | held: put away |
@@ -200,8 +202,9 @@ button are each app's to use.
 ## Quick entry
 
 A recording begun from the headset (a quick voice recording) and the pen's quick note are laid over the app in front,
-which is paused. In standby both stay in standby: nothing on the screen answers a finger, in a pocket or in the rain,
-and the front buttons are all there is. Nothing drawn is a button to touch: the screen shows the whole exchange as
+which is paused. In standby both stay in standby: nothing on the screen answers a finger, in a pocket or in the rain.
+For a recording the front buttons are all there is, and nothing drawn is a button to touch (a quick note has the
+pen as well: below): the screen shows the whole exchange as
 it happens, the owner's words as they are transcribed, a mark for whose turn it is, the agent's answer, and at its
 foot the dock of what the two buttons do now. Left is the microphone; right ends the turn. The microphone shut in
 the middle of a turn is said so that it can't be missed: MUTED, white on black, across the screen.
@@ -215,9 +218,18 @@ own screen or in that chat), it has been left for two minutes with its microphon
 (it is put away, a muted memo saved as it goes; one whose microphone is open is never put away), or the slate
 sleeps because the headset has gone: it ends with that standby, and the wake finds what was under it. Ending one returns to where it was begun, the standby face included. A recording pauses audio that was
 playing and the audio goes on after it. Awake, a recording's Send asks which agent: the Assistant, which is
-personal and whose settings stay as they are, or a one-off question that is thrown away when it is answered. The
-quick note ends by "‹ Save" or delete (pen or finger) or by a finger's swipe Home or to the control center; a finger
-does nothing else on it.
+personal and whose settings stay as they are, or a one-off question that is thrown away when it is answered.
+
+A quick note is a fresh page for the pen. On a standby face the right button held opens one (the dock's Note): a
+page of Scratch, in the notebook it keeps for them, laid over what is in front and shown in place of the face. The
+slate stays in standby: the pen draws and picks the page's tools, and a finger does nothing. A press of a button
+turns its pages: after the last, a new one, once something is drawn on that one; a press with no page to turn to
+is grey. The right button held again saves it (the hold that opened it shuts it) and the face is back, with what
+was playing and its buttons, over the app that was in front as it was: a Scratch that was open is on its own page
+again. Every stroke is kept as it is made, so nothing is lost however it ends: by that hold, by five minutes with
+nothing drawn (put away), or by the slate's sleep, which the pen puts off while it draws. The power button on a
+note: awake, on that page, which is then Scratch's own: a finger works its tools and ✕ closes it. The next quick
+note is a new page, or the last one if nothing was drawn on it.
 
 ## The screen
 

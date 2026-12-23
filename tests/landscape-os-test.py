@@ -68,8 +68,8 @@ try:
     check("1. Landscape 1680x1264@300 rotate 0 initialized",
           wait_for(lambda: s.logged("1680x1264") and s.logged("rotate 0")), s.logtext()[-300:])
 
-    # Hold Right physical button (~0.6s) -> opens unified Control Center
-    press_btn(s, 1, hold_s=0.62, wait=0.5)
+    # Hold Right physical button -> opens unified Control Center
+    press_btn(s, 1, hold_s=1.4, wait=0.5)
     check("2. Hold Right physical button opens full-width Control Center",
           wait_for(lambda: s.logged("open status")), s.logtext()[-300:])
     s.tap(512, 500, 0.5)

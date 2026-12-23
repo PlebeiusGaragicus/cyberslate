@@ -1260,6 +1260,7 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 		return;
 	}
 	press_end(0);
+	if (ui_input_off) return;   /* (standby, the pen on a drawing surface's controls: it picks one, and swipes nothing) */
 	if (ay >= 120 && ay > 2 * ax) e.type = EV_SWIPE, e.dir = ddy < 0 ? 'u' : 'd';
 	else if (ax >= 120 && ax > 2 * ay) e.type = EV_SWIPE, e.dir = ddx < 0 ? 'l' : 'r';
 	else return;
@@ -1286,6 +1287,7 @@ void ui_inject_wake(void) {
 }
 
 int ui_input_off;   /* (ui.h) */
+int ui_pen_standby;   /* (ui.h) */
 void ui_input_set_off(int off) {
 	off = off != 0;
 	if (off == ui_input_off) return;
@@ -1344,7 +1346,7 @@ static int pen_as_ui;
 void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pen_%s %d %d p=%d b=%d", cs, what, devx, devy, pressure, btns);
-	if (cs < accept_cs || ui_input_off) return;
+	if (cs < accept_cs || (ui_input_off && !ui_pen_standby)) return;
 	last_input_ms = now_ms();
 	int ty = !strcmp(what, "down") ? EV_PEN_DOWN : !strcmp(what, "move") ? EV_PEN_MOVE : !strcmp(what, "up") ? EV_PEN_UP : 0;
 	if (!ty) return;
@@ -1455,7 +1457,7 @@ static void handle_line(char *line) {
 		on_power(what, atoi(a));
 		return;
 	}
-	if (ui_input_off && strcmp(what, "pagebtn")) return;
+	if (ui_input_off && strcmp(what, "pagebtn") && !(ui_pen_standby && !strcmp(what, "pen"))) return;
 	if (!strcmp(what, "pagebtn")) {
 		if (b && !ui_input_off) {
 			last_input_ms = now_ms();

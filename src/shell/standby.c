@@ -17,7 +17,12 @@
  * shuts), the right one is what becomes of what was said (pressed: the turn ends; held: the exchange is put away).
  * An exchange nobody speaks in puts itself away after SESSION_IDLE_MS.
  *
- * Not here yet: the pen's quick note.
+ * On a face the right button held opens a quick note (k_note): a fresh page of the app for drawing, laid over what is
+ * in front and shown as it is, like a session. The slate stays in standby and a finger still does nothing; the pen
+ * alone is answered (ui_pen_standby), on the page and on its tools. The presses turn its pages, and the right button
+ * held again saves it.
+ *
+ * Not here yet: the quick note opened by the pen's touch on a face.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +53,9 @@ static const StandbyFace *face_now(void) {
 }
 /* a voice session's microphone is open, or the recorder a press started is waiting for its app to come up and take it */
 static int recording(void) { return (pyapp_sound_busy() & 1) != 0 || pyapp_record_early_on(); }
-static int has_audio(void) { return media_sounding() != NULL || media_any_paused(); }
+/* something is in a player to pause or to play: it sounds, it is paused, or a player's face is up (what is in it was
+ * stopped for a recording and not played on: Play still starts it) */
+static int has_audio(void) { return media_sounding() != NULL || media_any_paused() || face_now() != NULL; }
 static char note[80];       /* a line in the dock's place for a few seconds (no microphone) */
 static double note_until;
 static int relaying;        /* the face is down for a moment so that a screen can be opened under it: its backdrop kept */
@@ -111,7 +118,7 @@ static int session_top(void) {
 enum { D_TAP = BTN_TAP, D_TWICE = BTN_TWICE, D_HOLD = BTN_HOLD };
 typedef struct {
 	const char *label;
-	char icon;           /* r: a disc (record) · s: a square (stop) · u: an arrow up (send) · v: a tick (save) · x (close) · p (pause, mute) · t (play) · b, f: « » (skip) */
+	char icon;           /* r: a disc (record) · s: a square (stop) · u: an arrow up (send) · v: a tick (save) · x (close) · p (pause, mute) · t (play) · b, f: « » (skip) · n: a pen over its line (a note) */
 	char now;            /* 0: not at the moment · 1: yes · 2: the one expected next */
 	void (*act)(void);   /* (with no label: a press the dock doesn't show, the session's all the same) */
 } DockCell;
@@ -129,23 +136,41 @@ static char sess_act[12];     /* … and what the right button's press does with
 #define SESSION_IDLE_MS 120000.0   /* (CYBERSLATE_SESSION_IDLE_MS: a test's) */
 static double sess_at;        /* when a session last changed its turn or was given a button (0: none is shown) */
 static double new_at;         /* a new recording asked for over a session: begun once that one has let go of the microphone */
+#define NOTE_APP "scratch"         /* the app a quick note is drawn in: its `goto_note` opens a fresh page */
+#define NOTE_HOLD_MS 30000.0       /* drawing is told as a job until this long after the pen's last touch: with the job's own
+				    * half minute (awake.c) the standby is kept about a minute, and then the daemon's 2 */
+#define NOTE_IDLE_MS 300000.0      /* a note not touched this long is put away, saved (CYBERSLATE_NOTE_IDLE_MS: a test's) */
+static int note_on;           /* a quick note is open over what was in front … */
+static int note_was;          /* … in an app that was open already (under the face): it is left open when the note is put away */
+static double note_at;        /* … last touched: opened, a button, the pen */
+static char note_can[4];      /* … and which of its presses has a page to turn to, as its last draw said: '<' one before, '>' one after */
+static int said_over;         /* a line is said in the dock's place over a note: its page is drawn again when the line has gone */
 static int fill_w = -1;       /* the button whose hold's place is drawn filling (-1: none) … */
 static double fill_f;         /* … and how far (0…1) */
 static void k_left(void) { ui_send_key("sb_left"); }     /* (the session's standby keys: py/kit_audio.py's dock) */
 static void k_right(void) { ui_send_key("sb_right"); }
 static int session_top(void);
+/* A quick note is in front: shown as it is in place of a face, as a session is (its sheets too: the pen's colours). */
+static int note_top(void) {
+	Screen *t = top_base();
+	return on && note_on && t && t == pyapp_screen(NOTE_APP);
+}
+/* what is shown in standby: 0 a face, 1 a voice session, 2 a quick note */
+static int shown_kind(void) { return session_top() ? 1 : note_top() ? 2 : 0; }
 static void sessions_close(void) {   /* the exchange is over: each closes, saving what it has (a recording under its chat too) */
 	for (int i = 0; i < 4 && depth() > 1 && session_top(); i++) pop();
 }
 static void k_close(void) { sessions_close(), standby_raise(); }   /* (the face is standby's own again) */
 static void k_pause(void) { os_media_press(OS_MEDIA_PAUSE); }   /* (media_session.c's, as the headset's buttons are, and heard) */
-static void k_play(void) { os_media_press(OS_MEDIA_PLAY); }
+static void k_play(void) {
+	if (!os_media_press(OS_MEDIA_PLAY)) logm("standby: Play: nothing in a player took it");
+}
 static void k_back(void) { os_media_press(OS_MEDIA_SEEK_BACK); }
 static void k_fwd(void) { os_media_press(OS_MEDIA_SEEK_FWD); }
 static void k_record(void) {   /* (Journal's voice memo, as the headset's hold starts one) */
 	if (bt_state() == 2) { journal_voice_press(); return; }
 	logm("standby: no microphone connected");   /* (the slate has none of its own) */
-	snprintf(note, sizeof(note), "No microphone connected"), note_until = now_ms() + 4000;
+	standby_say("No microphone connected");
 }
 /* The left button held over a session: a new recording, always. The exchange in front is closed (what it has is kept),
  * and the recording begins once its microphone is let go (standby_tick). With no microphone to record by, the
@@ -155,16 +180,61 @@ static void k_new(void) {
 	k_close();
 	new_at = now_ms();
 }
+/* The right button held on a face: a quick note. A fresh page of the app for drawing is laid over what is in front and
+ * shown in place of the face. The slate stays in standby: the pen draws on it and picks its tools, and nothing else on
+ * the screen is answered. */
+static void note_close(void) {   /* (the page is kept as it was drawn: each stroke was written as it was made) */
+	Screen *s = pyapp_screen(NOTE_APP);
+	for (int i = 0; note_on && !note_was && s && i < 4 && depth() > 1 && stack_has(s); i++) pop();
+	/* (its app was open before the note: left open, on the page it was on) */
+	if (note_on && note_was && s && top_base() == s) pyapp_open_at(s, "note_done");
+	note_on = 0, ui_pen_standby = 0, said_over = 0;
+}
+static void k_saved(void) {
+	note_close();
+	standby_raise();
+}
+static void k_note(void) {
+	Screen *s = pyapp_screen(NOTE_APP);
+	if (!s) {
+		logm("standby: a quick note: no app to draw in (%s)", NOTE_APP);
+		standby_say("No app to draw in");
+		return;
+	}
+	standby_lower();
+	note_was = stack_has(s);
+	logm("standby: a quick note%s", note_was ? " (its app is open already: a fresh page of it)" : "");
+	pyapp_push_at(s, "note");
+	note_on = 1, note_at = now_ms(), ui_pen_standby = 1;
+	standby_raise();
+}
+static void k_page(int back) {   /* (a note's pages, by the keys a page has awake; one turned is heard, as there) */
+	if (strchr(note_can, back ? '<' : '>')) os_click(OS_CLICK_PAGE);
+	ui_send_key(back ? "pageup" : "pagedown");
+}
+static void k_page0(void) { k_page(!pagebtn_swapped()); }
+static void k_page1(void) { k_page(pagebtn_swapped()); }
 /* What the buttons do. Over a session each has one job, whatever the turn. The left one is the microphone: pressed, it
  * opens and shuts (Mute, Unmute; Speak where nothing was said yet; Interrupt while the agent answers, which cuts the
  * answer short and opens it); held, a new recording, the exchange in front closed and kept. The right one is what
  * becomes of what was said: pressed, the turn ends (the session's own word for it: Save, Send); held, the exchange is
  * put away and the face is standby's again. A press is the session's, which knows its own turn at that moment, shown
  * on the dock or not. On a face: left pauses and right plays what is in a player, pressed twice they skip back and
- * forward by the player's own seconds, and left held starts a recording. */
-static void dock_set(int session) {
+ * forward by the player's own seconds, left held starts a recording and right held opens a quick note. Over a quick
+ * note: a press turns its pages (after the last one a new page, once something is drawn on that one; grey where
+ * there is no page to turn to), left held is a recording as ever, and right held saves it: the hold that opened it
+ * shuts it. */
+static void dock_set(int kind) {
 	memset(dock, 0, sizeof(dock));
-	if (session) {
+	if (kind == 2) {
+		int back = !pagebtn_swapped();
+		dock[0][D_TAP] = (DockCell){"Page", back ? '<' : '>', strchr(note_can, back ? '<' : '>') != NULL, k_page0};
+		dock[1][D_TAP] = (DockCell){"Page", back ? '>' : '<', strchr(note_can, back ? '>' : '<') != NULL, k_page1};
+		dock[0][D_HOLD] = (DockCell){"Record", 'r', 1, k_record};
+		dock[1][D_HOLD] = (DockCell){"Save", 'v', 1, k_saved};
+		return;
+	}
+	if (kind == 1) {
 		char t = sess_turn ? sess_turn : recording() ? 'r' : 'i';
 		dock[0][D_TAP] = (DockCell){t == 'r' ? "Mute" : t == 'm' ? "Unmute" : t == 'a' ? "Interrupt" : "Speak",
 					    t == 'r' ? 'p' : t == 'a' ? 's' : 'r', t == 'r' ? 1 : 2, k_left};
@@ -188,6 +258,7 @@ static void dock_set(int session) {
 		if (fwd_s > 0) dock[1][D_TWICE] = (DockCell){skip[1], 'f', 1, k_fwd};
 	}
 	dock[0][D_HOLD] = (DockCell){"Record", 'r', 1, k_record};
+	dock[1][D_HOLD] = (DockCell){"Note", 'n', 1, k_note};
 }
 /* The dock has two sizes. Whole: standby's, a player's, a session's and a screen's own places, each a finger wide, and
  * awake each answers one. Marks: under a screen that turns pages (a list, a book's page) the same places at half the
@@ -228,6 +299,7 @@ static void cell_ink(const DockCell *c, int n, double x, double by, int g) {
 		break;
 	case 'x': line(ix + K(3), cy - K(6.5), ix + K(16), cy + K(6.5), lw, g), line(ix + K(16), cy - K(6.5), ix + K(3), cy + K(6.5), lw, g); break;
 	case 'v': line(ix + K(2), cy + K(1), ix + K(7.5), cy + K(7), lw, g), line(ix + K(7.5), cy + K(7), ix + K(17), cy - K(7), lw, g); break;
+	case 'n': line(ix + K(5), cy + K(4), ix + K(15), cy - K(8), lw * 1.7, g), line(ix + K(2), cy + K(8), ix + K(17), cy + K(8), lw * 0.8, g); break;
 	case 'b': case 'f':
 		for (int j = 0; j < 2; j++) {
 			double d = c->icon == 'f' ? 1 : -1, ax = ix + K(9) + d * K(j * 8 - 1);
@@ -306,8 +378,14 @@ static void dock_draw(const DockCell t[2][3], const char *between, int hots) {
 	}
 	dock_between(between);
 }
+static void foot_draw(int kind);
 void standby_dock(const char *turn, const char *act) {   /* (os.h) a session draws its screen: the dock at its foot */
 	if (!on) return;   /* (a frame drawn as the slate came awake: nothing of standby's on an awake screen) */
+	if (turn && *turn == 'n') {   /* a quick note's page (ACT: the pages its presses have: "<", ">", "<>", "") */
+		snprintf(note_can, sizeof(note_can), "%s", act ? act : "");
+		foot_draw(2);
+		return;
+	}
 	char t = turn && strchr("rmai", *turn) && *turn ? *turn : 'i';
 	if (!act) act = "";
 	if (t != sess_turn || strcmp(act, sess_act)) {
@@ -398,15 +476,15 @@ static void look_now(char *o, size_t n) {
 	line_now(line, sizeof(line));
 	snprintf(o, n, "%s|%s|%d", clock, line, foot);
 }
-static void foot_draw(void) {   /* the foot of a face: the dock, or a line said for a few seconds */
-	dock_set(0);
+static void foot_draw(int kind) {   /* the foot of a face or of a note: the dock, or a line said for a few seconds */
+	dock_set(kind);
 	dz = &WHOLE;
 	dock_draw(dock, NULL, 0);
 	power_mark();
 	if (now_ms() < note_until) fill_rect(0, DH - DOCK_H, DW, DOCK_H, WHITE), text_box(SEMI, 10.5, 0, DH - DOCK_H, DW, DOCK_H, CENTRE, BLACK, note);
 }
 static void sb_enter(void) {
-	if (!relaying) bg = face_now() ? NULL : blur_take();
+	if (!relaying) free(bg), bg = face_now() ? NULL : blur_take();   /* (one kept across a session shown in between: let go) */
 	shown[0] = 0;
 }
 static void sb_leave(void) {
@@ -418,7 +496,7 @@ static void sb_draw(void) {
 	if (f) {
 		clear_screen(WHITE);
 		f->draw();
-		foot_draw();
+		foot_draw(0);
 		return;
 	}
 	if (bg) blur_put(bg);
@@ -435,7 +513,7 @@ static void sb_draw(void) {
 	text_box(SEMI, 11, cx, cy + 30, cw, 30, CENTRE, DARK, "STANDBY");
 	text_box(BOLD, 32, cx, cy + 84, cw, 110, CENTRE, BLACK, clock);
 	text_wrap(SANS, 10.5, cx + 36, cy + 226, cw - 72, 2, 0, CENTRE, BLACK, line);
-	foot_draw();
+	foot_draw(0);
 }
 /* The app under the face goes on: its screen's tick runs as if it were on top (a player's sleep timer, the voice's next
  * sentence), as often as it asks. The face is drawn again only when what it shows changed. */
@@ -455,16 +533,16 @@ Screen standby_screen = {.name = "standby", .enter = sb_enter, .draw = sb_draw, 
  * session a press is always the session's, shown on the dock or not. */
 int standby_button_has(int w, int how) {
 	if (!on) return 0;
-	dock_set(session_top());
+	dock_set(shown_kind());
 	return dock[w][how].act != NULL;
 }
 void standby_button(int w, int how) {
 	if (!on) return;
 	fill_w = -1;
-	dock_set(session_top());
+	dock_set(shown_kind());
 	const DockCell *c = &dock[w][how];
 	if (!c->act) return;
-	sess_at = now_ms();
+	sess_at = note_at = now_ms();
 	logm("standby: the %s button%s: %s", w ? "right" : "left", how == BTN_HOLD ? " held" : how == BTN_TWICE ? " twice" : "",
 	     c->label ? c->label : "the session's (not on the dock)");
 	c->act();
@@ -477,7 +555,7 @@ void dock_fill(int w, double f) {
 	if ((!on && !adock_here()) || (f <= 0 && fill_w != w)) return;
 	fill_w = f > 0 ? w : -1, fill_f = f > 1 ? 1 : f;
 	if (redraw_pending()) return;   /* (the screen is about to be drawn, the dock with it) */
-	if (on) dock_set(session_top());
+	if (on) dock_set(shown_kind());
 	const DockCell *c = on ? dock[w] : adock[w];
 	if (!c[D_HOLD].label) return;
 	dz = on ? &WHOLE : asize;
@@ -488,6 +566,7 @@ void dock_fill(int w, double f) {
 void standby_say(const char *s) {
 	snprintf(note, sizeof(note), "%s", s), note_until = now_ms() + 4000;
 	if (top() == &standby_screen) redraw(RD_FAST);
+	else if (note_top()) said_over = 1, ui_send_key("sb_on");   /* (a note's page draws its foot again: the line in it) */
 }
 /* Something opens a screen while the face is up (a recording's): the face is taken down for the opening and put back
  * over it. The slate stays in standby throughout: a finger still does nothing. */
@@ -498,14 +577,27 @@ void standby_lower(void) {
 	relaying = 1;
 	pop();
 }
-void standby_raise(void) {   /* (not over a voice session: that is shown as it is) */
-	if (on && !stack_has(&standby_screen) && !session_top()) push(&standby_screen);
-	else if (on && session_top()) ui_send_key("sb_on");   /* (its foot drawn as standby's: the dock) */
+void standby_raise(void) {   /* (not over a voice session or a quick note: those are shown as they are) */
+	if (on && !stack_has(&standby_screen) && !shown_kind()) push(&standby_screen);
+	else if (on && shown_kind()) ui_send_key("sb_on");   /* (its foot drawn as standby's: the dock) */
 	relaying = 0;
 }
 void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again … */
 	if (!on) return;
-	if (!stack_has(&standby_screen) && !session_top()) push(&standby_screen);
+	if (note_on && !stack_has(pyapp_screen(NOTE_APP))) note_on = 0, ui_pen_standby = 0;   /* (its app closed by itself) */
+	if (!stack_has(&standby_screen) && !shown_kind()) push(&standby_screen);
+	/* a quick note: the pen on it keeps the standby from a sleep, and one left alone is put away */
+	if (note_top()) {
+		static double idle;
+		if (!idle) idle = atof(env_or("CYBERSLATE_NOTE_IDLE_MS", "0")), idle = idle > 0 ? idle : NOTE_IDLE_MS;
+		if (ui_last_input() > note_at) note_at = ui_last_input();   /* (in standby only the pen is input) */
+		double still = now_ms() - note_at;
+		if (still > idle) {
+			logm("standby: the quick note untouched for %d s: put away", (int)(idle / 1000));
+			k_saved();
+		} else if (still < NOTE_HOLD_MS) awake_working("a quick note");
+		if (said_over && now_ms() >= note_until && note_top()) said_over = 0, ui_send_key("sb_on");   /* (the line has gone) */
+	}
 	/* a new recording asked for over a session (k_new): begun as soon as that one's microphone is free */
 	if (new_at && !recording() && !pyapp_mic_owner() && !call_busy()) new_at = 0, k_record();
 	else if (new_at && now_ms() - new_at > 6000) {
@@ -536,6 +628,7 @@ void standby_tick(void) {   /* (prog_tick) a session that closed by itself leave
 
 static void face_down(void) {
 	on = 0, fill_w = -1, new_at = 0, sess_at = 0;
+	note_on = 0, ui_pen_standby = 0;   /* (a note in front at a wake stays in front: its app's own screen, awake) */
 	pagebtn_reset();   /* (a front button down across the change: its press is dropped) */
 	ui_input_set_off(0);
 	if (top() == &standby_screen) pop();
@@ -551,7 +644,7 @@ void standby_began(const char *why) {   /* (the daemon: `standby WHY`) */
 	power_menu_close();
 	if (top() == &status_screen) pop();
 	pagebtn_reset();   /* (a front button down across the change: its gesture is dropped) */
-	sess_at = 0, new_at = 0;
+	sess_at = 0, new_at = 0, note_on = 0, ui_pen_standby = 0;
 	ui_input_set_off(1);
 	if (session_top()) ui_send_key("sb_on");   /* (a conversation in front: it stays, its foot drawn as standby's) */
 	else if (!stack_has(&standby_screen)) push(&standby_screen);
@@ -571,6 +664,7 @@ void standby_sleeping(void) {
 	if (!on) return;
 	logm("standby: the slate sleeps");
 	sessions_close();
+	note_close();
 	face_down();
 }
 

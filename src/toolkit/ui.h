@@ -469,6 +469,9 @@ double ui_last_input(void);
 extern int ui_tap_settle, ui_flash_every;
 extern int ui_input_off;
 void ui_input_set_off(int off);
+/* … but the pen, where the shell says so (a quick note drawn in standby): on a screen for drawing it draws on the
+ * paper and picks a control beside it, as awake; a swipe of it does nothing */
+extern int ui_pen_standby;
 void ui_run_jobs(double ms);  /* wait for background jobs (screenshots) */
 /* a screen that wants its own job's answer before its first draw: `unsigned m = spawn_mark(); ask(); ui_run_since(m, MS);`
  * waits (input unread!) for the jobs started after M only, MS at most. Keep MS short, or draw first and redraw */

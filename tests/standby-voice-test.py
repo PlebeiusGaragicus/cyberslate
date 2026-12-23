@@ -116,7 +116,7 @@ try:
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n = len(s.logtext())
     since = lambda: s.logtext()[n:]
-    button("left", secs=0.9, wait=3.0)
+    button("left", secs=1.4, wait=3.0)
     check("1. left held on the face: Journal's notebook records, shown in standby with no face over it, the dock's right press Save",
           "standby: the left button held: Record" in since() and "record: listening" in since() and "open standby\n" not in since()
           and "a session's dock: recording, to Save" in since(), since()[-400:])
@@ -158,13 +158,13 @@ try:
     button("left", wait=3.0)
     check("9. the headset back, left on the chat whose call ended: the same chat goes on in a new call",
           since().count("call: Blank Slate (") == 2 and since().count("open blankslate") == 1, since()[-400:])
-    button("right", secs=0.9, wait=2.5)
+    button("right", secs=1.4, wait=2.5)
     check("10. right held: the exchange put away, the chat and the memo under it both closed, standby's face again",
           "standby: the right button held: Close" in since() and "pyapp blankslate: ended" in since()
           and "pyapp journal: ended" in since() and "open standby\n" in since(), since()[-400:])
     n = len(s.logtext())
-    button("left", secs=0.9, wait=3.0)
-    button("left", secs=0.9, wait=5.0)
+    button("left", secs=1.4, wait=3.0)
+    button("left", secs=1.4, wait=5.0)
     check("11. left held over a recording: a new recording, the one before it saved",
           "standby: the left button held: New" in since() and since().count("a voice memo saved") == 1 and since().count("record: listening") == 2
           and "a session's dock: recording" in since().split("a voice memo saved")[-1] and "state=standby " in d.cmd("status"), since()[-500:])
@@ -195,17 +195,17 @@ try:
     check("16. on standby's face, the headset's button held: a recording, shown in standby",
           "record: listening" in since() and "a session's dock: recording" in since() and "awake again" not in since()
           and "open standby\n" not in since(), since()[-300:])
-    button("right", secs=0.9, wait=3.0)
+    button("right", secs=1.4, wait=3.0)
     check("17. right held while it records: put away, the memo saved, the face again",
           "standby: the right button held: Close" in since() and "a voice memo saved" in since() and "open standby\n" in since(), since()[-400:])
     n = len(s.logtext())
-    button("left", secs=0.9, wait=3.0)
+    button("left", secs=1.4, wait=3.0)
     button("left", wait=11.0)
     check("18. a muted memo left alone: saved and put away by itself, the face again",
           "a session's dock: muted" in since() and "nothing said in the exchange" in since() and "a voice memo saved" in since()
           and "open standby\n" in since(), since()[-400:])
     n = len(s.logtext())
-    button("left", secs=0.9, wait=3.0)
+    button("left", secs=1.4, wait=3.0)
     button("right", wait=2.0)
     s._line("powerkey 1 0 0"); time.sleep(2.0)
     check("19. awake again on a saved memo: the memo's own screen, with its player",
@@ -225,7 +225,7 @@ try:
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n = len(s.logtext())
     since = lambda: s.logtext()[n:]
-    button("left", secs=0.9, wait=3.0)
+    button("left", secs=1.4, wait=3.0)
     button("right", wait=1.0)
     s.wait_for(lambda: "'s brief: note" in since(), 15)
     time.sleep(1.0)
@@ -251,7 +251,7 @@ try:
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n = len(s.logtext())
     since = lambda: s.logtext()[n:]
-    button("left", secs=0.9, wait=3.0)
+    button("left", secs=1.4, wait=3.0)
     button("right", wait=3.0)
     check("22. no Wi-Fi: right saves the memo with its words still to come, and its screen says so",
           "a voice memo saved" in since() and s.sees("Its words come when Wi-Fi is on") and "open standby\n" not in since(),
@@ -260,7 +260,7 @@ try:
     check("23. left on a saved memo with no words to begin a chat with: the microphone opens all the same, on a new recording",
           since().count("record: listening") == 2 and "open blankslate" not in since()
           and since().rstrip().split("a session's dock: ")[-1].startswith("recording"), since()[-400:])
-    button("right", secs=0.9, wait=3.0)
+    button("right", secs=1.4, wait=3.0)
     s._line("powerkey 1 0 0"); time.sleep(2.0)
     check("24. right held over a recording begun over an app: the recording is put away and kept, and the app is where it was",
           "standby: the right button held: Close" in since() and since().count("a voice memo saved") == 2

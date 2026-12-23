@@ -303,7 +303,10 @@ class Draw:
         open), "muted" (shut in the middle of the owner's turn), "ans" (the agent is answering), "idle" (the owner's
         turn, nothing said yet); ACT: one word for what the right button's press does with what was said ("Save",
         "Send"), "" when there is nothing to do it with. The holds are the system's: left a new recording, right
-        the exchange put away."""
+        the exchange put away. A page for drawing opened as standby's quick note (the app's goto_note) draws it
+        with TURN "note": the presses are its pages' keys ("pageup", "pagedown"), the right button held saves it;
+        ACT is then which of the two has a page to turn to ("<" one before, ">" one after, "<>", ""): the other
+        is grey."""
         self._op("standby_dock", turn, act)
 
     def end_pill(self, id: int, x: float, y: float, h: float, label: str) -> None:

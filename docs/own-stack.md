@@ -91,7 +91,14 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   minutes with its microphone shut and nothing being answered do (`standby_tick`). A session is the app in front
   only where it says it is one or the microphone is its own (`session_top`): an app a recording was begun over is
   left where it is. Putting away, and a sleep, close every session in front
-  (`sessions_close`): each saves what it has. Awake, a screen draws the dock at its foot
+  (`sessions_close`): each saves what it has. A quick note is shown the same way (`note_top`): the right button
+  held on a face opens Scratch at `note` (its `goto_note`: a fresh page of the notebook marked `quick`), and for as
+  long as it is in front the pen alone is let through standby's closed input (`ui_pen_standby`, `src/toolkit/ui.c`:
+  the paper and the controls beside it; no swipe). Its page draws the dock with `Draw.standby_dock("note")`, its
+  presses are the page keys (its `act` says which has a page to turn to), and drawing is told as a job until half a
+  minute after the pen's last touch, which with the job's own half minute keeps the daemon's sleep off for about a
+  minute past the last stroke (`standby_tick`). A Scratch that was open before the note is sent `note_done` when
+  it is put away, and goes back to its page. Awake, a screen draws the dock at its foot
   (`src/shell/os.h`; `Draw.dock…` for a Python app, `kit.Player.dock`), in one of two sizes. Whole, the one standby
   shows (`dock_player`, `dock_cells`): the audio player, Books' Listen, Journal's entries; a place may name a key
   of the screen's own, and a finger on a place is the button's press (`ui_dock_tap`). Marks, half the size and

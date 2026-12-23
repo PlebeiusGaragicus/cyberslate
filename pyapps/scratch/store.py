@@ -3,7 +3,8 @@ store.py — Multi-notebook, multi-page vector storage for Scratch.
 
 Layout under app.data/notebooks/:
   index.json:
-    {"current_nb": "nb-...", "notebooks": [{"id", "title", "template", "pages": ["p-..."], "page_idx": 0, "updated": ...}]}
+    {"current_nb": "nb-...", "notebooks": [{"id", "title", "template", "pages": ["p-..."], "page_idx": 0, "updated": ...,
+                                              "quick": true (the one quick notes go to)}]}
   <nb_id>/<page_id>.json:
     {"template": "dot", "strokes": [{"t": "fountain", "c": [r,g,b], "m": 0|1, "p": [x,y,w,...], "b": [x0,y0,x1,y1]}]}
 """
@@ -104,6 +105,22 @@ class ScratchStore:
         self.index["notebooks"].insert(0, nb)
         self.index["current_nb"] = nb_id
         self.save_page(nb_id, pg_id, {"template": template, "strokes": []})
+        self.save_index()
+        return nb
+
+    def quick_nb(self) -> dict:
+        """The notebook quick notes are kept in (made the first time one is taken, the last of the list; known by its
+        mark, not its title, which is the owner's to change). It is not made the current one: a quick note is laid
+        over what was open and leaves that as it was."""
+        for nb in self.index["notebooks"]:
+            if nb.get("quick"):
+                return nb
+        cur = self.index.get("current_nb")
+        nb = self.create_nb("Quick notes", "dot")
+        nb["quick"] = True
+        self.index["notebooks"].remove(nb)
+        self.index["notebooks"].append(nb)
+        self.index["current_nb"] = cur
         self.save_index()
         return nb
 

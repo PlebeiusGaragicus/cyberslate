@@ -140,7 +140,9 @@ void dock_cells(const DockSpec cells[2][3], const char *between);
  * front buttons do now. TURN: "rec" (the microphone is open), "muted" (shut in the middle of the owner's turn), "ans"
  * (the agent is answering), "idle" (the owner's turn, nothing said yet); ACT: one word for what the right button's
  * press does with what was said ("Save", "Send"), or "" when there is nothing to do it with. The holds are the
- * system's: left a new recording, right the exchange put away. */
+ * system's: left a new recording, right the exchange put away. A quick note's page draws it too (TURN "note"): the
+ * presses turn its pages (ACT: which has a page to turn to, "<" one before and ">" one after; the other is grey),
+ * and the right button held saves it. */
 void standby_dock(const char *turn, const char *act);
 
 /* ---- Speech, the way to a chat, and the parts the players share (src/runtime/speak.c, chatdoor.c,

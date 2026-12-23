@@ -114,7 +114,7 @@ try:
         s.d.cmd("poll")
         check("2a. never for charging: the charger plugged in lights nothing", s.wait_for(lambda: "chg=1 " in s.d.cmd("status"))
               and led() == ("none", "0"), s.d.cmd("status") + str(led()))
-        s.mark(); s.button("left", secs=0.9, wait=0)   # (held: Journal's voice notebook records)
+        s.mark(); s.button("left", secs=1.4, wait=0)   # (held: Journal's voice notebook records)
         check("2b. blinking: recording", s.wait_log("led: the microphone is hot: blinking", 6.0, since=True)
               and s.wait_for(lambda: led()[0] == "timer"), str(led()) + s.since()[-300:])
         s.wait_sees("Save note"); s.wait_log("journal: offline: the words after Stop", 6.0, since=True)   # (the notebook is up)

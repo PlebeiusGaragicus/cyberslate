@@ -397,7 +397,9 @@ static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause a
 	pn_redraw();
 }
 int pinknoise_media_button(int b) {
-	if (!pinknoise_hears_buttons()) return 0;
+	/* (a front button's Play with a mix on the screen and nothing sounding yet, or stopped for a recording: standby's
+	 * face shows Play for it, and it starts the mix) */
+	if (!pinknoise_hears_buttons() && !(b == OS_MEDIA_PLAY && os_media_by_hand && pn_open && mx.n > 0)) return 0;
 	pn_handle_button(b);
 	return 1;
 }
