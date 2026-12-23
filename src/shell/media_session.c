@@ -175,6 +175,7 @@ int media_last_state(char *t, size_t tn, char *s, size_t sn) {
 void media_resume_last(int play, const char *why) {
 	if (lock_showing()) { logm("the last played (%s): the lock is up: nothing", why); return; }
 	if (!player_last(&g_last)) { logm("the last played (%s): nothing played yet", why); return; }
+	standby_lower();   /* (in standby the player opens under the face, which never leaves the screen) */
 	while (top() && top()->overlay) pop();
 	logm("the last played (%s): %s %s (%s)%s", why, g_last.app, g_last.id, g_last.title, play ? ", playing" : "");
 	if (last_live()) {
@@ -187,6 +188,7 @@ void media_resume_last(int play, const char *why) {
 		} else if (play && reader_listen_state() != 1) {
 			reader_listen_toggle();
 		}
+		standby_raise();
 		redraw(RD_FAST);
 		return;
 	}
@@ -197,6 +199,7 @@ void media_resume_last(int play, const char *why) {
 	if (!last_audio()) e = reader_resume_last(g_last.id, g_last.sub, g_last.cover, play) ? NULL : "the book isn't in Books any more";
 	else e = !strcmp(g_last.app, "podcasts") ? podcasts_resume(g_last.id, play) : audiobooks_resume(g_last.id, play);
 	if (e) logm("the last played: %s", e), pop();
+	standby_raise();
 }
 
 void media_last_toggle(void) {

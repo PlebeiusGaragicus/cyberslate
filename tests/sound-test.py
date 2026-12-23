@@ -14,7 +14,7 @@ and the daemon's sound socket are each stood in for here by something that write
   Journal is up.
 Usage: python3 -I tests/sound-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, shutil, socket, sys, tempfile, threading
+import os, shutil, socket, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
@@ -130,6 +130,17 @@ try:
         check("1g. with nothing in a player, a press of the headset's button plays the last played",
               s.wait_log(f"the last played (the headphones' Play): podcasts a077d29a85bb69e5 ({EPISODE}), playing", since=True)
               and s.wait_for(lambda: told()[n:].endswith("go 0 0\n")), told()[n:] + s.since()[-300:])
+    finally:
+        s.close()
+
+    s = slate("apps")
+    try:
+        s.power(wait=0); there = s.wait_state("standby") and s.wait_log("open standby")
+        s.mark(); n = len(told()); press(s, "play")
+        screens, end = set(), time.time() + 2.5
+        while time.time() < end: screens.add(s.seen().screen)
+        check("1h. in standby a press of the headset's button plays the last played, and the screen stays standby's face",
+              there and told()[n:].endswith("go 0 0\n") and screens == {"standby"} and standby(s), str(screens) + s.since()[-300:])
     finally:
         s.close()
 
