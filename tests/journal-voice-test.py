@@ -268,6 +268,25 @@ try:
           (behind, cmds(), len(entries()) - n0, s.since()[-400:]))
 finally:
     hold.set(); s.close()
+
+# ---- sent to the Assistant: what was said is Journal's entry all the same ----
+start("journal")
+try:
+    n0 = len(entries())
+    say(resume="partial It was low\ttied\n", pause="final 0 2000 It was low tied and the herons\n")
+    memo("by the river")
+    s.wait_log("record: listening", 6, since=True)
+    s.press("Continuous: Off", 0.2); s.wait_sees("It was low"); s.press("Continuous: On", 0.2)
+    offered = s.wait_sees("Paused") and s.wait_for(lambda: s.seen().hot(SEND) is not None, 4)
+    s.mark(); s.press_id(SEND, 0.2)
+    sent = s.wait_log("journal: sent to Assistant", 8, since=True)
+    e = entries()[-1] if len(entries()) == n0 + 1 else {}
+    check("19. Send: the words go to the Assistant, and the memo is Journal's entry all the same, whole: numbered, its length, the words that were sent",
+          offered and sent and cmds()[-1:] == ["sent"] and "rec" not in e and e.get("n", 0) > 0 and e.get("secs", 0) > 0
+          and e.get("text") == "by the river\nIt was low tied and the herons" and e.get("heard") == 1 and e.get("audio") in audio(),
+          (cmds(), e, s.since()[-300:]))
+finally:
+    hold.set(); s.close()
 srv.shutdown()
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

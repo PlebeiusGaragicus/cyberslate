@@ -2516,6 +2516,13 @@ class JournalApp(kit.App):
                 if u:
                     u.pend_image, self.text = "", ""
                 if hand_text:
+                    # (kept whole before it is handed on: its number, its length and the words that were sent, so that
+                    # the entry is not left for the next opening of Journal to mend)
+                    if e.num <= 0:
+                        e.num = next_num()
+                    e.secs, e.rec, e.text, e.heard = secs, False, hand_text, True
+                    change(e, e.line())
+                    self.logm("journal: a voice memo saved (%s, %s), its words sent on" % (e.audio, kit.clock(e.secs)))
                     self._handoff_to_assistant(hand_text, e, u)
                     return
                 after = "discard"
