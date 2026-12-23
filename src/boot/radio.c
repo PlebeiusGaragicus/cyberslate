@@ -55,8 +55,10 @@ void radio_mode_set(int m, const char *who) {
 	snprintf(t, sizeof(t), "%ld", (long)time(NULL));
 	cfg_set(p, "since", m ? t : "");
 	mt = -2;
-	if (!m) {
-		logm("radio: %s off (%s): nothing turned on; the next need, sync or tap does", WORD[was], who);
+	if (!m) {   /* (awake and in standby the radios are on: what the mode held off is asked for again) */
+		logm("radio: %s off (%s): Wi-Fi%s asked for again", WORD[was], who, was == RADIO_NO_EMISSIONS ? " and Bluetooth" : "");
+		wifi_retry(WORD[was]);   /* (not if the owner's own switch keeps it off) */
+		if (was == RADIO_NO_EMISSIONS && btd_active()) btd_cmd("on", NULL, 0);
 		return;
 	}
 	logm("radio: %s on (%s): %s", WORD[m], who, m == RADIO_BOONDOCKING ? "Wi-Fi off and held off; Bluetooth as it was"

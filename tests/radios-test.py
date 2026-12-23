@@ -238,10 +238,8 @@ try:
           f"from: {away}, now: {s.seen().screen} " + wifi(s) + str(bt_asked(s)) + s.since()[-300:])
     s.mark(); switch(s, "No emissions")
     off = s.wait_log("radio: No emissions off (Settings › Bluetooth)", since=True) and "no-emissions" not in mode()
-    ask(s); joined = wifi_is(s, "joined")
-    bluetooth(s)
-    check("5d. its switch again: the mode is off, and Wi-Fi and Bluetooth come on when the owner asks",
-          off and joined and s.wait_for(lambda: s.md.bt_state == 1) and bt_asked(s) == ["off", "on"], wifi(s) + str(bt_asked(s)) + mode() + s.since()[-400:])
+    check("5d. its switch again: the mode is off, and Wi-Fi and Bluetooth come on by themselves (awake, both are on)",
+          off and wifi_is(s, "joined") and s.wait_for(lambda: s.md.bt_state == 1) and bt_asked(s) == ["off", "on"], wifi(s) + str(bt_asked(s)) + mode() + s.since()[-400:])
 finally:
     end(s)
 
