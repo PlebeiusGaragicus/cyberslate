@@ -8,7 +8,8 @@
  *   Direct (no Wi-Fi, or requested): hostnet.sh starts the slate's own AP (leaving home Wi-Fi meanwhile) and shows
  *     two QR codes: one to join the AP (WIFI:…) and one to open http://10.42.0.1/ in the browser.
  * Leaving the screen stops the server, tears down the AP (restoring home Wi-Fi), and applies any queued Wi-Fi networks
- * (hostnet.sh stop / wifi-apply). Keeps the slate awake while open.
+ * (hostnet.sh stop / wifi-apply). The control center's Wi-Fi tile names it while the AP is up, and ends the AP after
+ * asking (webconfig_hosted). Keeps the slate awake while open.
  */
 #include <math.h>
 #include <stdio.h>
@@ -202,6 +203,29 @@ static void wc_leave(void) {
 }
 Screen webconfig_screen = {.name = "webconfig", .enter = wc_enter, .draw = wc_draw, .event = wc_event, .tick = wc_tick,
 			   .leave = wc_leave};
+
+/* The control center's Wi-Fi tile (cyberslate.h) while this is on the slate's own network: its End stops the page and
+ * the network as the 30 minutes do, and the screen says so, with its button to start again */
+static void wc_host_end(void) {
+	if (mode != M_STARTING && mode != M_DIRECT) return;
+	mode = M_STOPPED, ready = 0;
+	helper_stop(&sv);
+	snprintf(note, sizeof(note), "The slate's network was ended at the control center.");
+	if (!getenv("CYBERSLATE_PREVIEW")) {
+		char cmd[900], q[700], hp[640];
+		snprintf(hp, sizeof(hp), "%s/hostnet.sh", cs_dir);
+		sh_quote(q, sizeof(q), hp);
+		snprintf(cmd, sizeof(cmd), "sh %s stop webconfig-ended > /dev/null 2>&1", q);
+		run_bg(cmd);
+	}
+	logm("webconfig: its network ended (the control center); the home Wi-Fi coming back");
+	if (top() == &webconfig_screen) redraw(RD_FAST);
+}
+int webconfig_hosted(WifiOwn *o) {
+	if (mode != M_STARTING && mode != M_DIRECT) return 0;
+	*o = (WifiOwn){.who = "Web Config", .says = mode == M_STARTING ? "Web Config\xe2\x80\xa6" : "Web Config", .end = wc_host_end};
+	return 1;
+}
 
 /* the tile: a phone with a gear */
 void icon_webconfig(double cx, double cy, double s, int g) {

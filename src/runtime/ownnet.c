@@ -3,7 +3,8 @@
  * Kindle's own network"). Runs hostnet.sh start PID local, as Piggyback (piggyback.c) does: no router and no DNS are
  * handed out, so a phone that joins keeps its mobile data and reaches the page by the slate's IP. One owner at a
  * time; never starts while Piggyback owns the network. Ends at ownnet_stop, when cyberslate exits, when the slate sleeps,
- * or after 30 minutes (hostnet.sh's guard). Holds the radio on via wifi_need while active.
+ * after 30 minutes (hostnet.sh's guard), or at the control center's Wi-Fi tile, which asks first (ownnet_hosted). Holds
+ * the radio on via wifi_need while active.
  * Tests (the Mac): CYBERSLATE_HOSTNET (a stand-in for hostnet.sh), HOSTNET_RUN (its folder), as piggyback.c's.
  */
 #include <stdio.h>
@@ -84,6 +85,21 @@ const AbNet *ownnet_state(void) {   /* (audiobooks_ownnet_state) as it is now: a
 		}
 	}
 	return &st;
+}
+/* The control center's Wi-Fi tile (cyberslate.h): who hosts it, as the tile says it; its End stops it and leaves the
+ * state failed, so that the owner's screen says why its page is gone */
+static void ownnet_end(void) {
+	if (st.state != 1 && st.state != 2) return;
+	ownnet_stop();
+	fail("The slate's own network was ended at the control center.");
+}
+int ownnet_hosted(WifiOwn *o) {
+	int up = ownnet_state()->state;   /* (as it is: one that went by itself is not hosted) */
+	if (up != 1 && up != 2) return 0;
+	int cashu = !strcmp(owner, "cashu");
+	*o = (WifiOwn){.who = cashu ? "Cashu" : "Audiobooks", .end = ownnet_end};
+	o->says = up == 2 ? o->who : cashu ? "Cashu\xe2\x80\xa6" : "Audiobooks\xe2\x80\xa6";
+	return 1;
 }
 void ownnet_onoff_for(int on, const char *who) {
 	if (on) ownnet_start(who && *who ? who : "audiobooks");

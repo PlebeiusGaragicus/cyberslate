@@ -202,16 +202,19 @@ StatusBtn status_btn_third, status_btn_wide;
 StatusBtn status_row2[3];
 double status_row2_share[3];
 int status_bt_first;
-Screen *(*status_wifi_own)(const char **says);
+int (*status_wifi_own)(WifiOwn *o);
 int status_batt_first;
 StatusBtn status_beside_batt;
 StatusPlay status_play;
 StatusHead status_head;
 
-static Screen *wifi_own(const char **says) {
-	static const char *none = "";
-	if (says) *says = none;
-	return status_wifi_own ? status_wifi_own(says ? says : &none) : NULL;
+static const WifiOwn *wifi_own(void) {   /* the slate's own network and its host, as they are; NULL: none */
+	static WifiOwn o;
+	memset(&o, 0, sizeof(o));
+	if (!status_wifi_own || !status_wifi_own(&o)) return NULL;
+	if (!o.who) o.who = "";
+	if (!o.says) o.says = o.who;
+	return &o;
 }
 
 /* ---- full-width top-edge Control Center ------------------------------------------------------------------------- */
@@ -437,10 +440,10 @@ static Rect c_area(void) {
 }
 
 static int own_look(void) {
-	const char *s;
+	const WifiOwn *o = wifi_own();
 	int k = 0;
-	if (!wifi_own(&s)) return 0;
-	for (; *s; s++) k = k * 31 + *s;
+	if (!o) return 0;
+	for (const char *s = o->says; *s; s++) k = k * 31 + *s;
 	return (k & 0xffff) + 1;
 }
 static int look_now(void) {
@@ -577,10 +580,10 @@ static void c_draw(void) {
 	/* 3. Wi-Fi card */
 	double wx0 = bx0 + cw + CC_GAP;
 	int ws = wifi_state();
-	const char *wh = wifi_mode_held(), *own_says = "";
-	int own = wifi_own(&own_says) != NULL;
+	const char *wh = wifi_mode_held();
+	const WifiOwn *own = wifi_own();
 	if (wh) snprintf(st, sizeof(st), "%s", wh);
-	else if (own) snprintf(st, sizeof(st), "%s", own_says);
+	else if (own) snprintf(st, sizeof(st), "%s", own->says);
 	else if (ws == 2) snprintf(st, sizeof(st), "%s", ssid[0] ? ssid : "Connecting\xe2\x80\xa6");
 	else snprintf(st, sizeof(st), "%s", ws == 3 ? "No internet" : ws == 1 ? (wifi_connecting() ? "Connecting\xe2\x80\xa6" : "Not connected") : "Off");
 	radio_card(0, wx0, ly0, cw, CC_ROW1_H, wh ? -1 : own ? 1 : ws > 0, "Wi-Fi", st, HOT_P_WIFI, HOT_P_WIFI_APP);
@@ -694,6 +697,21 @@ static void c_enter(void) {
 	if (ssid_ws != 0) ssid_ask();
 }
 static void open_app(Screen *s) { pop(); screenshot_discard(); push(s); }
+/* The Wi-Fi tile's switch while the slate hosts a network of its own and the host has no screen to go to: off would
+ * take the network from under its host, so it is asked first, and End ends it as the host does */
+static void own_end_yes(void *ctx) {
+	(void)ctx;
+	const WifiOwn *o = wifi_own();   /* (as it is when End is tapped: one that went meanwhile, a sleep, is not ended twice) */
+	if (!o || !o->end) return;
+	logm("status: %s's network ended (the Wi-Fi tile)", o->who);
+	o->end();
+}
+static void own_end_ask(const WifiOwn *o, double at_y) {
+	char note[220];
+	snprintf(note, sizeof(note), "%s is using it. The slate goes back to its Wi-Fi.", o->who);
+	logm("status: the Wi-Fi tile asks before ending %s's network", o->who);
+	ui_confirm(at_y, "End the slate's network?", note, "End it", own_end_yes, NULL);
+}
 static void c_event(const Ev *e) {
 	if (e->type == EV_KEY) { pop(); screenshot_discard(); return; }
 	if (e->type == EV_SWIPE && e->dir == 'u') { pop(); screenshot_discard(); return; }
@@ -747,11 +765,15 @@ static void c_event(const Ev *e) {
 		open_app(&bluetooth_screen);
 		return;
 	}
-	if ((h == HOT_P_WIFI || h == HOT_P_WIFI_APP) && wifi_own(NULL)) {
-		Screen *o = wifi_own(NULL);
+	const WifiOwn *own = h == HOT_P_WIFI || h == HOT_P_WIFI_APP ? wifi_own() : NULL;
+	if (own && own->screen) {
 		pop();
 		screenshot_discard();
-		if (!stack_has(o)) push(o);
+		if (!stack_has(own->screen)) push(own->screen);
+		return;
+	}
+	if (own && h == HOT_P_WIFI) {
+		if (own->end) own_end_ask(own, e->y);
 		return;
 	}
 	if (h == HOT_P_WIFI) {

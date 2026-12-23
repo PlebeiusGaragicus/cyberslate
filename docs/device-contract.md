@@ -308,6 +308,7 @@ Only Messages lights the LED, for now.
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
 | Wi-Fi switched off by the owner (the control center, Settings › Wi-Fi) | it stays off until the owner switches it on: the charger, the retry and the sync leave it |
 | A second radio mode beside Boondocking: No emissions (Settings › Bluetooth) | kept: Wi-Fi and Bluetooth off and held, the charger included |
+| The control center's Wi-Fi switch while the slate hosts a network of its own (Web Config, Audiobooks' hotspot, Cashu's receive, Piggyback) | the tile names the host; the switch asks before ending the network, and for Piggyback opens its screen, where its Stop is; a radio mode's off does not ask |
 | Swipe Home while a keyboard is up | the swipe is the screen's; Home is the header's, or the keyboard put away first |
 | Where the Home swipe starts | within the top edge of the screen (78 units), running 200 or more; any other swipe down is the app's |
 | Swipes that close: a book's sheet and the audiobook's AI screen (down), Calendar's Today (up), a confirm card (any) | kept, as the only swipes that close something |

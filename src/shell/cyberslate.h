@@ -250,9 +250,15 @@ void startup_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/cybersla
 int startup_splash_run(const char *subtitle, const char *fifo_path, int timeout_s,
 		       const char *const *lines, int nlines, const char *png_path);
 void apps_wordmark_load(void);  /* load remembered CYBERSLATE wordmark font into CYBER */
+/* The slate's own network, as its host tells the control center's Wi-Fi tile (status.c): WHO hosts it and what the tile
+ * SAYS in the width it has (a name: "Web Config"; "Web Config…" while it comes up). A tap on the tile's switch opens
+ * SCREEN, where the host's own Stop is (Piggyback); a host with none is asked about in a card, and END ends its
+ * network: the host's screen says so */
+typedef struct { const char *who, *says; Screen *screen; void (*end)(void); } WifiOwn;
 /* app_webconfig.c, webconfig.c: Web Config (Settings): the settings from the phone's browser */
 extern Screen webconfig_screen;
 void icon_webconfig(double cx, double cy, double s, int g);
+int webconfig_hosted(WifiOwn *o);   /* 1 and *O: it is on a network of the slate's own (Connect directly), up or coming up */
 /* piggyback.c, piggyback_serve.c: Piggyback (Settings): a phone's mobile data carries the slate's requests,
  * through a page the phone opens on the slate's own network */
 extern Screen piggyback_screen;
@@ -264,6 +270,7 @@ struct AbNet;
 void ownnet_onoff(int on);
 void ownnet_onoff_for(int on, const char *who);
 const struct AbNet *ownnet_state(void);
+int ownnet_hosted(WifiOwn *o);   /* 1 and *O: its network is up, or coming up */
 Screen *piggyback_status(const char **says);   /* up: its screen, and *SAYS what it is doing (the control center's Wi-Fi tile); NULL: off */
 int piggyback_linked(void);   /* an allowed phone's page is polling: a request can go through it */
 int piggyback_post_file(const char *url, const char *key, const char *file, const char *fields,
@@ -367,7 +374,7 @@ extern const StatusSync *status_sync, srow_status_sync;
 typedef struct { const char *name, *sub; void (*act)(void); void (*icon)(double cx, double cy, double s, int g); } StatusBtn;
 extern StatusBtn status_btn_third, status_btn_wide;
 extern int (*wifi_own_net)(void);   /* wifi.c: the header's arcs stay still while the slate's own network is up */
-extern Screen *(*status_wifi_own)(const char **says);   /* status.c: the Wi-Fi tile while the slate's own network is up (Piggyback) */
+extern int (*status_wifi_own)(WifiOwn *o);   /* status.c: the Wi-Fi tile while the slate hosts a network of its own: 1 and *O; 0: none */
 extern int status_bt_first;        /* status.c: the tiles Bluetooth · Wi-Fi · SSH (the CyberSlate) */
 extern int (*status_bt_linked)(void);   /* status.c: a device is connected that btfd doesn't count (the CyberSlate: a headset
                                     * our own stack has for calls, headset_linked); NULL: btfd's word alone */

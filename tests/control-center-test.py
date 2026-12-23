@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
 tests/control-center-test.py — what the control center shows for a headset (src/shell/status.c; the headset's row is
-src/shell/headset.c's): cyberslate-host against stand-in daemons (tests/mock_daemons.py), Bluetooth's with a headset
-connected or with none, and a last played kept. The control center is the header's status, tapped.
+src/shell/headset.c's) and for a network the slate hosts: cyberslate-host against stand-in daemons
+(tests/mock_daemons.py), Bluetooth's with a headset connected or with none, and a last played kept. The control center
+is the header's status, tapped.
   No headset (Bluetooth on and nothing connected, then off): no row for a headset, and none for what was last played.
   A headset connected: Bluetooth's tile names it, and its row has its name, its battery as the headset tells it (a
   level, low, charging) and a volume, whose + and − ask the daemon for a step each way from the volume the headset
@@ -11,6 +12,10 @@ connected or with none, and a last played kept. The control center is the header
   The headset going while the control center is open takes both rows away and leaves it open: a tap where they were
   is under it now, and closes it. The headset back, they are back, and the last played's row opens Audio with it in
   the player, where nothing plays.
+  A network of the slate's own up for a screen's page (Audiobooks › + › Direct Wi-Fi hotspot, src/runtime/ownnet.c, on
+  a stand-in hostnet.sh): the Wi-Fi tile names who hosts it, and its switch asks in a card before anything is done.
+  Cancel leaves the network up; End it stops it as its host does, the Wi-Fi daemon is never told off, and the host's
+  screen says why its page is gone.
 Usage: python3 -I tests/control-center-test.py [BUILD_DIR/cyberslate-host]
 """
 import os, shutil, sys, tempfile
@@ -38,6 +43,8 @@ NONE = {"addr": "-", "conn": 0, "a2dp": 0, "hfp": 0, "vol": -1, "batt": -1, "chg
 EPISODE, SHOW = "The North Wall", "Podcasts · Mosses"   # (the last played, as its row says it)
 STATUS = 9003                                           # the header's status, which has no words (src/toolkit/ui.h)
 PLAY, PLAYROW, VOL_DOWN, VOL_UP, HEAD = 17, 18, 320, 321, 322   # status.c's: the last played's ⏯ and row; the headset's − and +, and its row
+WIFI = 1                                                # … and the Wi-Fi tile's switch (HOT_P_WIFI)
+ADD = 62                                                # src/apps/audio/app_audiobooks.c: the library's + (HOT_ADD)
 ROWS = {PLAY, PLAYROW, VOL_DOWN, VOL_UP, HEAD}
 
 
@@ -67,10 +74,14 @@ def says(v, id, *words):
     return bool(words) and all(w in there for w in words)
 
 
-def bluetooth(v):
-    """What Bluetooth's tile says: the line under its name"""
-    x, y = next(((t[0], t[1]) for t in v.texts if t[4] == "Bluetooth"), (-1e9, -1e9))
+def tile(v, name):
+    """What the tile NAME says: the line under its name"""
+    x, y = next(((t[0], t[1]) for t in v.texts if t[4] == name), (-1e9, -1e9))
     return next((t[4] for t in v.texts if abs(t[0] - x) < 1 and 0 < t[1] - y < 60), "")
+
+
+def bluetooth(v): return tile(v, "Bluetooth")
+def wifi(v): return tile(v, "Wi-Fi")
 
 
 def tells(s, state=None, **slot):
@@ -139,6 +150,52 @@ try:
               and s.wait_log(f"podcasts: in the player: {EPISODE}", since=True) and s.wait_for(lambda: s.seen().screen == "audio")
               and not s.wait_for(played, 1.0),
               f"{back} {s.seen().screen} {played()!r} {s.since()[-300:]}")
+    finally:
+        s.close()
+
+    # ---- 3. a network of the slate's own, hosted for a screen's page ----
+    run = f"{tmp}/hostnet"; os.mkdir(run)
+    open(f"{tmp}/hostnet.sh", "w").write(f'''#!/bin/sh
+echo "$*" >> {tmp}/hostnet.calls
+case "$1" in
+start) echo up > {run}/state; echo "on CyberSlate-TEST k7mq2xh9ra 127.0.0.1" ;;
+stop) rm -f {run}/state; echo off ;;
+esac
+''')
+    def calls(): return open(f"{tmp}/hostnet.calls").read().splitlines() if os.path.exists(f"{tmp}/hostnet.calls") else []
+    def left(s): return os.path.exists(f"{run}/state") and len(calls()) == 1 and "off" not in s.md.netd_cmds   # (up, and nothing asked of it)
+    s = Slate("audiobooks", host=HOST, evdev=True, wait=0.5,
+              daemons=dict(bt_state=1, bt_slots=[], wifi_radio=1, wifi_state="DISCONNECTED"),
+              env={"CYBERSLATE_HOSTNET": f"{tmp}/hostnet.sh", "HOSTNET_RUN": run, "CYBERSLATE_ALL_APPS": "1"})
+    try:
+        up = s.wait_log("loaded ", 6.0) and s.wait_for(lambda: s.seen().hot(ADD))
+        s.press_id(ADD, wait=0.3); s.wait_for(lambda: s.seen().screen == "audiobook_source")
+        s.press("Direct Wi-Fi hotspot", wait=0.3)
+        hosted = s.wait_log("ownnet: up for audiobooks", 6.0) and s.wait_sees("CyberSlate-TEST")
+        there = opened(s) and s.wait_for(lambda: wifi(s.seen()) == "Audiobooks")
+        check("3a. the slate hosting a network for Audiobooks' page: the Wi-Fi tile names who hosts it",
+              up and hosted and there and left(s), f"{up} {hosted} {there} {wifi(s.seen())!r} {calls()} {s.md.netd_cmds}")
+        s.mark(); s.press_id(WIFI, wait=0.3)
+        asks = s.wait_for(lambda: s.seen().screen == "confirm"); v = s.seen()
+        check("3b. a tap on its switch asks in a card, which names the host: nothing is told the Wi-Fi daemon, and the network is up",
+              asks and v.has("End the slate's network?") and v.has("Audiobooks is using it") and v.has("Cancel") and v.has("End it")
+              and left(s), f"{asks} {v.words()[-6:]} {calls()} {s.md.netd_cmds}")
+        s.press("Cancel", wait=0.3)
+        back = s.wait_for(lambda: s.seen().screen == "status")
+        check("3c. Cancel leaves it up: the control center as it was, the tile naming the host still",
+              back and not s.wait_for(lambda: not left(s), 1.0) and wifi(s.seen()) == "Audiobooks" and "network ended" not in s.since(),
+              f"{back} {wifi(s.seen())!r} {calls()} {s.md.netd_cmds} {s.since()[-300:]}")
+        s.press_id(WIFI, wait=0.3); again = s.wait_for(lambda: s.seen().screen == "confirm")
+        s.press("End it", wait=0.3)
+        ended = s.wait_log("ownnet: stopped (audiobooks)", since=True) and s.wait_for(lambda: calls()[1:] == ["stop ownnet"] and not os.path.exists(f"{run}/state"))
+        tells = s.wait_for(lambda: s.seen().screen == "status" and wifi(s.seen()) != "Audiobooks") and "off" not in s.md.netd_cmds
+        s.press_id(WIFI, wait=0.3)   # (the switch is Wi-Fi's own again: no card)
+        own = s.wait_for(lambda: "off" in s.md.netd_cmds) and s.seen().screen == "status"
+        s.tap(512, 600, wait=0.3)    # (under the control center: it closes)
+        check("3d. End it ends it as its host does: the network's stop asked for, the Wi-Fi daemon not told off, and the host's screen says why; the switch is Wi-Fi's again",
+              again and ended and tells and own and s.wait_for(lambda: s.seen().screen == "audiobook_add")
+              and s.wait_sees("The slate's own network was ended at the control center."),
+              f"{again} {ended} {tells} {own} {s.seen().screen} {calls()} {s.md.netd_cmds} {s.since()[-300:]}")
     finally:
         s.close()
 finally:
