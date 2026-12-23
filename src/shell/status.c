@@ -624,7 +624,7 @@ static void c_draw(void) {
 
 		/* Sync: everything, for every app, when the owner taps it (statusrow.c); black while it runs */
 		int syncing = status_sync && status_sync->busy();
-		small_button(HOT_P_SYNC, cx, ay, w_sync, ah, "Sync", syncing);   /* (its place is a word wide: "Syncing" was cut to "Sy…") */
+		small_button(HOT_P_SYNC, cx, ay, w_sync, ah, "Sync", syncing);   /* (its place is one short word wide) */
 		cx += w_sync + g2;
 
 		small_button(HOT_P_DARK, cx, ay, w_dark, ah, "Dark mode", p_dark == 1);
