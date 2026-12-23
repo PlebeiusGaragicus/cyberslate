@@ -255,5 +255,6 @@ void media_avrcp(int b) {
 	}
 	if (b != 0) return;
 	if (!cyberslate_awake()) { logm("the headphones' Play: asleep: nothing"); return; }
+	if (!headset_stack()) { logm("the headphones' Play: no headset: nothing"); return; }   /* (nothing makes a sound by itself) */
 	media_resume_last(1, "the headphones' Play");
 }

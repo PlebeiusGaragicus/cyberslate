@@ -3,7 +3,7 @@
 tests/headphones-test.py — the headphones' Play, on the Mac: cyberslate-host apps, started locked (a pattern lock),
 with a last played (a seed episode) and Podcasts an app of its own (CYBERSLATE_ALL_APPS: otherwise it is a tab of
 Audio); a Play while locked does nothing, Next does nothing, Play after the unlock opens Podcasts with the episode in
-the player. Usage: python3 -I tests/headphones-test.py [BUILD_DIR/cyberslate-host]
+the player. With no headset there is no Play to hear: nothing makes a sound by itself. Usage: python3 -I tests/headphones-test.py [BUILD_DIR/cyberslate-host]
 """
 import hashlib, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -14,7 +14,15 @@ def check(n, g): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n)
 PLAY, PAUSE, NEXT = 0, 1, 3                    # the headphones' buttons, as the input's "hpbutton N"
 def hp(s, n): s._line(f"hpbutton {n} 0 0 0")
 
-s = Slate("apps", host=host, env={"CYBERSLATE_LOCK": "1", "CYBERSLATE_PAUSE_SLEEP_CMD": "true", "CYBERSLATE_ALL_APPS": "1"}, files={
+FILES_PLAIN = {"config/lastplay": "podcasts\ta077d29a85bb69e5\tThe North Wall\tMosses\t\n"}
+s = Slate("apps", host=host, env={"CYBERSLATE_PAUSE_SLEEP_CMD": "true", "CYBERSLATE_ALL_APPS": "1"}, files=FILES_PLAIN)
+s.wait_log("loaded ", 6.0)
+hp(s, PLAY)
+check("no headset: a Play plays nothing", s.wait_log("the headphones' Play: no headset: nothing", 3) and not s.logged("the last played ("))
+s.close()
+
+s = Slate("apps", host=host, env={"CYBERSLATE_LOCK": "1", "CYBERSLATE_PAUSE_SLEEP_CMD": "true", "CYBERSLATE_ALL_APPS": "1",
+                                  "CYBERSLATE_HEADSET": "60 100 1 6"}, files={
     "config/startup.conf": "start=apps\nlock=pattern\n",
     "config/lastplay": "podcasts\ta077d29a85bb69e5\tThe North Wall\tMosses\t\n",
     "../sec/unlock-pattern": "abc123 " + hashlib.sha256(b"abc123:0367").hexdigest() + "\n"})   # (the secrets' folder)
