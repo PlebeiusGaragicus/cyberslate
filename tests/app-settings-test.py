@@ -1,106 +1,68 @@
 #!/usr/bin/env python3
 """
-tests/app-settings-test.py — the settings on Apps' app pages (hold an app) on the Mac by real taps: Podcasts' skips
-(config/podcasts.conf skip_back/skip_fwd), Papers' topics (papers_topics.c: config/papers-topics.txt; 24 at most, at
-least one), Storytime's length (storytime.conf); and the Python apps' declared settings on the same pages: Quizme's
-cards (quizme/settings.conf, its data folder), Bitcoin's years (blockclock/settings.conf).
+tests/app-settings-test.py — an app's own Settings page (src/shell/app_info.c: apps:info:ID, the page the header's ✦
+opens) on the Mac, by presses of its words: a C app's rows save to its conf (Audio's skips, for both players;
+Storytime's length); a Python app's declared choices save in its data folder (Bitcoin's years, whose note follows the
+choice; Quizme's cards); a vibe-coded app's Archive asks first, then hides the app; Papers' row opens its topics
+(src/apps/papers_topics.c, config/papers-topics.txt: the eight it starts with, 24 at most, at least one).
 Usage: python3 -I tests/app-settings-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, shutil, subprocess, sys, tempfile, time
-import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from drive import Slate
+host = sys.argv[1] if len(sys.argv) > 1 else None
 ok = []
-def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
+def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-300:]))
+def page(id, **kw): return Slate(f"apps:info:{id}", host=host, **kw)
+def lines(s, rel): return open(f"{s.home}/{rel}").read().split() if os.path.exists(f"{s.home}/{rel}") else []
+def flip(s, name):                             # the switch of NAME's row: it has no words, its id is its row's place
+    y, v = s.find(name)[1], s.seen()
+    s.tap(*next((hx + w / 2, hy + h / 2) for i, hx, hy, w, h, _ in v.hots if 100 <= i < 9000 and hy <= y <= hy + h))
 
-def run(app, steps):
-    tmp = tempfile.mkdtemp(); home, bin_ = f"{tmp}/home", f"{tmp}/bin"
-    shutil.copytree(f"{root}/tools/shots-seed", home)
-    os.makedirs(f"{home}/logs", exist_ok=True); os.makedirs(bin_)
-    for t in ("wpa_cli", "iptables"):
-        open(f"{bin_}/{t}", "w").write("#!/bin/sh\nexit 0\n"); os.chmod(f"{bin_}/{t}", 0o755)
-    for t in ("curl", "wget"):
-        open(f"{bin_}/{t}", "w").write("#!/bin/sh\nexit 7\n"); os.chmod(f"{bin_}/{t}", 0o755)
-    fifo = f"{tmp}/in"; os.mkfifo(fifo)
-    env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
-               CYBERSLATE_LOG=f"{home}/logs/cyberslate.txt", CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300", PATH=f"{bin_}:{os.environ['PATH']}")
-    p = subprocess.Popen([host, app], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    out, cs = open(fifo, "w"), [99990000000]
-    def tap(x, y, wait=0.6):
-        for what in ("down", "up"):
-            cs[0] += 5; out.write(f"{cs[0]} {what} {round(x*1072/758)} {round(y*1072/758)} 0 0\n"); out.flush(); time.sleep(0.08)
-        time.sleep(wait)
-    def conf(name, app=None):   # (a C app's: config/NAME; a Python app's: in its data folder, HOME/APP/NAME)
-        f = f"{home}/{app or 'config'}/{name}"
-        return open(f).read() if os.path.exists(f) else ""
-    time.sleep(2)
-    steps(tap, conf)
-    p.terminate(); p.wait()
-    shutil.rmtree(tmp)
+s = page("audio")
+s.press("45 s"); s.press("15 s", nth=1)        # Skip back's, then Skip forward's (the second "15 s")
+both = [lines(s, f"config/{f}.conf") for f in ("podcasts", "audiobooks")]
+check("Audio's page: back 45 s, forward 15 s, for both players", all({"skip_back=45", "skip_fwd=15"} <= set(c) for c in both), both)
+s.close()
+s = page("storytime")
+s.press("60 min")
+check("Storytime's page: 60 minutes", "minutes=60" in lines(s, "config/storytime.conf"), lines(s, "config/storytime.conf"))
+s.close()
+s = page("blockclock")                         # (a Python app's rows come once the app has said what it declares)
+s.wait_sees("Years of price shown", 10); s.press("2")
+check("Bitcoin's page: 2 years, in its data folder; its note follows", s.wait_for(lambda: "years=2" in lines(s, "blockclock/settings.conf"), 6)
+      and s.wait_sees("The last 2 years", 6), (lines(s, "blockclock/settings.conf"), s.seen().words()))
+s.close()
+s = page("quizme")
+s.wait_sees("Cards to start with", 10); s.press("40")
+check("Quizme's page: 40 cards", s.wait_for(lambda: "cards=40" in lines(s, "quizme/settings.conf"), 6), lines(s, "quizme/settings.conf"))
+s.press("Archive")
+asked = s.seen().screen == "archive_card" and s.sees("Archive Quizme?") and not lines(s, "config/hidden.conf")
+s.press("Archive", nth=1)                      # the card's own Archive, drawn after the page's
+check("… its Archive asks first, then hides the app and leaves its page", asked and lines(s, "config/hidden.conf") == ["quizme=1"]
+      and s.logged("apps: quizme archived") and not s.sees("Cards to start with"), (asked, lines(s, "config/hidden.conf"), s.seen().words()))
+s.close()
 
-# the page (app_apps.c info_draw): the section's line at 88+30+150 = 268; a choice row: its name (52), then the pill (64)
-SEG = lambda k, n=5: 30 + (758 - 60) / n * (k + 0.5)   # (MARGIN 30)
-def podcasts(tap, conf):
-    tap(SEG(3), 268 + 64 + 52 + 32)                      # Back: 45 s
-    tap(SEG(1), 268 + 64 + 134 + 52 + 32)                # Forward: 15 s
-    c = conf("podcasts.conf")
-    check("Podcasts' page: back 45 s, forward 15 s", "skip_back=45" in c and "skip_fwd=15" in c)
-run("apps:info:podcasts", podcasts)
-
-# (a Python app's declared settings, kit.Settings: on its page as the C apps' rows are. A page first opened asks the app
-#  for them, with no screen: a moment)
-def quizme(tap, conf):
-    time.sleep(2.0)
-    tap(SEG(2, 3), 268 + 64 + 52 + 32, wait=1.0)         # A NEW DECK, Cards to start with: 40
-    check("Quizme's page: 40 cards", "cards=40" in conf("settings.conf", "quizme"))
-run("apps:info:quizme", quizme)
-
-def blockclock(tap, conf):
-    time.sleep(2.0)
-    tap(SEG(1, 8), 268 + 64 + 52 + 32, wait=1.0)         # PRICE CHART, Years of price shown: 2
-    check("Bitcoin's page: 2 years", "years=2" in conf("settings.conf", "blockclock"))
-run("apps:info:blockclock", blockclock)
-
-def storytime(tap, conf):
-    tap(SEG(1, 3), 268 + 64 + 52 + 32)                   # 60 min
-    check("Storytime's page: 60 minutes", "minutes=60" in conf("storytime.conf"))
-run("apps:info:storytime", storytime)
-
-# Topics (papers_topics.c): the groups from 88+4+60, 78 each; a group's topics from 92, 78 each, 9 a page
-GROUP = lambda g: 152 + 78 * g + 39
-ROW = lambda k: 92 + 78 * k + 39
-def topics(tap, conf):
-    tap(400, 268 + 64 + 39)                              # Topics ›
-    tap(400, GROUP(3))                                   # Mathematics
-    tap(400, ROW(0))                                     # math.AC on
-    f = conf("papers-topics.txt").split()
-    check("following math.AC (after the eight)", f[:8] == ["cs.AI", "cs.LG", "cs.IR", "cs.RO", "cs.MA", "cs.CR", "cs.HC", "cs.SI"] and f[8:] == ["math.AC"])
-    NEXT, PREV = (700, 1024 - 76 + 32), (100, 1024 - 76 + 32)   # (the pager's halves)
-    for k in range(1, 9): tap(400, ROW(k))               # math.AG … math.DG: 17
-    tap(*NEXT)
-    for k in range(0, 8): tap(400, ROW(k))               # math.DS … math.HO: 24; math.KT (the 25th) refused
-    f = conf("papers-topics.txt").split()
-    check("24 at most", len(f) == 24 and "math.HO" in f and "math.KT" not in f)
-    for k in range(0, 7): tap(400, ROW(k))               # those seven off again
-    tap(*PREV)
-    for k in range(4, 9): tap(400, ROW(k))               # math.CA … math.DG off: back to 12
-    check("back to twelve", len(conf("papers-topics.txt").split()) == 12)
-    tap(400, ROW(0))                                     # math.AC off
-    check("one off again", "math.AC" not in conf("papers-topics.txt").split())
-    tap(44, 44)                                          # back to the groups
-    tap(400, GROUP(0))                                   # Computer science: turn all its followed off
-    # (the list is alphabetical: unfollow them by their places, 9 a page)
-    ids = ["cs.AI", "cs.AR", "cs.CC", "cs.CE", "cs.CG", "cs.CL", "cs.CR", "cs.CV", "cs.CY", "cs.DB", "cs.DC", "cs.DL", "cs.DM",
-           "cs.DS", "cs.ET", "cs.FL", "cs.GL", "cs.GR", "cs.GT", "cs.HC", "cs.IR", "cs.IT", "cs.LG", "cs.LO", "cs.MA", "cs.MM",
-           "cs.MS", "cs.NE", "cs.NI", "cs.OH", "cs.OS", "cs.PF", "cs.PL", "cs.RO", "cs.SC", "cs.SD", "cs.SE", "cs.SI"]
-    page = 0
-    for i, cid in enumerate(ids):
-        while i // 9 > page: tap(700, 1024 - 76 + 32); page += 1   # (the pager's right half: the next page)
-        if cid in conf("papers-topics.txt").split(): tap(400, ROW(i % 9))
-    f = conf("papers-topics.txt").split()
-    check("every cs one off: the math ones left", f == ["math.AG", "math.AP", "math.AT"])
-    tap(44, 44); tap(400, GROUP(3))                      # Mathematics again: all three off, the last refused
-    for k in (1, 2, 3): tap(400, ROW(k))
-    check("at least one is kept", conf("papers-topics.txt").split() == ["math.AT"])
-run("apps:info:papers", topics)
+EIGHT = ["cs.AI", "cs.LG", "cs.IR", "cs.RO", "cs.MA", "cs.CR", "cs.HC", "cs.SI"]
+MORE = ["econ.EM", "econ.GN", "econ.TH", "eess.AS", "eess.IV", "eess.SP", "eess.SY", "q-fin.CP", "q-fin.GN", "q-fin.MF",
+        "stat.AP", "stat.CO", "stat.ME", "stat.ML", "stat.OT"]
+def maths(followed, *switches):
+    """Papers' page with FOLLOWED in its file (none: no file), its Topics row, Mathematics, those SWITCHES pressed"""
+    s = page("papers", files={"config/papers-topics.txt": "".join(t + "\n" for t in followed)} if followed else None)
+    s.press("followed"); s.press("Mathematics")
+    for t in switches: flip(s, t)
+    return s, lines(s, "config/papers-topics.txt")
+s, now = maths([], "math.AC")
+s.back(); s.back()
+check("Papers' topics: the eight it starts with, then the one switched on; its page counts them", now == EIGHT + ["math.AC"]
+      and s.sees("9 followed"), (now, s.seen().words()))
+s.close()
+s, now = maths(EIGHT + MORE, "math.AC", "math.AG")
+check("… 24 at most: the 25th is refused, and a note says why", now == EIGHT + MORE + ["math.AC"] and s.sees("24 topics at most"),
+      (now, s.seen().words()))
+s.close()
+s, now = maths(["math.AC", "math.AG"], "math.AC", "math.AG")
+check("… at least one: the last stays on, and a note says why", now == ["math.AG"] and s.sees("needs at least one topic"), (now, s.seen().words()))
+s.close()
 print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)

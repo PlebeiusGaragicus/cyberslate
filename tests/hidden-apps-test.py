@@ -1,73 +1,64 @@
 #!/usr/bin/env python3
 """
-tests/hidden-apps-test.py — Settings › Hidden apps and Vibe code's tabs, on the Mac by real taps:
-Calendar's switch hides it and shows it again (config/hidden.conf), Cashu's stub (hidden by default) is switched on
-from page 2; in Vibe code the Done tab lists only the done ticket (deleting the row shown there, with its two taps,
-removes the done one). Usage: python3 -I tests/hidden-apps-test.py [BUILD_DIR/cyberslate-host]
+tests/hidden-apps-test.py — Settings › System & Kobo › Hidden apps (src/apps/settings/app_hidden.c) and Tickets' tabs
+(src/apps/app_tickets.c) on the Mac, by presses of words and controls: Cashu starts hidden, with no tile in Beta, and
+its switch brings the tile; Calendar's switch hides it and shows it again (config/hidden.conf); hidden, it still opens
+by its name and has no tile in Apps. In Tickets the Done tab lists the done ticket alone; a ticket's … deletes it once
+its card has asked, and marks one as ignored. Usage: python3 -I tests/hidden-apps-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, shutil, subprocess, sys, tempfile, time
-import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from drive import HOT_BACK, Slate
+host = sys.argv[1] if len(sys.argv) > 1 else None
 ok = []
-def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
+def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-300:]))
+def conf(s):
+    p = f"{s.home}/config/hidden.conf"
+    return dict(l.split("=", 1) for l in open(p).read().split()) if os.path.exists(p) else {}
+def flip(s, name):                             # the switch of NAME's row: it has no words, its id is its row's place
+    y, v = s.find(name)[1], s.seen()
+    s.tap(*next((hx + w / 2, hy + h / 2) for i, hx, hy, w, h, _ in v.hots if 100 <= i < 9000 and hy <= y <= hy + h))
 
-def run(app, steps, setup=None):
-    tmp = tempfile.mkdtemp(); home = f"{tmp}/home"
-    shutil.copytree(f"{root}/tools/shots-seed", home)
-    os.makedirs(f"{home}/logs", exist_ok=True)
-    if setup: setup(home)
-    fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
-    os.mkfifo(fifo)
-    env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{tmp}/sec",
-               CYBERSLATE_STORAGE_TEST="1", CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300")
-    p = subprocess.Popen([host, app], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    out, cs = open(fifo, "w"), [99990000000]
-    def tap(x, y):
-        for what in ("down", "up"):
-            cs[0] += 5; out.write(f"{cs[0]} {what} {round(x*1072/758)} {round(y*1072/758)} 0 0\n"); out.flush(); time.sleep(0.08)
-        time.sleep(0.6)
-    def conf():
-        try: return open(f"{home}/config/hidden.conf").read()
-        except OSError: return ""
-    try:
-        time.sleep(2)
-        steps(tap, conf, home, lambda s: s in open(log).read())
-    finally:
-        try: out.close()
-        except OSError: pass
-        p.terminate(); p.wait()
-        shutil.rmtree(tmp, ignore_errors=True)
+NEXT, MORE = 9002, 2                           # the pager's next (ui.h), a ticket's … (app_tickets.c): no words
+s = Slate("apps", host=host)
+s.press("Beta")
+check("Cashu starts hidden: no tile in Beta", s.seen().screen == "experiments" and s.sees("Talk") and not s.sees("Cashu"), s.seen().words())
+s.back(); s.press("Settings"); s.press("System & Kobo"); s.press("Hidden apps")
+for want, word in (("1", "hidden"), ("0", "shown")):
+    flip(s, "Calendar")
+    check(f"Calendar's switch: {word}", conf(s).get("calendar") == want and s.logged(f"hidden apps: calendar {word}")
+          and s.sees("Hidden · Plan the future") == (want == "1"), (conf(s), s.seen().words()))
+flip(s, "Calendar")
+for _ in range(3):                             # Cashu's row is on a later page
+    if not s.sees("Cashu"): s.press_id(NEXT)
+flip(s, "Cashu")
+check("Cashu's switch shows it", conf(s).get("cashu") == "0" and s.logged("hidden apps: cashu shown"), conf(s))
+up = s.restart("calendar")                     # the shell again, on the hidden app: a link to it still opens it
+s.wait_for(lambda: s.seen().hot(HOT_BACK), 10)
+check("hidden, Calendar still opens by its name", up and conf(s).get("calendar") == "1" and s.seen().screen == "calendar", (up, conf(s)))
+s.back()
+apps = s.seen()
+s.press("Beta")
+check("… and in Apps its tile is gone; Cashu's is in Beta", apps.screen == "apps" and "Journal" in apps.words()
+      and "Calendar" not in apps.words() and s.sees("Cashu"), (apps.words(), s.seen().words()))
+s.close()
 
-ROW_Y = lambda r: 88 + 4 + r * 78 + 39      # app_hidden.c: LIST_Y + row * ROW + half a row
-def hidden(tap, conf, home, logged):
-    tap(379, ROW_Y(1))                      # Calendar (page 1, the second row)
-    check("Calendar hidden", "calendar=1" in conf() and logged("hidden apps: calendar hidden"))
-    tap(379, ROW_Y(1))
-    check("Calendar shown again", "calendar=0" in conf() and logged("hidden apps: calendar shown"))
-    tap(650, 980)                           # the pager's next
-    tap(379, ROW_Y(5))                      # Cashu (page 2: Academy, Logic, Math, Images, Messages, then Cashu)
-    check("Cashu (hidden by default) shown", "cashu=0" in conf() and logged("hidden apps: cashu shown"))
-run("hidden", hidden)
-
-def seed_tickets(home):
-    d = f"{home}/vibecode"
-    os.makedirs(d, exist_ok=True)
-    open(f"{d}/T-20261111-210500.txt", "w").write("number: 1\nstatus: done\n\nAlready done ticket.\n")
-    open(f"{d}/T-20261112-083000.txt", "w").write("number: 2\nstatus: open\n\nOlder open ticket.\n")
-    open(f"{d}/T-20261112-090500.txt", "w").write("number: 3\nstatus: open\n\nNewest open ticket.\n")
-
-def vibe(tap, conf, home, logged):
-    d = f"{home}/vibecode"
-    tap(220, 116)                           # the Done tab (Open 2 · Done 1 · Ignored 0 · All 3)
-    tap(379, 88 + 60 + 52)                  # its first row: the done ticket
-    tap(534, 44)                            # … (left of the header's indicator): its menu
-    tap(379, 460); tap(519, 812)            # Delete (upper half), confirm card's Delete (lower half)
-    check("Done tab: its row is the done ticket", not os.path.exists(f"{d}/T-20261111-210500.txt")
-          and os.path.exists(f"{d}/T-20261112-083000.txt"))
-    tap(70, 116)                            # Open
-    tap(379, 88 + 60 + 52)                  # its first row: #3, the newest
-    tap(534, 44); tap(379, 336)             # …, Mark as ignored
-    check("… Mark as ignored: status ignored", "status: ignored" in open(f"{d}/T-20261112-090500.txt").read())
-run("vibecode", vibe, setup=seed_tickets)
+T = "vibecode/T-202611%s.txt"                  # (the seed has one more open ticket, #1)
+s = Slate("vibecode", host=host, files={T % "11-210500": "number: 2\nstatus: done\n\nA done ticket.\n",
+                                        T % "12-083000": "number: 3\nstatus: open\n\nAn older open ticket.\n",
+                                        T % "12-090500": "number: 4\nstatus: open\n\nThe newest open ticket.\n"})
+def there(k): return os.path.exists(f"{s.home}/" + T % k)
+s.press("Done 1")
+check("Tickets' Done tab lists the done ticket alone", s.sees("A done ticket.") and not s.sees("open ticket."), s.seen().words())
+s.press("A done ticket."); s.press_id(MORE); s.press("Delete")
+asked = s.seen().screen == "confirm" and there("11-210500")
+s.press("Delete", nth=1)                       # the card's own Delete, drawn after the menu's
+check("… Delete asks first, then removes that ticket alone", asked and not there("11-210500") and there("12-083000")
+      and there("12-090500") and s.wait_sees("Done 0"), (asked, s.seen().words()))
+s.press("Open 3"); s.press("The newest open ticket."); s.press_id(MORE); s.press("Mark as ignored")
+s.back()
+check("… Mark as ignored: its status, and its tab's count", "status: ignored" in open(f"{s.home}/" + T % "12-090500").read()
+      and s.wait_sees("Ignored 1") and not s.sees("The newest open ticket."), s.seen().words())
+s.close()
 print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)

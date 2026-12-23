@@ -1,75 +1,89 @@
 #!/usr/bin/env python3
 """
-tests/bookmark-note-test.py — a bookmark's note from the awake player, on the Mac: cyberslate-host apps with a last played
-(a seed episode); the headphones' Play opens it in Podcasts' player; its bookmark + makes the bookmark in the player's
-own marks file (nothing handed to Journal) and opens the card; Add a note opens the field (paused while it's typed, if
-it played); typed and saved, the note is on that bookmark in the player's marks file and the card is gone. Then another
-bookmark: its card's trash opens a confirm card whose Delete takes it out of the player's list, and Podcasts' Bookmarks
-tab × deletes via a confirm card too. Usage: python3 -I tests/bookmark-note-test.py [BUILD_DIR/cyberslate-host]
+tests/bookmark-note-test.py — a bookmark's note from the awake player (src/shell/player_ui.c's card, over Podcasts'
+player: src/apps/audio/app_audiobooks.c), by touches on the Mac, the player stood in for by a script that writes
+down what it is told and makes a clip when asked for one. The ribbon with + keeps the place in the player's own marks
+file (FILE, MS, WHEN, NOTE, LABEL, CLIP a line) and its minute as a clip, nothing of it in Journal; its card's Add a
+note pauses what plays while the note is typed, and Save puts it on that bookmark and plays on. The card's bin, and ×
+in Audio's Clips, each ask first in a card whose Delete takes the bookmark out, its clip with it.
+Usage: python3 -I tests/bookmark-note-test.py [BUILD_DIR/cyberslate-host]
 """
-import json, os, shutil, subprocess, sys, tempfile, time
-import sys as _sys, os as _os; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-host = sys.argv[1] if len(sys.argv) > 1 else f"{root}/.build/cyberslate/cyberslate-host"
-tmp = tempfile.mkdtemp(); home = f"{tmp}/home"
-shutil.copytree(f"{root}/tools/shots-seed", home)
-os.makedirs(f"{home}/logs", exist_ok=True)
-open(f"{home}/config/startup.conf", "w").write("start=apps\n")
-open(f"{home}/config/lastplay", "w").write("podcasts\ta077d29a85bb69e5\tThe North Wall\tMosses\t\n")
-jdir = f"{home}/journal"   # (Journal's data folder: the seed's)
-fifo, log = f"{tmp}/in", f"{home}/logs/cyberslate.txt"
-os.mkfifo(fifo)
-env = dict(os.environ, CYBERSLATE_HOME=home, CYBERSLATE_DIR=__import__("drive").cs_dir(root), CYBERSLATE_SECRETS=f"{tmp}/sec", CYBERSLATE_STORAGE_TEST="1",
-           CYBERSLATE_LOG=log, CYBERSLATE_INPUT=fifo, CYBERSLATE_SCREEN="1072x1448@300",
-           PODCASTS_DIR=f"{home}/media/podcasts", AUDIOBOOKS_DIR=f"{home}/media/audiobooks", CYBERSLATE_PAUSE_SLEEP_CMD="true")
-p = subprocess.Popen([host, "apps"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-out, cs = open(fifo, "w"), [99990000000]
-def send(what, x=0, y=0):
-    cs[0] += 5; out.write(f"{cs[0]} {what} {round(x*1072/758) if isinstance(x, (int, float)) else x} {round(y*1072/758)} 0 0\n"); out.flush(); time.sleep(0.08)
-def tap(x, y): send("down", x, y); send("up", x, y); time.sleep(0.5)
-def logged(s): return s in open(log).read()
-MARKS = f"{home}/podcasts/a077d29a85bb69e5.marks"
-def marks():   # (the player's own file: FILE, MS, WHEN, NOTE, LABEL, CLIP a line)
-    return [l.split("\t") for l in open(MARKS).read().splitlines()] if os.path.exists(MARKS) else []
-def journal(): return open(f"{jdir}/journal.jsonl").read() if os.path.exists(f"{jdir}/journal.jsonl") else ""
-journal0 = journal()   # (the seed's entries: what must still be all of it after a bookmark)
+import atexit, os, shutil, sys, tempfile
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from drive import Slate
+host = sys.argv[1] if len(sys.argv) > 1 else None
 ok = []
-def check(n, g): ok.append(g); print(("ok   " if g else "FAIL ") + n)
-time.sleep(2)
-send("hpbutton", 0); time.sleep(1.5)
-check("the headphones' Play: the episode in Podcasts' player", logged("open audiobook"))
-tap(64, 238)   # the bookmark + (P_SIDE_X, under Contents)
+def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-400:]))
+
+tmp = tempfile.mkdtemp(prefix="bookmark-note-")
+# the player: `clip FILE FROM TO OUT` makes OUT; otherwise it says a headset is there, writes down what it is told,
+# and is where it was told to go
+open(f"{tmp}/play", "w").write(f"""#!/bin/sh
+[ "$1" = clip ] && {{ echo clip > "$5"; exit 0; }}
+echo ready; echo "out 1 Test Buds"
+while IFS= read -r line; do
+  echo "$line" >> "{tmp}/play.log"
+  set -- $line
+  case "$1" in go) echo "file $2 600000"; echo "pos $2 $3" ;; quit) exit 0 ;; esac
+done
+""")
+os.chmod(f"{tmp}/play", 0o755)
+def told(): return open(f"{tmp}/play.log").read().split() if os.path.exists(f"{tmp}/play.log") else []
+
+EPISODE, ID = "The North Wall", "a077d29a85bb69e5"   # (the seed's)
+# controls with no words of their own: the player's ribbon with + (app_audiobooks.c's HOT_MARK), the card's bin
+# (player_ui.c's HOT_MC_DEL), Clips' first row's × (app_audio.c's HOT_AU_ACT0), and of the dock's two "30s" the one
+# that skips on (the right button pressed twice: ui.h's HOT_DOCK0 + 1 * 3 + 1)
+MARK, BIN, ROW_X, FWD30 = 74, 3, 3000, 9014
+s = Slate("audio", host=host, env={"CYBERSLATE_PLAY_CMD": f"{tmp}/play"})
+atexit.register(lambda: (s.close(), shutil.rmtree(tmp, ignore_errors=True)))
+def marks():   # (the player's own file, a bookmark a line, its fields)
+    try: return [l.split("\t") for l in open(f"{s.home}/podcasts/{ID}.marks").read().splitlines()]
+    except OSError: return []
+def clips(): return sorted(f for f in os.listdir(f"{s.home}/podcasts/clips") if f.startswith(ID))
+def journal():
+    inbox = f"{s.home}/journal/inbox"
+    return open(f"{s.home}/journal/journal.jsonl").read(), os.listdir(inbox) if os.path.isdir(inbox) else []
+def on(screen): return s.wait_for(lambda: s.seen().screen == screen, 6)
+before = journal()
+
+s.press(EPISODE, wait=0.2)
+up = on("audiobook") and s.wait_for(lambda: "go" in told(), 8)
+s.press_id(MARK, wait=0.2)
 m = marks()
-check("the bookmark +: a bookmark in the player's own file, the episode named in it", logged("audiobooks: bookmark: file") and len(m) == 1
-      and len(m[0]) == 6 and "The North Wall" in m[0][4])
-check("… nothing handed to Journal", "journal:" not in open(log).read() and journal() == journal0 and not os.path.isdir(f"{home}/journal/inbox"))
-check("… and its card", logged("open player_mark"))
-tap(150, 810)   # Add a note
-check("Add a note: the field", logged("open field"))
-send("kbd", 1)
-for k in "gulls":
-    send("type", k)
-time.sleep(0.3)
-tap(510, 44)    # Save (left of the status slot, STATUS_W 150)
-time.sleep(0.5)
-m = marks()
-check("saved: the note on that bookmark, in the player's file", len(m) == 1 and m[0][3] == "gulls" and "The North Wall" in m[0][4])
-tail = open(log).read().split("open field")[-1]
-check("the card closed with the field", "player_mark" not in tail or "closed" in tail)
-# the card's trash: opens confirm card in upper half; tapping same spot cancels, card's Delete removes it
-tap(64, 238)                    # another bookmark +
-tap(678, 694)                   # the trash (the card's top right, lower half -> confirm card in upper half)
-check("the trash once: confirm card opens, both still there", len(marks()) == 2 and logged("open confirm"))
-tap(519, 502)                   # confirm card's Delete
-m = marks()
-check("confirm Delete: out of the player's list, the first with its note still there", len(m) == 1 and m[0][3] == "gulls" and logged("bookmark taken back"))
-# Podcasts' Bookmarks tab lists it (with the seed's three); its × opens confirm card in lower half
-tap(40, 44)                     # ‹ the player: Podcasts' list
-tap(632, 132)                   # the third tab: Bookmarks
-tap(690, 268)                   # the first row's × (upper half -> confirm card in lower half)
-check("Bookmarks: the newest one's × once keeps it", len(marks()) == 1)
-tap(519, 812)                   # confirm card's Delete
-check("… confirm card deletes it", len(marks()) == 0 and logged("podcasts: a bookmark deleted"))
-p.terminate(); p.wait()
-print(open(log).read().split("open audiobook")[-1][-1500:] if not all(ok) else "", end="")
+clip = m[0][5] if m and len(m[0]) == 6 else None
+check("the ribbon with +: a bookmark in the player's own file, the episode named in it, its minute a clip; and its card",
+      up and on("player_mark") and s.sees("Bookmarked at 0:00") and len(m) == 1 and len(m[0]) == 6 and m[0][:2] == ["0", "0"]
+      and m[0][3] == "" and EPISODE in m[0][4] and s.wait_for(lambda: clips() == [clip]), f"{s.seen().screen} {m} {clips()}")
+check("… nothing of it handed to Journal", journal() == before, journal()[1])
+s.press("Add a note", wait=0.2)
+check("Add a note: a field, and what plays is paused while it is typed", on("field") and s.sees("Your note on this bookmark.")
+      and s.wait_for(lambda: told()[-1:] == ["pause"]), f"{s.seen().screen} {told()[-3:]}")
+s.line("type kittiwake", 0.3)
+s.press("Save", wait=0.2)
+check("Save: the note is on that bookmark, the card closed with the field, and it plays on",
+      s.wait_for(lambda: [x[3] for x in marks()] == ["kittiwake"]) and on("audiobook") and s.wait_for(lambda: told()[-1:] == ["resume"])
+      and EPISODE in marks()[0][4], f"{marks()} {s.seen().screen} {told()[-3:]}")
+
+s.press_id(FWD30, wait=0.2)
+there = s.wait_sees("0:30")
+s.press_id(MARK, wait=0.2)
+second = on("player_mark") and s.wait_for(lambda: len(clips()) == 2)
+s.press_id(BIN, wait=0.2)
+check("a second bookmark's bin asks first, in a card: both still there",
+      there and second and on("confirm") and s.sees("Delete this bookmark?") and [x[1] for x in marks()] == ["0", "30000"], f"{s.seen().screen} {marks()}")
+s.press("Delete", wait=0.2)
+check("… its Delete: that one taken back, and its clip; the first still there with its note",
+      s.wait_for(lambda: [x[1:4:2] for x in marks()] == [["0", "kittiwake"]]) and clips() == [clip] and s.logged("audiobooks: bookmark taken back")
+      and on("audiobook"), f"{marks()} {clips()} {s.seen().screen}")
+
+s.back(); s.press("Clips", wait=0.2)
+listed = s.wait_sees(f"— {EPISODE}") and any("kittiwake" in w for w in s.seen().words())
+s.press_id(ROW_X, wait=0.2)   # (the newest is its first row)
+check("Audio's Clips lists it, with its note; its × asks first: still there", listed and on("confirm") and len(marks()) == 1, f"{s.seen().words()[:30]} {marks()}")
+s.press("Delete", wait=0.2)
+check("… its Delete: out of the player's file and off the list, its clip with it",
+      s.wait_for(lambda: marks() == [] and clips() == []) and s.logged("podcasts: a bookmark deleted") and on("audio")
+      and not any("kittiwake" in w for w in s.seen().words()), f"{marks()} {clips()} {s.seen().words()[:30]}")
 print("all as expected" if all(ok) else "NOT as expected")
+sys.exit(0 if all(ok) else 1)
