@@ -171,7 +171,7 @@ static void connect_daemons(int reconnect) {
 			ui_poll_watch(fd, on_powerd_fd, NULL);
 			if (reconnect) {   /* (it started again and knows nothing it was told: said anew; its state is taken) */
 				logm("power daemon: back: told again what the shell says to it");
-				light_said_again(), nightshift_tick_now(), standby_daemon_back();
+				light_said_again(), nightshift_tick_now(), power_daemon_back();
 			}
 		}
 	}

@@ -201,6 +201,24 @@ void on_power(const char *what, int value) {
 	quit = 1;
 }
 
+/* (watchers.c) The power daemon is there again after going (an update, a crash). The state is its own, and it has
+ * started with none of what it was: awake, whatever the slate was. The shell takes the state it has now, so that the
+ * two never differ: a shell left asleep under an awake daemon would hear no `power 0` ever (the daemon wakes from no
+ * sleep), with its input closed and the power button's press refused. */
+void power_daemon_back(void) {
+	char st[64] = "";
+	if (!powerd_active() || powerd_state(st, sizeof(st)) != 0) return;
+	int asleep = !strncmp(st, "screenSaver", 11) || !strncmp(st, "readyToSuspend", 14) || !strncmp(st, "suspended", 9);
+	if (slept && !asleep) {
+		logm("power: asleep here, and the power daemon started again is %s: awake", st);
+		on_power("power", 0), ui_inject_wake();   /* (as its `wake` would have been taken: watchers.c) */
+	} else if (!slept && asleep) {
+		logm("power: the slate sleeps as the power daemon comes back");
+		on_power("power", 1);
+	}
+	standby_daemon_back(st);
+}
+
 void power_state_tick(void) {
 	radio_tick();
 }

@@ -664,11 +664,9 @@ void standby_sleeping(void) {
 	face_down();
 }
 
-/* (watchers.c) The power daemon is there again after going (an update, a crash). The state is its own, and it has
- * started with none of what it was: the shell takes the state it has now, so that the two never differ. */
-void standby_daemon_back(void) {
-	char st[32] = "";
-	if (!powerd_active() || powerd_state(st, sizeof(st)) != 0) return;
+/* (power_state.c: power_daemon_back) The power daemon is there again after going, in the state ST: standby is taken
+ * from it as a sleep is. */
+void standby_daemon_back(const char *st) {
 	if (on && strcmp(st, "standby")) standby_ended("the power daemon started again");
 	else if (!on && !strcmp(st, "standby")) standby_began("found so as the power daemon came back");
 }

@@ -465,7 +465,7 @@ void awake_tick(void) {
 	/* (cyberslate.c: Wi-Fi and a sync while it charges. Plugged in under the sleep screen, that waits for the wake: a
 	 * sleeping slate is off) */
 	static int charger_due;
-	if (charger_due && cyberslate_awake()) {
+	if (charger_due && cyberslate_awake() && !lock_showing()) {   /* (under the lock the keys are forgotten: it waits for the unlock) */
 		charger_due = 0;
 		if (plugged && awake_charger_hook) awake_charger_hook(1);
 	}

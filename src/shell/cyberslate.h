@@ -198,7 +198,8 @@ int dock_awake_key(int w, int how);      /* … its place names a key of the scr
 void pagebtn_do(int w, int how);         /* a finger on a place of the awake dock: what the button does pressed so */
 void standby_tick(void);                 /* (prog_tick) the face back when a voice session shown in standby has closed */
 void standby_init(void);                 /* as the shell starts: a slate already in standby shows its face */
-void standby_daemon_back(void);          /* (watchers.c) the power daemon is there again after going: its state is taken */
+void standby_daemon_back(const char *st);   /* (power_state.c) the power daemon is there again after going, in the state ST */
+void power_daemon_back(void);            /* (watchers.c) … its state, asleep, awake or standby, is taken for the shell's */
 void display_conf_apply(void);           /* (app_display.c) config/display.conf's tap and flash settings, to the toolkit */
 extern Screen standby_screen;
 extern const StandbyFace ab_standby_face, reader_standby_face, pinknoise_standby_face;   /* the players' (each its own file) */

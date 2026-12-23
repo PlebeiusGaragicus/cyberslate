@@ -140,6 +140,16 @@ try:
         check("2h. … started again while the slate is in standby: the state is the daemon's, and the shell takes it (awake)",
               there and s.wait_log("standby: awake again (the power daemon started again)", 8.0, since=True) and s.wait_state("active")
               and s.wait_for(lambda: s.seen().screen != "standby"), s.d.cmd("status") + s.since()[-300:])
+        for _ in range(3):
+            s.press_id(STATUS)
+            if s.wait_sees("Sleep", 1.5): break
+        s.mark(); s.press("Sleep", wait=0)
+        slept = s.wait_log("power 1: sleeping", 5.0, since=True)
+        s.mark(); s.d.restart()
+        woke = s.wait_log("power 0: awake", 8.0, since=True) and s.wait_state("active")
+        s.mark(); s.press_id(STATUS, wait=0)
+        check("2i. … started again while the slate sleeps: the shell is awake with it, and a finger is answered again",
+              slept and woke and s.wait_log("status: control center opened", 4.0, since=True), s.d.cmd("status") + s.since()[-400:])
     finally:
         s.close()
 
