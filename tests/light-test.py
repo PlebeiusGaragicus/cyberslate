@@ -221,12 +221,17 @@ try:
         check("4e. a front button pressed: lit again", s.wait_for(lambda: raw(s) == L1, 3.0) and "state=standby" in s.d.cmd("status"),
               f"raw={raw(s)} " + s.since()[-300:])
         s.wait_for(lambda: raw(s) == 0, 4.0)
+        time.sleep(1.0); s.mark(); s.line("pen down 600 500"); s.line("pen up 600 500")
+        check("4e2. the pen put down on the face: lit again, and it draws nothing",
+              s.wait_for(lambda: raw(s) == L1, 3.0) and s.seen().screen == "standby" and "state=standby" in s.d.cmd("status"),
+              f"raw={raw(s)} " + s.since()[-300:])
+        s.wait_for(lambda: raw(s) == 0, 4.0)
         s.mark(); s.d.cmd("sleep"); slept = s.wait_log("power 1: sleeping", 5.0, since=True) and s.wait_state("screenSaver")
-        s.mark(); s.tap(640, 300, wait=0); pull("0.50,0.50,-0.70")
+        s.mark(); s.tap(640, 300, wait=0); pull("0.50,0.50,-0.70"); s.line("pen down 600 500"); s.line("pen up 600 500")
         f = watch(s, None)
         s.button("left", wait=0); s.button("right", secs=1.4, wait=0)
         f += watch(s, None)
-        check("4f. asleep, touched, moved and its buttons pressed: nothing is lit, nothing is asked and it sleeps on",
+        check("4f. asleep, touched by a finger and by the pen, moved and its buttons pressed: nothing is lit, nothing is asked and it sleeps on",
               slept and set(f) == {0} and not asked() and "state=screenSaver" in s.d.cmd("status") and "power 0" not in s.since(),
               f"{f} " + s.d.cmd("status") + s.since()[-300:])
         s.mark(); s.power(wait=0)
