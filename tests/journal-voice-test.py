@@ -10,8 +10,9 @@ CYBERSLATE_PLAY_CMD) and the Studio's transcription by a server here (voice.env'
   time to each, under what was typed. Opened, it plays its cleaned copy; Read along has its words whole and plays
   from a word tapped; the bin's Delete takes the entry and every file of the recording.
   Paused, a bubble tapped is played back through the recorder, until Stop or a tap beside the words; pieces that
-  came with their words' times are saved with no second pass; Discard aborts the recorder and keeps nothing, and a
-  recording no words were heard in keeps nothing; a microphone that won't open says why, and Try again opens it.
+  came with their words' times are saved with no second pass; Discard aborts the recorder and keeps nothing; a
+  recording no words were heard in as it was said is kept as one made with no Wi-Fi is, and its words come from the
+  whole recording; a microphone that won't open says why, and Try again opens it.
   Begun by the headset's button over another app: a swipe, and the swipe down that goes Home, leave it recording;
   with no Wi-Fi the dock's action is Save note, and the app is in front again; with Wi-Fi, the button again while
   Journal is still up behind, fetching the last memo's words, begins another.
@@ -218,16 +219,25 @@ try:
     memo()
     s.press("Continuous: Off", 0.2); s.wait_for(lambda: cmds()[1:] == ["resume"]); s.press("Continuous: On", 0.2)
     none = s.wait_sees("(no words heard)") and s.seen().hot(SEND) is None
-    g0 = got["n"]; s.back(0.2)
-    check("14. Wi-Fi on and no words heard in it: said so, with nothing to send; ‹ Save keeps no entry and no recording, and sends nothing",
-          none and s.wait_for(lambda: cmds()[-1:] == ["stop"] and len(entries()) == n0 and audio() == files, 5)
-          and not s.wait_for(lambda: got["n"] > g0, 1.0), (cmds(), len(entries()) - n0, audio(), s.seen().words()))
+    g0 = got["n"]; hold.clear(); s.mark(); s.back(0.2)   # ‹ Save, the transcriber keeping its answer back
+    saved = s.wait_log("a voice memo saved", 6, since=True) and s.wait_sees("Saved in Journal")
+    e = entries()[-1] if len(entries()) == n0 + 1 else {}; name = e.get("audio", "?.wav")
+    check("14. Wi-Fi on and no words heard in it as it was said: said so, with nothing to send; ‹ Save keeps it all the same, as one made with no Wi-Fi is kept: numbered, its recording and the copy in audio/, its words still to come",
+          none and saved and cmds()[-1:] == ["stop"] and "rec" not in e and e.get("n", 0) > 0 and e.get("secs") == 2.0 and e.get("text") == ""
+          and "heard" not in e and "blank" not in e and audio() == sorted(files + [name, name[:-4] + ".kindle.wav"])
+          and os.path.getsize(f"{ad}/{name}") == 44 + 64000, (cmds(), e, audio(), s.seen().words(), s.since()[-300:]))
+    sent = s.wait_for(lambda: got["n"] == g0 + 1, 5)   # (the whole recording, once: it is out while the answer is kept back)
+    hold.set(); came = s.wait_for(lambda: entries()[-1].get("heard") == 1, 10)
+    e, wj = entries()[-1], words_of(name)
+    check("15. then its words come from the whole recording, sent once by itself, a time to each: the transcriber that heard nothing as it was said is not the last word on it",
+          sent and came and e.get("audio") == name and e.get("text") == SAID and "blank" not in e and got.get("wav") is True and got["n"] == g0 + 1
+          and len(wj) == 1 and len(wj[0]["words"]) == 9, (sent, came, e, got, wj, s.logtext()[-300:]))
     say(fail="err no headset connected for calls\n"); n0, files = len(entries()), audio()
     memo("kept words")
     why = s.wait_sees("No headset connected for calls") and s.sees("Try again") and s.sees("Note: kept words")
     gone = len(entries()) == n0 and audio() == files
     say(); s.mark(); s.press("Try again", 0.2)
-    check("15. a microphone that will not open: the notebook says why, and no entry and no file is left; Try again: it records, what was typed with it",
+    check("16. a microphone that will not open: the notebook says why, and no entry and no file is left; Try again: it records, what was typed with it",
           why and gone and s.wait_log("record: listening", 6, since=True) and entries()[-1].get("rec") == 1 and entries()[-1].get("text") == "kept words",
           (why, gone, entries()[-1], s.since()[-300:]))
 finally:
@@ -241,13 +251,13 @@ try:
     s.swipe(200, 400, 650, 400)                    # a swipe across the notebook
     s.swipe(500, 10, 500, 400, 0.2, steps=10)      # the swipe down from the top edge, which goes Home
     told = s.wait_sees("Recording in progress")
-    check("16. a swipe, and the swipe down that goes Home, while it records: it goes on recording, in front, and the swipe down says so",
+    check("17. a swipe, and the swipe down that goes Home, while it records: it goes on recording, in front, and the swipe down says so",
           up and told and s.wait_for(lambda: s.seen().screen == "journal", 6) and s.sees("Recording (offline)") and cmds() == ["record 0"]
           and entries()[-1].get("rec") == 1, (cmds(), entries()[-1:], s.seen().screen, s.since()[-300:]))
     s.wait_for(lambda: s.seen().hot(SEND) is not None, 6)   # (the dock's action is there once a second is recorded)
     s.mark(); s.press("Save note", 0.2)
     saved = s.wait_log("a voice memo saved", 6, since=True); e = entries()[-1]
-    check("17. no Wi-Fi, the dock's Save note: saved whole under the name Journal gave it, its words still to come, and the app it was begun over is in front again",
+    check("18. no Wi-Fi, the dock's Save note: saved whole under the name Journal gave it, its words still to come, and the app it was begun over is in front again",
           saved and "rec" not in e and e.get("secs") == 2.0 and "heard" not in e and os.path.getsize(f"{ad}/{e.get('audio')}") == 44 + 64000
           and not os.path.exists(f"{s.home}/journal/.early.wav") and s.wait_for(lambda: s.seen().screen == "pinknoise", 6)
           and s.wait_log("pyapp journal: ended", 6, since=True), (e, audio(), s.seen().screen, s.since()[-300:]))
@@ -262,7 +272,7 @@ try:
     s.back(0.2)                                    # ‹ Save
     behind = s.wait_log("a voice memo saved", 6, since=True) and s.wait_for(lambda: s.seen().screen == "pinknoise", 6) and not s.logged("pyapp journal: ended")
     n0 = len(entries()); s.mark(); s.line("headset 2")
-    check("18. the headset's button again while Journal is still up behind, fetching the last memo's words: another memo all the same, one recorder for it",
+    check("19. the headset's button again while Journal is still up behind, fetching the last memo's words: another memo all the same, one recorder for it",
           behind and s.wait_log("record: listening", 6, since=True) and "opened again (it was still running, goto record)" in s.since()
           and cmds().count("record 0") == 2 and len(entries()) == n0 + 1 and entries()[-1].get("rec") == 1 and s.sees("Voice note"),
           (behind, cmds(), len(entries()) - n0, s.since()[-400:]))
@@ -281,7 +291,7 @@ try:
     s.mark(); s.press_id(SEND, 0.2)
     sent = s.wait_log("journal: sent to Assistant", 8, since=True)
     e = entries()[-1] if len(entries()) == n0 + 1 else {}
-    check("19. Send: the words go to the Assistant, and the memo is Journal's entry all the same, whole: numbered, its length, the words that were sent",
+    check("20. Send: the words go to the Assistant, and the memo is Journal's entry all the same, whole: numbered, its length, the words that were sent",
           offered and sent and cmds()[-1:] == ["sent"] and "rec" not in e and e.get("n", 0) > 0 and e.get("secs", 0) > 0
           and e.get("text") == "by the river\nIt was low tied and the herons" and e.get("heard") == 1 and e.get("audio") in audio(),
           (cmds(), e, s.since()[-300:]))

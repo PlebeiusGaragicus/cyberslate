@@ -2535,15 +2535,10 @@ class JournalApp(kit.App):
             if stream_tail:
                 stream_parts.append(stream_tail)
             stream_text = "\n---\n".join(stream_parts).strip()
-            online_silent = bool(
-                vo.get("stream_on")
-                and not vo.get("stream_miss")
-                and not stream_text
-                and not e.text.strip()
-                and not e.image
-            )
             self.rec_voice = None
-            if after == "discard" or online_silent or (secs <= 0 and not e.text.strip() and not stream_text and not e.image):
+            # (only a recording of no length with nothing typed goes by itself. One in which no words were heard as it
+            # was said is kept as one made with no Wi-Fi is, its words to come from the whole recording: live_finish)
+            if after == "discard" or (secs <= 0 and not e.text.strip() and not stream_text and not e.image):
                 self.live = None
                 for p in memo_files(e.audio):
                     try:
