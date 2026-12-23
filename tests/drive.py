@@ -198,7 +198,17 @@ class Slate:
         e.update(env or {})
         self.env = e
         self.p = subprocess.Popen([self.host, app], env=e, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.out, self.cs = open(self.fifo, "w"), 99990000000
+        self.out, self.cs = None, 99990000000
+        end = time.time() + 15   # (its input has a reader once the shell is up: a shell that does not start is said, not waited for)
+        while self.out is None:
+            try: self.out = os.fdopen(os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK), "w")
+            except OSError:
+                if self.p.poll() is not None or time.time() > end:
+                    gone = self.p.poll()
+                    self.close()
+                    raise AssertionError(f"drive.py: the shell did not start {app!r}" + (f" (it ended, exit {gone})" if gone is not None else " (15 s)"))
+                time.sleep(0.02)
+        os.set_blocking(self.out.fileno(), True)
         if evdev:
             end = time.time() + 6
             while self._tfd is None:   # (the fifo has a reader once the shell has opened its touchscreen)
@@ -390,7 +400,8 @@ class Slate:
         return self.wait_for(lambda: s in (self.since() if since else self.logtext()), secs)
 
     def close(self):
-        try: self.out.close()
+        try:
+            if self.out: self.out.close()
         except OSError: pass
         if self._tfd is not None:
             try: os.close(self._tfd)
