@@ -387,9 +387,20 @@ int main(int argc, char **argv) {
 	ui_on_frame = startup_note_frame;
 	ui_on_input = startup_note_input;
 	prog_start_push(&st);
-	if (getenv("CYBERSLATE_LOCK")) {
-		unsetenv("CYBERSLATE_LOCK");
-		if (lock_wanted()) push(&lock_screen), lock_woke(), logm("lock: started locked (a wake)");
+	/* The lock is asked at the wake from a sleep, and a shell started since (after a crash, by a deploy) asks it still:
+	 * the slate sleeps now (the daemon's word: asleep to this shell too, the lock armed for the wake), or the shell
+	 * before this one went under its lock (run/lock-shown) or while the slate slept (run/asleep, which a wake takes
+	 * away), or it is started locked by a wake (CYBERSLATE_LOCK). */
+	int by_wake = getenv("CYBERSLATE_LOCK") != NULL, left_locked = lock_left_shown(), left_asleep = exists(run_path("asleep"));
+	unsetenv("CYBERSLATE_LOCK");
+	if (sleep_state_ok()) {
+		logm("power: the slate sleeps as the shell starts");
+		on_power("power", 1);
+	} else if (by_wake || left_locked || left_asleep) {
+		unlink(run_path("asleep"));
+		if (lock_wanted())
+			push(&lock_screen), lock_woke(),
+				logm("lock: started locked (%s)", by_wake ? "a wake" : left_locked ? "the shell before went under its lock" : "the shell before went while the slate slept");
 	}
 	logm("loaded %.0f ms after start", now_ms() - cyberslate_t0);
 	standby_init();

@@ -374,6 +374,7 @@ void player_sleep_slate(void) {
 static int lock_up;   /* the lock is on the stack (on top, or something pushed over it while asleep) */
 static void lk_leave(void) { lock_up = 0, unlink(LOCK_SHOWN); }
 int lock_showing(void) { return lock_up; }   /* (cyberslate.h) */
+int lock_left_shown(void) { return exists(LOCK_SHOWN); }   /* (as the shell starts) the shell before this one went under its lock */
 static void lk_enter(void) {
 	lock_up = 1;
 	nseq = 0, mode = lock_mode();

@@ -116,6 +116,14 @@ try:
     check("1i. unlock once: after it, standby and back ask nothing", standby_and_back(s), s.since()[-300:])
     past = ways_past(s, tile)
     check("1j. … and the same swipes and finger are taken again", past == list(PAST) and screen(s) == "apps", str(past) + s.since()[-300:])
+    popup_sleep(s); wake(s)
+    check("1m. asked at the wake from sleep: a shell started again while the lock is up shows the lock (a crash, a deploy)",
+          s.restart() and screen(s) == "lock", screen(s) + s.since()[-300:])
+    draw(s, (0, 6, 7)); popup_sleep(s)
+    again = s.restart()   # (the daemon says the slate sleeps)
+    check("1n. … and one started while the slate slept wakes to the lock, not to standby",
+          again and wake(s) and screen(s) == "lock" and "power button: standby" not in s.since(), s.d.cmd("status") + screen(s) + s.since()[-300:])
+    draw(s, (0, 6, 7))
     # what lockscreen.c adds to the contract's two sentences
     popup_sleep(s); wake(s)
     time.sleep(1.0)   # (a press in the 800 ms after a wake is taken for the one that woke it: powermenu.c)

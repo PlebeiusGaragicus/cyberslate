@@ -147,6 +147,7 @@ class Slate:
         mock_daemons.MockDaemons with those arguments, as self.md. evdev=True: touches as the touchscreen's events.
         files={"config/x.conf": "…"}: written into the home before the app starts."""
         self.host = host or os.environ.get("CYBERSLATE_HOST") or f"{ROOT}/.build/cyberslate/cyberslate-host"
+        self.app = app
         self.tmp = tempfile.mkdtemp(prefix="slate-")
         self.home = f"{self.tmp}/home"
         self.d = self.md = self._tfd = None
@@ -208,6 +209,22 @@ class Slate:
                         raise AssertionError("drive.py: the shell did not open its touchscreen (evdev=True)")
                     time.sleep(0.05)
         time.sleep(wait)
+
+    def restart(self, app=None, wait=0.0):
+        """The shell stopped as a crash stops it and started again on the same home, daemons and input (the guard's
+        restart, a deploy): True once it has loaded"""
+        self.p.kill(); self.p.wait()
+        if self._tfd is not None:
+            os.close(self._tfd); self._tfd = None
+        self.mark()
+        self.p = subprocess.Popen([self.host, app or self.app], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def touch():
+            try: self._tfd = os.open(self._touch_fifo, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError: return False
+            return True
+        up = (not hasattr(self, "_touch_fifo") or self.wait_for(touch, 6.0)) and self.wait_log("loaded ", 6.0, since=True)
+        time.sleep(wait)
+        return up
 
     def sleep_shot(self, mode, path):
         """MODE's sleep screen as `cyberslate sleepscreen MODE --png` draws it, in this session's home and world"""

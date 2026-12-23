@@ -342,6 +342,7 @@ extern int lock_pin;            /* PIN among Unlock's modes (set by prog_init) *
 void lock_arm(void);            /* power 1: on top, for the wake */
 void lock_woke(void);           /* power 0 (or started locked): the 10 s start */
 int lock_showing(void);         /* the lock is on the stack: nothing may open over it (the headphones' Play) */
+int lock_left_shown(void);      /* (as the shell starts) the shell before this one went while its lock was up */
 void icon_unlock(double cx, double cy, double s, int g);
 /* app_nightshift.c: Settings › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
 extern Screen nightshift_screen;
