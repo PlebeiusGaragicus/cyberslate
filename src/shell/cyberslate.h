@@ -174,6 +174,7 @@ void power_go_home(void);        /* return straight to Apps Home */
 void power_take_screenshot(void);/* what is on the screen, taken at once, with its sound (both front buttons held) */
 int screenshot_keep(void);       /* … in standby: taken and kept in Images' screenshots, no card (0: kept) */
 void standby_say(const char *s); /* a line in the dock's place on standby's face for a few seconds */
+void standby_handled(const char *what);   /* in standby the slate was moved, touched or a front button pressed: the light is asked for */
 void power_sleep_now(const char *why);   /* sleep directly (page-turn gesture) */
 void power_sleeping(void);       /* (prog_sleeping) */
 void power_woke(void);           /* (prog_woke) */

@@ -98,6 +98,7 @@ class Powerd:
             CYBERSLATE_POWERD_HOLD_MS="280",
             CYBERSLATE_POWERD_SUSPEND_DELAY_MS="220",
             CYBERSLATE_POWERD_RTS_GRACE_MS="80",
+            CYBERSLATE_POWERD_WAKE_PRESS_MS="400",   # (how long a resume waits for the power button's press)
             CYBERSLATE_POWERD_NO_NETLINK="1",
             CYBERSLATE_POWERD_FADE_MS="0",   # (the light at once, so that a level can be read right after its event; 13 fades)
         )

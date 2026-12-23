@@ -10,6 +10,8 @@ front button held for a recording.
   3. Night Shift: 21:00 to 06:00 unless set; in them the owner's 0 is lit at 1, awake and in standby; the warmth is
      the night's own once one is set, the owner's kept; dark mode only by its own switch; switched off in Settings,
      the owner's level and warmth again
+  4. handled in standby (the screen touched, the slate moved, a front button pressed): a light at 0 is lit at 1 for
+     a while, and nothing else changes; awake it lights nothing; asleep nothing does anything but the power button
 No warmth while an app shows colour: tests/color-ref-test.py. The daemon alone (a set held through a sleep, the light
 kept across a restart): tests/powerd-test.py.
 
@@ -38,16 +40,16 @@ TMP = tempfile.mkdtemp(prefix="light-test-")
 WARM, LED = f"{TMP}/warm/color", f"{TMP}/led"
 
 
-def slate(app, now, **env):
+def slate(app, now, penv=None, **env):
     """The shell on the real power daemon, its clock at NOW, the owner's light at 12 and warmth at 6, the LED off"""
     shutil.rmtree(f"{TMP}/wn", ignore_errors=True)   # (no message waits)
     for f, v in ((WARM, "0"), (f"{TMP}/warm/max_color", "10"), (f"{LED}/trigger", "none"), (f"{LED}/brightness", "0")):
         wfile(f, v + "\n")
     s = Slate(app, host=HOST, powerd="real", evdev=True, wait=0.5, files={"config/messages.conf": "proto=whitenoise\n"},
-              powerd_env={"CYBERSLATE_POWERD_FADE_MS": "400", "CYBERSLATE_POWERD_SLEEP_PREP_MS": "600",
-                          "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000",
-                          "CYBERSLATE_POWERD_WARM_SYSFS": WARM, "CYBERSLATE_POWERD_WARM_INV": "0",
-                          "CYBERSLATE_POWERD_LED_DIR": LED},
+              powerd_env=dict({"CYBERSLATE_POWERD_FADE_MS": "400", "CYBERSLATE_POWERD_SLEEP_PREP_MS": "600",
+                               "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000",
+                               "CYBERSLATE_POWERD_WARM_SYSFS": WARM, "CYBERSLATE_POWERD_WARM_INV": "0",
+                               "CYBERSLATE_POWERD_LED_DIR": LED}, **(penv or {})),
               env=dict(env, CYBERSLATE_SSH_PID="/nonexistent/no-sshd.pid", WNKIT_DATA=f"{TMP}/wn",
                        SHOT_NOW=f"{now}@{int(time.time())}"))
     s.up = s.wait_log("loaded ", 6.0) and s.wait_log("standby: stayed by", 3.0) and s.wait_log("led: off", 3.0)
@@ -181,6 +183,55 @@ try:
         check("3f. out of its hours (here: switched off in Settings): the owner's level and the owner's warmth",
               f[-1] == 0 and s.wait_log("night shift: the night's hours over", 3.0, since=True)
               and s.wait_for(lambda: rfile(WARM) == "6"), f"{f} warm={rfile(WARM)}")
+    finally:
+        s.close()
+
+    # ---- 4. handled in standby: a light at 0 is lit at 1 for a while; asleep only the power button does anything ----
+    ACC = f"{TMP}/accel"   # the accelerometer's reading, in g: lying flat
+
+    def pull(g):   # (whole at once: the shell reads it four times a second)
+        wfile(ACC + ".new", g + "\n"); os.replace(ACC + ".new", ACC)
+
+    pull("0.00,0.00,-1.00")
+    s = slate("apps", DAY, penv={"CYBERSLATE_POWERD_STIR_MS": "1500"}, CYBERSLATE_PAGEKEYS="1", CYBERSLATE_ACCEL=ACC)
+    try:
+        asked = lambda: s.since().count("the light is asked for")
+        s.d.cmd("light set 0"); dark = s.wait_for(lambda: raw(s) == 0)
+        s.mark(); pull("0.30,0.10,-0.94"); s.tap(640, 300, wait=0)
+        check("4a. awake, the slate moved and its screen touched: the light at the owner's 0 stays there",
+              s.up and dark and watch(s) == [0] and not asked(), s.since()[-300:])
+        s.power(wait=0); there = s.wait_state("standby") and s.wait_log("open standby")
+        time.sleep(0.6)   # (the accelerometer has been looked at: where it lies now is what a move is told from)
+        s.mark(); still = watch(s)
+        s.tap(640, 300, wait=0)
+        f = watch(s, L1)
+        check("4b. standby, the screen touched: the light at 0 fades up to 1; the slate stays in standby and nothing answers the finger",
+              there and still == [0] and faded(f, 0, L1) and s.wait_log("standby: the screen touched: the light is asked for", 2.0, since=True)
+              and "state=standby" in s.d.cmd("status") and s.seen().screen == "standby" and s.d.cmd("light get").startswith("ok 0 24"),
+              f"{f} " + s.d.cmd("status") + s.since()[-300:])
+        check("4c. … and left alone for its time, it fades out again", s.wait_for(lambda: raw(s) == 0, 4.0), raw(s))
+        time.sleep(1.0); s.mark(); pull("0.02,0.45,-0.89")   # (lifted)
+        lit = s.wait_for(lambda: raw(s) == L1, 3.0)
+        out = s.wait_log("standby: moved: the light is asked for", 1.0, since=True) and s.wait_for(lambda: raw(s) == 0, 4.0)
+        time.sleep(1.2); s.mark(); pull("0.03,0.44,-0.90")   # (held: a hundredth of a g is no move)
+        f = watch(s, None)
+        check("4d. the slate lifted: lit again; held still it goes out, and a tremble of a hundredth of a g lights nothing",
+              lit and out and f == [0] and not asked(), f"lit={lit} out={out} {f} " + s.since()[-300:])
+        time.sleep(1.0); s.mark(); s.button("left", wait=0)
+        check("4e. a front button pressed: lit again", s.wait_for(lambda: raw(s) == L1, 3.0) and "state=standby" in s.d.cmd("status"),
+              f"raw={raw(s)} " + s.since()[-300:])
+        s.wait_for(lambda: raw(s) == 0, 4.0)
+        s.mark(); s.d.cmd("sleep"); slept = s.wait_log("power 1: sleeping", 5.0, since=True) and s.wait_state("screenSaver")
+        s.mark(); s.tap(640, 300, wait=0); pull("0.50,0.50,-0.70")
+        f = watch(s, None)
+        s.button("left", wait=0); s.button("right", secs=1.4, wait=0)
+        f += watch(s, None)
+        check("4f. asleep, touched, moved and its buttons pressed: nothing is lit, nothing is asked and it sleeps on",
+              slept and set(f) == {0} and not asked() and "state=screenSaver" in s.d.cmd("status") and "power 0" not in s.since(),
+              f"{f} " + s.d.cmd("status") + s.since()[-300:])
+        s.mark(); s.power(wait=0)
+        check("4g. … and the power button wakes it", s.wait_log("power 0: awake", 4.0, since=True) and s.wait_state("active"),
+              s.d.cmd("status") + s.since()[-300:])
     finally:
         s.close()
 finally:

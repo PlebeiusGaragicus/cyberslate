@@ -5,7 +5,9 @@
  *     never snapped (a set, a sleep, a wake), a set made while the slate sleeps held for the wake; the warmth
  *     beside it, and none of it lit while an app shows colour (`warmth ref on|off`, the shell's to ask and dropped
  *     when the shell goes). In the night's hours (`night on [WARMTH]` | `night off`, the shell's clock) the light is
- *     never under 1, awake and in standby, and the warmth is the night's. It is off only in a sleep.
+ *     never under 1, awake and in standby, and the warmth is the night's. It is off only in a sleep. In standby
+ *     the slate moved, its screen touched or a front button pressed (`stir`, the shell's to say: the screen, the
+ *     buttons and the accelerometer are its) lights it for STIR_MS if it is at 0: at 1, to see the screen by.
  *   - Frontlight control via /dev/frontlight ioctls (FL_IOCTL_SET_INTENSITY / GET_INTENSITY / GET_RANGE_MAX,
  *     25-entry perceptual LUTs 0..24 -> 0..100 on the Kobo, 0..2047 on an e-reader) with sysfs fallback and non-blocking smooth fades.
  *   - Power button via BD71828 PMIC uevents (bd7182x_short_push KOBJ_ONLINE, bd7182x_mid_push KOBJ_OFFLINE)
@@ -24,6 +26,13 @@
  *     The stays are the shell's to report: they go when the last shell stops listening.
  *   - Named wake holds (hold / hold-conn / unhold: what keeps a sleep from suspending), RTC wakealarm
  *     (/sys/class/rtc/rtc0/wakealarm), and kernel RAM suspend (/sys/power/state "mem").
+ *   - Asleep, the power button alone wakes the slate (and the cover, where it is switched on). The Kobo's kernel
+ *     has two kinds of suspend, told apart by /sys/power/state-extended: 0 is a nap, which the touchscreen, the
+ *     accelerometer and every key end; 1 is the sleep the stock software uses, which they do not (the keys by
+ *     their deepslp_wake_en). Every suspend here is the second kind. And whatever the kernel resumes for, a resume
+ *     that is no alarm, charger or cover is a wake only if the power button's press follows it within
+ *     WAKE_PRESS_MS; with none, the slate suspends again, nobody told and nothing lit. What resumed it is in the
+ *     log (/sys/power/pm_wakeup_irq, named by /proc/interrupts).
  *   - A battery watch: every suspend on the battery arms the RTC (6 h, 2 h at 20% or less, 30 min at 10% or less;
  *     sooner if a client asked) so the critical-battery check also runs in a long sleep. Such a wake tells nobody,
  *     lights nothing and suspends again once the gauge has been read twice.
@@ -116,6 +125,9 @@ static char cfg_hall_file[256];
 static char cfg_uevent_pipe[256];
 static char cfg_rtc_dir[256];
 static char cfg_power_state[256];
+static char cfg_state_ext[256];    /* the kernel's word that a suspend is a sleep (1) and no nap (0); "": none */
+static char cfg_wake_irq[256];     /* the interrupt that ended the last suspend; "": not known */
+static char cfg_interrupts[256];   /* … and the table that names it */
 static char cfg_sleep_hook[512];
 static char cfg_crit_hook[512];
 static char cfg_poweroff_cmd[512];
@@ -135,7 +147,9 @@ static int cfg_crit_pct = 2;
 static int cfg_crit_uv = 3460000;   /* 3460 mV = CONF_CRITBATTLEVEL */
 static int cfg_no_netlink = 0;
 static int cfg_batt_watch_s = -1;   /* the battery watch's interval; -1: by the gauge (batt_watch_s), 0: none */
-static int cfg_wake_press_ms = 1000;   /* a press this soon after a resume is the one that woke it */
+static int cfg_wake_press_ms = 2000;   /* a resume is the power button's if its press comes this soon after it */
+static int cfg_stir_ms = 30000;        /* in standby, moved or touched: the light is never under 1 for this long */
+#define AGAIN_S 15                     /* the power chip resuming it again this soon: the button, its press read or not */
 static int cfg_warm_inv = -1;          /* 1 if raw 0 is warmest (Kobo lm3630a_led/color); -1 = auto */
 static int cfg_battlog_s = 60;
 static int cfg_standby_sleep_ms = 120000;   /* standby with nothing staying it this long: the slate sleeps */
@@ -183,6 +197,7 @@ static int g_night_warm = -1;       /* … and this warmth in them (-1: the user
 static int g_key_down = 0;
 static double g_key_down_ms = 0;
 static int g_key_hold_fired = 0;
+static int g_key_eaten = 0;            /* the press down now is the one that woke it: its hold and its release are nothing */
 static int g_seen_pmic_uevent = 0;
 static double g_last_pmic_pwr_ms = -1e9;
 static double g_last_evdev_pwr_ms = -1e9;
@@ -212,7 +227,14 @@ static double g_suspend_at = 0;
 static long long g_rtc_target = 0;     /* a client's wake (wall epoch; 0: none): told as rtc_wake; forgotten at a wake */
 static long long g_rtc_armed = 0;      /* what the RTC's alarm holds for this suspend (the RTC's own epoch; 0: none) */
 static int g_batt_watch = 0;           /* the suspend's resume was the battery watch: asleep again after one more reading */
-static double g_wake_press_until = 0;  /* a power press before this is the resume's own */
+static double g_wake_press_until = 0;  /* a power press before this is still the one that woke it (told by another of its sources) */
+static int g_resume_wait = 0;          /* resumed by nothing known: awake if the power button's press follows, asleep again if not */
+static long long g_resumed_s = 0;      /* … and how long that suspend was: told (`resumed N`) only if it becomes a wake */
+static int g_strays = 0;               /* resumes in a row that no press followed (for the log) */
+static long long g_pmic_stray_at = 0;  /* when (wall) the power chip last resumed it and no press was read (0: not since a wake) */
+static int g_deep = -1;                /* what the kernel was last told of the suspend to come: 1 a sleep, 0 a nap (-1: nothing yet) */
+static int g_put_off = 0;              /* times in a row the suspend was put off for input waiting unread */
+static double g_stir_until = 0;        /* a standby's light is never under 1 until then (0: not stirred) */
 static double g_unstayed_at = 0;       /* since when nothing has stayed the standby (0: something does) */
 static double g_prep_deadline = 0;     /* ST_PREPARING timeout */
 static char g_prep_reason[32] = "";
@@ -655,8 +677,10 @@ static int warm_set_level(int level) {
 	return 0;
 }
 
-/* what is lit for LEVEL while the light is on: at night never under 1 */
-static int fl_lit_raw(int level) { return fl_level_to_raw(g_night && level < 1 ? 1 : level); }
+/* what is lit for LEVEL while the light is on: never under 1 at night, nor in a standby the slate was just moved or
+ * touched in */
+static int stirred(void) { return g_state == ST_STANDBY && g_stir_until > 0; }
+static int fl_lit_raw(int level) { return fl_level_to_raw((g_night || stirred()) && level < 1 ? 1 : level); }
 
 /* the light answers a set: awake and in standby (in a sleep it waits for the wake) */
 static int light_live(void) { return g_state == ST_ACTIVE || g_state == ST_STANDBY; }
@@ -840,6 +864,7 @@ static void write_battlog(void) {
 
 /* ---- Sleep, wake, suspend & RTC ---------------------------------------------------------------------------------- */
 static void enter_wake(const char *reason);
+static void deep_sleep(int on);
 
 static int has_shell_subscriber(void) {
 	for (int i = 0; i < MAX_CLIENTS; i++)
@@ -890,8 +915,29 @@ static void enter_standby(const char *reason) {
 
 static void leave_standby(const char *reason) {
 	g_state = ST_ACTIVE;
+	if (g_stir_until > 0) g_stir_until = 0, fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);   /* (awake: the owner's level) */
 	logf("awake (%s) from standby; light=%d", reason, g_fl_level);
 	broadcast("awake %s", reason);
+}
+
+/* `stir`: in standby the slate was moved, its screen touched or a front button pressed. The light is the owner's
+ * level there as awake; at 0 it is lit at 1 for STIR_MS from the last of them, to see the screen by. 1: it is lit
+ * for it now. */
+static int stir(void) {
+	if (g_state != ST_STANDBY) return 0;
+	int was = stirred();
+	g_stir_until = now_ms() + (double)cfg_stir_ms;
+	if (was) return 1;
+	if (g_fl_level < 1 && !g_night) logf("stir: moved or touched in standby: the light, at 0, lit at 1 for %d s", cfg_stir_ms / 1000);
+	fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);
+	return 1;
+}
+static void tick_stir(void) {
+	if (g_stir_until <= 0 || (g_state == ST_STANDBY && now_ms() < g_stir_until)) return;
+	g_stir_until = 0;
+	if (g_state != ST_STANDBY) return;   /* (a sleep has the light already; a wake put it back: leave_standby, enter_wake) */
+	if (g_fl_level < 1 && !g_night) logf("stir: still for %d s: the light at the owner's 0 again", cfg_stir_ms / 1000);
+	fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);
 }
 
 static void tick_standby(void) {
@@ -908,10 +954,15 @@ static void enter_wake(const char *reason) {
 	if (g_state == ST_PREPARING) {
 		g_state = ST_ACTIVE;
 		g_prep_deadline = 0;
+		g_stir_until = 0;
+		fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);   /* (a standby's light lit for a move: the owner's level again) */
 		logf("wake (%s) cancelled sleep_prepare", reason);
 		broadcast("wake %s", reason);
 		return;
 	}
+	if (g_resume_wait) broadcast("resumed %lld", g_resumed_s);   /* (the suspend this wake ends: told now that it is one) */
+	g_resume_wait = 0, g_strays = 0, g_pmic_stray_at = 0, g_put_off = 0;
+	deep_sleep(0);
 	g_state = ST_ACTIVE;
 	g_suspend_at = 0;
 	g_rtc_target = 0;   /* (a client sets its wake at each readyToSuspend: an old one must not outlive this sleep) */
@@ -983,8 +1034,51 @@ static int rtc_alarm_fired(void) {
 
 static void poll_battery(void);
 
+/* The suspend to come is a sleep (ON) or the kernel is as it runs (0): /sys/power/state-extended, the Kobo kernel's
+ * gSleep_Mode_Suspend, which its drivers read as they suspend. Set, the touchscreen and the accelerometer are no
+ * wake sources and the keys are by their deepslp_wake_en (sync_gpio_wake_en); unset, all of them end the suspend.
+ * The stock software sets it some seconds before the suspend and clears it after: so here, at readyToSuspend and
+ * at every way out of one. */
+static void deep_sleep(int on) {
+	if (!cfg_state_ext[0] || on == g_deep) return;
+	if (write_str(cfg_state_ext, on ? "1\n" : "0\n", strncmp(cfg_state_ext, "/sys/", 5) != 0) == 0) g_deep = on;
+	else if (g_deep != -2) g_deep = -2, logf("can't write %s: %s: a suspend is a nap, which a touch ends", cfg_state_ext, strerror(errno));
+}
+
+/* The interrupt that ended the suspend, and its name in the kernel's table ("": not known); -1: not said */
+static int wake_irq(char *name, size_t n) {
+	char b[32] = "", line[320];
+	name[0] = 0;
+	if (!cfg_wake_irq[0] || read_str(cfg_wake_irq, b, sizeof(b)) <= 0) return -1;
+	int irq = atoi(b);
+	FILE *f = irq > 0 && cfg_interrupts[0] ? fopen(cfg_interrupts, "r") : NULL;
+	while (f && fgets(line, sizeof(line), f)) {
+		char *c = strchr(line, ':'), *end;
+		if (!c || strtol(line, &end, 10) != irq || end != c) continue;
+		line[strcspn(line, "\r\n")] = 0;
+		char *w = strrchr(line, ' ');
+		snprintf(name, n, "%s", w ? w + 1 : "");
+		break;
+	}
+	if (f) fclose(f);
+	return irq > 0 ? irq : -1;
+}
+
+/* An event of the power button, the cover or the kernel waits unread: it is read before the slate suspends, so that
+ * a press made in the suspend's last moments is the wake and not a press found stale at the next resume */
+static int input_waits(void) {
+	fd_set r;
+	int max = -1, fds[4] = {g_key_fd, g_hall_key_fd, g_nl_fd, g_upipe_fd};
+	FD_ZERO(&r);
+	for (int i = 0; i < 4; i++)
+		if (fds[i] >= 0) { FD_SET(fds[i], &r); if (fds[i] > max) max = fds[i]; }
+	struct timeval tv = {0, 0};
+	return max >= 0 && select(max + 1, &r, NULL, NULL, &tv) > 0;
+}
+
 static void begin_ready_to_suspend(void) {
 	if (g_state != ST_SCREENSAVER || suspend_holds_count() > 0) return;
+	deep_sleep(1);
 	g_state = ST_READY_TO_SUSPEND;
 	g_suspend_at = now_ms() + (double)cfg_rts_grace_ms;
 	logf("readyToSuspend (grace %d ms before mem)", cfg_rts_grace_ms);
@@ -993,29 +1087,61 @@ static void begin_ready_to_suspend(void) {
 
 static void do_suspend(void) {
 	if (g_state != ST_READY_TO_SUSPEND) return;
-	if (suspend_holds_count() > 0) {
+	if (suspend_holds_count() > 0) {   /* (held in the countdown: back a step, and the countdown again when the hold goes) */
+		deep_sleep(0);
 		g_state = ST_SCREENSAVER;
 		g_suspend_at = 0;
+		g_resume_wait = 0;
 		return;
 	}
+	/* the power button is down: its release, or its hold, is the wake (a few seconds at most, should a release
+	 * ever go unread) */
+	if (g_key_down && !g_key_eaten && now_ms() - g_key_down_ms < 3000.0) return;
 
+	/* (the loop reads it, and is here again if it was no wake; a few times at most, so that nothing that keeps
+	 * saying something to the daemon can keep the slate from suspending) */
+	if (input_waits() && g_put_off < 4) { g_put_off++; return; }
+	/* a client's alarm come due while a resume waited for a press, or the battery was looked at: it is that wake */
+	long long late = (g_resume_wait || g_batt_watch) && g_rtc_target > 0 ? wall_s() - g_rtc_target : -100;
+	if (late >= -2 && late <= 10) {   /* (… or is due within seconds: too soon for the RTC to be set to) */
+		logf("the client's alarm is due (%lld s ago), in the wait after a resume: staying in screenSaver", late);
+		if (g_resume_wait) broadcast("resumed %lld", g_resumed_s);
+		g_rtc_target = 0, g_resume_wait = 0, g_batt_watch = 0;
+		deep_sleep(0);
+		g_state = ST_SCREENSAVER;
+		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
+		broadcast("rtc_wake");
+		return;
+	}
+	deep_sleep(1);
 	sync_gpio_wake_en();
 	write_battlog();
 	arm_rtc_wakealarm();
 	sync();
+	if (input_waits() && g_put_off < 4) { g_put_off++; return; }   /* (… and what came while that was written) */
+	g_put_off = 0;
+	if (g_resume_wait) {
+		g_strays++;
+		logf("no press of the power button in the %d ms after the resume: something else woke it (the screen touched, "
+		     "the slate lifted); asleep again (%d in a row)", cfg_wake_press_ms, g_strays);
+	}
 
-	int chg_before = g_chg_online;
+	int chg_before = g_chg_online, was_closed = g_cover_closed;
 	long long t0 = wall_s();
 	g_state = ST_SUSPENDED;
 	logf("entering suspend (%s, rtc=%lld)", cfg_power_state, g_rtc_target);
-	if (!g_batt_watch) broadcast("suspending mem");   /* (the battery watch's way back: told once, at the sleep) */
-	g_batt_watch = 0;
+	/* (the battery watch's way back, and the way back from a resume that was no wake: told once, at the sleep) */
+	if (!g_batt_watch && !g_resume_wait) broadcast("suspending mem");
+	g_batt_watch = 0, g_resume_wait = 0;
 
 	/* Real /sys/power/state blocks until resume; test mock file returns immediately */
 	int create_ok = strncmp(cfg_power_state, "/sys/", 5) != 0;
 	int rc = write_str(cfg_power_state, "mem\n", create_ok);
+	int err = errno;
 	long long slept_s = wall_s() - t0;
 	if (slept_s < 0) slept_s = 0;
+	deep_sleep(0);
+	errno = err;
 
 	if (rc != 0) {
 		int retry = (errno == EBUSY) ? cfg_ebusy_retry_ms : cfg_suspend_delay_ms;
@@ -1044,7 +1170,46 @@ static void do_suspend(void) {
 		return;
 	}
 
-	logf("resumed from suspend after %lld s", slept_s);
+	int charger = chg_before >= 0 && g_chg_online >= 0 && chg_before != g_chg_online;
+	int cover = g_cover_closed && cover_enabled();
+	char by[64] = "", irqn[40];
+	int irq = wake_irq(irqn, sizeof(irqn));
+	if (irq > 0) snprintf(by, sizeof(by), " (interrupt %d%s%s)", irq, irqn[0] ? " " : "", irqn);
+	if (cover_enabled() && was_closed && !g_cover_closed && !client_due) {
+		/* (the cover opened while it was suspended, where the cover is switched on: its event, if one follows, finds
+		 * the cover as it is and says nothing, so the wake is here) */
+		logf("resumed from suspend after %lld s%s: the cover opened", slept_s, by);
+		broadcast("resumed %lld", slept_s);
+		broadcast("cover opened");
+		enter_wake("cover");
+		return;
+	}
+	if (!client_due && !charger && !cover && !env_int("CYBERSLATE_POWERD_STAY_SS_ON_RESUME", 0)) {
+		/* Nothing known woke it. Asleep, the power button alone wakes the slate (docs/device-contract.md), and its
+		 * press's event comes after the resume: that is the wake (handle_powerkey_short). With none in WAKE_PRESS_MS
+		 * it was something else the kernel resumes for (the screen touched, the slate lifted), and the slate
+		 * suspends again: nobody is told and nothing is lit. */
+		g_resume_wait = 1, g_resumed_s = slept_s;
+		g_state = ST_READY_TO_SUSPEND;
+		g_suspend_at = now_ms() + (double)cfg_wake_press_ms;
+		/* The button's interrupt is the power chip's. Resumed by it twice within AGAIN_S with no press read, the
+		 * second is taken for the button all the same: a press whose event is lost must not leave the slate
+		 * unable to wake. (The chip's other interrupts, the alarm and the charger, are told apart above.) */
+		int pmic = strstr(irqn, "bd71828") != NULL;
+		if (pmic && g_pmic_stray_at > 0 && now_w >= g_pmic_stray_at && now_w - g_pmic_stray_at <= AGAIN_S) {
+			logf("resumed after %lld s%s: by the power chip again within %d s, no press read the first time: taken for the power button",
+			     slept_s, by, AGAIN_S);
+			g_wake_press_until = now_ms() + (double)cfg_wake_press_ms;
+			enter_wake("powerkey");
+			return;
+		}
+		g_pmic_stray_at = pmic ? now_w : 0;
+		logf("resumed after %lld s%s by no alarm, charger or cover: a wake if the power button's press follows within %d ms",
+		     slept_s, by, cfg_wake_press_ms);
+		return;
+	}
+
+	logf("resumed from suspend after %lld s%s", slept_s, by);
 	broadcast("resumed %lld", slept_s);
 
 	if (client_due) {
@@ -1056,7 +1221,7 @@ static void do_suspend(void) {
 		return;
 	}
 
-	if (chg_before >= 0 && g_chg_online >= 0 && chg_before != g_chg_online) {
+	if (charger) {
 		logf("resume source: charger %s; staying in screenSaver", g_chg_online ? "connected" : "disconnected");
 		g_state = ST_SCREENSAVER;
 		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
@@ -1064,21 +1229,9 @@ static void do_suspend(void) {
 		return;
 	}
 
-	if (g_cover_closed && cover_enabled()) {
-		logf("resume while cover still closed; staying in screenSaver");
-		g_state = ST_SCREENSAVER;
-		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
-		return;
-	}
-
-	if (env_int("CYBERSLATE_POWERD_STAY_SS_ON_RESUME", 0)) {
-		g_state = ST_SCREENSAVER;
-		g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
-		return;
-	}
-
-	g_wake_press_until = now_ms() + (double)cfg_wake_press_ms;
-	enter_wake("resume");
+	if (cover) logf("resume while cover still closed; staying in screenSaver");
+	g_state = ST_SCREENSAVER;   /* (the cover still closed, or a test's CYBERSLATE_POWERD_STAY_SS_ON_RESUME) */
+	g_suspend_at = now_ms() + (double)cfg_suspend_delay_ms;
 }
 
 /* ---- Battery & critical shutdown --------------------------------------------------------------------------------- */
@@ -1114,6 +1267,7 @@ static void poll_battery(void) {
 	snprintf(g_bat_status, sizeof(g_bat_status), "%s", st);
 
 	if (chg_changed) {
+		g_pmic_stray_at = 0;   /* (the power chip's interrupts around a plug are the charger's, not the button's) */
 		logf("charger %s", chg ? "plugged" : "unplugged");
 		broadcast("charger %d", chg);
 	}
@@ -1146,16 +1300,19 @@ static void poll_battery(void) {
 
 /* ---- Power button & cover event handlers ------------------------------------------------------------------------- */
 static void handle_powerkey_short(const char *src) {
-	if (g_state == ST_ACTIVE && now_ms() < g_wake_press_until) {   /* (the key's event comes after the resume) */
+	if (g_state == ST_ACTIVE && (g_key_eaten || now_ms() < g_wake_press_until)) {   /* (one press, told by more than one of its sources) */
 		g_wake_press_until = 0;
 		logf("powerkey short (%s): the press that woke it, nothing more", src);
 		return;
 	}
-	logf("powerkey short (%s, state=%s)", src, STATE_NAMES[g_state]);
+	logf("powerkey short (%s, state=%s%s)", src, STATE_NAMES[g_state], g_resume_wait ? ", after a resume: the wake" : "");
 	broadcast("powerkey");
 	/* Asleep, the press is the wake. Awake or in standby, what it means is the shell's to say; with no shell
 	 * listening the daemon is the way back: awake to a sleep, standby to awake. */
-	if (g_state != ST_ACTIVE && g_state != ST_STANDBY) enter_wake("powerkey");
+	if (g_state != ST_ACTIVE && g_state != ST_STANDBY) {
+		if (g_resume_wait) g_wake_press_until = now_ms() + (double)cfg_wake_press_ms;
+		enter_wake("powerkey");
+	}
 	else if (has_shell_subscriber()) return;
 	else if (g_state == ST_STANDBY) enter_wake("powerkey");
 	else enter_sleep("powerkey");
@@ -1163,6 +1320,10 @@ static void handle_powerkey_short(const char *src) {
 
 /* held: asleep it is the wake, as a press is; awake or in standby the shell is told (its power pop-up) */
 static void handle_powerkey_hold(const char *src) {
+	if (g_state == ST_ACTIVE && g_key_eaten) {   /* (the press that woke it, still down: no pop-up) */
+		logf("powerkey hold (%s): the press that woke it, held on: nothing more", src);
+		return;
+	}
 	logf("powerkey hold (%s, state=%s)", src, STATE_NAMES[g_state]);
 	if (g_state != ST_ACTIVE && g_state != ST_STANDBY) { enter_wake("powerkey"); return; }
 	broadcast("powerhold");
@@ -1197,10 +1358,22 @@ static void handle_key_fd(void) {
 		KeyEv ev;
 		memcpy(&ev, g_key_buf + i * sizeof(KeyEv), sizeof(KeyEv));
 		if (ev.type != EV_KEY || ev.code != KEY_POWER) continue;
+		if (g_resume_wait && (ev.value == 1 || ev.value == 0)) {
+			/* the press that resumed it: the wake at once, at whichever of its two events is the first to be read
+			 * (the press itself may have gone by while the slate was suspended); what is left of it is nothing */
+			g_key_down = g_key_eaten = ev.value == 1;
+			handle_powerkey_short("evdev");
+			continue;
+		}
 		if (ev.value == 1) {
-			g_key_down = 1;
+			g_key_down = 1, g_key_eaten = 0;
 			g_key_down_ms = t;
 			g_key_hold_fired = 0;
+		} else if (ev.value == 0 && g_key_down && g_key_eaten) {
+			g_key_down = g_key_eaten = 0;
+			/* (the power chip's own word of that press comes at its release; with no such word here, the next
+			 * press is a press at once) */
+			g_wake_press_until = g_seen_pmic_uevent ? t + 400.0 : 0;
 		} else if (ev.value == 0 && g_key_down) {
 			g_key_down = 0;
 			if (g_key_hold_fired) broadcast("powerup");   /* (let go after a hold: the shell's pop-up stops counting) */
@@ -1229,7 +1402,7 @@ static void handle_hall_key_fd(void) {
 }
 
 static void tick_key_hold(void) {
-	if (!g_key_down || g_key_hold_fired) return;
+	if (!g_key_down || g_key_hold_fired || g_key_eaten) return;
 	if (g_seen_pmic_uevent) return;   /* BD71828 reports real hold via mid_push uevent */
 	if (now_ms() - g_key_down_ms >= (double)cfg_hold_ms) {
 		g_key_hold_fired = 1;
@@ -1383,6 +1556,8 @@ static void handle_cmd(Client *c, char *line) {
 		led_set(on ? "blink" : "off");
 		snprintf(out, sizeof(out), "ok pulse %d\n", g_led_blinking);
 		send_all(c->fd, out);
+	} else if (!strcmp(line, "stir")) {   /* the shell: in standby the slate was moved, touched, a front button pressed */
+		send_all(c->fd, stir() ? "ok lit\n" : "ok\n");
 	} else if (!strcmp(line, "warmth get")) {
 		snprintf(out, sizeof(out), "ok %d %d %d\n", g_warm_level, g_warm_max, g_warm_ref);
 		send_all(c->fd, out);
@@ -1627,11 +1802,17 @@ static void load_config(void) {
 	snprintf(cfg_poweroff_cmd, sizeof(cfg_poweroff_cmd), "%s", env_or("CYBERSLATE_POWERD_POWEROFF_CMD", "/sbin/poweroff"));
 	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("CYBERSLATE_POWERD_COVER_CONF", "/mnt/onboard/cyberslate/config/startup.conf"));
 #ifdef __linux__
+	snprintf(cfg_state_ext, sizeof(cfg_state_ext), "%s", env_or("CYBERSLATE_POWERD_STATE_EXT", "/sys/power/state-extended"));
+	snprintf(cfg_wake_irq, sizeof(cfg_wake_irq), "%s", env_or("CYBERSLATE_POWERD_WAKE_IRQ", "/sys/power/pm_wakeup_irq"));
+	snprintf(cfg_interrupts, sizeof(cfg_interrupts), "%s", env_or("CYBERSLATE_POWERD_INTERRUPTS", "/proc/interrupts"));
 	snprintf(cfg_light_conf, sizeof(cfg_light_conf), "%s", env_or("CYBERSLATE_POWERD_LIGHT_CONF", "/mnt/onboard/cyberslate/config/light.conf"));
 	snprintf(cfg_gpio_wake_dir, sizeof(cfg_gpio_wake_dir), "%s", env_or("CYBERSLATE_POWERD_GPIO_WAKE_DIR", "/sys/devices/platform/gpio-keys"));
 	snprintf(cfg_led_dir, sizeof(cfg_led_dir), "%s", env_or("CYBERSLATE_POWERD_LED_DIR", "/sys/class/leds/LED"));
 	snprintf(cfg_battlog_path, sizeof(cfg_battlog_path), "%s", env_or("CYBERSLATE_POWERD_BATTLOG", "/mnt/onboard/cyberslate/logs/battery.tsv"));
 #else
+	snprintf(cfg_state_ext, sizeof(cfg_state_ext), "%s", env_or("CYBERSLATE_POWERD_STATE_EXT", ""));
+	snprintf(cfg_wake_irq, sizeof(cfg_wake_irq), "%s", env_or("CYBERSLATE_POWERD_WAKE_IRQ", ""));
+	snprintf(cfg_interrupts, sizeof(cfg_interrupts), "%s", env_or("CYBERSLATE_POWERD_INTERRUPTS", ""));
 	snprintf(cfg_light_conf, sizeof(cfg_light_conf), "%s", env_or("CYBERSLATE_POWERD_LIGHT_CONF", ""));
 	snprintf(cfg_gpio_wake_dir, sizeof(cfg_gpio_wake_dir), "%s", env_or("CYBERSLATE_POWERD_GPIO_WAKE_DIR", ""));
 	snprintf(cfg_led_dir, sizeof(cfg_led_dir), "%s", env_or("CYBERSLATE_POWERD_LED_DIR", ""));
@@ -1656,7 +1837,10 @@ static void load_config(void) {
 	cfg_crit_uv = env_int("CYBERSLATE_POWERD_CRIT_UV", 3460000);
 	cfg_no_netlink = env_int("CYBERSLATE_POWERD_NO_NETLINK", 0);
 	cfg_batt_watch_s = env_int("CYBERSLATE_POWERD_BATT_WATCH_S", -1);
-	cfg_wake_press_ms = env_int("CYBERSLATE_POWERD_WAKE_PRESS_MS", 1000);
+	cfg_wake_press_ms = env_int("CYBERSLATE_POWERD_WAKE_PRESS_MS", 2000);
+	if (cfg_wake_press_ms < 50) cfg_wake_press_ms = 50;
+	cfg_stir_ms = env_int("CYBERSLATE_POWERD_STIR_MS", 30000);
+	if (cfg_stir_ms < 50) cfg_stir_ms = 50;
 	cfg_standby_sleep_ms = env_int("CYBERSLATE_POWERD_STANDBY_SLEEP_MS", 120000);
 	if (cfg_standby_sleep_ms < 50) cfg_standby_sleep_ms = 50;
 	cfg_fade_ms = env_int("CYBERSLATE_POWERD_FADE_MS", 400);
@@ -1736,6 +1920,8 @@ int main(int argc, char **argv) {
 
 	fl_init();
 	sync_gpio_wake_en();
+	if (cfg_state_ext[0] && access(cfg_state_ext, W_OK) != 0) cfg_state_ext[0] = 0;   /* (a kernel with one kind of suspend) */
+	deep_sleep(0);   /* (a daemon that went in the middle of a sleep may have left it set) */
 	if (cfg_led_dir[0]) led_set("off");
 
 #ifdef __linux__
@@ -1819,6 +2005,7 @@ int main(int argc, char **argv) {
 				double sl = g_unstayed_at + (double)cfg_standby_sleep_ms - t;
 				if (sl < (double)wait_ms) wait_ms = (int)sl;
 			}
+			if (g_stir_until > 0 && g_stir_until - t < (double)wait_ms) wait_ms = (int)(g_stir_until - t);
 		}
 		if (wait_ms < 10) wait_ms = 10;
 
@@ -1865,14 +2052,15 @@ int main(int argc, char **argv) {
 		fl_tick_fade();
 		tick_key_hold();
 		tick_standby();
+		tick_stir();
 		if (now_ms() - g_last_bat_ms >= (double)cfg_poll_ms) poll_battery();
 		if (cfg_battlog_path[0] && now_ms() - g_last_battlog_ms >= (double)cfg_battlog_s * 1000.0) write_battlog();
 		if (g_state == ST_PREPARING && (now_ms() >= g_prep_deadline || !has_shell_subscriber()))
 			finish_enter_sleep(g_prep_reason);
 		if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
 			begin_ready_to_suspend();
-		else if (g_state == ST_READY_TO_SUSPEND && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
-			do_suspend();
+		else if (g_state == ST_READY_TO_SUSPEND && g_suspend_at > 0 && now_ms() >= g_suspend_at)
+			do_suspend();   /* (held meanwhile: it steps back to screenSaver) */
 	}
 
 	for (int i = 0; i < MAX_CLIENTS; i++) client_close(&g_clients[i]);
@@ -1882,6 +2070,7 @@ int main(int argc, char **argv) {
 	if (g_nl_fd >= 0) close(g_nl_fd);
 	if (g_upipe_fd >= 0) close(g_upipe_fd);
 	if (g_fl_fd >= 0) close(g_fl_fd);
+	deep_sleep(0);
 	unlink(cfg_sock);
 	logf("stopped");
 	return 0;

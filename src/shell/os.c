@@ -84,9 +84,11 @@ int os_accel_read(double *gx, double *gy, double *gz) {
 	if (gx) *gx = 0;
 	if (gy) *gy = 0;
 	if (gz) *gz = 0;
-	const char *ov = getenv("CYBERSLATE_ACCEL");
+	const char *ov = getenv("CYBERSLATE_ACCEL");   /* (the tests': "X,Y,Z", or a file that holds it, read each time) */
 	if (ov && *ov) {
 		double x = 0, y = 0, z = 0;
+		char fb[96] = "";
+		if (ov[0] == '/') ov = read_file(ov, fb, sizeof(fb)) > 0 ? fb : "";
 		if (sscanf(ov, "%lf,%lf,%lf", &x, &y, &z) == 3) {
 			if (gx) *gx = x;
 			if (gy) *gy = y;

@@ -1288,6 +1288,9 @@ void ui_inject_wake(void) {
 
 int ui_input_off;   /* (ui.h) */
 int ui_pen_standby;   /* (ui.h) */
+void (*ui_closed_touch)(void);   /* (ui.h) */
+void (*ui_often)(void);          /* (ui.h) */
+int ui_often_ms;
 void ui_input_set_off(int off) {
 	off = off != 0;
 	if (off == ui_input_off) return;
@@ -1336,6 +1339,7 @@ void ui_inject_key(const char *key) {
 void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld %s %d %d %d %d", cs, what, devx, devy, rawx, rawy);
+	if (ui_input_off && ui_closed_touch && !strcmp(what, "down")) ui_closed_touch();
 	if (cs < accept_cs || ui_input_off) return;
 	last_input_ms = now_ms();
 	dispatch_touch(cs, what, devx, devy, rawx, rawy);
@@ -1346,6 +1350,7 @@ static int pen_as_ui;
 void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y) {
 	long cs = boot_cs();
 	if (tlog_on) tlog("in %ld pen_%s %d %d p=%d b=%d", cs, what, devx, devy, pressure, btns);
+	if (ui_input_off && ui_closed_touch && !strcmp(what, "down")) ui_closed_touch();   /* (answered or not: the slate is handled) */
 	if (cs < accept_cs || (ui_input_off && !ui_pen_standby)) return;
 	last_input_ms = now_ms();
 	int ty = !strcmp(what, "down") ? EV_PEN_DOWN : !strcmp(what, "move") ? EV_PEN_MOVE : !strcmp(what, "up") ? EV_PEN_UP : 0;
@@ -1457,6 +1462,9 @@ static void handle_line(char *line) {
 		on_power(what, atoi(a));
 		return;
 	}
+	if (ui_input_off && ui_closed_touch &&
+	    (!strcmp(what, "down") || (!strcmp(what, "finger") && !strcmp(a, "down")) || (!strcmp(what, "pen") && !strcmp(a, "down") && !ui_pen_standby)))
+		ui_closed_touch();   /* (the pen where it is answered: ui_inject_pen says it) */
 	if (ui_input_off && strcmp(what, "pagebtn") && !(ui_pen_standby && !strcmp(what, "pen"))) return;
 	if (!strcmp(what, "pagebtn")) {
 		if (b && !ui_input_off) {
@@ -1661,6 +1669,7 @@ static int ui_watch_dispatch(int fd) {
 
 void ui_loop(void) {
 	double next_tick = now_ms() + 1000, next_fast = next_tick;   /* fast: a screen's own tick_ms */
+	double next_often = 0;   /* (ui_often) */
 	while (!quit) {
 		/* a hung loop (busy) is killed after 30 s of CPU; the launcher restarts us */
 		struct itimerval it = {{0, 0}, {30, 0}};
@@ -1690,6 +1699,7 @@ void ui_loop(void) {
 			int pt = ui_pagebtn_timeout();
 			if (pt >= 0 && pt < timeout) timeout = pt;
 		}
+		if (ui_often && ui_often_ms > 0 && next_often - now_ms() < timeout) timeout = (int)(next_often - now_ms()) + 1;
 		if (want_at > 0 && want_at - now_ms() < timeout) timeout = (int)(want_at - now_ms()) + 1;   /* (update_free's rest) */
 		if (after_fn && after_at - now_ms() < timeout) timeout = (int)(after_at - now_ms()) + 1;   /* (ui_after) */
 		if (timeout < 0) timeout = 0;
@@ -1699,6 +1709,7 @@ void ui_loop(void) {
 		jobs_reap();
 		check_hold();
 		if (ui_pagebtn_tick) ui_pagebtn_tick();
+		if (ui_often && ui_often_ms > 0 && now_ms() >= next_often) next_often = now_ms() + ui_often_ms, ui_often();
 		if (want_at > 0 && now_ms() >= want_at) send_wanted();
 		if (after_fn && now_ms() >= after_at) {
 			void (*f)(void) = after_fn;

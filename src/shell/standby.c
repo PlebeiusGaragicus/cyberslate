@@ -22,8 +22,14 @@
  * alone is answered (ui_pen_standby), on the page and on its tools. The presses turn its pages, and the right button
  * held again saves it.
  *
+ * A slate in standby is handled without being woken: lifted, carried, its screen touched, a front button pressed.
+ * None of it changes the state or is answered by the screen, but the light is asked for (standby_handled → the
+ * power daemon's `stir`), so that a screen whose light is at 0 can be seen in the dark. Asleep nothing is: the
+ * face is down by then, and only the power button wakes the slate.
+ *
  * Not here yet: the quick note opened by the pen's touch on a face.
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,6 +67,49 @@ static double note_until;
 static int relaying;        /* the face is down for a moment so that a screen can be opened under it: its backdrop kept */
 
 int slate_standby(void) { return on; }
+
+/* The slate is handled in standby: WHAT of it. The light is the power daemon's, and so is what it does about this
+ * (at 0, lit at 1 for half a minute): it is told, at most every TELL_MS while the handling goes on. */
+#define TELL_MS 1000.0
+#define TELL_GAP_MS 10000.0   /* (logged: each kind of handling once in a bout of it; a bout ends with this long of none) */
+static double told_at;
+static const char *told_what[6];
+void standby_handled(const char *what) {
+	if (!on || !powerd_active()) return;
+	double t = now_ms();
+	if (told_at && t - told_at < TELL_MS) return;
+	if (!told_at || t - told_at > TELL_GAP_MS) memset(told_what, 0, sizeof(told_what));
+	for (int i = 0; i < 6; i++) {
+		if (told_what[i] && !strcmp(told_what[i], what)) break;
+		if (told_what[i]) continue;
+		told_what[i] = what;
+		logm("standby: %s: the light is asked for", what);
+		break;
+	}
+	told_at = t;
+	powerd_cmd("stir", NULL, 0);
+}
+static void touched(void) { standby_handled("the screen touched"); }   /* (ui_closed_touch) */
+/* Moved: the pull on the accelerometer differs by MOVE_G from what it was when last told (a slate lying still reads
+ * within a few thousandths of a g; one picked up or carried, tenths). Looked at every LOOK_MS in standby alone. */
+#define MOVE_G 0.05
+#define LOOK_MS 250
+static double pull[3];
+static int pull_ok, pull_bad;
+static void look(void) {   /* (ui_often) */
+	double g[3];
+	if (!on) { ui_often_ms = 0; return; }
+	if (os_accel_read(&g[0], &g[1], &g[2]) != 0) {   /* (no accelerometer: after 2 s of none, not looked for again this standby) */
+		if (++pull_bad >= 8) ui_often_ms = 0;
+		return;
+	}
+	pull_bad = 0;
+	double d = sqrt((g[0] - pull[0]) * (g[0] - pull[0]) + (g[1] - pull[1]) * (g[1] - pull[1]) + (g[2] - pull[2]) * (g[2] - pull[2]));
+	if (pull_ok && d < MOVE_G) return;
+	pull[0] = g[0], pull[1] = g[1], pull[2] = g[2];
+	if (pull_ok) standby_handled("moved");
+	pull_ok = 1;
+}
 
 void standby_began(const char *why);
 void standby_ask(const char *why) {
@@ -624,6 +673,7 @@ void standby_tick(void) {   /* (prog_tick) a session that closed by itself leave
 
 static void face_down(void) {
 	on = 0, fill_w = -1, new_at = 0, sess_at = 0;
+	ui_often_ms = 0;
 	note_on = 0, ui_pen_standby = 0;   /* (a note in front at a wake stays in front: its app's own screen, awake) */
 	pagebtn_reset();   /* (a front button down across the change: its press is dropped) */
 	ui_input_set_off(0);
@@ -641,6 +691,8 @@ void standby_began(const char *why) {   /* (the daemon: `standby WHY`) */
 	if (top() == &status_screen) pop();
 	pagebtn_reset();   /* (a front button down across the change: its gesture is dropped) */
 	sess_at = 0, new_at = 0, note_on = 0, ui_pen_standby = 0;
+	told_at = 0, pull_ok = 0, pull_bad = 0;
+	ui_closed_touch = touched, ui_often = look, ui_often_ms = LOOK_MS;
 	ui_input_set_off(1);
 	if (session_top()) ui_send_key("sb_on");   /* (a conversation in front: it stays, its foot drawn as standby's) */
 	else if (!stack_has(&standby_screen)) push(&standby_screen);

@@ -181,7 +181,9 @@ void hwkbd_ctx_step_pk(void) {
 		if (m <= 0) break;
 		for (int i = 0; i < (int)(m / (ssize_t)sizeof(ev[0])); i++) {
 			if (ev[i].type == EV_MSC && ev[i].code == MSC_RAW) {
-				/* Accelerometer tilt auto-flip is disabled so walking/arm swing never rotates the UI. */
+				/* Accelerometer tilt auto-flip is disabled so walking/arm swing never rotates the UI. In standby it
+				 * is the slate turned in the hand (standby.c: the light). */
+				standby_handled("turned over");
 				continue;
 			}
 			if (ev[i].type != EV_KEY || (ev[i].value != 0 && ev[i].value != 1)) continue;

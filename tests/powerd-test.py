@@ -161,13 +161,52 @@ try:
     e9 = len(d.events)
     hconn.close()  # auto-releases hold-conn audio -> suspend proceeds!
     ev_susp = d.wait_event("suspending", secs=2.5, start=e9)
-    ev_res = d.wait_event("resumed", secs=2.5, start=e9)
-    ev_wk2 = d.wait_event("wake", secs=2.5, start=e9)
+    time.sleep(0.15)
     st_mem = rfile(d.state_file)
     alm = rfile(os.path.join(d.rtc_dir, "wakealarm"))
     check("7a. Connection hold blocks suspend, auto-releases on disconnect, emits suspending mem, arms RTC wakealarm, and writes mem",
-          blocked and ev_susp == "suspending mem" and st_mem == "mem" and alm == str(rtc_target) and ev_res is not None and ev_wk2 == "wake resume",
-          f"blocked={blocked} susp={ev_susp} mem={st_mem!r} alm={alm!r} res={ev_res} wk={ev_wk2}")
+          blocked and ev_susp == "suspending mem" and st_mem == "mem" and alm == str(rtc_target),
+          f"blocked={blocked} susp={ev_susp} mem={st_mem!r} alm={alm!r}")
+
+    # 7a2. Asleep, the power button alone wakes it. The stand-in's suspend returns at once, as a resume by something
+    #      that is no alarm, charger or cover does (the screen touched, the slate lifted): no press follows, so the
+    #      slate suspends again, and again; nobody is told and nothing is lit
+    time.sleep(1.1)   # (two of the waits for a press)
+    d.drain_events(0.1)
+    evs_q = d.events[e9:]
+    st_q = d.cmd("status")
+    check("7a2. A resume that no press of the power button follows is no wake: asleep again, nobody told, the light off",
+          not any(e.startswith(("resumed", "wake", "powerkey")) for e in evs_q) and evs_q.count("suspending mem") == 1
+          and "state=active" not in st_q and "state=standby" not in st_q and rfile(d.fl_file) == "0"
+          and "asleep again (2 in a row)" in rfile(d.stderr_log), f"evs={evs_q} st={st_q}")
+
+    # 7a3. … and the press that follows a resume is the wake, at the press itself; its release is nothing more
+    e9b = len(d.events)
+    d.send_key(1)
+    ev_wk2 = d.wait_event("wake", secs=2.5, start=e9b)
+    d.send_key(0)
+    time.sleep(0.3)
+    d.drain_events(0.1)
+    evs_p = d.events[e9b:]
+    check("7a3. The press after a resume wakes it: told as the button, the suspend's length and the wake, and its release is nothing",
+          ev_wk2 == "wake powerkey" and evs_p.count("powerkey") == 1 and any(e.startswith("resumed ") for e in evs_p)
+          and not any(e.startswith(("sleep", "powerup", "powerhold")) for e in evs_p) and "state=active" in d.cmd("status"),
+          f"evs={evs_p} st={d.cmd('status')}")
+    time.sleep(0.5)   # (past the waking press's window: the button is a button again)
+
+    # 7a4. the press itself gone by while the slate was suspended: its release, read first, is the wake
+    d.drain_events(0.1)
+    e9c = len(d.events)
+    d.cmd("sleep")
+    d.wait_event("suspending", secs=2.5, start=e9c)
+    time.sleep(0.2)
+    d.send_key(0)
+    ev_wk3 = d.wait_event("wake", secs=2.5, start=e9c)
+    time.sleep(0.5)
+    d.drain_events(0.1)
+    check("7a4. A release with no press before it, after a resume, wakes too",
+          ev_wk3 == "wake powerkey" and d.events[e9c:].count("powerkey") == 1 and "state=active" in d.cmd("status"),
+          f"evs={d.events[e9c:]}")
 
     # 7b. RTC alarm wake stays in screenSaver (does not wake screen / frontlight stays 0)
     d.cmd("light set 12")
@@ -192,23 +231,45 @@ try:
           f"mem={mem_b!r} ev={ev_rtc} st={st_rtc} fl={fl_rtc}")
 
     # 7b2. A wake target already past is dropped (not told as an alarm), and none outlives a wake; the press that
-    #      woke it, arriving after the resume, is neither a sleep nor told
+    #      woke it after a resume is neither a sleep nor told twice
     d.cmd("rtc 1000")
     d.drain_events(0.1)
     e10b = len(d.events)
     d.cmd("sleep")
-    ev_wk_stale = d.wait_event("wake", secs=2.5, start=e10b)
+    d.wait_event("suspending", secs=2.5, start=e10b)
+    time.sleep(0.2)
     d.send_key(1); time.sleep(0.03); d.send_key(0)
+    ev_wk_stale = d.wait_event("wake", secs=2.5, start=e10b)
     time.sleep(0.3)
     d.drain_events(0.1)
     evs_stale = d.events[e10b:]
     st_stale = d.cmd("status")
     check("7b2. A past wake target is dropped, a wake forgets the target, and the waking press does nothing more",
-          ev_wk_stale == "wake resume" and "rtc_wake" not in evs_stale and "powerkey" not in evs_stale
+          ev_wk_stale == "wake powerkey" and "rtc_wake" not in evs_stale and evs_stale.count("powerkey") == 1
           and "sleep powerkey" not in evs_stale and "state=active" in st_stale and "rtc=0" in st_stale
-          and "s past: dropped" in rfile(d.stderr_log) and "the press that woke it" in rfile(d.stderr_log),
-          f"evs={evs_stale} st={st_stale}")
-    time.sleep(1.0)   # (past the waking press's window: the button is a button again)
+          and "s past: dropped" in rfile(d.stderr_log), f"evs={evs_stale} st={st_stale}")
+    time.sleep(0.5)   # (past the waking press's window: the button is a button again)
+
+    # 7b2a. Told by the power chip too: after the press that woke it (the key's own event), the chip's word of the
+    #       same press is no second press
+    d.drain_events(0.1)
+    e10c = len(d.events)
+    d.cmd("sleep")
+    d.wait_event("suspending", secs=2.5, start=e10c)
+    time.sleep(0.2)
+    d.send_key(1)
+    ev_wk_two = d.wait_event("wake", secs=2.5, start=e10c)
+    d.send_uevent("ACTION=offline DEVPATH=/devices/platform/10019000.i2c/i2c-1/1-004b SUBSYSTEM=i2c DRIVER=rohm-bd71828")   # (held)
+    time.sleep(0.15)
+    d.send_key(0)
+    d.send_uevent("ACTION=online DEVPATH=/devices/platform/10019000.i2c/i2c-1/1-004b SUBSYSTEM=i2c DRIVER=rohm-bd71828")    # (let go)
+    time.sleep(0.3)
+    d.drain_events(0.1)
+    evs_two = d.events[e10c:]
+    check("7b2a. The waking press told again by the power chip, as a hold and as a press, is nothing more",
+          ev_wk_two == "wake powerkey" and evs_two.count("powerkey") == 1 and "powerhold" not in evs_two
+          and evs_two.count("sleep cmd") == 1 and "sleep powerkey" not in evs_two and "state=active" in d.cmd("status"), f"evs={evs_two} st={d.cmd('status')}")
+    time.sleep(0.5)
 
     # 7b3-5. The battery watch: with no client wake asked, a suspend on the battery still arms the RTC; that wake tells
     #        nobody, reads the gauge twice (a critical battery shuts down) and suspends again; a press meanwhile wakes
@@ -258,6 +319,98 @@ try:
             os.close(keep)
         except (NameError, OSError):
             pass
+
+    # 7b6-9. The kernel's two kinds of suspend, what resumed it, and a press whose event is lost
+    ktmp = tempfile.mkdtemp(prefix="powerd-deep-")
+    ext, irqf, tab = (os.path.join(ktmp, n) for n in ("state-extended", "pm_wakeup_irq", "interrupts"))
+    wfile(ext, "1\n"); wfile(irqf, "48\n")   # (left set by a daemon that went in the middle of a sleep)
+    wfile(tab, "           CPU0       CPU1\n 45:         53          0   mt-eint  17 Edge      kx122\n"
+               " 48:        713          0   mt-eint  20 Edge      elan_ktf\n 90:        601          0   mt-eint  62 Level     bd71828_irq\n")
+    blog = os.path.join(ktmp, "battery.tsv")
+    dk = MockPowerd(extra_env={"CYBERSLATE_POWERD_STATE_EXT": ext, "CYBERSLATE_POWERD_WAKE_IRQ": irqf,
+                               "CYBERSLATE_POWERD_INTERRUPTS": tab, "CYBERSLATE_POWERD_BATT_WATCH_S": "0",
+                               "CYBERSLATE_POWERD_BATTLOG": blog, "CYBERSLATE_POWERD_BATTLOG_S": "100000"})
+    try:
+        os.mkfifo(dk.state_file)
+        ek = len(dk.events)
+        awake_ext = rfile(ext)
+        dk.cmd("sleep")
+        dk.wait_event("suspending", secs=2.5, start=ek)
+        time.sleep(0.2)
+        deep = rfile(ext)
+        release_suspend(dk)   # (the screen touched: interrupt 48)
+        time.sleep(0.15)
+        mid = rfile(ext)
+        time.sleep(0.6)       # (no press: suspended again)
+        deep2 = rfile(ext)
+        check("7b6. Every suspend is the kernel's sleep (state-extended 1), a nap (0) while it runs; the screen's interrupt is no wake and is named in the log",
+              awake_ext == "0" and deep == "1" and mid == "0" and deep2 == "1" and
+              "(interrupt 48 elan_ktf)" in rfile(dk.stderr_log) and not any(e.startswith(("wake", "resumed")) for e in dk.events[ek:]),
+              f"ext={awake_ext},{deep},{mid},{deep2} evs={dk.events[ek:]}")
+
+        wfile(irqf, "90\n")
+        release_suspend(dk)   # (the power chip, and no press read)
+        time.sleep(0.7)
+        dk.drain_events(0.1)
+        once = rfile(ext) == "1" and not any(e.startswith("wake") for e in dk.events[ek:])
+        release_suspend(dk)   # (… and again, seconds later)
+        ev_again = dk.wait_event("wake", secs=2.0, start=ek)
+        check("7b7. Resumed by the power chip with no press read it sleeps on; resumed by it again within seconds, it wakes: a lost press cannot keep it asleep",
+              once and ev_again == "wake powerkey" and "state=active" in dk.cmd("status") and rfile(ext) == "0"
+              and "taken for the power button" in rfile(dk.stderr_log), f"once={once} ev={ev_again} evs={dk.events[ek:]}")
+
+        # the cover, where it is switched on: opened while the slate was suspended, it is the wake
+        ek2 = len(dk.events)
+        wfile(dk.hall_file, "1\n"); dk.send_uevent("HALLSENSOR=closed")
+        dk.wait_event("suspending", secs=2.5, start=ek2)
+        time.sleep(0.2)
+        wfile(dk.hall_file, "0\n"); wfile(irqf, "58\n")
+        release_suspend(dk)
+        ev_cov = dk.wait_event("wake", secs=2.0, start=ek2)
+        check("7b8. The cover opened while it was suspended wakes it (the cover switched on)",
+              ev_cov == "wake cover" and "cover opened" in dk.events[ek2:] and "state=active" in dk.cmd("status"), f"evs={dk.events[ek2:]}")
+
+        # a press in the suspend's last moments, made while the daemon is busy with what it writes before a suspend
+        # (here: the battery's log, a pipe nobody reads yet): read before the suspend is written, it is the wake
+        wfile(dk.hall_file, "0\n"); dk.send_uevent("HALLSENSOR=opened"); time.sleep(0.2)
+        ek3 = len(dk.events)
+        os.unlink(dk.state_file)   # (a suspend that would return at once, were it written)
+        if os.path.exists(blog): os.unlink(blog)
+        os.mkfifo(blog)
+        dk.cmd("sleep")
+        dk.wait_event("readyToSuspend", secs=2.5, start=ek3)
+        time.sleep(0.4)       # (the countdown is over: the daemon waits in the log's open)
+        dk.send_key(1)
+        rd = os.open(blog, os.O_RDONLY | os.O_NONBLOCK)   # (… and goes on)
+        ev_late = dk.wait_event("wake", secs=2.5, start=ek3)
+        dk.send_key(0)
+        time.sleep(0.2)
+        check("7b9. A press as the slate is about to suspend is the wake, and nothing is written to suspend it",
+              ev_late == "wake powerkey" and not os.path.exists(dk.state_file) and "suspending mem" not in dk.events[ek3:]
+              and rfile(ext) == "0", f"ev={ev_late} evs={dk.events[ek3:]} ext={rfile(ext)}")
+        os.close(rd)
+
+        # held in the countdown to a suspend, it steps back: the kernel is not left told of a sleep while it runs
+        os.unlink(blog)
+        os.mkfifo(dk.state_file)
+        ek4 = len(dk.events)
+        time.sleep(0.5)
+        dk.cmd("sleep")
+        dk.wait_event("readyToSuspend", secs=2.5, start=ek4)
+        dk.cmd("hold look")
+        time.sleep(0.5)
+        held_ext, held_st = rfile(ext), dk.cmd("status")
+        dk.cmd("unhold look")
+        ev_s2 = dk.wait_event("suspending", secs=2.5, start=ek4)
+        time.sleep(0.2)
+        deep3 = rfile(ext)
+        wfile(irqf, "48\n"); release_suspend(dk); time.sleep(0.15); dk.send_key(1); dk.wait_event("wake", secs=2.0, start=ek4); dk.send_key(0)
+        check("7b10. A hold taken in the countdown: back to screenSaver with the kernel told of no sleep, and the sleep again once it goes",
+              held_ext == "0" and "state=screenSaver" in held_st and ev_s2 == "suspending mem" and deep3 == "1"
+              and "state=active" in dk.cmd("status"), f"ext={held_ext},{deep3} st={held_st} evs={dk.events[ek4:]}")
+    finally:
+        dk.close()
+        shutil.rmtree(ktmp, ignore_errors=True)
 
     # 7c-d. Dedicated low-poll daemon: CYBERSLATE_POWERD_INIT_LIGHT + charger plug during suspend stays in screenSaver
     dc = MockPowerd(extra_env={"CYBERSLATE_POWERD_POLL_MS": "30000", "CYBERSLATE_POWERD_INIT_LIGHT": "15"}, init_fl="0\n")
@@ -668,7 +821,7 @@ wfile(os.path.join(wtmp, "color"), "3\n")
 wfile(os.path.join(wtmp, "max_color"), "10\n")
 dl = MockPowerd(extra_env={"CYBERSLATE_POWERD_FADE_MS": "400", "CYBERSLATE_POWERD_SLEEP_PREP_MS": "0",
                            "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000",
-                           "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000",
+                           "CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_STIR_MS": "1200",
                            "CYBERSLATE_POWERD_WARM_SYSFS": os.path.join(wtmp, "color"), "CYBERSLATE_POWERD_WARM_INV": "0"})
 try:
     def raw():   # (read again when caught between the daemon's truncate and its write)
@@ -725,6 +878,51 @@ try:
     check("13i. the night over: the light at the user's 0 and the day's warmth",
           wait_for(lambda: raw() == 0, 1.5) and wraw() == "6", f"raw={raw()} warm={wraw()}")
     sh.close()
+
+    # 13j-n. standby: the slate moved, its screen touched or a front button pressed (`stir`) lights a light that is
+    #         at 0, at 1, for its time from the last of them; awake and asleep it does nothing
+    dl.cmd("light set 0")
+    wait_for(lambda: raw() == 0, 1.5)
+    r_aw = dl.cmd("stir")
+    time.sleep(0.5)
+    check("13j. awake, a stir lights nothing", r_aw == "ok" and raw() == 0, f"r={r_aw!r} raw={raw()}")
+    dl.cmd("stay headset")
+    dl.cmd("standby tap")
+    time.sleep(0.5)
+    dark = raw()
+    r_sb = dl.cmd("stir")
+    lit = wait_for(lambda: raw() == 7, 1.5)
+    time.sleep(0.7)
+    dl.cmd("stir")   # (moved again: its time starts over)
+    time.sleep(0.8)
+    held = raw()
+    check("13k. standby: the light at 0 is lit at 1 by a stir, still told as 0, and a second one keeps it lit",
+          dark == 0 and r_sb == "ok lit" and lit and held == 7 and dl.cmd("light get").startswith("ok 0 24"),
+          f"dark={dark} r={r_sb!r} lit={lit} held={held} get={dl.cmd('light get')}")
+    check("13l. … and still for its time, it is at the owner's 0 again", wait_for(lambda: raw() == 0, 2.5), f"raw={raw()}")
+    dl.cmd("light set 8")
+    wait_for(lambda: raw() == FL8, 1.5)
+    dl.cmd("stir")
+    time.sleep(0.6)
+    check("13m. a light that is on is left as it is by a stir", raw() == FL8 and dl.cmd("light get").startswith("ok 8 24"), f"raw={raw()}")
+    dl.cmd("light set 0")
+    wait_for(lambda: raw() == 0, 1.5)
+    dl.cmd("stir")
+    wait_for(lambda: raw() == 7, 1.5)
+    dl.cmd("wake")
+    back = wait_for(lambda: raw() == 0, 1.5)
+    dl.cmd("standby tap")
+    dl.cmd("stir")
+    wait_for(lambda: raw() == 7, 1.5)
+    dl.cmd("sleep")
+    out = wait_for(lambda: raw() == 0, 1.5)
+    r_sl = dl.cmd("stir")
+    time.sleep(0.6)
+    check("13n. lit by a stir: awake again it is the owner's 0, a sleep puts it out, and asleep a stir lights nothing",
+          back and out and r_sl == "ok" and raw() == 0 and "state=screenSaver" in dl.cmd("status"),
+          f"back={back} out={out} r={r_sl!r} raw={raw()} st={dl.cmd('status')}")
+    dl.cmd("wake")
+    dl.cmd("unstay headset")
 
     # 14. one daemon: a second copy neither starts nor takes the first one's socket
     e2 = dict(os.environ, CYBERSLATE_POWERD_SOCK=dl.sock_path, CYBERSLATE_POWERD_NO_NETLINK="1")

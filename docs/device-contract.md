@@ -28,7 +28,8 @@ be sandboxed."
 |---|---|---|---|
 | For | using it | in a pocket, a bag or on the desk, still with the owner | the owner has left |
 | Screen | the full UI | a standby face, never the full UI | the sleep face |
-| Finger | works | ignored | ignored |
+| Finger | works | lights the screen; nothing else | ignored |
+| Lifted, moved | nothing | lights the screen | nothing |
 | Pen | draws; elsewhere opens a quick note | opens a quick note | ignored |
 | Front buttons | what the screen shows | what the standby face shows | nothing |
 | Headset button | works | works | nothing |
@@ -46,7 +47,7 @@ be sandboxed."
 | Standby | a tap of the power button | Awake, with no lock |
 | Standby | nothing has held it for 2 minutes | Sleep |
 | Awake, Standby | Sleep in the power pop-up | Sleep |
-| Sleep | the power button, then the lock | Awake |
+| Sleep | the power button, then the lock, and nothing else | Awake |
 | Sleep | the sleep face's schedule | its face is drawn again, then Sleep |
 
 Standby is held by: a connected headset, audio playing, a recording, a job the system is running (an agent's task, a
@@ -57,7 +58,8 @@ a job holds it, the face says so ("Agent working, then sleeps").
 SSH is the developer's mode: while a developer or a coding agent is logged in, the slate stays awake. It doesn't go to
 standby by itself and it doesn't sleep.
 
-A sleeping slate is off. The headset, the front buttons, a finger, the pen and the cover do nothing to it. On its
+A sleeping slate is off. The headset, the front buttons, a finger, the pen, the cover, and lifting or carrying it
+do nothing to it: the power button alone wakes it. On its
 schedule (every 6 hours) it fetches public data that needs no key for its sleep face (the bitcoin price, the
 mempool) and sleeps again.
 
@@ -85,6 +87,10 @@ Asked at the wake from sleep. Never between awake and standby.
 - It always fades; it never snaps.
 - Awake and in standby: the owner's level. It is off only in a sleep: a slate in standby is in use, by its buttons
   and by voice, and in the dark its screen has to be seen.
+- **Handled in standby**: a slate that is lifted or carried, whose screen is touched by a finger or the pen, or
+  whose front button is pressed, is in its owner's hand. If its light is at 0 it is lit at 1, until half a minute
+  after the last of these, so that the screen can be seen in the dark. Nothing else changes: it stays in standby,
+  and the screen answers no finger. Awake the level is the owner's and none of this lights it; asleep nothing does.
 - **Night Shift** (21:00 to 06:00, changed in Settings): the level is never under 1, awake and in standby; it sets
   its own warmth. It switches dark mode only if its own switch for that is on.
 - Warmth is the owner's, or Night Shift's in its hours. An app showing pictures in colour may ask for none while it
@@ -191,7 +197,7 @@ While a headset is connected, whatever is on screen: a press plays or pauses; a 
   center opens it.
 - No swipe goes back. Back is a button.
 - A swipe turns a page or scrolls a list, where the app allows it (Scratch turns pages by button; a setting).
-- Lifting the slate wakes nothing.
+- Lifting the slate wakes nothing. In standby it lights the screen, as a finger on it does (The screen light).
 
 ## The pen
 
@@ -300,4 +306,3 @@ Only Messages lights the LED, for now.
 |---|---|
 | Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
-| Lifting the slate to wake it | off; more ideas later |

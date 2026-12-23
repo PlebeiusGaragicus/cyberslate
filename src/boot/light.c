@@ -2,7 +2,8 @@
  * light.c — the screen light and its warmth, as the shell sees them.
  *
  * Both are cyberslate-powerd's (docs/device-contract.md): it keeps the level the user set, fades every change, takes
- * the light to 0 in a sleep and in a standby and brings it back, and holds a level set meanwhile for the wake. Here
+ * the light to 0 in a sleep and brings it back at the wake, holds a level set meanwhile for the wake, and in standby
+ * lights a light that is at 0 while the slate is handled (standby.c says so: `stir`). Here
  * are the asking (light_set, warmth_set, warmth_ref) and what was last heard, to draw by. Nothing here decides a
  * level or times a fade.
  *

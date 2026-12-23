@@ -102,6 +102,7 @@ void pagebtn_event(int w, int down) {   /* (ui.c: ui_on_pagebtn) */
 	if (w < 0 || w > 1) return;
 	if (!slate_standby() && (!cyberslate_awake() || lock_showing())) { b[w].down_at = 0; return; }
 	if (down) {
+		if (slate_standby()) standby_handled("a front button pressed");
 		if (b[1 - w].tap_at) b[1 - w].tap_at = 0, act(1 - w, BTN_TAP);   /* (the other one's press was not the first of two) */
 		b[w].down_at = now_ms(), b[w].held = 0;
 		b[w].drawn_at = b[w].down_at + FILL_WAIT_MS - FILL_MS;   /* (a plain press is over before anything fills) */

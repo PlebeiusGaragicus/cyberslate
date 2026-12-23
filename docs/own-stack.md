@@ -50,7 +50,7 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
 - States `active → preparing → screenSaver → readyToSuspend → suspended`, broadcast as `sleep_prepare`, `sleep`,
   `readyToSuspend`, `suspending mem`, `resumed N`, `wake WHY`, `rtc_wake`, `charger_wake`.
 - **Standby** (`docs/device-contract.md`): `standby WHY` from `active` (told as `standby WHY`), left by `wake WHY`
-  (told as `awake WHY`, never a sleep's `wake`). Nothing suspends in it, and the light stays as it is. `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
+  (told as `awake WHY`, never a sleep's `wake`). Nothing suspends in it, and the light stays at the owner's level (from 0 it is lit at 1 while the slate is handled: `stir`, below). `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
   none has for 2 minutes, `powerd` sleeps the slate (`sleep standby`). The stays are the shell's to report and are
   dropped when the last `subscribe shell` connection closes. A press of the power button in standby is only told
   (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself. The same rule holds awake:
@@ -63,15 +63,20 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   `standby`, and `wake` from it; so does the time untouched (`config/power.conf` `sleep_min`, 15 minutes unless set),
   except while SSH is in or a player plays (its own sleep screen, still). `awake.c` tells what stays it with
   `stay-set` (`audio`, `job`, `ssh`, `headset`) at each change and every 30 s. In standby the shell's face is on top
-  and a finger, the pen, the front buttons and a keyboard do nothing (`ui_input_off`, one gate in `src/toolkit/ui.c`).
+  and the screen answers no finger, pen or keyboard (`ui_input_off`, one gate in `src/toolkit/ui.c`); the front
+  buttons are the dock's, and all of them ask for the light (below).
 - `cyberslate` subscribes with `subscribe shell`. On `sleep_prepare`, Shell locks the Cashu vault, pops `.secure`
   screens, renders the chosen sleep face in-shell (`shell_render_sleepscreen`), saves `last-sleep.png` for wake lock
   blur, holds panel refreshes, and sends `sleep_ready`; `powerd` then cuts frontlight to `0` and enters `screenSaver`.
   If a wake cancels `preparing`, `powerd` broadcasts `wake` so Shell releases its refresh hold.
 - **The light is `powerd`'s alone.** Brightness (`0..24` → Kobo perceptual `0..100` LUT) and warmth (`0..10` →
   inverted `lm3630a_led/color`) persist atomically in `light.conf`; user `light=0` is preserved across reboots. Every
-  change fades (`light set`, a sleep, a wake: 400 ms; standby's dark: 1.5 s) and a set made while it is dark waits for
-  the wake. `warmth ref on|off` lights no warmth while an app shows colour, the user's level kept, and is dropped when
+  change fades (`light set`, a sleep, a wake: 400 ms) and a set made while it is dark waits for
+  the wake. In standby the shell says when the slate is handled (`stir`, at most once a second: `standby_handled` in
+  `src/shell/standby.c`, from a finger or the pen put down on the closed screen (`ui_closed_touch`), a front button's
+  press, the accelerometer's tilt event, and the pull on the accelerometer read every 250 ms and found 0.05 g
+  from where it was), and the daemon lights a light that is at 0 at 1 for 30 s from the last `stir`. A tap on the
+  slate's side that moves it less than that is not felt: the accelerometer's own tap interrupt is not used. `warmth ref on|off` lights no warmth while an app shows colour, the user's level kept, and is dropped when
   the shell goes. `src/boot/light.c` only asks and remembers what it heard, to draw by.
 - **The power button held** (1.2 s): `powerhold`, and `powerup` when it is let go; asleep, a hold is the wake. The
   shell's power pop-up (`src/shell/powermenu.c`: Sleep, Restart, Power off, Return to Kobo) says the button is still
@@ -120,6 +125,22 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   Noise's unread count), otherwise off; `powerd` puts it out at a sleep and when the shell goes.
 - **Deep-sleep wake gating:** `powerd` always sets `{PageUp,PageDown}.deepslp_wake_en=0` (so bag bumps never wake the
   Kobo) and mirrors `cover=on|off` to `Hall.deepslp_wake_en` (updated live via `cover-sync`).
+- **Only the power button wakes it.** The Kobo's kernel has two kinds of suspend, told apart by
+  `/sys/power/state-extended` (its drivers' `gSleep_Mode_Suspend`). With 0, the touchscreen (`elan_ktf`), the
+  accelerometer (`kx122`: "enable irq wakeup source 45" in `dmesg`) and every key end the suspend; with 1, the kind
+  the stock software uses, they do not, and the keys do by their `deepslp_wake_en` alone. `powerd` writes 1 at
+  `readyToSuspend` and 0 at every way out, so each suspend is a sleep. And whatever the kernel resumes for, `powerd`
+  takes a resume that is no alarm, charger or cover for a wake only if the power button's press follows it within 2 s
+  (`CYBERSLATE_POWERD_WAKE_PRESS_MS`; the press's events are read after the resume, as `logs/powerd.txt` showed for
+  every wake by the button, and the wake is at the first of them). With none, the slate suspends again: the shell is
+  told nothing, the light and the radios stay off. The log names the interrupt that resumed it
+  (`/sys/power/pm_wakeup_irq`, `/proc/interrupts`: 48 `elan_ktf` the screen, 45 `kx122` the accelerometer, 90
+  `bd71828_irq` the power chip, whose the button is). So that a press whose event is lost cannot leave the slate
+  unable to wake, a second resume by the power chip within 15 s of one no press followed is taken for the button.
+  Events waiting unread are read before the suspend is written, and a button that is down is waited for, so a
+  press in the suspend's last moments is the wake. Seen on the slate: `kx122_suspend(…),sleep=1` with no wakeup
+  source armed, `gSleep_Mode_Suspend = 1`, `elants_i2c_power_off`, and the power button resuming it by interrupt 90
+  with its key event read right after.
 
 ## Wi-Fi (`cyberslate-netd`)
 
