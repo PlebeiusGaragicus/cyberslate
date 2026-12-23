@@ -19,6 +19,9 @@ int os_display_set_orient(int orient);
 
 /* ---- Mic light (src/boot/light.c) ---- */
 void os_mic_sync(void);
+/* The night's hours have begun or ended, as Night Shift decides them. What the light does in them (never under 1,
+ * the night's own warmth: WARMTH 0…, or < 0 for the day's) is the power daemon's. */
+void os_light_night(int on, int warmth);
 
 /* ---- Accelerometer (KX122 / Linux input sysfs, screen frame) ---- */
 /* Reads 3-axis acceleration in g:

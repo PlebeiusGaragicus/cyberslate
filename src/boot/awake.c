@@ -462,8 +462,18 @@ void awake_tick(void) {
 		else snprintf(why, sizeof(why), "%s", bt ? "nothing connected" : cyberslate_awake() ? "turned off" : "off: asleep");
 		hold(H_BT, bt > 0, why, 0);
 	}
+	/* (cyberslate.c: Wi-Fi and a sync while it charges. Plugged in under the sleep screen, that waits for the wake: a
+	 * sleeping slate is off) */
+	static int charger_due;
+	if (charger_due && cyberslate_awake()) {
+		charger_due = 0;
+		if (plugged && awake_charger_hook) awake_charger_hook(1);
+	}
 	if (plugged != hd[H_CHARGER].on) {
-		if (looked && awake_charger_hook) awake_charger_hook(plugged);   /* (cyberslate.c: Wi-Fi and a sync while it charges) */
+		if (looked && awake_charger_hook) {
+			if (plugged && !cyberslate_awake()) charger_due = 1, logm("charger: plugged in while it sleeps: Wi-Fi and the sync wait for the wake");
+			else charger_due = 0, awake_charger_hook(plugged);
+		}
 		char why[64];
 		if (plugged) snprintf(why, sizeof(why), "%s at %d%%", plug_word, batt_pct);
 		else snprintf(why, sizeof(why), "unplugged at %d%%", batt_pct);

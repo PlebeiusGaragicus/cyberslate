@@ -5,9 +5,9 @@
  *   centre 0.833° below the horizon) · Custom (from / to in 30-minute steps; 21:00 to 06:00 unless set, and Custom
  *   unless a mode is set).
  *   In them (docs/device-contract.md): the light awake is never under 1, the warmth is the night's own if one is set,
- *   and a dark standby that is moved is lit at 1. All three are cyberslate-powerd's to do: this file tells it
- *   `night on [WARMTH]` or `night off` (nightshift_tick, once a minute; told again every 5 so a daemon started since
- *   knows). Dark mode is switched at the night's start and end only if its own switch here is on; then a manual
+ *   and a dark standby that is moved is lit at 1. All three are cyberslate-powerd's to do: this file says when the
+ *   night is and with what warmth (os_light_night; nightshift_tick, once a minute; told again every 5, and at once to
+ *   a daemon started since). Dark mode is switched at the night's start and end only if its own switch here is on; then a manual
  *   toggle in between holds until the next boundary (`applied`).
  *   config/nightshift.conf: mode=off|sun|time, from=MIN, to=MIN (minutes after midnight, local), loc=LAT,LON,
  *   warmth=0..10 (absent: the day's), dark=0|1, applied=0|1.
@@ -115,12 +115,7 @@ static void night_tell(int force) {
 	time_t now = time(NULL);
 	int w = want_night(now), on = w == 1, warm = on ? ns_warmth() : -1;
 	if (force || on != night_told || warm != warm_told || now / 60 - told_min >= 5) {
-		if (powerd_active()) {
-			char c[32];
-			if (on && warm >= 0) snprintf(c, sizeof(c), "night on %d", warm);
-			else snprintf(c, sizeof(c), on ? "night on" : "night off");
-			powerd_cmd(c, NULL, 0);
-		}
+		os_light_night(on, warm);
 		if (on != night_told) logm("night shift: the night's hours %s", on ? "now" : "over, or none");
 		night_told = on, warm_told = warm, told_min = now / 60;
 	}

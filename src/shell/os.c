@@ -37,6 +37,7 @@ static int mic_hot(void) {
 }
 
 void os_mic_sync(void) { light_mic_pulse(mic_hot()); }
+void os_light_night(int on, int warmth) { light_night(on, warmth); }
 
 /* ---- A sound of the slate's own (os.h: os_click) -----------------------------------------------------------------
  * The Bluetooth daemon mixes a client's click over whatever it is playing, and plays it by itself when nothing is

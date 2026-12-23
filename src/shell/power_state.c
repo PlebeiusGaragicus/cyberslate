@@ -137,6 +137,8 @@ void on_power(const char *what, int value) {
 		if (value == 1) {
 			standby_sleeping();   /* (a sleep with no sleep_prepare before it) */
 			slept = 1;
+			ui_input_set_off(1);   /* (a sleeping slate is off: a finger, the pen and a keyboard do nothing to it, in the
+						 * seconds before the suspend and while a job holds it up; the power button is the daemon's) */
 			rb_hold_refresh = 1, rb_held = 0;
 			int afd = open(run_path("asleep"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
 			if (afd >= 0) close(afd);
@@ -166,6 +168,7 @@ void on_power(const char *what, int value) {
 			}
 		} else {
 			woke_asleep = slept, slept = 0;
+			if (!slate_standby()) ui_input_set_off(0);
 			unlink(run_path("asleep"));
 			prep_rendered = 0;
 			if (sync_running && powerd_active()) powerd_cmd("unhold sleep-sync", NULL, 0);

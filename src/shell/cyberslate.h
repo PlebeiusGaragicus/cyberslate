@@ -198,6 +198,7 @@ int dock_awake_key(int w, int how);      /* … its place names a key of the scr
 void pagebtn_do(int w, int how);         /* a finger on a place of the awake dock: what the button does pressed so */
 void standby_tick(void);                 /* (prog_tick) the face back when a voice session shown in standby has closed */
 void standby_init(void);                 /* as the shell starts: a slate already in standby shows its face */
+void standby_daemon_back(void);          /* (watchers.c) the power daemon is there again after going: its state is taken */
 void display_conf_apply(void);           /* (app_display.c) config/display.conf's tap and flash settings, to the toolkit */
 extern Screen standby_screen;
 extern const StandbyFace ab_standby_face, reader_standby_face, pinknoise_standby_face;   /* the players' (each its own file) */
@@ -605,7 +606,8 @@ int transcribe_endpoint(char *url, size_t un, char *key, size_t kn);   /* ABVStu
 /* (dictate.c, the CyberSlate's) dictation into whatever text is being typed: the keyboard's microphone key */
 int dictate_state(void);   /* -1 no headset mic; -2 disabled offline; 0 idle; 1 listening; 2 fetching */
 void light_mic_pulse(int hot);
-void light_led_again(void);   /* the power daemon is back after going: the LED is said to it again */
+void light_said_again(void);  /* the power daemon is back after going: the LED and the warmth's reference are said to it again */
+void light_night(int on, int warmth);   /* (os.h: os_light_night) */
 void dictate_tap(void);    /* the key: start listening; again: stop, and the words go in where the cursor is */
 void dictate_cancel(const char *why);   /* dictation, if any, ends now with nothing typed (the power button) */
 double voice_settings(double y);             /* Settings › hold Bluetooth: headset mic stack switch */

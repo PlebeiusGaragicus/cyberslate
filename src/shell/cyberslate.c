@@ -113,6 +113,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	ssh_share_open = ssh_share_push;   /* (SSH › Add a computer: a key for a laptop, sshshare.c) */
 	status_play = (StatusPlay){media_last_state, media_last_toggle, media_last_open};   /* (the control center's play row) */
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
+	status_sync = &srow_status_sync;   /* (… and its Sync: statusrow.c) */
 	status_bt_linked = headset_linked;   /* (… and "connected" when the headset is there for calls alone) */
 	prog_told = headset_told;
 	headset_voice = voice_press, headset_changed = headset_ui_changed;

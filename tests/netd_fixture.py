@@ -332,9 +332,13 @@ sleep 60
 
         self.events = []
         self._sub = self._connect()
-        assert self.cmd_on(self._sub, "subscribe") == "ok subscribed"
+        # (an event the daemon sends right behind its answer comes in the same read: the answer is the first line)
+        first, _, rest = self.cmd_on(self._sub, "subscribe").partition("\n")
+        if first != "ok subscribed":
+            self.close()
+            raise AssertionError(f"netd_fixture: subscribe answered {first!r}")
         self._sub.setblocking(False)
-        self._sbuf = b""
+        self._sbuf = (rest + "\n").encode() if rest else b""
 
     def _connect(self):
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

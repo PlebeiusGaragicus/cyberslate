@@ -55,7 +55,10 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   dropped when the last `subscribe shell` connection closes. A press of the power button in standby is only told
   (`powerkey`) while a shell listens; with none, `powerd` goes back to `active` itself. The same rule holds awake:
   a shell listening decides what the press means, and with none the press sleeps the slate. Asleep, the press is
-  always the wake.
+  always the wake. A daemon started again under a live shell (an update, a crash) begins `active` and knows nothing it
+  was told: the shell, as its connection is made again (`connect_daemons`, `src/shell/watchers.c`), takes the
+  daemon's state for its own (`standby_daemon_back`) and says again what is its to say: the LED, a warmth held for
+  colour, the night.
 - **The shell's part** (`src/shell/standby.c`, `powermenu.c`, `src/boot/awake.c`): a tap of the power button asks
   `standby`, and `wake` from it; so does the time untouched (`config/power.conf` `sleep_min`, 15 minutes unless set),
   except while SSH is in or a player plays (its own sleep screen, still). `awake.c` tells what stays it with
@@ -150,5 +153,5 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
 ## Checking it
 
 Host tests (`tools/check.sh`): `os-layer-test.py`, `powerd-test.py`, `netd-test.py`, `btd-test.py`,
-`btd-profiles-test.py`, `startup-test.py`, `evdev-test.py`, `pagebtn-test.py`, `light-sleep-test.py`,
+`btd-profiles-test.py`, `startup-test.py`, `evdev-test.py`, `pagebtn-test.py`, `standby-test.py`, `light-test.py`,
 `color-ref-test.py`, `awake-test.py`, and the full app tap/screenshot suite (`tests/mock_daemons.py`).

@@ -7,11 +7,15 @@ of it (tests/mock_daemons.py). Checked: both on awake and in standby, off in a s
 Boondocking by its switch, and nothing turning Wi-Fi on; Wi-Fi off when no network is found for the time (15 minutes
 on the slate, 2 s here) and on again back in awake, when asked, and plugged in, where it joins and syncs; a network
 marked as a phone's hotspot by its switch, and the Wi-Fi daemon alone, beside a wpa_supplicant it starts itself (the
-fake one, as a process), keeping that link busy.
+fake one, as a process), keeping that link busy; in Boondocking Bluetooth still switched by the control center, and
+no sync of the sleep screen's; No emissions by its switch, Wi-Fi and Bluetooth off whatever asks, until it is switched
+off; a tap on the network Settings › Wi-Fi is joined to joining it again; Wi-Fi switched off by the owner (the control
+center) kept off until the owner switches it on, Bluetooth as it was; the shell asking the daemon to look again while
+Wi-Fi is on with no network joined, three times and no more.
 
 Usage: python3 -I tests/radios-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, sys, time
+import os, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
@@ -25,9 +29,10 @@ if not os.path.exists(HOST):
     sys.exit(0)
 
 
-def slate(app="apps", giveup_ms=900000):
+def slate(app="apps", giveup_ms=900000, env=None):
     """The shell on the real power and Wi-Fi daemons (s.d, s.n) and a stand-in for Bluetooth's (s.md); the daemon reads
-    the shell's own config/radio.conf; the charger is a file (plug); curl and wget answer nothing: no network is used"""
+    the shell's own config/radio.conf; the charger is a file (plug); curl and wget answer nothing: no network is used.
+    ENV: more of the shell's environment"""
     n = MockNetd(extra_env={"CYBERSLATE_NETD_GIVEUP_MS": str(giveup_ms), "CYBERSLATE_NETD_REENABLE_MS": "60000"})
     wfile(f"{n.tmp}/batt/status", "Discharging\n"); wfile(f"{n.tmp}/batt/capacity", "80\n")
     for t in ("curl", "wget"):
@@ -37,7 +42,7 @@ def slate(app="apps", giveup_ms=900000):
                   files={"config/startup.conf": "start=apps\n", "cache/today-synced": f"{int(time.time())} ok"},
                   powerd_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_RTS_GRACE_MS": "60000"},
                   env={"CYBERSLATE_NETD_SOCK": n.sock_path, "CYBERSLATE_BATT": f"{n.tmp}/batt",
-                       "PATH": f"{n.tmp}/bin:{os.environ['PATH']}", "CYBERSLATE_SSH_PID": "/nonexistent/no-sshd.pid"})
+                       "PATH": f"{n.tmp}/bin:{os.environ['PATH']}", "CYBERSLATE_SSH_PID": "/nonexistent/no-sshd.pid", **(env or {})})
     except BaseException:
         n.close(); raise
     os.symlink(f"{s.home}/config/radio.conf", n.radio_conf)
@@ -73,6 +78,11 @@ def ask(s):
     s.press_id(9003); s.press_id(1, wait=0.3)
 
 
+def bluetooth(s):
+    """… and for Bluetooth, the control center open: its Bluetooth tile's icon (HOT_P_BT)"""
+    s.press_id(2, wait=0.3)
+
+
 def standby_and_back(s):
     s.power(wait=0); there = s.wait_state("standby") and s.wait_log("standby: the power button", since=True)
     s.power(wait=0); return there and s.wait_state("active")
@@ -82,6 +92,9 @@ def standby_and_back(s):
 s = slate()
 try:
     check("1a. awake: Wi-Fi on and joined, Bluetooth on", s.up and wifi_is(s, "joined") and s.md.bt_state == 1 and not bt_asked(s), wifi(s))
+    s.mark(); s.press_id(9003); s.press("Sync", wait=0.3)
+    check("1a2. the control center's Sync: a sync of everything, the owner's", s.wait_log("sync: starting (the owner's: everything)", 4.0, since=True),
+          s.since()[-300:])
     s.mark(); s.power(wait=0)
     check("1b. standby: Wi-Fi and Bluetooth on",
           s.wait_state("standby") and s.wait_log("standby: the power button", since=True) and not wifi_is(s, 0, 0.8)
@@ -93,12 +106,14 @@ try:
           s.wait_log("power 1: sleeping", 5.0, since=True) and wifi_is(s, 0) and s.wait_for(lambda: s.md.bt_state == 0)
           and "state=active" not in s.d.cmd("status"), wifi(s) + str(bt_asked(s)) + s.d.cmd("status") + s.since()[-300:])
     e = len(s.n.events); s.mark(); plug(s)
-    check("1c2. … and plugged in while it sleeps: Wi-Fi stays off",
-          s.wait_log("charger: plugged in", 12.0, since=True) and not s.n.wait_event("radio 1", 2.5, e) and wifi_is(s, 0), wifi(s) + s.since()[-300:])
+    check("1c2. … and plugged in while it sleeps: nothing comes on, the join and the sync wait for the wake",
+          s.wait_log("charger: plugged in while it sleeps", 12.0, since=True) and not s.n.wait_event("radio 1", 2.5, e) and wifi_is(s, 0)
+          and "sync: starting" not in s.since(), wifi(s) + s.since()[-300:])
     s.mark(); s.power(wait=0)
-    check("1d. awake again: Wi-Fi on and joined, Bluetooth on",
+    check("1d. awake again: Wi-Fi on and joined, Bluetooth on, and what the charger asks for is begun",
           s.wait_log("power 0: awake", 4.0, since=True) and s.wait_state("active") and wifi_is(s, "joined")
-          and s.wait_for(lambda: s.md.bt_state == 1), wifi(s) + str(bt_asked(s)) + s.since()[-300:])
+          and s.wait_for(lambda: s.md.bt_state == 1) and s.wait_log("charger: plugged in: Wi-Fi on while it charges, a sync", 8.0, since=True),
+          wifi(s) + str(bt_asked(s)) + s.since()[-300:])
 finally:
     end(s)
 
@@ -118,6 +133,22 @@ try:
     ask(s)
     check("2c. … plugged in, back in awake, asked by the owner: still off", plugged and back and not wifi_is(s, 1, 0.8) and wifi_is(s, 0),
           wifi(s) + s.since()[-400:])
+    s.press_id(9003); bluetooth(s)
+    off = s.wait_for(lambda: s.md.bt_state == 0) and s.wait_for(lambda: not s.sees("Turning"), 6.0)   # (the tile says "Off": the shell knows)
+    bluetooth(s)
+    check("2d. … Bluetooth is left to its own switch: the control center's turns it off, and on again",
+          off and s.wait_for(lambda: s.md.bt_state == 1) and bt_asked(s) == ["off", "on"] and wifi_is(s, 0), wifi(s) + str(bt_asked(s)) + s.since()[-300:])
+    s.mark(); refused = rfile(s.n.stderr_log).count("radio on refused")
+    try: ran = subprocess.run([HOST, "sleep-sync", "--force"], env=s.env, capture_output=True, timeout=20).returncode
+    except subprocess.TimeoutExpired: ran = "still running after 20 s"
+    check("2e. … the sleep screen's sync (`cyberslate sleep-sync --force`): none, and the daemon is not asked for Wi-Fi",
+          ran == 0 and s.wait_log("sleep-sync: none: Boondocking holds Wi-Fi off", since=True)
+          and rfile(s.n.stderr_log).count("radio on refused") == refused and wifi_is(s, 0), f"exit: {ran} " + wifi(s) + s.since()[-300:])
+    s.mark()
+    if not s.sees("Sync"): s.press_id(9003)   # (the control center, if the last check left it shut)
+    s.press("Sync", wait=0.3)
+    check("2f. … the control center's Sync: none, and it is said why", s.wait_log("sync: not started: Boondocking holds Wi-Fi off", 4.0, since=True)
+          and "sync: starting" not in s.since() and wifi_is(s, 0), wifi(s) + s.since()[-300:])
 finally:
     end(s)
 
@@ -181,6 +212,81 @@ finally:
 busy, idle = kept_busy(marks + "\n"), kept_busy("HomeFiber\t0\n")
 check("4b. … the slate then keeps the link busy (the daemon's datagram to the gateway); a network not marked gets none",
       busy == (True, True) and idle == (True, False), f"marked: {busy}, not marked: {idle} (joined, datagram sent)")
+
+# ---- 5. No emissions: Wi-Fi and Bluetooth off, and nothing turns either on ----
+s = slate("bluetooth")
+try:
+    mode = lambda: rfile(f"{s.home}/config/radio.conf")
+    s.mark(); switch(s, "No emissions")
+    check("5a. No emissions, by its switch: Wi-Fi off, Bluetooth off",
+          s.up and wifi_is(s, 0) and s.wait_for(lambda: s.md.bt_state == 0) and bt_asked(s) == ["off"] and "mode=no-emissions" in mode(),
+          wifi(s) + str(bt_asked(s)) + mode() + s.since()[-300:])
+    asked = [s.n.cmd(c) for c in ("on", "join 0", "ensure", "reconnect")]
+    s.mark(); plug(s)
+    plugged = s.wait_log("charger: plugged in; Wi-Fi is held off (No emissions)", 12.0, since=True)
+    check("5b. … Wi-Fi asked of the daemon, plugged in, back in awake: still off",
+          all(a == "err held by No emissions" for a in asked) and plugged and standby_and_back(s) and not wifi_is(s, 1, 0.8) and wifi_is(s, 0),
+          str(asked) + wifi(s) + s.since()[-400:])
+    s.back(); away = s.seen().screen   # (Apps in front, not Settings › Bluetooth)
+    s.mark(); s.press_id(9003); bluetooth(s)
+    opened = s.wait_log("open bluetooth", since=True) and s.wait_for(lambda: s.seen().screen == "bluetooth")
+    s.back(); away += " " + s.seen().screen
+    s.mark(); ask(s)
+    check("5c. … asked by the owner, the control center's Bluetooth and its Wi-Fi: nothing on, and each opens Settings › Bluetooth, where the mode is",
+          away == "apps apps" and opened and s.wait_log("open bluetooth", since=True) and s.wait_for(lambda: s.seen().screen == "bluetooth")
+          and bt_asked(s) == ["off"] and s.md.bt_state == 0 and not wifi_is(s, 1, 0.8) and wifi_is(s, 0),
+          f"from: {away}, now: {s.seen().screen} " + wifi(s) + str(bt_asked(s)) + s.since()[-300:])
+    s.mark(); switch(s, "No emissions")
+    off = s.wait_log("radio: No emissions off (Settings › Bluetooth)", since=True) and "no-emissions" not in mode()
+    ask(s); joined = wifi_is(s, "joined")
+    bluetooth(s)
+    check("5d. its switch again: the mode is off, and Wi-Fi and Bluetooth come on when the owner asks",
+          off and joined and s.wait_for(lambda: s.md.bt_state == 1) and bt_asked(s) == ["off", "on"], wifi(s) + str(bt_asked(s)) + mode() + s.since()[-400:])
+finally:
+    end(s)
+
+# ---- 6. the owner's own switch: a network joined again; Wi-Fi off is kept off until the owner turns it on ----
+s = slate("wifi")
+try:
+    n = s.n
+    held = lambda h: s.wait_for(lambda: f"hold={h}" in rfile(f"{s.home}/config/wifi.conf"))
+    c, e = len(n.wpa.commands), len(n.events); s.mark(); s.press("tap to reconnect", wait=0.2)   # (the row of the network it is joined to)
+    said = s.wait_log("wifi: reconnect HomeFiber (netid 0)", since=True)
+    again = bool(n.wait_event("state CONNECTED", 6.0, e)); told = n.wpa.commands[c:]
+    check("6a. Settings › Wi-Fi, a tap on the network it is joined to: left and joined again (the daemon's reconnect), the radio never off",
+          s.up and said and again and "DISCONNECT" in told and "SELECT_NETWORK 0" in told and not [v for v in n.events[e:] if v.startswith("radio ")]
+          and wifi_is(s, "joined"), wifi(s) + str(n.events[e:]) + s.since()[-300:])
+    s.mark(); ask(s)   # (Wi-Fi is on: its tile switches it off)
+    check("6b. the control center's Wi-Fi, tapped while it is on: off, and kept (config/wifi.conf hold=1); Bluetooth as it was",
+          wifi_is(s, 0) and held(1) and s.md.bt_state == 1 and not bt_asked(s), wifi(s) + str(bt_asked(s)) + s.since()[-300:])
+    e = len(n.events); s.mark(); plug(s)
+    plugged = s.wait_log("charger: plugged in; Wi-Fi is held off (the user): no sync", 12.0, since=True)
+    check("6c. … kept off by what brings Wi-Fi back: plugged in, back in awake",
+          plugged and standby_and_back(s) and not n.wait_event("radio 1", 1.5, e) and wifi_is(s, 0) and held(1) and "sync: starting" not in s.since(),
+          wifi(s) + str(n.events[e:]) + s.since()[-400:])
+    s.mark(); ask(s)
+    check("6d. … until the owner turns it on: on and joined, no longer kept (hold=0)", wifi_is(s, "joined") and held(0), wifi(s) + s.since()[-300:])
+finally:
+    end(s)
+
+# ---- 7. Wi-Fi on and no network joined: the shell asks the daemon to look again (`ensure`), three times and no more ----
+s = slate(env={"CYBERSLATE_WIFI_SCALE": "0.01"})   # (the waits before each ask, 4 s, 20 s and a minute: a hundredth of them)
+try:
+    n = s.n
+    asks = lambda: s.logtext().count("wifi: ensure (")   # (all of them since the shell started: three is the lot)
+    n.wpa.auto_connect = False   # (no saved network in range)
+    c = len(n.wpa.commands); s.mark(); n.cmd("disconnect")
+    three = s.wait_for(lambda: asks() >= 3, 15.0)
+    check("7a. the network gone, Wi-Fi on: the shell asks the daemon to look again, which tells wpa_supplicant; three times and no more",
+          s.up and three and not s.wait_for(lambda: asks() > 3, 3.0) and "wifi: ensure (reconnect; cm=READY)" in s.since()
+          and n.wpa.commands[c:].count("RECONNECT") == s.since().count("wifi: ensure (") and wifi_is(s, 1), wifi(s) + s.since()[-400:])
+    n.cmd("off"); off = wifi_is(s, 0)
+    n.wpa.wpa_state = "SCANNING"   # (wpa_supplicant looking and not finding: the daemon's PENDING, for as long as it lasts)
+    s.mark(); ask(s)
+    check("7b. … and asked again when Wi-Fi comes on and only goes on looking (PENDING)",
+          off and s.wait_log("wifi: ensure (stalled", 10.0, since=True) and s.wait_for(lambda: "state=PENDING" in wifi(s)), wifi(s) + s.since()[-400:])
+finally:
+    end(s)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

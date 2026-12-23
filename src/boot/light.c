@@ -80,7 +80,21 @@ void light_mic_pulse(int hot) {
 	logm("led: %s", want == 2 ? "the microphone is hot: blinking" : want == 1 ? "a message waits: steady" : "off");
 }
 void light_sleeping(void) { led_said = 0; }   /* (power 1: the daemon has put the LED out) */
-void light_led_again(void) { led_said = -1; }   /* (the power daemon started again: it is told the LED anew, at the next look) */
+/* (the power daemon started again: what the shell is the one to say, it says anew: the LED at the next look, and
+ * that an app in front wants no warmth) */
+void light_said_again(void) {
+	led_said = -1;
+	if (wm_ref && powerd_active()) powerd_cmd("warmth ref on", NULL, 0);
+}
+/* (os.h) the night's hours have begun (WARMTH 0…: the night's own; < 0: the day's) or ended: the light in them is the
+ * power daemon's to keep */
+void light_night(int on, int warmth) {
+	if (!powerd_active()) return;
+	char c[32];
+	if (on && warmth >= 0) snprintf(c, sizeof(c), "night on %d", warmth);
+	else snprintf(c, sizeof(c), on ? "night on" : "night off");
+	powerd_cmd(c, NULL, 0);
+}
 
 /* ---- warmth ----------------------------------------------------------------------------------------------------------- */
 int warmth_read(void) {

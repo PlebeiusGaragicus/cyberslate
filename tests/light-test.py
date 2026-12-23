@@ -135,6 +135,11 @@ try:
         s.mark(); wfile(f"{LED}/brightness", "0"); s.d.restart()   # (a daemon that starts knows nothing of the LED)
         check("2g. the power daemon started again under the shell: it is told the LED again",
               s.wait_log("power daemon: back", 8.0, since=True) and s.wait_for(lambda: led() == ("none", "1"), 5.0), str(led()) + s.since()[-300:])
+        s.power(wait=0); there = s.wait_state("standby") and s.wait_log("open standby")
+        s.mark(); s.d.restart()
+        check("2h. … started again while the slate is in standby: the state is the daemon's, and the shell takes it (awake)",
+              there and s.wait_log("standby: awake again (the power daemon started again)", 8.0, since=True) and s.wait_state("active")
+              and s.wait_for(lambda: s.seen().screen != "standby"), s.d.cmd("status") + s.since()[-300:])
     finally:
         s.close()
 
