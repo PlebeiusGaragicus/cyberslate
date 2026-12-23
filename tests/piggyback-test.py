@@ -10,7 +10,8 @@ the page's own script under Node (tools/piggyback-page.js), ABVStudio's transcri
   no other, and the answer posted back is the memo's words. The control center's Wi-Fi tile says Piggyback and its
   switch opens this screen. A page that stops polling is not linked; back, the apps sync again; an answer the server
   refused leaves the memo without words. Stop asks for the network's stop; a new start has a new token, and the
-  page's own script carries the memo; the network gone by itself is said.
+  page's own script carries the memo; the network gone by itself is said. The shell ended while Piggyback is up: the
+  page's server ends with it, with no request made of it, and its port is free.
 Usage: python3 -I tests/piggyback-test.py [BUILD_DIR/cyberslate-host]
 """
 import atexit, http.server, json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
@@ -61,7 +62,7 @@ s = Slate("piggyback", host=host, seed=seed, env={"CYBERSLATE_HOSTNET": f"{tmp}/
           files={"journal/settings.conf": "brief=0\n",   # (no brief of the memo: that is the agent's, and another test's)
                  "pyapps/journal.caps": "face=0\nsync=0\nbg=1\n",   # (what Journal says of itself once it has run: a sync of its own)
                  "../sec/voice.env": f"API_KEY=test-key\nTRANSCRIBE_URL={URL}\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n"})
-atexit.register(lambda: (s.close(), req("/"), shutil.rmtree(tmp, ignore_errors=True)))   # (a page server left up by a test that stopped half way ends at its next request)
+atexit.register(lambda: (s.close(), shutil.rmtree(tmp, ignore_errors=True)))
 def memo(name): return [e for e in (json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()) if e.get("audio") == name][0]
 def on(screen, secs=6): return s.wait_for(lambda: s.seen().screen == screen, secs)
 PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0.1 Mobile/15E148 Safari/604.1"
@@ -73,11 +74,12 @@ def req(path, data=None):   # a request of the phone's browser: (the status, the
     except OSError as e: return 0, str(e).encode()
     try: return st, json.loads(body)
     except ValueError: return st, body
-def token():   # the page's address is drawn as a QR code only: its token is read off its server's command line
-    for l in subprocess.run(["ps", "-Ao", "args"], capture_output=True, text=True).stdout.splitlines():
+def server():   # the page's server, by its command line: (its process, its token: the page's address is drawn as a QR code only)
+    for l in subprocess.run(["ps", "-Ao", "pid,args"], capture_output=True, text=True).stdout.splitlines():
         a = l.split()
-        if "piggyback-serve" in a and str(port) in a: return a[a.index("piggyback-serve") + 2]
-    return ""
+        if "piggyback-serve" in a and str(port) in a: return int(a[0]), a[a.index("piggyback-serve") + 2]
+    return 0, ""
+def token(): return server()[1]
 
 nothing = not calls() and s.sees("Start")
 s.press("Start", wait=0.2)
@@ -165,5 +167,20 @@ if node:
 else: print("(no node here: the page's own script not run)")
 os.unlink(f"{run}/state")   # the network gone by itself (hostnet.sh's guard: the slate slept, 30 minutes)
 check("the network gone by itself: the screen says so, and it is off", s.wait_sees("The slate's network stopped", 8) and s.sees("Start"), s.seen().words())
+
+# the shell gone while Piggyback is up (a crash, a deploy): its page's server goes with it, whether or not a page asks
+s.mark(); s.press("Start", wait=0.2)
+up = s.wait_log("piggyback: the page is up", 8, since=True) and server()[0] != 0
+s.p.kill(); s.p.wait()
+gone = s.wait_for(lambda: server()[0] == 0, 2)
+def free():   # the port can be listened on again: a page's server started on it says it is ready
+    sv = subprocess.Popen([s.host, "piggyback-serve", str(port), "f" * 32, tmp], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=s.env)
+    said = sv.stdout.readline().strip()
+    sv.stdin.close()
+    try: sv.wait(5)
+    except subprocess.TimeoutExpired: sv.kill()
+    return said == f"ready {port}"
+check("the shell ended while Piggyback is up: the page's server ends within two seconds, no request made of it, and its port is free",
+      up and gone and free(), f"{up} {gone} server: {server()}")
 print("all as expected" if all(ok) else "%d FAILED" % ok.count(False))
 sys.exit(0 if all(ok) else 1)

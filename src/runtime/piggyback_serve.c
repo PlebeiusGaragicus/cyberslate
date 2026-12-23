@@ -15,12 +15,14 @@
  * Lines in (stdin):  allow SID | deny SID | forget | job ID\tURL\tAUTH\tFILE\tNAME\tFIELDS (k=v&k=v) | drop ID
  * Lines out (stdout): ready PORT | ask IP\tUSER-AGENT\tSID | alive (the allowed page polls: every 2 s at most) |
  *                     sent ID (its file was fetched) | done ID STATUS | bad WHY
- * stdin is read at each request (the page polls every second): an `allow` or a `job` waits that long at most.
+ * stdin is watched beside the socket: a line is taken as it comes, and the screen's end of it closed (the screen
+ * stopped the page, or the shell is gone) ends the server and frees the port.
  */
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +30,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -102,8 +105,8 @@ static void drain(void) {
 	static size_t nin;
 	for (;;) {
 		ssize_t r = read(0, in + nin, sizeof(in) - 1 - nin);
-		if (r == 0) { httpd_done = 1; return; }   /* (the screen's end of the pipe closed: so do we) */
-		if (r < 0) return;                        /* (nothing more now) */
+		if (r == 0 || (r < 0 && errno != EAGAIN && errno != EINTR)) { httpd_done = 1; return; }   /* (the screen's end closed) */
+		if (r < 0) return;   /* (nothing more now) */
 		nin += (size_t)r;
 		char *nl;
 		while ((nl = memchr(in, '\n', nin))) {
@@ -210,7 +213,6 @@ static void next(int fd) {
 }
 static void serve(int fd) {
 	HttpReq q;
-	drain();
 	if (httpd_read(fd, &q, RESULT_MAX) != 0) return;
 	size_t tl = strlen(token);
 	if (!(q.path[0] == '/' && !strncmp(q.path + 1, token, tl) && (!q.path[1 + tl] || q.path[1 + tl] == '/'))) {
@@ -285,6 +287,24 @@ int piggyback_serve_main(int argc, char **argv) {
 	int s = httpd_listen(port, err, sizeof(err));
 	if (s < 0) { say("bad %s", err); return 1; }
 	say("ready %d", port);
-	httpd_loop(s, serve, port, 2);
+	fcntl(s, F_SETFL, fcntl(s, F_GETFL) | O_NONBLOCK);
+	while (!httpd_done) {   /* (httpd_loop, with the screen's lines beside the requests) */
+		struct pollfd p[2] = {{0, POLLIN, 0}, {s, POLLIN, 0}};
+		if (poll(p, 2, -1) < 0) {
+			if (errno == EINTR) continue;
+			break;
+		}
+		if (p[0].revents) drain();
+		if (httpd_done || !(p[1].revents & POLLIN)) continue;
+		int c = accept(s, NULL, NULL);
+		if (c < 0) continue;   /* (it left before it was taken: S doesn't block, the screen's lines are still heard) */
+		fcntl(c, F_SETFL, fcntl(c, F_GETFL) & ~O_NONBLOCK);
+		struct timeval tv = {2, 0};
+		setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+		serve(c);
+		close(c);
+	}
+	close(s);
+	httpd_firewall(port, 0);
 	return 0;
 }
