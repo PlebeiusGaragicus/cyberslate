@@ -169,5 +169,48 @@ try:
 finally:
     s.close()
 
+# ---- 6. the daemon's word is never lost to the input's reset (ui.c's tap_reset, at every change of screen: input stamped
+#         before it is dropped). As input lines stamped long before, the way a line read late is: a finger's is dropped,
+#         the power button's and the daemon's sleep and wake are taken. Then by the daemon's own socket, a tap as each comes ----
+def stale(s, send):   # (what SEND sends is stamped with the first moments after the boot)
+    cs, s.cs = s.cs, 0
+    try: send()
+    finally: s.cs = cs
+
+
+def once(s, *lines): return all(s.since().count(l) == 1 for l in lines)
+
+
+d, s = front(headset=False)
+try:
+    tile = s.find("Settings")
+    s.mark(); stale(s, lambda: s.tap(*tile, 0.6))
+    dropped = "open " not in s.since() and s.seen().screen == "apps"
+    s.tap(*tile, 0)   # (the same tap stamped now: Settings opens, and that change of screen is a reset)
+    check("6a. a finger's line stamped before the reset is dropped; the same tap stamped now is taken",
+          dropped and s.wait_log("open utilities", since=True), s.since()[-300:])
+    s.mark(); stale(s, lambda: s.line("powerkey 1 0 0"))
+    check("6b. the power button's press stamped so is taken all the same: standby",
+          s.wait_log("standby: the power button", since=True) and s.wait_state("standby"), s.d.cmd("status") + s.since()[-300:])
+    s.line("powerkey 1 0 0"); s.wait_log("standby: awake again", since=True)
+    s.mark(); stale(s, lambda: s.line("power 1 0 0"))
+    slept = s.wait_log("power 1: sleeping", since=True)
+    stale(s, lambda: s.line("power 0 0 0"))
+    check("6c. … and so are the daemon's sleep and its wake, each once",
+          slept and s.wait_log("power 0: awake", since=True) and once(s, "power 1: sleeping", "power 0: awake"), s.since()[-300:])
+finally:
+    s.close()
+s = slate({"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "60000"})
+try:
+    tile = s.find("Settings")
+    s.mark(); s.tap(*tile, 0); s.d.cmd("sleep")   # (a tap that changes the screen as the daemon sleeps the slate)
+    slept = s.wait_log("power 1: sleeping", 5.0, since=True) and s.wait_for(lambda: rfile(s.d.fl_file) == "0")
+    s.tap(*tile, 0); s.power(wait=0)   # (… and a finger as the power button wakes it)
+    check("6d. by the daemon's own socket, a tap as it sleeps and a tap as it wakes: the shell is told both, each once",
+          slept and s.wait_log("power 0: awake", 4.0, since=True) and s.wait_state("active") and once(s, "power 1: sleeping", "power 0: awake"),
+          s.d.cmd("status") + s.since()[-400:])
+finally:
+    s.close()
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

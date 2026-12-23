@@ -9,7 +9,8 @@ each refresh, its waveform and its place), what is in colour read from shots of 
      (CYBERSLATE_HOST_PANEL: a panel that takes a waveform's time to show a refresh)
   3  landscape, the buttons at the bottom; text and controls black and white, a picture and the battery in colour
   4  the full flash on entering and on leaving an app, and after the count of screens Settings sets
-  5  no swipe goes back; a swipe turns a page; a swipe down opens the control center, or goes Home
+  5  no swipe goes back; a swipe turns a page; a swipe down opens the control center, or goes Home: from the top edge,
+     over any app however it was started; a swipe that starts lower, a short one and one up from the foot are the app's
 
 Usage: python3 -I tests/touch-test.py [BUILD_DIR/cyberslate-host]
 """
@@ -29,8 +30,8 @@ HOT_CENTER = 9003   # the header's control center (src/toolkit/ui.h: HOT_HEADER_
 UPD = re.compile(r" upd #\d+ (\w+)( flash)? (\d+),(\d+) (\d+)x(\d+) ")
 
 
-def slate(**env):
-    s = Slate("apps", host=HOST, powerd="real", wait=0.5, env=env, files={"touchlog": "", "config/startup.conf": "start=apps\n"})
+def slate(app="apps", **env):
+    s = Slate(app, host=HOST, powerd="real", wait=0.5, env=env, files={"touchlog": "", "config/startup.conf": "start=apps\n"})
     s.wait_log("loaded ", 6.0)
     return s
 
@@ -144,11 +145,17 @@ try:
           ui and int(ui[1]) > int(ui[2]) and ui[3] == "0" and all(t[1] > 700 for t in v.texts if t[4] in ("Record", "Page")), s.logtext()[:300])
     art, c = control(s, "Images"), coloured(s)
     check("3c. a picture is in colour (Home's artwork)", sum(inside((x, y, 0, 0), art, 0) for x, y in c) > 200, f"{len(c)} coloured pixels")
+    for _ in range(2):   # (once more if the header's clock turned a minute under the swipe)
+        s.mark(); n = len(tlog(s)); s.swipe(400, 20, 400, 420, wait=0.2)
+        at = s.seen().screen
+        if not upds(s, n): break
+    check("5e. a swipe down over Home itself does nothing: no screen is left, and nothing is sent to the panel",
+          at == "apps" and "home:" not in s.since() and "open " not in s.since() and not upds(s, n), f"{at} {upds(s, n)} {s.since()[-200:]}")
     s.mark(); s.swipe(700, 400, 300, 400, wait=0)
     check("5a. a swipe turns a page where the app allows it (Home's pages)", s.wait_log("apps: page 2 of", since=True), s.since()[-200:])
     s.swipe(300, 400, 700, 400, wait=0); s.wait_log("apps: page 1 of", since=True)
     n = len(tlog(s)); s.press("Settings", wait=0)
-    s.wait_log("open utilities"); shown(s)
+    s.wait_log("open utilities"); s.wait_for(lambda: any(whole(u) for u in upds(s, n)), 4.0); shown(s)   # (drawn, then sent: waited for)
     enter = [u for u in upds(s, n) if whole(u)]
     s.press("Display & Sleep", wait=0.2); s.press("Display", wait=0); s.wait_log("open display"); shown(s)
     check("3b. text and controls are black and white (Settings › Display: not a pixel in colour)", s.seen().screen == "display" and not coloured(s))
@@ -174,6 +181,19 @@ try:
     stayed = s.seen().screen == "display" and "open " not in s.since() and not upds(s, n)
     s.back(wait=0)
     check("5b. no swipe goes back; Back is a button", stayed and s.wait_for(lambda: s.seen().screen == "utilities"), s.since()[-200:])
+
+    def turned(y, y2, tile):
+        """A swipe from Y to Y2 in Settings, whose groups a swipe up and down turns: the group that has TILE came, and
+        nothing of the system's did"""
+        s.mark(); s.swipe(400, y, 400, y2, wait=0)
+        return s.wait_for(lambda: tile in s.seen().words(), 3.0) and s.seen().screen == "utilities" and "home:" not in s.since() and "status:" not in s.since()
+
+    check("5f. a swipe up from the foot of the screen is the app's (Settings: its next group)", turned(740, 300, "Keyboard"), s.since()[-200:])
+    check("5g. a swipe down that starts below the top edge is the app's (the group before), not Home", turned(150, 600, "Screensaver"), s.since()[-200:])
+    s.mark(); s.swipe(400, 20, 400, 160, wait=0.2)
+    at = s.seen().screen
+    check("5h. a swipe down from the top edge that is short is not Home", at == "utilities" and "home:" not in s.since(), f"{at} {s.since()[-200:]}")
+    s.press("Display & Sleep", wait=0.2)
     s.press("Display", wait=0); s.wait_for(lambda: s.seen().screen == "display")
     s.mark(); x, y = s.seen().hot(HOT_CENTER)
     s.swipe(x, y, x, y + 300, wait=0)
@@ -190,6 +210,26 @@ try:
     check("5d. a swipe down goes Home", home, s.since()[-200:])
     leave = [u for u in upds(s, n) if whole(u)]
     check("4a. the full flash on entering and on leaving an app", len(enter) == 1 and enter[0][1] and len(leave) == 1 and leave[0][1], f"{enter} {leave}")
+finally:
+    s.close()
+
+# ---- 5. the system's two swipes over an app started by itself, which draws the control center's place itself (Block Clock:
+#         it has no header) ----
+SLOT = 3   # vibe/blockclock/main.py's id for that place (HOT_STATUS), which has no words
+s = slate("blockclock")
+try:
+    up = s.wait_log("pyapp blockclock: first frame", 10.0)
+    x, y = s.seen().hot(SLOT) or (900, 40)
+    s.mark(); s.swipe(x, y, x, y + 300, wait=0)
+    check("5i. a swipe down over the control center opens it where an app draws its place itself, too",
+          up and s.wait_log("status: control center opened", since=True) and "home:" not in s.since() and s.seen().screen == "status", s.since()[-200:])
+    s.tap(100, 700, wait=0)   # (below the control center: it closes)
+    s.wait_for(lambda: s.seen().screen == "blockclock")
+    s.mark(); s.swipe(400, 20, 400, 420, wait=0)
+    home = s.wait_log("home: a swipe down from the top edge over blockclock", since=True) and s.wait_for(lambda: s.seen().screen == "apps")
+    if home: s.press("Settings", wait=0)
+    check("5j. an app started by itself: a swipe down goes Home all the same, Apps in its place (a tile of it opens)",
+          home and "status:" not in s.since() and s.wait_log("open utilities", since=True), s.since()[-300:])
 finally:
     s.close()
 

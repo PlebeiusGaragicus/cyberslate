@@ -7,17 +7,10 @@ assistant-test.py
 bookmark-note-test.py
 bt-pair-test.py
 calendar-test.py
-control-center-test.py
-edge-swipe-test.py
 hidden-apps-test.py
 images-studio-test.py
 journal-voice-test.py
-light-sleep-test.py
 piggyback-test.py
-player-buttons-test.py
-radio-test.py
 talk-test.py
 talk-voices-test.py
 vibecoder-test.py
-wifi-need-test.py
-wifi-nets-test.py
