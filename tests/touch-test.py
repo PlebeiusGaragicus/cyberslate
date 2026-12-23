@@ -195,10 +195,15 @@ try:
     check("5h. a swipe down from the top edge that is short is not Home", at == "utilities" and "home:" not in s.since(), f"{at} {s.since()[-200:]}")
     s.press("Display & Sleep", wait=0.2)
     s.press("Display", wait=0); s.wait_for(lambda: s.seen().screen == "display")
-    s.mark(); x, y = s.seen().hot(HOT_CENTER)
+    s.mark(); x, y = s.seen().hot(HOT_CENTER); n = len(tlog(s))
     s.swipe(x, y, x, y + 300, wait=0)
     check("5c. a swipe down that starts over the control center opens it",
           s.wait_log("status: control center opened", since=True) and "home:" not in s.since() and s.seen().screen == "status", s.since()[-200:])
+    s.wait_for(lambda: any(whole(u) for u in upds(s, n)), 3.0); shown(s); s.wait_for(lambda: False, 0.5)
+    came = upds(s, n)
+    came = came[next((i for i, u in enumerate(came) if whole(u)), 0):]   # (before it: the press on the header's control, undone)
+    check("1c2. the control center comes in one change of the screen: its drawer and what is blurred under it together",
+          len(came) == 1 and whole(came[0]), came)
     batt, c = control(s, "Battery"), coloured(s)
     check("3d. a control is in colour only where the colour means something: in the control center, the battery alone",
           c and all(inside((x, y, 0, 0), batt, 0) for x, y in c), f"{len(c)} coloured, the battery at {batt}: {c[:3]}")

@@ -324,11 +324,13 @@ static int play_look(void) {
 	return h;
 }
 
-/* ---- 2-stage blurred backdrop below the top-edge drawer --------------------------------------------------------- */
+/* ---- the blurred backdrop below the top-edge drawer: made before the drawer is first drawn, so that the control
+ *      center comes in one change of the screen ---------------------------------------------------------------- */
 #define BD 8
 static unsigned char *backdrop;
 static unsigned short *bd_small;
-static int bd_w, bd_h, bd_state;
+static int bd_w, bd_h, bd_state;   /* (bd_state 2: made) */
+static int bd_new;                 /* … in this draw: the frame sent to the panel is the whole screen, this once */
 static const unsigned char bayer4[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
 static void bd_free(void) { free(backdrop), free(bd_small), backdrop = NULL, bd_small = NULL, bd_state = 0; }
 static unsigned short *bd_blocks(const unsigned char *src, size_t sstride, int inv, int *bw, int *bh) {
@@ -428,13 +430,9 @@ static void backdrop_put(int from_base) {
 	for (int y = y0; y < H; y++) memcpy(fb + (size_t)y * stride, backdrop + (size_t)y * W, W);
 	draw_rgb_clear_rect((Rect){0, y0, W, H - y0});
 }
-static void backdrop_around(void) {
-	backdrop_put(0);
-	int y0 = bd_foot();
-	if (y0 < H) update((Rect){0, y0, W, H - y0}, WF_GL16, 0);
-}
 static Rect c_area(void) {
 	double h = p_h();
+	if (bd_new) { bd_new = 0; return (Rect){0, 0, W, H}; }   /* (the drawer and what is blurred under it, together) */
 	return panel_rect_h(area_h > h ? area_h : h);
 }
 
@@ -519,8 +517,7 @@ static void c_draw(void) {
 	area_h = drawn_h > h ? drawn_h : h;
 	drawn_h = h;
 	if (bd_state == 0 && bd_sample()) {
-		if (getenv("CYBERSLATE_PREVIEW") && bd_make()) backdrop_put(0);
-		else bd_state = 1, status_screen.tick_ms = 30;
+		if (bd_make()) backdrop_put(0), bd_new = 1;
 	} else if (bd_state == 2) backdrop_put(shrank);
 
 	/* Full-width top-edge panel */
@@ -627,7 +624,7 @@ static void c_draw(void) {
 
 		/* Sync: everything, for every app, when the owner taps it (statusrow.c); black while it runs */
 		int syncing = status_sync && status_sync->busy();
-		small_button(HOT_P_SYNC, cx, ay, w_sync, ah, syncing ? "Syncing" : "Sync", syncing);
+		small_button(HOT_P_SYNC, cx, ay, w_sync, ah, "Sync", syncing);   /* (its place is a word wide: "Syncing" was cut to "Sy…") */
 		cx += w_sync + g2;
 
 		small_button(HOT_P_DARK, cx, ay, w_dark, ah, "Dark mode", p_dark == 1);
@@ -685,7 +682,8 @@ static void c_draw(void) {
 
 static void c_enter(void) {
 	bd_free();
-	drawn_h = 0, area_h = 0, bd_y0 = 0;
+	drawn_h = 0, area_h = 0, bd_y0 = 0, bd_new = 0;
+	status_screen.tick_ms = 200;   /* (what it shows is looked at this often while it is open: a headset come or gone, the light) */
 	if (p_dark < 0 || !panel_inverted) p_dark = ui_dark_get();
 	else p_dark = panel_inverted() ? 1 : 0;
 	light_read_bg(light_changed);
@@ -825,7 +823,6 @@ static void c_event(const Ev *e) {
 	redraw_overlay();
 }
 static void c_tick(void) {
-	if (bd_state == 1 && bd_make()) backdrop_around();
 	bt_tick(bt_events ? 30000 : 3000);
 	int ws = wifi_state();
 	if (ws != 2) ssid[0] = 0;
