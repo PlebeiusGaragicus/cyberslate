@@ -306,3 +306,12 @@ Only Messages lights the LED, for now.
 |---|---|
 | Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
+| Wi-Fi switched off by the owner (the control center, Settings › Wi-Fi) | it stays off until the owner switches it on: the charger, the retry and the sync leave it |
+| A second radio mode beside Boondocking: No emissions (Settings › Bluetooth) | kept: Wi-Fi and Bluetooth off and held, the charger included |
+| Swipe Home while a keyboard is up | the swipe is the screen's; Home is the header's, or the keyboard put away first |
+| Where the Home swipe starts | within the top edge of the screen (78 units), running 200 or more; any other swipe down is the app's |
+| Swipes that close: a book's sheet and the audiobook's AI screen (down), Calendar's Today (up), a confirm card (any) | kept, as the only swipes that close something |
+| A book turned upright (Books' Aa sheet: Landscape, Right hand, Left hand) | kept: a book's page alone may be turned |
+| Home's page turn flashing the whole colour panel, and its tile icons in colour | kept |
+| The headset's button pressed again while a memo records | it pauses the memo; the notebook stays up and nothing is saved until Save |
+| How long standby's light stays lit after the slate is handled, and whether it should be out when the slate lies still | 30 seconds; no: the owner's level throughout |
