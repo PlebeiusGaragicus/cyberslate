@@ -412,6 +412,7 @@ void headset_anc_set(int mode);      /* set listening mode (1..3) via cyberslate
 int headset_battery(void);           /* 0–100 (1% over AAP / HFP BIEV, tens over HFP XAPL); -1 not told */
 int headset_battery_charging(void);  /* 1 charging (AAP), 0 otherwise */
 int headset_calls(void);             /* connected for calls: its microphone can be used */
+int headset_mic(void);               /* there is a microphone: a headset connected, for audio or for calls (the slate has none) */
 int headset_look(void);              /* all of it as one number: a change means redraw */
 void headset_event(int what);        /* (the shell's `headset N`: 1 something changed, 2 its voice-assistant press) */
 extern void (*headset_voice)(void);  /* … what that press does (cyberslate.c) */

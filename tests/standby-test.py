@@ -104,9 +104,9 @@ finally:
 
 # ---- 5. the front buttons in standby do what the dock over them shows (input as lines: the buttons are not a device
 #         here; a recording and its exchange: tests/standby-voice-test.py) ----
-def front(app="apps"):
+def front(app="apps", headset=True):   # (a headset connected: the only microphone there is)
     s = Slate(app, host=HOST, powerd="real", powerd_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000"},
-              env={"CYBERSLATE_PAGEKEYS": "1"}, wait=3.0)
+              env=dict({"CYBERSLATE_PAGEKEYS": "1"}, **({"CYBERSLATE_HEADSET": "60 100 1 6"} if headset else {})), wait=3.0)
     return s.d, s
 
 
@@ -120,15 +120,18 @@ def memo_then_standby(s):   # (awake: the left button held opens Journal's voice
     return "open journal" in s.logtext()[n:] and "standby: the power button" in s.logtext()[n:] and "open standby" not in s.logtext()[n:]
 
 
-d, s = front()
+d, s = front(headset=False)
 try:
     s._line("powerkey 1 0 0"); time.sleep(1.0)
     button(s, "left"); button(s, "right")
     check("5a. on the face a press of a button with nothing in a player does nothing", s.logged("open standby") and not s.logged("the left button") and not s.logged("the right button"), s.logtext()[-300:])
     button(s, "left", secs=1.4)
     check("5b. the left button held: a recording asked for (here: no microphone)",
-          s.logged("standby: the left button held: Record") and s.logged("no microphone connected"), s.logtext()[-300:])
-    s._line("powerkey 1 0 0"); time.sleep(1.0)
+          s.logged("standby: the left button held: Record") and s.logged("no microphone connected") and not s.logged("open journal"), s.logtext()[-300:])
+finally:
+    s.close()
+d, s = front()
+try:
     check("5c. a voice session in front stays in front through a standby: no face over it", memo_then_standby(s), s.logtext()[-400:])
     button(s, "right")
     check("5d. a press the dock has no place for (nothing recorded, so nothing to end or send) is the session's all the same",
@@ -158,7 +161,7 @@ try:
     check("5f. a Python app that is no voice session gets the face over it", s.logged("open standby\n"), s.logtext()[-300:])
 finally:
     s.close()
-d, s = front(app="assistant")
+d, s = front(app="assistant", headset=False)
 try:
     time.sleep(1.5)
     s._line("powerkey 1 0 0"); time.sleep(2.5)

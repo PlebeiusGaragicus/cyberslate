@@ -143,6 +143,13 @@ static void voice_open(void);
  * there. In standby the slate stays there: Journal opens under the face. */
 void journal_voice_press(void) {
 	if (lock_showing()) { logm("journal: the headset's button, but the slate is locked"); return; }
+	/* (a recording that is on is stopped by the same press, whatever became of its headset) */
+	if (!headset_mic() && !(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) {
+		logm("journal: a voice memo asked for: no microphone connected");   /* (nothing opens: there is none without a headset) */
+		if (slate_standby()) standby_say("No microphone connected");
+		else toast_note("No microphone connected", "A headset's is the only one");
+		return;
+	}
 	standby_lower();
 	voice_open();
 	standby_raise();

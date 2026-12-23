@@ -97,6 +97,9 @@ int headset_calls_now(void) {
 	}
 	return 0;
 }
+/* (cyberslate.h) There is a microphone: a headset is connected, for audio or for calls. The slate has none of its
+ * own, so this is the one answer to whether anything can be recorded; who records asks it before anything opens. */
+int headset_mic(void) { return headset_stack() && (headset_calls() > 0 || bt_state() == 2); }
 int headset_volume(void) { hs_read(); return hs_vol < 0 ? -1 : (hs_vol * 100 + 63) / 127; }
 int headset_battery(void) { hs_read(); return hs_batt; }
 int headset_battery_charging(void) { hs_read(); return hs_batt_chg; }

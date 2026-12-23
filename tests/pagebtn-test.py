@@ -96,7 +96,7 @@ finally:
     s.close(); md.close(); srv.close()
     shutil.rmtree(tmp0, ignore_errors=True)
 
-s = drive.Slate("journal", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1"}, wait=2.5)
+s = drive.Slate("journal", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1", "CYBERSLATE_HEADSET": "60 100 1 6"}, wait=2.5)   # (a headset: a microphone)
 try:
     button("right", secs=1.4)            # the control center, over Journal's list …
     s.tap(788, 58, wait=1.0)             # … its Wi-Fi ›: a Settings page over Journal

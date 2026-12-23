@@ -382,7 +382,7 @@ static int snd_path_of(PyApp *a, const char *l, const jtok *t, const char *key, 
 static int snd_path(PyApp *a, const char *l, const jtok *t, char *p, size_t n, int must_exist) { return snd_path_of(a, l, t, "path", p, n, must_exist); }
 void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream, int offrecord) {   /* (cyberslate.h) 1: the recorder runs, for APP to take over */
 	char dd[700], p[760], maxs[24], at[16], at2[16] = "", say1[760], say2[760];
-	if (!voice_mic_cmd || !headset_stack() || !headset_calls() || !pyapp_screen(app)) return 0;
+	if (!voice_mic_cmd || !headset_mic() || !pyapp_screen(app)) return 0;
 	if (mic_app || early.on || helper_running(&pa_snd_mic) || dictate_state() > 0 || call_busy()) return 0;
 	snprintf(early.app, sizeof(early.app), "%s", app);
 	pa_data(app, dd, sizeof(dd));
@@ -488,6 +488,7 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	}
 	if ((mic_app && helper_running(&pa_snd_mic)) || dictate_state() > 0) { mic_err(a, "a recording is on already"); return; }
 	if (!headset_stack()) { mic_err(a, "the headset mic is off (Settings: hold Bluetooth)"); return; }
+	if (!headset_mic()) { mic_err(a, "no microphone connected"); return; }   /* (the slate has none of its own) */
 	if (!snd_path(a, l, t, p, sizeof(p), 0)) { mic_err(a, "the recording must go in the app's data folder"); return; }
 	pa_data(a->id, dd, sizeof(dd));
 	int fd = open_beneath(dd, p, O_RDWR | O_CREAT | O_TRUNC, 0644);   /* (O_CLOEXEC: taken off for the recorder alone) */

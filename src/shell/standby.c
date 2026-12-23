@@ -167,16 +167,12 @@ static void k_play(void) {
 }
 static void k_back(void) { os_media_press(OS_MEDIA_SEEK_BACK); }
 static void k_fwd(void) { os_media_press(OS_MEDIA_SEEK_FWD); }
-static void k_record(void) {   /* (Journal's voice memo, as the headset's hold starts one) */
-	if (bt_state() == 2) { journal_voice_press(); return; }
-	logm("standby: no microphone connected");   /* (the slate has none of its own) */
-	standby_say("No microphone connected");
-}
+static void k_record(void) { journal_voice_press(); }   /* (Journal's voice memo, as the headset's hold starts one; with no microphone it says so) */
 /* The left button held over a session: a new recording, always. The exchange in front is closed (what it has is kept),
  * and the recording begins once its microphone is let go (standby_tick). With no microphone to record by, the
  * exchange is left as it is. */
 static void k_new(void) {
-	if (bt_state() != 2) { k_record(); return; }
+	if (!headset_mic()) { k_record(); return; }
 	k_close();
 	new_at = now_ms();
 }
