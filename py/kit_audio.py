@@ -700,6 +700,7 @@ class VoiceDock:
         self.hot_action = hot_action
         self.hot_interrupt = hot_interrupt
         self.on_interrupt = on_interrupt
+        self.hearing = False   # the microphone is open by other means than this dock's (draw's HEARING): the headset's Talk
         self.cap_acc_s = 0.0
         self.cap_start_t: "float | None" = None
         self.shown_bucket = -1
@@ -830,7 +831,9 @@ class VoiceDock:
         ptt_sub: str = "Hold anywhere",
         show_timer: "bool | None" = None,
         interruptible: bool = False,
+        hearing: bool = False,
     ) -> None:
+        self.hearing = bool(hearing)   # (the session's microphone is open, however it came to be: standby shows it so)
         self.sync_capturing(enabled)
         state_b = enabled and (not self.continuous) and self.holding
         state_c = enabled and self.continuous and (not self.holding)
@@ -839,19 +842,25 @@ class VoiceDock:
         if self.app.standby:
             # In standby the slate's front buttons run it and no finger is answered: nothing here is a button. Whose
             # turn it is, the sound's glyph while the microphone is open, and at the foot the system's dock over the
-            # two buttons (what each does now).
+            # two buttons (what each does now). The microphone shut in the middle of a turn is said so that it can't
+            # be missed, in white on a black band: MUTED.
             self.ptt_rect = (0.0, 0.0, 0.0, 0.0)
             self.shown_bucket = -1
-            rec = state_c or state_b
+            rec = state_c or state_b or (enabled and self.hearing)
+            act = action_label.split()[0] if (self.on_action is not None and action_enabled) else ""
+            turn = "rec" if rec else "ans" if interrupting else "muted" if act else "idle"
             y, h = DOCK_TOP, DH - SB_DOCK_H - DOCK_TOP
             if rec:
                 d.text_box(SEMI, 9.5, MARGIN, y, 200.0, h, LEFT, BLACK, "Recording")
                 cols = int((DOCK_W - 200.0) // 12)
                 d.vglyph(DW - MARGIN - cols * 12.0, y + (h - 60.0) / 2.0, rows=2, cols=cols)
+            elif turn == "muted":
+                d.fill_rect(0, y, DW, h, BLACK)
+                d.text_box(BOLD, 15, MARGIN, y, DOCK_W, h, CENTRE, WHITE, "MUTED")
             else:
-                d.text_box(SEMI, 9.5, MARGIN, y, DOCK_W, h, LEFT, BLACK, status or ("Answering" if interrupting else "Paused"))
-            act = action_label.split()[0] if (self.on_action is not None and action_enabled and not rec) else ""
-            d.standby_dock("rec" if rec else "ans" if interrupting else "idle", act)
+                d.text_box(SEMI, 9.5, MARGIN, y, DOCK_W, h, LEFT, BLACK,
+                           "Answering" if interrupting and not status else status if status and status != "Paused" else "Your turn")
+            d.standby_dock(turn, act)
             return
 
         # Row 1: Left [ Continuous: On/Off ] pill · Center ~M:SS (5 s step) · Right status
@@ -1000,24 +1009,19 @@ class VoiceDock:
                 return True
             return True
 
-        # The slate in standby (src/shell/standby.c sends these in place of pageup / pagedown): left takes a turn (the
-        # microphone open), right ends it (the microphone shut: what was said is kept) and, pressed with nothing being
-        # recorded, does the action with what was said (Send). Which it is is decided here, by the dock's own state as
-        # the press arrives, so two quick presses of the right one are Done and Send whatever was drawn in between.
-        # sb_on and sb_off only bring the change of state (app.standby).
+        # The slate in standby (src/shell/standby.c sends these in place of pageup / pagedown). Each button has one
+        # job there. sb_left is the microphone: it opens and shuts (mute, unmute). sb_right ends the turn: the
+        # microphone shut, and the action done with what was said (Save, Send: the session's, which does nothing
+        # where it has nothing to do it with). sb_on and sb_off only bring the change of state (app.standby).
         if e.type == "key" and e.key in ("sb_on", "sb_off"):
             return True
         if e.type == "key" and e.key in ("sb_left", "sb_right"):
             if self.holding:
                 self._finish_hold(enabled)
-            want = e.key == "sb_left"
-            if not want and not self.continuous:
-                if self.on_action:
-                    self.on_action()   # (it does nothing with nothing to send)
-                self.app.redraw(RD_FAST)
-                return True
-            if want != self.continuous:
-                self.continuous = want
+            was = self.continuous or self.hearing   # (open by this dock, or by the headset's Talk)
+            want = e.key == "sb_left" and not was
+            if want != was:
+                self.continuous, self.hearing = want, False
                 if want:
                     self.timer_start()
                 else:
@@ -1025,6 +1029,8 @@ class VoiceDock:
                 self.sync_capturing(enabled)
                 if self.on_continuous_change:
                     self.on_continuous_change(want)
+            if e.key == "sb_right" and self.on_action:
+                self.on_action()
             self.app.redraw(RD_FAST)
             return True
 

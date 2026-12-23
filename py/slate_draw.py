@@ -20,8 +20,9 @@ class Ev:
          "hold"    a finger rested about a second (hot, x0, y0 where it went down)
          "swipe"   dir "l" "r" "u" "d" (the way the finger moved); x0, y0 where it began
          "key"     a front button: key "pageup" | "pagedown" (left, right). In standby (app.standby; a voice session is
-                   shown through it): "sb_left" | "sb_right" (take a turn; end it, then send), and "sb_on" |
-                   "sb_off" as the slate goes into standby and comes out with the screen in front
+                   shown through it): "sb_left" (the microphone: open it, shut it) | "sb_right" (end the turn: save
+                   it, send it), and "sb_on" | "sb_off" as the slate goes into standby and comes out with the screen
+                   in front
          "kb"      the editor's keyboard came up or went away (kb)         "enter": Enter in a one-line editor (text)
          "scroll"  a scroll view came to rest: data["off"]                 "date" / "time": a picker closed (data)
          "localsend"  the LocalSend card closed (App.localsend): data is a LocalSendResult (why, files, texts)
@@ -299,8 +300,10 @@ class Draw:
     def standby_dock(self, turn: str, act: str = "") -> None:
         """A voice session shown in standby (the slate's front buttons run it; no finger is answered): the system's dock
         in the lowest 86 units of the screen, what each of the two buttons does now. TURN: "rec" (the microphone is
-        open), "ans" (the agent is answering), "idle"; ACT: one word for what the right button would do with what was
-        said ("Send", "Save"), "" when there is nothing to do it with."""
+        open), "muted" (shut in the middle of the owner's turn), "ans" (the agent is answering), "idle" (the owner's
+        turn, nothing said yet); ACT: one word for what the right button's press does with what was said ("Save",
+        "Send"), "" when there is nothing to do it with. The holds are the system's: left a new recording, right
+        the exchange put away."""
         self._op("standby_dock", turn, act)
 
     def end_pill(self, id: int, x: float, y: float, h: float, label: str) -> None:

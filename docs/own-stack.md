@@ -84,10 +84,14 @@ Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvr
   (`dock_side`) and what a button does (`standby_button`). The buttons themselves are read in one place, awake and
   in standby (`src/shell/buttons.c`), and a hold's filling place is drawn straight onto the dock, never as a screen
   of its own: an app that opens another while a button is down opens it over itself. A Python app is told the state
-  with every event (`sb`: `app.standby`), has the front buttons as the keys `sb_left` (take a turn) and `sb_right`
-  (end it, then send: decided by the session's own state as the press arrives), and draws the dock with
-  `Draw.standby_dock(turn, act)`; a header in standby is its title alone (`header_n`, `src/toolkit/ui.c`). Hanging up,
-  and a sleep, close every session in front (`sessions_close`). Awake, a screen draws the dock at its foot
+  with every event (`sb`: `app.standby`), has the front buttons as the keys `sb_left` (the microphone: open, shut)
+  and `sb_right` (the turn ends: saved, sent), and draws the dock with `Draw.standby_dock(turn, act)`; a header in
+  standby is its title alone (`header_n`, `src/toolkit/ui.c`). The holds over a session are the shell's: the left
+  one closes it and begins a new recording once its microphone is let go, the right one puts it away, as two
+  minutes with its microphone shut and nothing being answered do (`standby_tick`). A session is the app in front
+  only where it says it is one or the microphone is its own (`session_top`): an app a recording was begun over is
+  left where it is. Putting away, and a sleep, close every session in front
+  (`sessions_close`): each saves what it has. Awake, a screen draws the dock at its foot
   (`src/shell/os.h`; `Draw.dock…` for a Python app, `kit.Player.dock`), in one of two sizes. Whole, the one standby
   shows (`dock_player`, `dock_cells`): the audio player, Books' Listen, Journal's entries; a place may name a key
   of the screen's own, and a finger on a place is the button's press (`ui_dock_tap`). Marks, half the size and

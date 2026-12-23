@@ -1384,7 +1384,11 @@ class NotebookScreen(Screen):
     - Off the record ("off the record" said): a black bar among the bubbles with since when, the dock's status
       "Off the record", and under the bar `[ On the record ]`; said alone, "on the record" does the same.
     - Headset press enters in State C (`Continuous: On`); 2nd headset press pauses to State A without closing.
-    - Manual `+` voice entry restores the remembered Continuous/PTT preference (`voice-dock.conf`)."""
+    - Manual `+` voice entry restores the remembered Continuous/PTT preference (`voice-dock.conf`).
+    - In standby the two front buttons run it (docs/device-contract.md, "Quick entry"): left is the microphone (mute,
+      unmute), right ends the turn: the memo is saved and stays on the screen (`saved`), the agent's first turn, its
+      brief, shown under its words as it comes. From there left speaks on (a chat with the Agent that begins with
+      the memo and the brief); the holds are the system's (left a new recording, right puts it away)."""
     name, ticks, moves, voice = "journal_voice", True, True, True
 
     def __init__(self, app, under=None, force_continuous=None, preview_state=""):
@@ -1407,6 +1411,7 @@ class NotebookScreen(Screen):
         self.tx_top = HEADER_H + 10.0
         self.tx_bot = kit.DOCK_TOP
         self.closing = False
+        self.saved = None       # standby, the turn ended: the entry kept, shown with its brief (draw_saved)
         self.preview_bubs = []
         self.preview_partial = ""
         self.bub_rects = []     # [(bi, ly, bh, binfo, word_lines)] visible bubbles for paused tap-to-play hit-testing
@@ -1508,6 +1513,9 @@ class NotebookScreen(Screen):
         a.redraw(RD_FAST)
 
     def _on_right_action(self):
+        if self.app.standby:   # (the right button there: the turn ends, and what was said is kept)
+            self.end_turn()
+            return
         online = True if (self.app.preview or self.preview_state) else bool(can_hear(self.app))
         if online:
             self.send_to_assistant()
@@ -1550,6 +1558,85 @@ class NotebookScreen(Screen):
             return
         a.rec_voice = None
         a.pop()
+
+    def end_turn(self):
+        """Standby's right button: the turn ends. The memo is saved as ‹ Save saves it, and its screen stays (voice_on's
+        "done": `saved`), since no finger can open it from the list there."""
+        a = self.app
+        vo = a.rec_voice
+        if self.closing or self.saved or not vo or vo["state"] not in ("opening", "rec", "paused"):
+            a.redraw(RD_FAST)
+            return
+        self.stop_live_play()
+        self.closing = True
+        self.dock.holding = False
+        self.dock.continuous = False
+        self.dock.timer_pause()
+        self.dock.sync_capturing(False)
+        a.voice_stop(after="keep")
+
+    def speak_on(self):
+        """The saved memo's left button: the exchange goes on with the Agent, in a chat that begins with the memo's
+        words and, if it has come, the brief as the reply to them."""
+        a, e = self.app, self.saved
+        if not e.text.strip():   # (no words to begin a chat with, with no Wi-Fi or before they have come: the
+            a.replace_top(NotebookScreen, None, True)   # microphone opens all the same, on a new recording)
+            return
+        if brief.ready(load_brief(e.audio)): continue_chat(a, e)
+        else: talk(a, e)
+
+    def show_entry(self):
+        """Awake again on a saved memo: its own screen in this one's place (its player, its words, its brief)."""
+        a, e, u = self.app, self.saved, self.under
+        if a.top() is not self: return
+        a.replace_top(VoiceEntryScreen, e)
+        if u and u in a.stack:   # (the new entry it was begun from goes too, as after ‹ Save: the memo is its entry now)
+            u.skip = True
+            a.stack.remove(u)
+            u.leave()
+
+    def draw_saved(self, d):
+        """The turn has ended: the memo's first words, and under a rule the agent's turn, the brief as it comes (or
+        why none does). The dock: left speaks on, held a new recording; right held puts it away."""
+        a, e = self.app, self.saved
+        x, w = MARGIN, DW - 2 * MARGIN
+        d.clear(WHITE)
+        d.header_n(entry_header(e, "Voice memo"), [])
+        y = HEADER_H + 14.0
+        text = e.text.strip()
+        busy = e.audio in a.transcribing or a.live_busy(e.audio)
+        if text:
+            n = min(3, a.text_lines(SANS, 10.0, w, text))
+            d.text_wrap(SANS, 10.0, x, y, w, 3, 0, LEFT, DARK, text)
+            y += n * a.line_h(SANS, 10.0) + 14.0
+        else:
+            d.text_box(SANS, 10.0, x, y, w, 40.0, LEFT, GRAY, "Its words are on their way" if busy else "No words were heard in it" if e.blank or e.heard
+                       else "Its words come when Wi-Fi is on")
+            y += 54.0
+        d.hline(x, x + w, y, 1.5, LIGHT)
+        y += 12.0
+        foot = kit.DOCK_TOP
+        b = load_brief(e.audio) if brief_on() else None
+        # (the agent's turn only while something is being made: this memo's words, or a brief with this one's to follow)
+        working = busy or (a.briefing is not None and brief_on() and e.heard and brief.wants(text, b))
+        why = ""
+        if brief.ready(b):
+            md = brief.markdown(b)
+            c = a.rich_cuts(w, md, BRIEF_PT, 1.0)
+            room = foot - 8.0 - y
+            cut = c[0] if c[0] <= room else max([t for t in c[1:] if t <= room] or [room])
+            d.rich(x, y, w, md, BRIEF_PT, 0, cut)
+        elif not brief_on(): why = ""
+        elif a.briefing == e.audio: why = "The agent is reading it…"
+        elif busy or (e.redo and e.audio in a.transcribing) or (not e.heard and not e.blank and can_hear(a)): why = "Its brief comes after its words."
+        elif e.blank or not text: why = ""
+        elif len(text.split()) < brief.MIN_WORDS: why = "Too short for a brief."
+        elif b and b.get("err"): why = "No brief came (%s)." % b["err"][:80]
+        elif not a.wifi()[1]: why = "Its brief comes when Wi-Fi is on."
+        else: why = "Its brief is on its way."
+        if why: d.text_wrap(SANS, 10.0, x, y + 4.0, w, 2, 0, LEFT, GRAY, why)
+        d.text_box(SEMI, 9.5, x, foot, w, DH - kit.SB_DOCK_H - foot, LEFT, BLACK, "Saved in Journal")
+        d.standby_dock("ans" if working else "idle", "")
 
     def send_to_assistant(self):
         """State A right button: hand the live words straight to Personal Assistant (Turn 1); Journal keeps the entry."""
@@ -1719,6 +1806,15 @@ class NotebookScreen(Screen):
 
     def draw(self, d):
         a = self.app
+        if self.saved and not a.standby:   # (awake with no word of it, come back to from a chat: the memo's own screen)
+            d.clear(WHITE)
+            if not self.closing:
+                self.closing = True
+                a.after(0, self.show_entry)
+            return
+        if self.saved:
+            self.draw_saved(d)
+            return
         vo = a.rec_voice
         st = "rec" if (a.preview or self.preview_state) else (vo["state"] if vo else "idle")
         title = "Voice note"
@@ -1744,7 +1840,7 @@ class NotebookScreen(Screen):
         if st == "err":
             msg = (vo or {}).get("msg") or "Couldn't open the headset microphone."
             d.text_wrap(SEMI, 11.5, MARGIN + 20, y + 80, w - 40, 3, 0, CENTRE, BLACK, msg)
-            if not a.standby:   # (in standby nothing is a button to touch: the dock's Record is the way to try again)
+            if not a.standby:   # (in standby nothing is a button to touch: the dock's Speak is the way to try again)
                 d.button(HOT_REC, (DW - 280) / 2, y + 210, 280, 84, "Try again", 1)
             self.dock.draw(d, enabled=False, status="Mic unavailable", action_label="Send to\nAssistant", action_enabled=False)
             return
@@ -1887,6 +1983,8 @@ class NotebookScreen(Screen):
 
         action_label = "Send to Assistant" if online else "Save note"
         action_enabled = (has_words if online else (self.dock.elapsed() >= 1.0 or has_words)) and st != "saving"
+        if a.standby:   # (the right button there ends the turn: saved, with Wi-Fi or without)
+            action_label, action_enabled = "Save", st in ("opening", "rec", "paused")
         dock_en = self._dock_enabled()
         self.dock.draw(
             d,
@@ -1912,6 +2010,13 @@ class NotebookScreen(Screen):
         a = self.app
         dock_en = self._dock_enabled()
 
+        if self.saved:   # (the turn has ended: left speaks on with the Agent; the headset's button, a new recording)
+            if e.type == "key" and e.key == "sb_left": self.speak_on()
+            elif e.type == "key" and e.key == "sb_off": self.show_entry()
+            elif e.type == "headset_press": a.replace_top(NotebookScreen, None, True)
+            elif e.type == "key" and e.key == "sb_on": a.redraw(RD_FAST)
+            return
+
         # Headset 2nd press on New Entry toggles State C <-> State A without closing!
         if e.type == "headset_press":
             if self.play_ms >= 0:
@@ -1930,7 +2035,7 @@ class NotebookScreen(Screen):
 
         if self.dock.event(e, enabled=dock_en):
             return
-        if e.type == "key" and e.key == "sb_left":   # (standby's Record with no recording to go on with: tried again)
+        if e.type == "key" and e.key == "sb_left":   # (standby's Speak with no recording to go on with: tried again)
             vo = a.rec_voice
             if not vo or vo["state"] in ("idle", "err"):
                 a.rec_voice = None
@@ -2487,7 +2592,13 @@ class JournalApp(kit.App):
                 if e.heard:
                     self.brief_all()
 
-            if isinstance(top, NotebookScreen):
+            if isinstance(top, NotebookScreen) and after == "keep" and self.standby:
+                # (standby's right button: the turn ended. The memo stays on the screen, the agent's brief of it shown
+                # as it comes: draw_saved)
+                if top.under: top.under.pend_image, self.text = "", ""
+                self.J = load()
+                top.saved, top.closing = e, False
+            elif isinstance(top, NotebookScreen):
                 u = top.under
                 if u: u.pend_image, self.text = "", ""
                 self.J = load()
@@ -2614,6 +2725,7 @@ class JournalApp(kit.App):
                 if x.audio != name: continue
                 for s in self.stack:
                     if isinstance(s, (VoiceEntryScreen, WordsScreen)) and s.e.audio == name: s.e = x
+                    if isinstance(s, NotebookScreen) and s.saved and s.saved.audio == name: s.saved = x
             self.redraw(RD_FAST)
 
     # ---- live transcription at each pause while recording: each second the new audio is scanned (slate.wav_*);
@@ -2785,6 +2897,9 @@ def goto_voice(a, mode=""):   # (`shot journal+voice[:paused|held|continuous|off
 def goto_record(a):
     """The headset's voice button (cyberslate.c journal_voice_press): opens full-screen New Entry in State C
     (Continuous: On) over whatever is in front; if already on NotebookScreen, toggles Continuous <-> Paused."""
+    if isinstance(a.top(), NotebookScreen) and a.top().saved:   # (a memo whose turn has ended: a new one in its place)
+        a.replace_top(NotebookScreen, None, True)
+        return
     if isinstance(a.top(), NotebookScreen):
         top = a.top()
         if top.dock.holding or top.dock.continuous:

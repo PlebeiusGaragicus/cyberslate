@@ -137,8 +137,10 @@ void dock_player(int playing, int back_s, int fwd_s, const char *hold); /* whole
 typedef struct { const char *label; char icon, now; const char *key; } DockSpec;
 void dock_cells(const DockSpec cells[2][3], const char *between);
 /* A voice session shown in standby draws the system's dock at the foot of its screen (the lowest 86 units): what the two
- * front buttons do now. TURN: "rec" (the microphone is open), "ans" (the agent is answering), "idle"; ACT: one word for
- * what the right button would do with what was said ("Send", "Save"), or "" when there is nothing to do it with. */
+ * front buttons do now. TURN: "rec" (the microphone is open), "muted" (shut in the middle of the owner's turn), "ans"
+ * (the agent is answering), "idle" (the owner's turn, nothing said yet); ACT: one word for what the right button's
+ * press does with what was said ("Save", "Send"), or "" when there is nothing to do it with. The holds are the
+ * system's: left a new recording, right the exchange put away. */
 void standby_dock(const char *turn, const char *act);
 
 /* ---- Speech, the way to a chat, and the parts the players share (src/runtime/speak.c, chatdoor.c,

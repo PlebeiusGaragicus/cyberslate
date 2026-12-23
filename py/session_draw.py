@@ -690,8 +690,9 @@ class _SessionDrawMixin:
                     done_label="",
                     ptt_sub="" if (self.draft_open or self.live_partial) else "Hold anywhere",
                     interruptible=(self.call_state in ("speaking", "thinking")),
+                    hearing=(self.call_state == "hearing" and not self.send_pending),
                 )
-            elif self.a.standby:   # (nothing is a button to touch: the dock's Record begins the call again, the same chat)
+            elif self.a.standby:   # (nothing is a button to touch: the dock's Speak begins the call again, the same chat)
                 self.dock.sync_capturing(False)
                 d.text_box(SEMI, 9.5, MARGIN, kit.DOCK_TOP, w, DH - kit.SB_DOCK_H - kit.DOCK_TOP, LEFT, BLACK, "The call has ended")
                 d.standby_dock("idle", "")

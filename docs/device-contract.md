@@ -72,7 +72,8 @@ at rest, today's lock stands in for all of it.
 - **Standby face.** The app in front supplies one if it has one (a player, while it plays; a timer). Otherwise the
   system's, chosen in Settings (for now the blurred one). It shows what is happening, and at its foot the dock of
   the two front buttons (Buttons, below).
-- **While recording in standby**: the live transcription and the recording mark, then the face it came from.
+- **While recording in standby**: the live transcription and the recording mark; then the memo as it was saved,
+  with the agent's brief of it, until it is put away; then the face it came from.
 - **Sleep face.** Chosen in Settings; the Block Clock for now.
 
 ## The lock
@@ -116,7 +117,7 @@ A button that does something has a mark on the screen above it: the dock, at the
 button, from the middle of the screen out: what a press does and beside it, in the same outline, what two
 quick presses do; and at the edge, in an outline of its own since it is another matter, what a hold does. Each has
 its mark (a dot, two dots, a bar). A place is drawn only where the button does that now, so the dock changes with
-what is going on: while a recording runs it is Done alone, and Send and Hang up appear when the recording has ended.
+what is going on: Save is there only while there is a turn to end, and Mute becomes Unmute.
 Grey is a press that has nothing to do at this moment (Pause, with nothing playing). While a button is held, its
 hold's place fills from the edge towards the button, and the hold is done when it is full. No sentence explains a
 button: what the dock shows is what the button does.
@@ -136,7 +137,7 @@ The dock has two sizes.
   at the top.
 
 At the left edge always the hold, Record: a voice memo, awake as in standby. In Journal it reads "+ New", since
-there it makes an entry. Upright, where the buttons are at the screen's side and not under it, there are no places: only where a
+there it makes an entry, and so it does over an exchange in standby, where it begins another. Upright, where the buttons are at the screen's side and not under it, there are no places: only where a
 screen is in its pages.
 
 The buttons are read one way everywhere. Let go within half a second it is a press; still down at half a second it
@@ -156,22 +157,25 @@ which side turns to the next page (Settings › Buttons, which otherwise only sh
 | Awake or standby: both held 2 seconds | a screenshot; in standby, where no card can be answered, it is kept in Images at once | |
 | Standby: something in a player | pause; twice: skip back; held: a recording starts | play; twice: skip forward |
 | Standby: nothing in a player | held: a recording starts | nothing |
-| Standby: recording | | a press ends it (Done): what was said is kept |
-| Standby: a recording ended | a press records again | a press sends it to the agent (Send); held: hang up |
-| Standby: the agent answering | a press interrupts it and records again | held: hang up |
-| Standby: a chat whose call has ended, or a microphone that did not open | a press tries again: the same chat goes on | held: hang up |
+| Standby: recording | a press mutes; held: a new recording | a press ends the turn (Save, Send); held: put away |
+| Standby: muted | a press unmutes; held: a new recording | a press ends the turn (Save, Send); held: put away |
+| Standby: a memo saved, or the agent has answered | a press speaks on (a saved memo with no words yet: a new recording); held: a new recording | held: put away |
+| Standby: the agent answering | a press interrupts it and speaks; held: a new recording | held: put away |
+| Standby: a chat whose call has ended, or a microphone that did not open | a press tries again: the same chat goes on | held: put away |
 | No microphone connected | a short message saying so | |
+
+In standby each button keeps one job, so that it can be worked without a look at the screen. The left one is the
+microphone: held, a new recording, always, and the exchange that was in front is closed and kept; pressed, it opens
+and shuts (Mute, Unmute, and Interrupt while the agent answers). The right one is what becomes of what was said:
+pressed, the turn ends (a memo is saved, a turn of a conversation is sent); held, the exchange is put away (Close)
+and the face is standby's own again, with what was playing and its buttons. Nothing is lost by putting it away:
+what was recorded is saved, and the chat is kept in the agent's history.
 
 A call ends when its headset goes: it has no voice and no microphone without it. A chat that is typed, with no
 headset, is a screen like any other: standby puts its face over it.
 
-So two quick presses of the right button while recording are Done and Send. Hanging up closes the whole exchange,
-the chat and the recording it began from: what was recorded is saved, the chat is kept in the agent's history, and
-the face is standby's own again.
-
 Awake, two holds are the system's, the same over every app: the left button held starts a voice memo (the dock's
-Record, where a screen draws the dock), the right button held opens the control center, which has no mark. In
-standby the holds are the dock's: the left one records, as awake, and the right one hangs up.
+Record, where a screen draws the dock), the right button held opens the control center, which has no mark.
 
 ### The headset's button
 
@@ -199,15 +203,19 @@ A recording begun from the headset (a quick voice recording) and the pen's quick
 which is paused. In standby both stay in standby: nothing on the screen answers a finger, in a pocket or in the rain,
 and the front buttons are all there is. Nothing drawn is a button to touch: the screen shows the whole exchange as
 it happens, the owner's words as they are transcribed, a mark for whose turn it is, the agent's answer, and at its
-foot the dock of what the two buttons do now. Left asks for a turn;
-right ends it: send, or hang up. An exchange stays on the face, to be glanced at or shown, until the right button is
-held, the power button is tapped (awake, in that chat), or the slate sleeps because the headset has gone: it ends
-with that standby, and the wake finds what was under it. Ending one returns to where it was begun, the standby face
-included. A recording pauses audio that was playing and the audio
-goes on after it. Sent to an agent by the right button, a recording becomes a chat and the answer is spoken in the
-headset as soon as it is ready; it is kept as a Journal entry all the same, so that nothing said is lost. Sending asks
-which agent: the Assistant, which is personal and whose settings stay as they are, or a one-off question that is
-thrown away when it is answered. The
+foot the dock of what the two buttons do now. Left is the microphone; right ends the turn. The microphone shut in
+the middle of a turn is said so that it can't be missed: MUTED, white on black, across the screen.
+
+A recording is the first turn of an exchange. The right button ends it: the memo is saved as a Journal entry, and
+stays on the face with the agent's turn under it, its brief of what was said, as it comes. From there it is the
+owner's turn again: the left button speaks on, in a chat with the Agent that begins with the memo and the brief, its
+answers spoken in the headset; or, held, begins a new recording. An exchange stays on the face, to be glanced at or
+shown, until the right button is held, a new recording is begun, the power button is tapped (awake, on the memo's
+own screen or in that chat), it has been left for two minutes with its microphone shut and nothing being answered
+(it is put away, a muted memo saved as it goes; one whose microphone is open is never put away), or the slate
+sleeps because the headset has gone: it ends with that standby, and the wake finds what was under it. Ending one returns to where it was begun, the standby face included. A recording pauses audio that was
+playing and the audio goes on after it. Awake, a recording's Send asks which agent: the Assistant, which is
+personal and whose settings stay as they are, or a one-off question that is thrown away when it is answered. The
 quick note ends by "‹ Save" or delete (pen or finger) or by a finger's swipe Home or to the control center; a finger
 does nothing else on it.
 
@@ -280,5 +288,4 @@ Only Messages lights the LED, for now.
 |---|---|
 | Pictures waiting to be drawn (a quick note's scribble and its spoken prompt, sent to the server) as part of the core sync | not yet |
 | A minimum light of 1 whenever it is dark by an ambient light sensor (a Night Shift switch) | the hardware notes list no such sensor: to be looked for on the device |
-| Sending a recording from standby, where a finger can't answer the card that asks which agent | the Assistant |
 | Lifting the slate to wake it | off; more ideas later |

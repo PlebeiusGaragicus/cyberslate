@@ -29,7 +29,9 @@ class _SessionCallMixin:
         self.note = ""
         self.call_state = "starting"
         self.dock.holding = False
-        self.dock.continuous = _continuous_get(self.a.data)
+        # (in standby the left button is the microphone, and a call it begins with nothing to send first is the
+        # owner's turn: begun open, so that what is said next is heard without a look at the screen)
+        self.dock.continuous = True if (self.a.standby and not self._pending_first) else _continuous_get(self.a.data)
         self.dock.timer_reset()
         self.pieces_out = 0
         self.draft_open = False

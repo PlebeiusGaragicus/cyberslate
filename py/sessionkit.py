@@ -653,7 +653,7 @@ class SessionScreen(_SessionStoreMixin, _SessionCallMixin, _SessionDrawMixin, Sc
             return
 
         if self.mode == "voice" and self.call_state == "off" and e.type == "key" and e.key == "sb_left":
-            self._start_call()   # (standby's Record on a chat whose call has ended: the same chat goes on)
+            self._start_call()   # (standby's Speak on a chat whose call has ended: the same chat goes on)
             return
 
         # Unified Voice Capture Dock (screen-wide PTT latch, Continuous pill, Send, Left/Right buttons)

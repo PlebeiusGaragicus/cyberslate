@@ -139,8 +139,8 @@ d, s = front()
 try:
     up = memo_then_standby(s)
     button(s, "left"); button(s, "right", secs=0.9, wait=1.5)
-    check("5e. on a session left asks for a turn, and right held hangs up: the face again",
-          up and s.logged("standby: the left button: Record") and s.logged("standby: the right button held: Hang up") and s.logged("open standby\n"), s.logtext()[-400:])
+    check("5e. on a session left is the microphone, and right held puts the exchange away: the face again",
+          up and s.logged("standby: the left button: Speak") and s.logged("standby: the right button held: Close") and s.logged("open standby\n"), s.logtext()[-400:])
 finally:
     s.close()
 d, s = front()
