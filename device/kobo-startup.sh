@@ -57,6 +57,8 @@ BTD_PCM=${CYBERSLATE_BTD_PCM:-/var/run/cyberslate/a2dp.pcm}
 BTD_LOG=${CYBERSLATE_BTD_LOG:-$HOME_DIR/logs/btd.txt}
 BTD_DEV=${CYBERSLATE_BTD_DEV:-/dev/stpbt}
 APP_PID=${CYBERSLATE_APP_PID:-/tmp/cyberslate/app.pid}
+KMDNS_PID=${CYBERSLATE_KMDNS_PID:-/var/run/kmdns.pid}
+KOBO_VERSION=${CYBERSLATE_KOBO_VERSION:-/mnt/onboard/.kobo/version}
 DEPLOY_DIR=${CYBERSLATE_DEPLOY_DIR:-$DIR/.deploy}
 NICKEL_FIFO=${CYBERSLATE_NICKEL_FIFO:-/tmp/nickel-hardware-status}
 LOG=${CYBERSLATE_STARTUP_LOG:-$HOME_DIR/logs/startup.txt}
@@ -180,6 +182,38 @@ start_powerd() {
 	i=0
 	while [ ! -S "$POWERD_SOCK" ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
 	[ -S "$POWERD_SOCK" ] && note "powerd: started (pid $(cat "$POWERD_PID" 2>/dev/null))"
+}
+
+# The slate's name on the network, NAME.local: what the owner set (config/ssh-name), or cyberslate- and the last
+# four of its serial number, written there so that the shell (Settings › SSH) and dhcp.sh say the same. bin/sshd/kmdns
+# answers for it while SSH is on, so that nothing has to know the slate's address, which changes with the network.
+slate_name() {
+	nm=
+	[ -s "$HOME_DIR/config/ssh-name" ] && nm=$(head -c 40 "$HOME_DIR/config/ssh-name" | tr -cd 'a-z0-9-')
+	if [ -z "$nm" ]; then
+		sn=$(cut -d, -f1 "$KOBO_VERSION" 2>/dev/null | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9')
+		[ -n "$sn" ] && nm=cyberslate-$(printf '%s' "$sn" | tail -c 4)
+		[ -n "$nm" ] && printf '%s\n' "$nm" > "$HOME_DIR/config/ssh-name" 2>/dev/null
+	fi
+	echo "${nm:-kobo}"
+}
+
+# It stays up under the stock Kobo UI too (`kobo`, a fallback): SSH does, and the name is how it is reached to come back.
+start_kmdns() {
+	if pid_alive "$KMDNS_PID"; then
+		kp=$(cat "$KMDNS_PID" 2>/dev/null)
+		[ -r "/proc/$kp/cmdline" ] || return 0
+		grep -q kmdns "/proc/$kp/cmdline" 2>/dev/null && return 0   # (else: the number is another process's now)
+	fi
+	[ -x "$DIR/bin/sshd/kmdns" ] || return 0
+	[ -f /tmp/cyberslate/kmdns.failed ] && return 0   # (it would not stay up: not tried again until asked: ssh start, kmdns)
+	pidof sshd >/dev/null 2>&1 || return 0   # (a name only while there is something to log in to)
+	nm=$(slate_name)
+	$SETSID "$DIR/bin/sshd/kmdns" "$nm" "$HOME_DIR/logs/kmdns.txt" </dev/null >/dev/null 2>&1 &
+	echo $! > "$KMDNS_PID"
+	sleep_half
+	if pid_alive "$KMDNS_PID"; then note "kmdns: answering for $nm.local"
+	else : > /tmp/cyberslate/kmdns.failed; note "kmdns: did not stay up ($HOME_DIR/logs/kmdns.txt)"; fi
 }
 
 start_netd() {
@@ -370,6 +404,7 @@ run_guard() {
 		[ -S "$POWERD_SOCK" ] || start_powerd
 		[ -S "$NETD_SOCK" ]   || start_netd
 		[ -S "$BTD_SOCK" ]    || start_btd
+		start_kmdns
 		if ! pid_alive "$APP_PID"; then
 			crashes=$((crashes + 1))
 			note "guard: cyberslate exited (crash #$crashes/$GUARD_MAX_CRASH)"
@@ -465,8 +500,11 @@ do_ssh() {
 		sleep_half
 		sync_kssh_pid
 		date +%s > /var/run/kssh.started
+		rm -f /tmp/cyberslate/kmdns.failed
+		start_kmdns
 		;;
 	stop)
+		kill_pidfile "$KMDNS_PID" kmdns
 		sp=$(cat /var/run/kssh.pid 2>/dev/null || cat /var/run/sshd.pid 2>/dev/null)
 		[ -n "$sp" ] && kill "$sp" 2>/dev/null || true
 		rm -f /var/run/kssh.pid /var/run/kssh.started /var/run/sshd.pid
@@ -522,6 +560,8 @@ do_launch() {
 	udevadm trigger 2>/dev/null &
 	[ -e /drivers/mt8113t-ntx/misc/lowmem.ko ] && insmod /drivers/mt8113t-ntx/misc/lowmem.ko 2>/dev/null || true
 	sync_kssh_pid
+	slate_name >/dev/null   # (before the shell: it reads the name this writes)
+	start_kmdns
 	start_powerd
 	start_netd
 	start_btd
@@ -631,6 +671,8 @@ reclaim)
 fallback) do_fallback "${2:-manual}" ;;
 usb)      do_usb "$2" ;;
 ssh)      do_ssh "$2" ;;
+name)     echo "$(slate_name).local" ;;
+kmdns)    rm -f /tmp/cyberslate/kmdns.failed; start_kmdns ;;
 app)      start_app "${2:-apps}" ;;
 powerd-restart)
 	kill_pidfile "$POWERD_PID" cyberslate-powerd
@@ -664,6 +706,6 @@ reboot)
 	${CYBERSLATE_REBOOT_CMD:-/sbin/reboot}
 	;;
 *)
-	echo "usage: $0 on|off|status|boot|launch|guard|guard-restart|app|powerd-restart|netd-restart|btd-restart|kobo|reclaim|fallback|usb|ssh|poweroff|reboot" >&2
+	echo "usage: $0 on|off|status|boot|launch|guard|guard-restart|app|powerd-restart|netd-restart|btd-restart|kobo|reclaim|fallback|usb|ssh|name|kmdns|poweroff|reboot" >&2
 	exit 2 ;;
 esac

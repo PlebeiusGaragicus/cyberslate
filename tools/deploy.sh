@@ -2,7 +2,9 @@
 # deploy.sh — build and deploy CyberSlate to a Kobo Libra Colour over SSH.
 #
 #   tools/deploy.sh [--kobo] [--no-build] [--wait] [--dry] [HOST]
-#     HOST: 192.168.x.y or kobo.local (default: $CYBERSLATE_KOBO_HOST, $CYBERSLATE_HOST, or ssh/kobo_host)
+#     HOST: the slate's name, cyberslate-XXXX.local (default: $CYBERSLATE_KOBO_HOST, $CYBERSLATE_HOST, or ssh/kobo_host,
+#     which a deploy writes: the name the slate answers to, the last four of its serial number). An address
+#     (192.168.x.y) is for a slate that has never been deployed to, or whose SSH and with it the name are off.
 #     --kobo is accepted as a harmless alias.
 #
 # 1. Builds (tools/build.sh $BUILD_DIR) unless --no-build.
@@ -230,6 +232,7 @@ fi
 if grep -q '^kobo-startup.sh ' $S/MANIFEST 2>/dev/null && [ -f /tmp/cyberslate/guard.pid ] && [ -x "$D/kobo-startup.sh" ]; then
 	sh "$D/kobo-startup.sh" guard-restart >> $L 2>&1
 fi
+[ -x "$D/kobo-startup.sh" ] && sh "$D/kobo-startup.sh" kmdns >> $L 2>&1   # (its name on the network, answered from now on)
 if [ "$RESTART" = 1 ] && [ -n "$up" ]; then
 	TARGET=apps
 	if [ -n "$F" ] && [ "$F" != apps ] && [ "$F" != kindle ] && [ "$F" != kobo ] && "$D/bin/cyberslate" has "$F" >/dev/null 2>&1; then
@@ -264,7 +267,22 @@ while [ $i -lt 30 ]; do
 	sleep 2
 	s=$(K 'cat /tmp/cyberslate/deploy.status 2>/dev/null || true' 2>/dev/null || true)
 	case "$s" in
-	done:*) echo "$s"; exit 0 ;;
+	done:*)
+		echo "$s"
+		# the slate is found by its name from here on, whatever address it was reached at this time
+		# (only a name that reaches it from here: a network that drops mDNS keeps the address)
+		nm=$(K 'sh /opt/cyberslate/kobo-startup.sh name' 2>/dev/null | tr -cd 'a-z0-9.-')
+		case "$nm" in
+		kobo.local | .local | "") ;;
+		*.local)
+			if [ "$(cat "$ROOT/ssh/kobo_host" 2>/dev/null)" != "$nm" ] &&
+			   [ "$(echo 'echo here' | "$ROOT/tools/kssh" "$nm" -o ConnectTimeout=6 -o BatchMode=yes 2>/dev/null)" = here ]; then
+				mkdir -p "$ROOT/ssh"; echo "$nm" > "$ROOT/ssh/kobo_host"
+				echo "the slate is $nm: kept in ssh/kobo_host, the host of tools/kssh and tools/deploy.sh"
+			fi
+			;;
+		esac
+		exit 0 ;;
 	FAILED*) echo "$s" >&2; exit 1 ;;
 	waiting:*) echo "$s"; echo "staged, not swapped yet: it swaps by itself (logs/deploy.txt), or run again with --now"; exit 3 ;;
 	esac

@@ -29,7 +29,8 @@ at run time by what the kernel calls things, never a model check.
 - Mac: `tools/build.sh --host .build/cyberslate`; look at a changed screen with `cyberslate-host shot APP OUT.png`.
   Device: `tools/build.sh .build/cyberslate-kobo`. Zero warnings.
 - `tools/check.sh` (`--quick`, `--bless`) before a commit; run it in the background. It is green: keep it so.
-- `tools/deploy.sh`, `tools/kssh` (host in `ssh/kobo_host`). Logs: `/mnt/onboard/cyberslate/logs/`. Device
+- `tools/deploy.sh`, `tools/kssh` (host in `ssh/kobo_host`: the slate's name, `cyberslate-XXXX.local`, which a
+  deploy writes there; never an address, which changes with the network). Logs: `/mnt/onboard/cyberslate/logs/`. Device
   scripts are BusyBox `ash` (`sh -n`); the clock is UTC.
 
 ## Code

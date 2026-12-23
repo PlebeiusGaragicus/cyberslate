@@ -5,6 +5,8 @@
 #   tools/kssh --kobo [IP | NAME.local] [command...]   (--kobo accepted as a no-op)
 #
 # Host lookup order: CLI argument -> $CYBERSLATE_KOBO_HOST -> $CYBERSLATE_HOST -> ssh/kobo_host -> kobo.local
+# The slate answers to a name, cyberslate-XXXX.local (the last four of its serial number), which a deploy keeps in
+# ssh/kobo_host: use that and no address, since the address changes with the network and the name does not.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 [ "$1" = --kobo ] && shift

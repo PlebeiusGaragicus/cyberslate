@@ -187,6 +187,33 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
           and open(sb["rcs"]).read() == STOCK_RCS
           and not os.path.exists(sb["env"]["CYBERSLATE_BOOT_ARMING"]))
 
+    # ---- 2g-j. the slate's name on the network: the serial's last four, or what the owner set; answered with SSH -----
+    sb["env"]["CYBERSLATE_KOBO_VERSION"] = f"{sb['tmp']}/version"
+    sb["env"]["CYBERSLATE_KMDNS_PID"] = f"{sb['tmp']}/kmdns.pid"
+    open(f"{sb['tmp']}/version", "w").write("N428658028AB7,4.9.77,4.41.23145,4.9.77,4.9.77,00000000-0000-0000-0000-000000000390\n")
+    os.makedirs(f"{sb['home']}/config", exist_ok=True)
+    r_nm = run_sh(sb, "name")
+    kept = open(f"{sb['home']}/config/ssh-name").read().strip() if os.path.exists(f"{sb['home']}/config/ssh-name") else ""
+    check("2g. the slate's name is cyberslate- and the last four of its serial number, kept where the shell reads it",
+          r_nm.stdout.strip() == "cyberslate-8ab7.local" and kept == "cyberslate-8ab7", f"{r_nm.stdout!r} {kept!r}")
+    open(f"{sb['home']}/config/ssh-name", "w").write("desk\n")
+    check("2h. a name the owner set is the name", run_sh(sb, "name").stdout.strip() == "desk.local")
+    os.makedirs(f"{sb['dir']}/bin/sshd", exist_ok=True)
+    write_exec(f"{sb['dir']}/bin/sshd/kmdns", f'#!/bin/sh\necho "mock-kmdns $1" >> "{sb["events"]}"\nexec sleep 30\n')
+    write_exec(f"{sb['bin']}/pidof", '#!/bin/sh\n[ -f "$PIDOF_SSHD" ] && [ "$1" = sshd ] && echo 4242\n')
+    sb["env"]["PIDOF_SSHD"] = f"{sb['tmp']}/sshd-runs"
+    run_sh(sb, "kmdns"); time.sleep(0.3)
+    none = "mock-kmdns" not in open(sb["events"]).read()
+    open(sb["env"]["PIDOF_SSHD"], "w").close()
+    run_sh(sb, "kmdns"); time.sleep(0.5)
+    run_sh(sb, "kmdns"); time.sleep(0.3)   # (asked again: it runs already)
+    ev_k = open(sb["events"]).read()
+    kp = f"{sb['tmp']}/kmdns.pid"
+    check("2i. the name is answered for only while SSH runs, and by one responder",
+          none and ev_k.count("mock-kmdns desk") == 1 and os.path.exists(kp), ev_k)
+    try: os.kill(int(open(kp).read().strip()), 15)
+    except Exception: pass
+
     # ---- 3. Settings › Start up UI driving kobo-startup.sh on/off --------------------------------------------------
     sb_ui = make_sandbox(f"{td}/sb-ui")
     ui_env = {

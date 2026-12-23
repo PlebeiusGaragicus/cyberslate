@@ -25,6 +25,13 @@ talk only to typed OS services in `src/shell/os.h`. One owner each: `cyberslate-
 Still stock while ours runs: `udevd`, `/usr/bin/mdpd -f` (waveform daemon), `nvram_daemon`, `wmt_loader`/`wmt_launcher`
 (MT8113T/CONSYS_8512 wireless firmware), `dbus-daemon`, and OpenSSH `/usr/sbin/sshd` (toggled via `kobo-ssh.sh`).
 
+**The slate's name.** While `sshd` runs, `bin/sshd/kmdns` answers mDNS for `NAME.local` (`start_kmdns` in
+`device/kobo-startup.sh`: at launch, from the guard, at `ssh start`; it follows the Wi-Fi's address by itself and
+stays up under the stock UI). NAME is `config/ssh-name` if the owner set one, else `cyberslate-` and the last four
+of the serial number (`.kobo/version`), written there so that Settings › SSH shows the same. `kobo-startup.sh name`
+prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches the slate by it, so `tools/kssh` and
+`tools/deploy.sh` never need an address.
+
 ## The way back (the contract every change keeps)
 
 - **Boot once.** `kobo-startup.sh` writes `/opt/cyberslate/boot-arming` before holding Nickel back; `cyberslate`

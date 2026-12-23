@@ -1,7 +1,8 @@
 /*
  * kmdns.c — answers mDNS (RFC 6762) for one name, so a host finds the slate as NAME.local
  * (e.g. cyberslate.local) instead of a changing IP address. A Kindle's sshd.sh starts it with SSH and
- * stops it with SSH (UDP 5353 is opened in the firewall only while it runs); nothing starts it on the Kobo.
+ * stops it with SSH (UDP 5353 is opened in the firewall only while it runs); on the Kobo kobo-startup.sh starts
+ * it while SSH runs (start_kmdns: NAME is cyberslate- and the last four of the serial number unless one is set).
  *
  *   kmdns NAME [LOG]     answers A queries for NAME.local with wlan0's IPv4 address
  *
