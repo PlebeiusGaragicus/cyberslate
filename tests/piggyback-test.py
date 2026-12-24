@@ -7,11 +7,12 @@ the page's own script under Node (tools/piggyback-page.js), ABVStudio's transcri
   Start asks for the slate's own network with no router; the page is served at its token's address only; a lease is a
   device joined, by name. A browser's hello puts up the card that says what asks, and until Allow it is given
   nothing; then Journal's memo that waited is handed to it (the address, the key, the fields, the file whole) and to
-  no other, and the answer posted back is the memo's words. The control center's Wi-Fi tile says Piggyback and its
-  switch opens this screen. A page that stops polling is not linked; back, the apps sync again; an answer the server
-  refused leaves the memo without words. Stop asks for the network's stop; a new start has a new token, and the
-  page's own script carries the memo; the network gone by itself is said. The shell ended while Piggyback is up: the
-  page's server ends with it, with no request made of it, and its port is free.
+  no other, though Journal has never run in this home (its app.json says "online"), and the answer posted back is the
+  memo's words. The control center's Wi-Fi tile says Piggyback and its switch opens this screen. A page that stops
+  polling is not linked; back, the apps sync again; an answer the server refused leaves the memo without words. Stop
+  asks for the network's stop; a new start has a new token, and the page's own script carries the memo; the network
+  gone by itself is said. The shell ended while Piggyback is up: the page's server ends with it, with no request made
+  of it, and its port is free.
 Usage: python3 -I tests/piggyback-test.py [BUILD_DIR/cyberslate-host]
 """
 import atexit, http.server, json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
@@ -60,7 +61,6 @@ memo_add(seed, N1, "09:01")
 k = socket.socket(); k.bind(("127.0.0.1", 0)); port = k.getsockname()[1]; k.close()
 s = Slate("piggyback", host=host, seed=seed, env={"CYBERSLATE_HOSTNET": f"{tmp}/hostnet.sh", "HOSTNET_RUN": run, "CYBERSLATE_PIGGYBACK_PORT": str(port)},
           files={"journal/settings.conf": "brief=0\n",   # (no brief of the memo: that is the agent's, and another test's)
-                 "pyapps/journal.caps": "face=0\nsync=0\nbg=1\n",   # (what Journal says of itself once it has run: a sync of its own)
                  "../sec/voice.env": f"API_KEY=test-key\nTRANSCRIBE_URL={URL}\nVOICE_URL=http://127.0.0.1:9/v1/audio/speech\n"})
 atexit.register(lambda: (s.close(), shutil.rmtree(tmp, ignore_errors=True)))
 def memo(name): return [e for e in (json.loads(l) for l in open(f"{s.home}/journal/journal.jsonl") if l.strip()) if e.get("audio") == name][0]

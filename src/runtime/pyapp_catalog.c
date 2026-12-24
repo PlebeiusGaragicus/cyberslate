@@ -334,7 +334,7 @@ void pa_caps_save(PyApp *a, int face, int sync, int bg) {
 	else pa_log(a, "it offers: %s%s%s", face ? "a sleep face" : "no sleep face", sync ? ", synced at the sleep's wakes" : "",
 		    bg ? ", a sync of its own" : "");
 }
-int pyapp_sleep_caps(const char *id) {   /* (cyberslate.h) 1: ID has a sleep face, |2 and its sleep sync; |4 a sync of its own */
+int pyapp_sleep_caps(const char *id) {   /* (cyberslate.h) 1: ID has a sleep face, |2 and its sleep sync */
 	PyApp *a = pa_by_id(id);
 	if (!a) { pyapp_rescan(); a = pa_by_id(id); }
 	if (!a) return 0;
@@ -342,7 +342,7 @@ int pyapp_sleep_caps(const char *id) {   /* (cyberslate.h) 1: ID has a sleep fac
 	caps_path(id, p, sizeof(p));
 	if (read_file(p, b, sizeof(b)) > 0) {
 		int face = strstr(b, "face=1") != NULL;
-		return face | (face && strstr(b, "sync=1") ? 2 : 0) | (strstr(b, "bg=1") ? 4 : 0);
+		return face | (face && strstr(b, "sync=1") ? 2 : 0);
 	}
 	/* Cold-start fallback before the app has ever run: read declarative flags from app.json. */
 	return (a->sleep_face ? 1 : 0) | ((a->sleep_face && a->sleep_sync) ? 2 : 0);
@@ -480,24 +480,27 @@ int pyapp_sleep_has_data(const char *id) {   /* 1 if ID has no sleep_sync or its
  * The app may run sync while open; the system also triggers it from C screens showing the app's data and from the
  * control center's sync (pyapp_sync_now). Never asleep: a sleep has forgotten the keys. While syncing, the app reports {"c":"sync_state"} so
  * header sync indicators animate. */
-static int bg_maybe(const char *id) {   /* true if the app declares bg=1 or its caps file is missing / lacks a "bg="
-					* entry (started once to report caps, exiting immediately if it has no sync) */
+/* A has a sync of its own to run with no screen. Its manifest says so: "online" and "core" are each of its sync, and say
+ * when the system runs it, in a home where it has never run too. An app that declares neither (its sync runs when it is
+ * opened, and at the control center's Sync) said so at a start: ID.caps, bg=1. */
+static int syncs(const PyApp *a) {
 	char p[700], b[64] = "";
-	caps_path(id, p, sizeof(p));
-	return read_file(p, b, sizeof(b)) <= 0 || !strstr(b, "bg=") || strstr(b, "bg=1");
+	if (a->online || a->core) return 1;
+	caps_path(a->id, p, sizeof(p));
+	return read_file(p, b, sizeof(b)) > 0 && strstr(b, "bg=1");
 }
 /* (cyberslate.h) the apps with a sync of their own; CORE_OR: only those of the core sync ("core": 1 in app.json) and the
  * app CORE_OR (the sleep face's) */
 void pyapp_sync_ids(const char **ids, int *n, int max, const char *core_or) {
 	*n = 0;
 	for (int i = 0; i < pa_npa() && *n < max; i++)
-		if (!PA[i]->gone && bg_maybe(PA[i]->id) && (!core_or || PA[i]->core || !strcmp(PA[i]->id, core_or))) ids[(*n)++] = PA[i]->id;
+		if (!PA[i]->gone && syncs(PA[i]) && (!core_or || PA[i]->core || !strcmp(PA[i]->id, core_or))) ids[(*n)++] = PA[i]->id;
 }
 void pyapp_sync_now(const char *id) {   /* (cyberslate.h) now: the running app is asked; else it runs with no screen, not waited for */
 	PyApp *a = pa_by_id(id);
 	if (!a || a->sync_busy) return;
 	if (a->state == PA_RUNNING && pa_alive(a) && a->mode == PA_APP) { pa_send_json(a, "{\"ev\":\"sync\"}"); return; }
-	if (!(pyapp_sleep_caps(id) & 4) || pa_alive(a)) return;
+	if (!syncs(a) || pa_alive(a)) return;
 	a->mode = PA_BG_SYNC, a->visible = 0, a->sync_ok = 0, a->sync_busy = 1, a->sync_started = now_ms();
 	a->hidden_at = 0;   /* clear stale close time so pyapp_tick's idle-close check doesn't kill a freshly started sync */
 	pa_log(a, "its sync, asked for (no screen)");

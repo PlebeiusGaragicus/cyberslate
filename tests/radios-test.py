@@ -11,11 +11,12 @@ fake one, as a process), keeping that link busy; in Boondocking Bluetooth still 
 no sync of the sleep screen's; No emissions by its switch, Wi-Fi and Bluetooth off whatever asks, until it is switched
 off; a tap on the network Settings › Wi-Fi is joined to joining it again; Wi-Fi switched off by the owner (the control
 center) kept off until the owner switches it on, Bluetooth as it was; the shell asking the daemon to look again while
-Wi-Fi is on with no network joined, three times and no more.
+Wi-Fi is on with no network joined, three times and no more; in a home where no app has run, the apps whose app.json
+says "online" syncing when Wi-Fi has its address, and those that say "core" in the core sync.
 
 Usage: python3 -I tests/radios-test.py [BUILD_DIR/cyberslate-host]
 """
-import os, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
@@ -283,6 +284,35 @@ try:
     s.mark(); ask(s)
     check("7b. … and asked again when Wi-Fi comes on and only goes on looking (PENDING)",
           off and s.wait_log("wifi: ensure (stalled", 10.0, since=True) and s.wait_for(lambda: "state=PENDING" in wifi(s)), wifi(s) + s.since()[-400:])
+finally:
+    end(s)
+
+# ---- 8. a home where no app has run: an app's sync is its manifest's to say, not a first run's ----
+def says(key):
+    """The apps whose app.json says KEY"""
+    out = set()
+    for root in ("pyapps", "vibe"):
+        for id in os.listdir(f"{ROOT}/{root}"):
+            try: out |= {id} if json.load(open(f"{ROOT}/{root}/{id}/app.json")).get(key) else set()
+            except (OSError, ValueError): pass
+    return out
+
+
+ONLINE, CORE = says("online"), says("core")
+s = slate(env={"CYBERSLATE_FAKE_IP": "192.168.5.77"})   # (the Mac has no wlan0: the address the join gave, said for it)
+try:
+    asked = lambda text: set(re.findall(r"pyapp (\S+): its sync, asked for \(no screen\)", text))
+    kept = lambda ids: [i for i in ids if os.path.exists(f"{s.home}/pyapps/{i}.caps")]   # (what a run leaves: what the app said it offers)
+    never = not os.path.isdir(f"{ROOT}/tools/shots-seed/pyapps")   # (the home's seed: nothing has run in it)
+    check("8a. Wi-Fi has its address: the apps that say online sync, though none has run here, and no other",
+          s.up and never and "journal" in ONLINE and s.wait_for(lambda: asked(s.logtext()) >= ONLINE, 15.0) and asked(s.logtext()) == ONLINE,
+          f"online: {sorted(ONLINE)}, asked: {sorted(asked(s.logtext()))} " + s.logtext()[-300:])
+    unrun = not kept(CORE - ONLINE)
+    s.mark(); plug(s)
+    check("8b. plugged in, the core sync: the apps that say core sync, though one has never run here, and none that says neither",
+          unrun and CORE - ONLINE and s.wait_log("sync: starting (the core)", 12.0, since=True)
+          and s.wait_for(lambda: asked(s.since()) >= CORE, 15.0) and asked(s.since()) <= CORE | ONLINE and s.wait_log("sync: the apps' own", 30.0, since=True),
+          f"core: {sorted(CORE)}, asked: {sorted(asked(s.since()))}, had run: {kept(CORE - ONLINE)} " + s.since()[-300:])
 finally:
     end(s)
 

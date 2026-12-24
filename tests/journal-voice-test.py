@@ -270,7 +270,7 @@ try:
     hold.clear()
     s.mark(); s.line("headset 2"); s.wait_log("record: listening", 6, since=True)
     s.back(0.2)                                    # ‹ Save
-    behind = s.wait_log("a voice memo saved", 6, since=True) and s.wait_for(lambda: s.seen().screen == "pinknoise", 6) and not s.logged("pyapp journal: ended")
+    behind = s.wait_log("a voice memo saved", 6, since=True) and s.wait_for(lambda: s.seen().screen == "pinknoise", 6) and "pyapp journal: ended" not in s.since()
     n0 = len(entries()); s.mark(); s.line("headset 2")
     check("19. the headset's button again while Journal is still up behind, fetching the last memo's words: another memo all the same, one recorder for it",
           behind and s.wait_log("record: listening", 6, since=True) and "opened again (it was still running, goto record)" in s.since()
