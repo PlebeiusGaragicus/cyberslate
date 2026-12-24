@@ -508,8 +508,7 @@ static void own_draw(void) {   /* the slate's own network: 1. join it (a WIFI: c
 	for (int k = 0; k < 2; k++) {
 		double cx = MARGIN + cw / 2 + k * (cw + 30);
 		text_box(SEMI, 11, cx - cw / 2, y, cw, 38, CENTRE, BLACK, k ? "2. Then open" : "1. Join its Wi-Fi");
-		if (audiobooks_qr) audiobooks_qr(k ? url : wq, cx, y + 46, q);
-		else round_frame(cx - q / 2, y + 46, q, q, 8, 2, LIGHT);
+		qr_draw(k ? url : wq, cx, y + 46, q);
 	}
 	double ty = y + 46 + q + 12, lx = MARGIN, rx = MARGIN + cw + 30;
 	double pt = 10;
@@ -545,8 +544,7 @@ static void add_draw(void) {
 	snprintf(url, sizeof(url), "http://%s:%d/%s", ip, SV_PORT, sv_code);
 	if (DW > 900) {
 		double lw = DW / 2 - MARGIN - 20, lcx = MARGIN + lw / 2, q = 300.0;
-		if (audiobooks_qr) audiobooks_qr(url, lcx, HEADER_H + 34, q);
-		else round_frame(lcx - q / 2, HEADER_H + 34, q, q, 8, 2, LIGHT);
+		qr_draw(url, lcx, HEADER_H + 34, q);
 		double pt = 12.5;
 		while (pt > 8 && text_w(MONO_BOLD, pt, url) > lw) pt -= 0.5;
 		text_box(MONO_BOLD, pt, MARGIN, HEADER_H + 34 + q + 18, lw, 44, CENTRE, BLACK, url);
@@ -563,8 +561,7 @@ static void add_draw(void) {
 	double pt = 14;
 	while (pt > 8 && text_w(MONO_BOLD, pt, url) > DW - 2 * MARGIN) pt -= 0.5;
 	text_box(MONO_BOLD, pt, MARGIN, HEADER_H + 70, DW - 2 * MARGIN, 50, CENTRE, BLACK, url);
-	if (audiobooks_qr) audiobooks_qr(url, DW / 2, HEADER_H + 136, 340);
-	else round_frame(DW / 2 - 170, HEADER_H + 136, 340, 340, 8, 2, LIGHT);
+	qr_draw(url, DW / 2, HEADER_H + 136, 340);
 	text_wrap(SANS, 10, MARGIN + 20, HEADER_H + 490, DW - 2 * MARGIN - 40, 3, 0, CENTRE, DARK,
 		  ab_host && ab_host->add_hint ? ab_host->add_hint
 					 : "Drop a book's folder of MP3s, or an M4B, on the page. Keep this screen open until they're in.");

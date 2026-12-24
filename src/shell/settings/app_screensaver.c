@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "blur.h"
 #include "cfg.h"
 #include "apps.h"
 #include "icons.h"

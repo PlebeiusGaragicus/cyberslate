@@ -246,3 +246,153 @@ void dotted_bubble(double x, double y, double w, double h, double r) {
 		for (int i = 1; i <= m; i++) disc(bx + (tipx - bx) * i / m, y + h + (tipy - (y + h)) * i / m, dot, BLACK);
 	}
 }
+
+/* The "AI" twinkle: a four-pointed star, its sides curved in, at (X, Y) on a 0–100 grid whose corner is (LEFT_X, TOP_Y),
+ * a grid unit SCALE design units */
+void icon_sparkle(double left_x, double top_y, double scale, double x, double y, double r, int g) {
+	double p[32];
+	for (int k = 0; k < 16; k++) {
+		double a = k * M_PI / 8, rr = k % 4 == 0 ? r : k % 2 ? r * 0.30 : r * 0.17;
+		p[2 * k] = left_x + (x + cos(a) * rr) * scale, p[2 * k + 1] = top_y + (y + sin(a) * rr) * scale;
+	}
+	polygon(p, 16, g);
+}
+
+/* Storytime: a pop-up book with a castle rising out of the open pages (keep, roof and flag, two crenellated towers,
+ * windows, door), a dragon overhead, a crescent moon, stars, and a trail of sparkles */
+/* one page of Storytime's open book, seen from the front (SIDE -1 left, 1 right): its top arched up from the spine and
+ * down to the outer corner, the cover a little bigger under it (grey), the stacked pages' edges along the bottom, two
+ * lines of text */
+#define BK_TOP(t) (77 - 8 * sin(M_PI * (t) * 0.85) + 3 * (t))
+#define BK_BOT(t) (97 - 2.5 * (t) - 2.5 * sin(M_PI * (t)))
+static void book_page(int side, int g, int ink) {
+	double q[2 * 24];
+	int n = 0;
+	for (int k = 0; k <= 11; k++) {   /* the cover: the page's shape, lower and wider */
+		double t = k / 11.0;
+		q[n++] = 50 + side * 49.5 * t, q[n++] = BK_TOP(t) + 4;
+	}
+	for (int k = 11; k >= 0; k--) {
+		double t = k / 11.0;
+		q[n++] = 50 + side * 49.5 * t, q[n++] = BK_BOT(t) + 2.5;
+	}
+	P(q, n / 2, 0x99);
+	n = 0;
+	for (int k = 0; k <= 11; k++) {   /* the page */
+		double t = k / 11.0;
+		q[n++] = 50 + side * 47 * t, q[n++] = BK_TOP(t);
+	}
+	for (int k = 11; k >= 0; k--) {
+		double t = k / 11.0;
+		q[n++] = 50 + side * 47 * t, q[n++] = BK_BOT(t);
+	}
+	P(q, n / 2, g);
+	for (int e = 1; e <= 2; e++)   /* the stacked pages' edges */
+		for (int k = 0; k < 11; k++) {
+			double t0 = k / 11.0, t1 = (k + 1) / 11.0;
+			L(50 + side * 47 * t0, BK_BOT(t0) - e * 1.6, 50 + side * 47 * t1, BK_BOT(t1) - e * 1.6, 0.6, 0x88);
+		}
+	for (int l = 0; l < 2; l++)   /* its text */
+		for (int k = 1; k < 9; k++) {
+			double t0 = k / 11.0, t1 = (k + 1) / 11.0;
+			L(50 + side * 47 * t0, BK_TOP(t0) + 6 + l * 4.5, 50 + side * 47 * t1, BK_TOP(t1) + 6 + l * 4.5, 1.0, ink);
+		}
+}
+void icon_storytime(double cx, double cy, double s, int g) {
+	int ink = g == WHITE ? BLACK : WHITE;
+	grid(cx, cy, s);
+	for (int side = -1; side <= 1; side += 2) book_page(side, g, ink);   /* the open book */
+	L(50, 77, 50, 98, 1.4, ink);                                      /* its spine */
+	RR(22, 52, 14, 28, 1, g), RR(64, 52, 14, 28, 1, g);              /* the towers */
+	for (int k = 0; k < 3; k++) RR(22 + k * 5.5, 47, 3.2, 6, 0.5, g), RR(64 + k * 5.5, 47, 3.2, 6, 0.5, g);
+	RR(36, 42, 28, 38, 1, g);                                         /* the keep */
+	double roof[] = {33, 43, 50, 20, 67, 43};
+	P(roof, 3, g);
+	L(50, 21, 50, 9, 1.4, g);                                         /* its flag */
+	double flag[] = {50, 9, 61, 12, 50, 15};
+	P(flag, 3, g);
+	RR(45, 64, 10, 16, 5, ink);                                       /* the door, windows */
+	RR(41, 50, 5, 7, 2.5, ink), RR(54, 50, 5, 7, 2.5, ink), RR(27, 59, 4, 6, 2, ink), RR(69, 59, 4, 6, 2, ink);
+	D(50, 33, 2.6, ink);                                              /* (a round window in the roof) */
+	D(14, 15, 9, g), D(18.5, 12, 8, ink);                            /* the moon */
+	L(70, 27, 92, 22, 3.2, g);                                        /* the dragon: its body, */
+	D(93.5, 21.5, 3.6, g);                                            /* head, */
+	double snout[] = {95, 19, 100, 21, 95, 24};
+	P(snout, 3, g);
+	L(70, 27, 64, 31, 2.2, g), L(64, 31, 60, 28, 1.6, g);            /* tail, */
+	double wing[] = {74, 25, 77, 7, 81, 16, 87, 4, 88, 23};            /* wing */
+	P(wing, 5, g);
+	icon_sparkle(ox, oy, sc, 31, 30, 8, g), icon_sparkle(ox, oy, sc, 8, 41, 5, g), icon_sparkle(ox, oy, sc, 89, 42, 6, g), icon_sparkle(ox, oy, sc, 25, 6, 4, g);
+	for (int k = 0; k < 6; k++) {                                      /* the trail of magic out of the right page */
+		double t = k / 5.0;
+		D(89 - 5 * sin(t * 5), 72 - 26 * t, 1.6 - 0.15 * k, g);
+	}
+}
+
+/* Bitchat: a speech bubble holding a three-node mesh */
+void icon_bitchat(double cx, double cy, double s, int g) {
+	int ink = g == WHITE ? BLACK : WHITE;
+	grid(cx, cy, s);
+	RR(3, 8, 94, 68, 18, g);                                          /* the bubble */
+	double tail[] = {18, 68, 40, 68, 10, 95};
+	P(tail, 3, g);
+	L(28, 56, 50, 26, 3.4, ink), L(50, 26, 72, 56, 3.4, ink), L(28, 56, 72, 56, 3.4, ink);   /* the mesh */
+	D(28, 56, 7.5, ink), D(50, 26, 7.5, ink), D(72, 56, 7.5, ink);
+}
+
+void icon_whitenoise(double cx, double cy, double s, int g) {   /* a cloud of a speech bubble: shh */
+	int ink = g == WHITE ? BLACK : WHITE;
+	grid(cx, cy, s);
+	D(28, 50, 17, g), D(46, 36, 20, g), D(68, 40, 17, g), D(82, 54, 13, g), D(40, 62, 15, g), D(64, 62, 15, g);
+	RR(14, 46, 76, 26, 13, g);
+	D(22, 80, 6.5, g), D(12, 91, 4, g);                  /* the tail: puffs */
+	text_box(BOLD, s * 0.14, gx(16), gy(34), 72 * sc, 36 * sc, CENTRE, ink, "shh");
+}
+
+void icon_moon(double cx, double cy, double r, int g, int bg) {   /* a crescent (BG: the colour around it) */
+	disc(cx, cy, r, g);
+	disc(cx + r * 0.5, cy - r * 0.32, r * 0.86, bg);
+}
+
+/* Dark mode (Amazon's panel hardware-inverts framebuffer pixels): keep app tiles looking the same as in light mode
+ * with a thin white outline against the dark background. Between tile_dark_begin and tile_dark_end, drawing proceeds
+ * normally with panel_inverted suppressed; tile_dark_end then pre-inverts the tile square so the panel displays it
+ * un-inverted, and draws a thin black border (which displays white). Dotted utility tiles (DOTS) pre-invert their dot
+ * ring with the square and need no border. No-op in light mode. */
+static int (*held_inverted)(void);
+static int tile_dark;
+void tile_dark_begin(void) {
+	tile_dark = panel_inverted && panel_inverted();
+	if (tile_dark) held_inverted = panel_inverted, panel_inverted = NULL;
+}
+void tile_dark_end(double cx, double cy, double s, int dots) {
+	if (!tile_dark) return;
+	panel_inverted = held_inverted, tile_dark = 0;
+	double o = dots ? 3.5 : 0;   /* (the dots sit on the edge, 2.4 across: all of each inverted) */
+	invert_round_gray(drect(cx - s / 2 - o, cy - s / 2 - o, s + 2 * o, s + 2 * o), s * 0.24 + o);
+	if (!dots) round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 1.5, BLACK);
+}
+
+/* Dotted border around a utility tile's rounded square (inset outward by OUT), paired with a white tile and black glyph */
+void dotted_frame(double cx, double cy, double s, double out) {
+	double h = s / 2 + out, r = s * 0.24 + out, a = 2 * (h - r), per = 4 * a + 2 * M_PI * r, pitch = 11, dr = 2.4;
+	int n = (int)(per / pitch);
+	for (int k = 0; k < n; k++) {
+		double d = per * k / n, x, y;
+		int side = 0;   /* top, right, bottom, left: a straight run, then the corner after it */
+		while (d >= a + M_PI * r / 2 && side < 3) d -= a + M_PI * r / 2, side++;
+		double u, v;   /* along the side, out from the centre, before turning (the top's frame) */
+		if (d < a) u = -a / 2 + d, v = -h;
+		else {
+			double t = (d - a) / r;   /* the corner's angle, from straight up toward the next side */
+			u = a / 2 + r * sin(t), v = -(a / 2 + r * cos(t));
+		}
+		switch (side) {   /* (the top's (u, v) turned a quarter at a time, clockwise) */
+		case 0: x = u, y = v; break;
+		case 1: x = -v, y = u; break;
+		case 2: x = -u, y = -v; break;
+		default: x = v, y = -u; break;
+		}
+		disc(cx + x, cy + y, dr, BLACK);
+	}
+}

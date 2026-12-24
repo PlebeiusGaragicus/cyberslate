@@ -783,3 +783,6 @@ int qr_draw_ex(const char *text, double cx, double y, double box, int ecc, int m
 	memset(qr, 0, sizeof(qr)), memset(tmp, 0, sizeof(tmp));
 	return 0;
 }
+void qr_draw(const char *text, double cx, double y, double box) {
+	qr_draw_ex(text, cx, y, box, 1, 10, 0, 0);
+}

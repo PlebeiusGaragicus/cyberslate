@@ -69,7 +69,6 @@ extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, 
 extern Screen ab_src_screen;
 extern const char *audiobooks_play_cmd;
 extern void (*audiobooks_wifi_on)(void);
-extern void (*audiobooks_qr)(const char *text, double cx, double y, double box);
 int audiobooks_bookmark_now(int dry);
 const char *audiobooks_open_at(const char *id, int file, double ms);
 const char *audiobooks_resume(const char *id, int play);

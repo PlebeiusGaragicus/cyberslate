@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "icons.h"
 #include "player_ui.h"
 #include "cyberslate.h"
 
@@ -129,11 +130,6 @@ void warmth_ref(int on, const char *who) {
 	wm_ref = on;
 	powerd_cmd(on ? "warmth ref on" : "warmth ref off", NULL, 0);
 	logm("warmth: %s: %s", who ? who : "an app", on ? "none, for colour" : "the user's again");
-}
-
-void icon_moon(double cx, double cy, double r, int g, int bg) {
-	disc(cx, cy, r, g);
-	disc(cx + r * 0.5, cy - r * 0.32, r * 0.86, bg);
 }
 
 void light_icon(double cx, double cy, double s) {

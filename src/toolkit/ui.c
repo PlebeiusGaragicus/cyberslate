@@ -32,6 +32,7 @@
 #include "fbink.h"
 #include "helper.h"
 #include "icons.h"
+#include "blur.h"
 #include "ui.h"
 
 double ui_dw = 1024.0, ui_dh = 758.0;
@@ -443,16 +444,15 @@ void redraw_overlay(void) {
 	redraw(RD_FAST);
 }
 
-/* Blurred popup backdrops: an overlay with .blur captures a blurred copy of the framebuffer below (via ui_blur) on its
+/* Blurred popup backdrops: an overlay with .blur captures a blurred copy of the framebuffer below (blur.c) on its
  * first draw, restores it under the overlay on each draw, and frees it on pop. The first draw refreshes the whole
  * screen; subsequent redraw_overlay() calls refresh only the overlay's area. */
-unsigned char *(*ui_blur)(const unsigned char *src, size_t stride, int inv, int fade);
 #define BLUR_WASH 70   /* (the control center's BLUR_FADE: the same wash toward white) */
 static unsigned char *blur_bg[16];
 static int blur_new;   /* a blur just made: the next refresh is the whole screen */
 static void blur_under(int i) {   /* (stack[i] is about to draw) */
-	if (!stack[i]->overlay || !stack[i]->blur || !ui_blur) return;
-	if (!blur_bg[i] && (blur_bg[i] = ui_blur(fb, (size_t)stride, inv_gray, BLUR_WASH))) blur_new = 1;
+	if (!stack[i]->overlay || !stack[i]->blur) return;
+	if (!blur_bg[i] && (blur_bg[i] = blur_backdrop(fb, (size_t)stride, inv_gray, BLUR_WASH))) blur_new = 1;
 	if (blur_bg[i]) {
 		for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, blur_bg[i] + (size_t)y * W, (size_t)W);
 		draw_rgb_clear_rect(full_screen());
@@ -460,8 +460,8 @@ static void blur_under(int i) {   /* (stack[i] is about to draw) */
 }
 static void blur_drop(int i) { free(blur_bg[i]), blur_bg[i] = NULL; }
 /* (ui.h) the screen as the fb shows it now, blurred and washed as a popup's backdrop (W × H bytes, malloc'd; NULL: no
- * blur here), and one put back as the whole screen: a sheet over what was in front (pyapp.c's backdrop) */
-unsigned char *blur_take(void) { return ui_blur ? ui_blur(fb, (size_t)stride, inv_gray, BLUR_WASH) : NULL; }
+ * memory), and one put back as the whole screen: a sheet over what was in front (pyapp.c's backdrop) */
+unsigned char *blur_take(void) { return blur_backdrop(fb, (size_t)stride, inv_gray, BLUR_WASH); }
 void blur_put(const unsigned char *b) {
 	if (!b) return;
 	for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, b + (size_t)y * W, (size_t)W);

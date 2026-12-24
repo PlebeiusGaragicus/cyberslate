@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "bearssl.h"
+#include "blur.h"
 #include "cfg.h"
 #include "player_ui.h"
 #include "cyberslate.h"

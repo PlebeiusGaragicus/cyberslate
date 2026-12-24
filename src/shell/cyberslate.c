@@ -115,7 +115,6 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
 	status_batt_first = 1, status_bt_first = 1;
 	status_wifi_own = wifi_hosted, wifi_own_net = piggyback_up;   /* (the Wi-Fi tile while the slate hosts a network; the header's arcs while Piggyback's is up) */
-	ui_blur = blur_backdrop;   /* (popups with .blur: the screen behind them blurred) */
 	ssh_share_open = ssh_share_push;   /* (SSH › Add a computer: a key for a laptop, sshshare.c) */
 	status_play = (StatusPlay){media_last_state, media_last_toggle, media_last_open};   /* (the control center's play row) */
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
@@ -476,7 +475,7 @@ void prog_setup(const Start *st, int shot) {
 	bt_keyboards = 1;
 	bitchat_allowed = messages_bitchat_on;
 	bitchat_switch = messages_menu;
-	audiobooks_wifi_on = wifi_auto_on, audiobooks_qr = qr_draw;
+	audiobooks_wifi_on = wifi_auto_on;
 	podcasts_wifi_on = pod_wifi_on, podcasts_wifi_user = pod_wifi_user;
 	reader_bt_open = bt_listen_open, reader_bt_last = bt_last_name, reader_bt_connect = bt_connect_last;
 	from_apps = st->first == &apps_screen;

@@ -29,6 +29,7 @@
 
 #include "cfg.h"
 #include "helper.h"
+#include "icons.h"
 #include "noise_synth.h"
 #include "cyberslate.h"
 

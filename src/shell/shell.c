@@ -35,9 +35,6 @@ int needs_net(const char *app) {
 	const RApp *a = rapp(app);
 	return a && a->net;
 }
-void qr_draw(const char *text, double cx, double y, double box) {
-	qr_draw_ex(text, cx, y, box, 1, 10, 0, 0);
-}
 static void on_wifi_changed(void) {
 	rapps_online();
 	ed_mic_show();

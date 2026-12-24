@@ -122,7 +122,7 @@ RB="-Dfbink_open=rb_fbink_open -Dfbink_close=rb_fbink_close -Dfbink_init=rb_fbin
 	-Dfbink_wait_for_complete=rb_fbink_wait_for_complete -Dfbink_get_last_marker=rb_fbink_get_last_marker"
 RB=$(echo $RB)
 CYBERSLATE_FILES="
-	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c
+	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c blur.c
 	shell.c power_state.c watchers.c media_session.c os.c cyberslate.c stubs.c evdev_input.c daemon_cli.c app_apps.c app_icons.c app_wordmark.c app_info.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
 	startup.c cover.c lockscreen.c sleepscreen.c powermenu.c standby.c buttons.c screenshot.c markup.c datepick.c field.c app_tickets.c
 	app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c

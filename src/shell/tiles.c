@@ -1,6 +1,5 @@
 /*
- * tiles.c — shared launcher tile icons (Bitcoin ₿, Utilities/Settings, Beta, Wi-Fi, Battery), dark-mode tile
- * un-inversion helpers, and the dotted utility tile frame.
+ * tiles.c — shared launcher tile icons (Bitcoin ₿, Utilities/Settings, Beta, Wi-Fi, Battery).
  */
 #include <math.h>
 
@@ -108,47 +107,4 @@ void icon_battery_tile(double cx, double cy, double s, int g) {   /* battery ico
 	round_frame(x, y, w, h, s * 0.06, t, g);
 	fill_rect(x + w + s * 0.015, cy - h * 0.22, s * 0.06, h * 0.44, g);
 	round_rect(x + t * 1.8, y + t * 1.8, (w - t * 3.6) * 0.72, h - t * 3.6, s * 0.025, g);
-}
-
-/* Dark mode (Amazon's panel hardware-inverts framebuffer pixels): keep app tiles looking the same as in light mode
- * with a thin white outline against the dark background. Between tile_dark_begin and tile_dark_end, drawing proceeds
- * normally with panel_inverted suppressed; tile_dark_end then pre-inverts the tile square so the panel displays it
- * un-inverted, and draws a thin black border (which displays white). Dotted utility tiles (DOTS) pre-invert their dot
- * ring with the square and need no border. No-op in light mode. */
-static int (*held_inverted)(void);
-static int tile_dark;
-void tile_dark_begin(void) {
-	tile_dark = panel_inverted && panel_inverted();
-	if (tile_dark) held_inverted = panel_inverted, panel_inverted = NULL;
-}
-void tile_dark_end(double cx, double cy, double s, int dots) {
-	if (!tile_dark) return;
-	panel_inverted = held_inverted, tile_dark = 0;
-	double o = dots ? 3.5 : 0;   /* (the dots sit on the edge, 2.4 across: all of each inverted) */
-	invert_round_gray(drect(cx - s / 2 - o, cy - s / 2 - o, s + 2 * o, s + 2 * o), s * 0.24 + o);
-	if (!dots) round_frame(cx - s / 2, cy - s / 2, s, s, s * 0.24, 1.5, BLACK);
-}
-
-/* Dotted border around a utility tile's rounded square (inset outward by OUT), paired with a white tile and black glyph */
-void dotted_frame(double cx, double cy, double s, double out) {
-	double h = s / 2 + out, r = s * 0.24 + out, a = 2 * (h - r), per = 4 * a + 2 * M_PI * r, pitch = 11, dr = 2.4;
-	int n = (int)(per / pitch);
-	for (int k = 0; k < n; k++) {
-		double d = per * k / n, x, y;
-		int side = 0;   /* top, right, bottom, left: a straight run, then the corner after it */
-		while (d >= a + M_PI * r / 2 && side < 3) d -= a + M_PI * r / 2, side++;
-		double u, v;   /* along the side, out from the centre, before turning (the top's frame) */
-		if (d < a) u = -a / 2 + d, v = -h;
-		else {
-			double t = (d - a) / r;   /* the corner's angle, from straight up toward the next side */
-			u = a / 2 + r * sin(t), v = -(a / 2 + r * cos(t));
-		}
-		switch (side) {   /* (the top's (u, v) turned a quarter at a time, clockwise) */
-		case 0: x = u, y = v; break;
-		case 1: x = -v, y = u; break;
-		case 2: x = -u, y = -v; break;
-		default: x = v, y = -u; break;
-		}
-		disc(cx + x, cy + y, dr, BLACK);
-	}
 }

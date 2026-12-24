@@ -25,14 +25,7 @@ static void gP(const double *p, int n, int g) {
 	for (int i = 0; i < n && i < 32; i++) q[2 * i] = GX(p[2 * i]), q[2 * i + 1] = GY(p[2 * i + 1]);
 	polygon(q, n, g);
 }
-static void sparkle(double x, double y, double r, int g) {   /* the "AI" twinkle: a four-pointed star, its sides curved in */
-	double p[32];
-	for (int k = 0; k < 16; k++) {
-		double a = k * M_PI / 8, rr = k % 4 == 0 ? r : k % 2 ? r * 0.30 : r * 0.17;
-		p[2 * k] = x + cos(a) * rr, p[2 * k + 1] = y + sin(a) * rr;
-	}
-	gP(p, 16, g);
-}
+static void sparkle(double x, double y, double r, int g) { icon_sparkle(gx_, gy_, gs_, x, y, r, g); }
 
 /* Kindle: silhouette of a reader sitting against a tree trunk on a low hill, knees up, holding an e-reader under a
  * broad canopy of overlapping discs with gaps of sky */
@@ -58,77 +51,6 @@ void icon_kindle_kid(double cx, double cy, double s, int g) {
 	gP(dev, 4, g);
 	double scr[] = {61, 59.3, 66, 57.6, 68, 63, 63, 64.8};
 	gP(scr, 4, ink);
-}
-
-/* Storytime: a pop-up book with a castle rising out of the open pages (keep, roof and flag, two crenellated towers,
- * windows, door), a dragon overhead, a crescent moon, stars, and a trail of sparkles */
-/* one page of Storytime's open book, seen from the front (SIDE -1 left, 1 right): its top arched up from the spine and
- * down to the outer corner, the cover a little bigger under it (grey), the stacked pages' edges along the bottom, two
- * lines of text */
-#define BK_TOP(t) (77 - 8 * sin(M_PI * (t) * 0.85) + 3 * (t))
-#define BK_BOT(t) (97 - 2.5 * (t) - 2.5 * sin(M_PI * (t)))
-static void book_page(int side, int g, int ink) {
-	double q[2 * 24];
-	int n = 0;
-	for (int k = 0; k <= 11; k++) {   /* the cover: the page's shape, lower and wider */
-		double t = k / 11.0;
-		q[n++] = 50 + side * 49.5 * t, q[n++] = BK_TOP(t) + 4;
-	}
-	for (int k = 11; k >= 0; k--) {
-		double t = k / 11.0;
-		q[n++] = 50 + side * 49.5 * t, q[n++] = BK_BOT(t) + 2.5;
-	}
-	gP(q, n / 2, 0x99);
-	n = 0;
-	for (int k = 0; k <= 11; k++) {   /* the page */
-		double t = k / 11.0;
-		q[n++] = 50 + side * 47 * t, q[n++] = BK_TOP(t);
-	}
-	for (int k = 11; k >= 0; k--) {
-		double t = k / 11.0;
-		q[n++] = 50 + side * 47 * t, q[n++] = BK_BOT(t);
-	}
-	gP(q, n / 2, g);
-	for (int e = 1; e <= 2; e++)   /* the stacked pages' edges */
-		for (int k = 0; k < 11; k++) {
-			double t0 = k / 11.0, t1 = (k + 1) / 11.0;
-			gL(50 + side * 47 * t0, BK_BOT(t0) - e * 1.6, 50 + side * 47 * t1, BK_BOT(t1) - e * 1.6, 0.6, 0x88);
-		}
-	for (int l = 0; l < 2; l++)   /* its text */
-		for (int k = 1; k < 9; k++) {
-			double t0 = k / 11.0, t1 = (k + 1) / 11.0;
-			gL(50 + side * 47 * t0, BK_TOP(t0) + 6 + l * 4.5, 50 + side * 47 * t1, BK_TOP(t1) + 6 + l * 4.5, 1.0, ink);
-		}
-}
-void icon_storytime(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
-	g0(cx, cy, s);
-	for (int side = -1; side <= 1; side += 2) book_page(side, g, ink);   /* the open book */
-	gL(50, 77, 50, 98, 1.4, ink);                                      /* its spine */
-	gRR(22, 52, 14, 28, 1, g), gRR(64, 52, 14, 28, 1, g);              /* the towers */
-	for (int k = 0; k < 3; k++) gRR(22 + k * 5.5, 47, 3.2, 6, 0.5, g), gRR(64 + k * 5.5, 47, 3.2, 6, 0.5, g);
-	gRR(36, 42, 28, 38, 1, g);                                         /* the keep */
-	double roof[] = {33, 43, 50, 20, 67, 43};
-	gP(roof, 3, g);
-	gL(50, 21, 50, 9, 1.4, g);                                         /* its flag */
-	double flag[] = {50, 9, 61, 12, 50, 15};
-	gP(flag, 3, g);
-	gRR(45, 64, 10, 16, 5, ink);                                       /* the door, windows */
-	gRR(41, 50, 5, 7, 2.5, ink), gRR(54, 50, 5, 7, 2.5, ink), gRR(27, 59, 4, 6, 2, ink), gRR(69, 59, 4, 6, 2, ink);
-	gD(50, 33, 2.6, ink);                                              /* (a round window in the roof) */
-	gD(14, 15, 9, g), gD(18.5, 12, 8, ink);                            /* the moon */
-	gL(70, 27, 92, 22, 3.2, g);                                        /* the dragon: its body, */
-	gD(93.5, 21.5, 3.6, g);                                            /* head, */
-	double snout[] = {95, 19, 100, 21, 95, 24};
-	gP(snout, 3, g);
-	gL(70, 27, 64, 31, 2.2, g), gL(64, 31, 60, 28, 1.6, g);            /* tail, */
-	double wing[] = {74, 25, 77, 7, 81, 16, 87, 4, 88, 23};            /* wing */
-	gP(wing, 5, g);
-	sparkle(31, 30, 8, g), sparkle(8, 41, 5, g), sparkle(89, 42, 6, g), sparkle(25, 6, 4, g);
-	for (int k = 0; k < 6; k++) {                                      /* the trail of magic out of the right page */
-		double t = k / 5.0;
-		gD(89 - 5 * sin(t * 5), 72 - 26 * t, 1.6 - 0.15 * k, g);
-	}
 }
 
 void icon_books(double cx, double cy, double s, int g) {   /* a shelf of books with spines worth reading */
@@ -227,17 +149,6 @@ void icon_podcasts(double cx, double cy, double s, int g) {
 	gD(50, 53, 2.2, ink);                                              /* (a badge) */
 }
 
-/* Bitchat: a speech bubble holding a three-node mesh */
-void icon_bitchat(double cx, double cy, double s, int g) {
-	int ink = g == WHITE ? BLACK : WHITE;
-	g0(cx, cy, s);
-	gRR(3, 8, 94, 68, 18, g);                                          /* the bubble */
-	double tail[] = {18, 68, 40, 68, 10, 95};
-	gP(tail, 3, g);
-	gL(28, 56, 50, 26, 3.4, ink), gL(50, 26, 72, 56, 3.4, ink), gL(28, 56, 72, 56, 3.4, ink);   /* the mesh */
-	gD(28, 56, 7.5, ink), gD(50, 26, 7.5, ink), gD(72, 56, 7.5, ink);
-}
-
 /* Messages (White Noise and Bitchat in one tile): two speech bubbles, "What's" and "up?", both words at the same font
  * size (as large as "What's" fits), each bubble sized to its word */
 void icon_messages(double cx, double cy, double s, int g) {
@@ -264,15 +175,6 @@ void icon_messages(double cx, double cy, double s, int g) {
 	if (col) draw_tint_end();
 	text_box(BOLD, pt, GX(x1), GY(y1), GS(w1), GS(bh), CENTRE, col ? WHITE : ink, A);
 	text_box(BOLD, pt, GX(x2), GY(y2), GS(w2), GS(bh), CENTRE, col ? WHITE : ink, B);
-}
-
-void icon_whitenoise(double cx, double cy, double s, int g) {   /* a cloud of a speech bubble: shh */
-	int ink = g == WHITE ? BLACK : WHITE;
-	g0(cx, cy, s);
-	gD(28, 50, 17, g), gD(46, 36, 20, g), gD(68, 40, 17, g), gD(82, 54, 13, g), gD(40, 62, 15, g), gD(64, 62, 15, g);
-	gRR(14, 46, 76, 26, 13, g);
-	gD(22, 80, 6.5, g), gD(12, 91, 4, g);                  /* the tail: puffs */
-	text_box(BOLD, s * 0.14, GX(16), GY(34), GS(72), GS(36), CENTRE, ink, "shh");
 }
 
 void icon_robot(double cx, double cy, double s, int g) {   /* a robot's head: a face of big characters, shaded */

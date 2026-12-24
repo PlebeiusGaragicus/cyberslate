@@ -26,14 +26,11 @@ int journal_image_path(char *p, size_t n);
 void journal_quick_note_image(const char *path);
 void icon_journal(double cx, double cy, double s, int g), icon_dreamcatcher(double cx, double cy, double s, int g);
 
-/* tiles.c: shared app tile icons and dark-mode tile wrappers */
+/* tiles.c: shared app tile icons */
 void icon_bitcoin_b(double cx, double cy, double s, int g);
 void icon_utilities(double cx, double cy, double s, int g), icon_experiments(double cx, double cy, double s, int g);
 void icon_wifi_tile(double cx, double cy, double s, int g);
 void icon_battery_tile(double cx, double cy, double s, int g);
-void dotted_frame(double cx, double cy, double s, double out);
-void tile_dark_begin(void);
-void tile_dark_end(double cx, double cy, double s, int dots);
 extern int sleep_form;               /* C screen drawn as sleep screen, not opened interactively */
 
 /* app_whitenoise.c: White Noise, one of Messages' protocols (through wnkit: device/whitenoise/wnkit.sh): the key from
@@ -124,8 +121,8 @@ extern Screen *wifi_app_screen;   /* (status.c: what its Wi-Fi row opens; the Cy
 extern Screen wifinet_screen;     /* (app_wifinets.c: a saved network's page) */
 extern Screen wifinets_screen;    /* (app_wifinets.c: the CyberSlate's Wi-Fi, saved networks) */
 extern int apps_depth;   /* Apps' place on the stack (0: not open): its apps' ✕ come back to it */
-void icon_robot(double cx, double cy, double s, int g), icon_whitenoise(double cx, double cy, double s, int g);
-void icon_bitchat(double cx, double cy, double s, int g), icon_messages(double cx, double cy, double s, int g);
+void icon_robot(double cx, double cy, double s, int g);
+void icon_messages(double cx, double cy, double s, int g);
 
 /* statusrow.c: Apps' sync (the calendars and White Noise) and the front light, for status.c's panel */
 void srow_enter(void);             /* Apps opened: the light read, a sync if the last is a day old */
@@ -144,7 +141,6 @@ void light_icon(double cx, double cy, double s);   /* the level as a sun whose r
 int warmth_read(void), warmth_level(void), warmth_max(void), warmth_is_ref(void);
 void warmth_set(int n), warmth_ref(int on, const char *who);
 int wn_unread_count(void);         /* White Noise's unread messages, -1 if it isn't set up */
-void icon_moon(double cx, double cy, double r, int g, int bg);   /* a crescent (BG: the colour around it) */
 
 /* app_screensaver.c: Screensaver (Apps › Settings): Today, the Block Clock, an app's face, a photo, or the screen it slept on */
 extern Screen screensaver_screen;
@@ -341,13 +337,6 @@ int btd_status(int *radio, int *btstate, int *nconn, char *route, size_t rn, int
 int btd_dump(char *out, size_t n);
 int btd_read_slots(BtdSlot out[2], int *route_out, int *sco_out);
 int btd_subscribe_fd(void);
-
-/* shell.c: TEXT as a QR code, centred on CX, in a BOX-high square whose top is Y (Add audiobooks, Web Config) */
-void qr_draw(const char *text, double cx, double y, double box);
-
-/* status.c: SRC (the panel's size in greys, rows SSTRIDE apart; SRC_INV: 0 is white) blurred as the quick-settings
- * panel's backdrop is (8×8 blocks scaled back up), washed toward white by FADE (0–255): W × H fb bytes, malloc'd */
-unsigned char *blur_backdrop(const unsigned char *src, size_t sstride, int src_inv, int fade);
 
 /* lockscreen.c: what a wake asks for in Apps mode: none (default), a 3 × 3 pattern, or a PIN (Settings › Unlock;
  * config/startup.conf lock=none|pattern|pin); back to sleep if not unlocked in 10 s */
@@ -597,7 +586,6 @@ extern Screen storytime_screen, storytime_new_screen, storytime_pick_screen, sto
 extern Screen storytime_style_screen, storytime_view_screen;   /* Illustrated: Choose a style, the booklet viewer */
 void storytime_show(const char *id, int read);   /* the story page's story, before storytime_story_screen is pushed (a
 						 * deep link); READ: then Read it */
-void icon_storytime(double cx, double cy, double s, int g);   /* (app_apps.c: pop-up castle book, dragon, moon, sparkles) */
 /* Photos: ABVStudio's canvases as albums, their pictures full screen, 👍/👎 sent back (pyapps/photos:
  * its network over app.https with the keys the system grants it: SECRETS/grants/photos) */
 void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: Debate's tile, the painting's Socrates) */

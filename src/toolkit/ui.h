@@ -104,6 +104,7 @@ void draw_blend_px(int x, int y, int g, int a);   /* clip-free antialiased pixel
 void draw_rgb_clear_rect(Rect r);                 /* clear RGB tags over R (used when blurring or painting grey backdrops) */
 int draw_write_png(const char *path);             /* save framebuffer PNG: 3-ch RGB when color pixels exist, else 1-ch grey */
 int qr_draw_ex(const char *text, double cx, double y, double box, int ecc, int max_ver, int invert, int fill_bg);
+void qr_draw(const char *text, double cx, double y, double box);   /* … as most screens show one */
 
 /* ---- text -------------------------------------------------------------------- */
 /* (italics, serif: Reader; MARKER: Audiobooks' cassette labels, optional → SEMI; CYBER: Apps wordmark,
@@ -235,7 +236,7 @@ struct Screen {
 	void (*resume)(void);       /* back on top after the screen above it closed */
 	int tick_ms;                /* tick every tick_ms instead of every second (0 = 1 s); may change */
 	int deghost;                /* leaving flashes the screen black, then white (A2/GL16 frames leave ghosts) */
-	int blur;                   /* an overlay: the screen below blurred behind it (with ui_blur set) */
+	int blur;                   /* an overlay: the screen below blurred behind it */
 	int fingers;                /* wants EV_FDOWN/EV_FMOVE/EV_FUP: each finger apart, two at once (set_fingers) */
 	int stylus;                 /* wants EV_PEN_DOWN/EV_PEN_MOVE/EV_PEN_UP (stylus input is ignored elsewhere) */
 	int stylus_ui;              /* allow real stylus tip contact outside paper to tap UI buttons (Scratch exception) */
@@ -245,9 +246,7 @@ struct Screen {
 	int secure;                 /* trusted secret screen: blocks screenshots/sleep-capture, PR_SET_DUMPABLE=0, flashes on leave */
 	void *ctx;                  /* optional per-instance owner (read via ui_active_screen()->ctx inside callbacks) */
 };
-/* backdrop blur hook (NULL disables blur): returns malloc'd W × H bytes of SRC (STRIDE bytes/row) blurred and washed by FADE */
-extern unsigned char *(*ui_blur)(const unsigned char *src, size_t stride, int inv, int fade);
-unsigned char *blur_take(void);              /* the screen as shown now, blurred (W × H bytes, malloc'd; NULL: none) */
+unsigned char *blur_take(void);              /* the screen as shown now, blurred (W × H bytes, malloc'd; NULL: no memory) */
 void blur_put(const unsigned char *b);       /* … drawn back as the whole screen */
 void push(Screen *s);
 void pop(void);                 /* the last screen: quit (unless pop_root takes it) */
