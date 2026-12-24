@@ -362,7 +362,7 @@ Screen ab_actions_screen = {.name = "audiobook_actions", .enter = ba_enter, .dra
 
 /* ---- + : source picker card over the library -------------------------------------------------------------------------
  * Offers Search YouTube (Python app `youtube`), Over Wi-Fi (upload page on home Wi-Fi), From the LocalSend app, and
- * Over the slate's own network (ownnet.c); each option is shown only when cyberslate set its hook. */
+ * Over the slate's own network (ownnet.c). */
 enum { HOT_SRC_YT = 1, HOT_SRC_WIFI, HOT_SRC_OWN, HOT_SRC_CARD, HOT_SRC_LS };
 static int add_own;   /* ab_add_screen on the slate's own network (set by the card, until it closes) */
 #define SRC_W fmin(660.0, DW - 2 * MARGIN)
@@ -372,10 +372,10 @@ typedef struct { int hot; const char *label, *sub; } SrcRow;
 static int src_rows(SrcRow *r) {
 	int n = 0;
 	const char *all = getenv("CYBERSLATE_ALL_APPS");
-	if (audiobooks_youtube && all && *all == '1') r[n++] = (SrcRow){HOT_SRC_YT, "Search YouTube", "A video's sound, kept as a book"};
+	if (all && *all == '1') r[n++] = (SrcRow){HOT_SRC_YT, "Search YouTube", "A video's sound, kept as a book"};
 	r[n++] = (SrcRow){HOT_SRC_WIFI, "Over Wi-Fi", "From a computer or phone on this Wi-Fi"};
-	if (audiobooks_localsend) r[n++] = (SrcRow){HOT_SRC_LS, "From the LocalSend app", "A phone or computer on this Wi-Fi sends them"};
-	if (audiobooks_ownnet) r[n++] = (SrcRow){HOT_SRC_OWN, "Direct Wi-Fi hotspot", "From a phone, where there's no Wi-Fi"};
+	r[n++] = (SrcRow){HOT_SRC_LS, "From the LocalSend app", "A phone or computer on this Wi-Fi sends them"};
+	r[n++] = (SrcRow){HOT_SRC_OWN, "Direct Wi-Fi hotspot", "From a phone, where there's no Wi-Fi"};
 	return n;
 }
 static double src_h(void) { SrcRow r[4]; return 104 + src_rows(r) * SRC_ROW_H + 38; }
@@ -397,10 +397,10 @@ static void src_draw(void) {
 static void src_event(const Ev *e) {
 	if (e->type != EV_TAP || e->hot == HOT_SRC_CARD) return;
 	pop();
-	if (e->hot == HOT_SRC_YT && audiobooks_youtube) audiobooks_youtube();
-	else if (e->hot == HOT_SRC_LS && audiobooks_localsend) audiobooks_localsend();
+	if (e->hot == HOT_SRC_YT) { if (!os_app_open("youtube", "")) toast("YouTube isn't on this slate"); }
+	else if (e->hot == HOT_SRC_LS) os_receive_audiobooks();
 	else if (e->hot == HOT_SRC_WIFI) add_own = 0, push(&ab_add_screen);
-	else if (e->hot == HOT_SRC_OWN && audiobooks_ownnet) add_own = 1, push(&ab_add_screen);
+	else if (e->hot == HOT_SRC_OWN) add_own = 1, push(&ab_add_screen);
 	else redraw(RD_FAST);
 }
 Screen ab_src_screen = {.name = "audiobook_source", .draw = src_draw, .event = src_event, .overlay = 1, .blur = 1, .area = src_area,
@@ -489,16 +489,16 @@ static void add_status(void) {   /* what came in: the file coming, the files and
 enum { HOT_ADD_DONE = 1 };
 static int add_ip(char *ip, size_t n) {   /* the address the page is served at: Wi-Fi's, or the slate's own network's */
 	if (!add_own) return os_net_ip(ip, n);
-	const AbNet *o = audiobooks_ownnet_state ? audiobooks_ownnet_state() : NULL;
-	if (!o || o->state != 2) return 0;
+	const OsOwnNet *o = os_ownnet_state();
+	if (o->state != 2) return 0;
 	snprintf(ip, n, "%s", o->ip);
 	return 1;
 }
 static void own_draw(void) {   /* the slate's own network: 1. join it (a WIFI: code), 2. open the page (its address) */
-	const AbNet *o = audiobooks_ownnet_state ? audiobooks_ownnet_state() : NULL;
+	const OsOwnNet *o = os_ownnet_state();
 	char url[160], wq[200];
-	if (!o || o->state != 2 || !sv_ready) {
-		const char *m = sv_err[0] ? sv_err : o && o->state < 0 ? o->why : !o || o->state != 2 ? "Starting the slate's own network…" : "Starting…";
+	if (o->state != 2 || !sv_ready) {
+		const char *m = sv_err[0] ? sv_err : o->state < 0 ? o->why : o->state != 2 ? "Starting the slate's own network…" : "Starting…";
 		text_wrap(SANS, 12, MARGIN + 20, DH * 0.4, DW - 2 * MARGIN - 40, 4, 0, CENTRE, DARK, m);
 		return;
 	}
@@ -574,7 +574,7 @@ static void add_tick(void) {   /* (a book may be playing under it: its lines and
 	char ip[64];
 	int has_ip = add_ip(ip, sizeof(ip));
 	static int own_was = -9;   /* (the slate's network starting, up or failed: the whole screen) */
-	int own_now = add_own && audiobooks_ownnet_state ? audiobooks_ownnet_state()->state : -9;
+	int own_now = add_own ? os_ownnet_state()->state : -9;
 	if (own_now != own_was) own_was = own_now, sv_dirty = 2;
 	if (sv.rfd < 0 && has_ip && !sv_err[0]) sv_spawn(), sv_dirty = 2;
 	sv_poll();
@@ -602,8 +602,8 @@ static void add_enter(void) {
 	mkdir(sv_root, 0755);
 	ab_add_screen.tick_ms = 500;
 	if (getenv("CYBERSLATE_AB_ADD_OWN")) add_own = 1;   /* (previews: on the slate's own network) */
-	if (add_own && audiobooks_ownnet) audiobooks_ownnet(1);
-	else if (audiobooks_wifi_on) audiobooks_wifi_on();
+	if (add_own) os_ownnet(1, "audiobooks");
+	else os_net_auto_on();
 	if (getenv("CYBERSLATE_AB_ADD_DEMO")) {   /* (previews: a server running, a file coming in) */
 		sv_ready = 1, sv_files = 2, sv_bytes = 41200000, sv_size = 20730094, sv_done = 8000000;
 		snprintf(sv_code, sizeof(sv_code), "4821");
@@ -615,7 +615,7 @@ static void add_enter(void) {
 }
 static void add_leave(void) {
 	sv_kill();
-	if (add_own && audiobooks_ownnet) audiobooks_ownnet(0);
+	if (add_own) os_ownnet(0, NULL);
 	add_own = 0;
 	logm("audiobooks: add: closed (%d files, %.0f MB)", sv_files, sv_bytes / 1e6);
 	if (sv_files && !ab_host) ab_index_start();

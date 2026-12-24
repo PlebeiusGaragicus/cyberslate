@@ -13,8 +13,6 @@
 #include "pyapp.h"
 #include "ui.h"
 
-void (*chat_listen_at)(const char *dir, double s);
-
 /* blankslate/chats.tsv, a chat a line, newest first: ID \t WHEN \t TURNS \t PENDING \t KEY \t ABOUT \t TITLE [\t LIVE] */
 int chat_list(const char *key, ChatRef *out, int max) {
 	char p[700];

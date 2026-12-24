@@ -30,9 +30,6 @@ void reader_open_dir(const char *dir);
 int reader_open_at(const char *sha, int ch, int blk, int wi);
 extern int reader_from_chat;   /* set before reader_open_dir by Agent's Read › */
 extern const char *reader_tts_cmd;
-extern void (*reader_bt_open)(void);
-extern const char *(*reader_bt_last)(void);
-extern void (*reader_bt_connect)(void);
 int reader_listen_state(void);   /* 0 idle, 1 speaking, 2 paused */
 int reader_hears_buttons(void);
 int reader_media_button(int b);   /* route centralized AVRCP button 0..4 when active; 1 if handled */
@@ -69,7 +66,5 @@ const char *podcasts_open_at(const char *id, double ms);
 /* Bitchat (app_bitchat.c) */
 extern Screen bitchat_dm_screen, bitchat_name_screen;
 extern const char *bitchat_cmd;
-extern int (*bitchat_allowed)(void);
-extern void (*bitchat_switch)(void);
 
 #endif

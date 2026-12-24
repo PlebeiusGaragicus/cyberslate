@@ -12,10 +12,9 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "abook.h"
 #include "cyberslate.h"
 
-static AbNet st;
+static OsOwnNet st;
 static char owner[32];
 static const char *run_dir(void) { return env_or("HOSTNET_RUN", "/var/run/hostnet"); }
 static void hostnet(char *cmd, size_t n, const char *args) {
@@ -46,7 +45,7 @@ static void started(int status, const char *out, void *ctx) {
 	}
 	redraw(RD_FAST);
 }
-static void ownnet_start(const char *who) {   /* (audiobooks_ownnet(1)) */
+static void ownnet_start(const char *who) {
 	if (st.state == 1 || st.state == 2) return;
 	memset(&st, 0, sizeof(st));
 	snprintf(owner, sizeof(owner), "%s", who);
@@ -64,7 +63,7 @@ static void ownnet_start(const char *who) {   /* (audiobooks_ownnet(1)) */
 	spawn(cmd, started, NULL);
 	logm("ownnet: starting for %s", who);
 }
-static void ownnet_stop(void) {   /* (audiobooks_ownnet(0)) the slate's Wi-Fi comes back */
+static void ownnet_stop(void) {   /* the slate's Wi-Fi comes back */
 	int was = st.state;
 	memset(&st, 0, sizeof(st));
 	if (was != 1 && was != 2) return;
@@ -75,7 +74,7 @@ static void ownnet_stop(void) {   /* (audiobooks_ownnet(0)) the slate's Wi-Fi co
 	run_bg(cmd);
 	logm("ownnet: stopped (%s); the slate's Wi-Fi coming back", owner);
 }
-const AbNet *ownnet_state(void) {   /* (audiobooks_ownnet_state) as it is now: a network that went (a sleep, 30 min) failed */
+const OsOwnNet *ownnet_state(void) {   /* as it is now: a network that went (a sleep, 30 min) failed */
 	if (st.state == 2 && !getenv("CYBERSLATE_PREVIEW")) {
 		char p[400];
 		snprintf(p, sizeof(p), "%s/state", run_dir());
@@ -105,4 +104,3 @@ void ownnet_onoff_for(int on, const char *who) {
 	if (on) ownnet_start(who && *who ? who : "audiobooks");
 	else ownnet_stop();
 }
-void ownnet_onoff(int on) { ownnet_onoff_for(on, "audiobooks"); }

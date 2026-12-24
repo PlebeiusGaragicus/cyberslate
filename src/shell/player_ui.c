@@ -225,7 +225,7 @@ int os_light_card_event(const Ev *e) {
 #define AC_Y ((DH - AC_H) / 2)
 #define AC_WAIT_MS 25000.0   /* Connect: "Connecting…" this long, then "didn't connect" */
 enum { HOT_AC_CONNECT = 1, HOT_AC_BT, HOT_AC_CLOSE };
-static const char *ac_last(void) { return reader_bt_last && reader_bt_connect ? reader_bt_last() : ""; }
+static const char *ac_last(void) { return bt_last_name(); }
 static int ac_connecting(const OutCard *c) { return *c->asked > 0 && now_ms() - *c->asked < AC_WAIT_MS; }
 Rect out_card_area(void) { return drect(AC_X - 8, AC_Y - 8, AC_W + 16, AC_H + 16); }
 int out_card_look(const OutCard *c) { return ac_connecting(c) * 2 + (*c->asked > 0); }
@@ -248,22 +248,22 @@ void out_card_draw(const OutCard *c) {
 	}
 	by += bh + 16;
 	double hw = (bw - 16) / 2;
-	if (reader_bt_open) button(HOT_AC_BT, AC_X + 30, by, hw, bh, "Bluetooth ›", !last[0]);
+	button(HOT_AC_BT, AC_X + 30, by, hw, bh, "Bluetooth ›", !last[0]);
 	button(HOT_AC_CLOSE, AC_X + 30 + hw + 16, by, hw, bh, "Not now", 0);
 }
 void out_card_event(const OutCard *c, const Ev *e) {
 	if (e->type != EV_TAP) return;
 	switch (e->hot) {
 	case HOT_AC_CONNECT:
-		if (ac_connecting(c) || !reader_bt_connect) return;
+		if (ac_connecting(c)) return;
 		logm("%s: no headphones: Connect %s", c->who, ac_last());
 		*c->want = 1, *c->asked = now_ms();
-		reader_bt_connect();
+		bt_connect_last();
 		redraw(RD_FAST);
 		return;
 	case HOT_AC_BT:
 		*c->want = 1;
-		if (reader_bt_open) reader_bt_open();
+		bt_listen_open();
 		return;
 	default:   /* Not now, or a tap outside */
 		*c->want = 0, *c->asked = 0;
@@ -271,10 +271,10 @@ void out_card_event(const OutCard *c, const Ev *e) {
 	}
 }
 void out_card_auto(const OutCard *c) {
-	if (*c->asked > 0 || bt_state() != 1 || !headset_calls() || !reader_bt_connect || !ac_last()[0]) return;
+	if (*c->asked > 0 || bt_state() != 1 || !headset_calls() || !ac_last()[0]) return;
 	logm("%s: headphones on HFP (A2DP idle): auto-connecting %s", c->who, ac_last());
 	*c->want = 1, *c->asked = now_ms();
-	reader_bt_connect();
+	bt_connect_last();
 }
 
 int player_marks_drop(const char *path, const char *prefix) {   /* (player_ui.h) the newest line starting with PREFIX gone */

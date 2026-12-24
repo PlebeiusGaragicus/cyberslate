@@ -31,8 +31,8 @@
 #include "icons.h"
 #include "cyberslate.h"
 
-/* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces
- * from pyapp.c; NULL: none). Each face card uses a capture at CYBERSLATE_HOME/pyapps/ID.face.png, generated on demand. */
+/* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces).
+ * Each face card uses a capture at CYBERSLATE_HOME/pyapps/ID.face.png, generated on demand. */
 #define MAXM 16
 #define NFIXED 4
 static struct { const char *id, *name; } MODES[MAXM] = {
@@ -41,11 +41,10 @@ static struct { const char *id, *name; } MODES[MAXM] = {
 static int NMODES = NFIXED;
 #define M_PHOTO 2
 #define M_NONE 3
-int (*screensaver_faces)(const char **ids, const char **names, int max);   /* (cyberslate.h) the program's extra faces */
 static char face_ids[MAXM - NFIXED][32], face_names[MAXM - NFIXED][48];
 static void modes_load(void) {   /* the apps' faces now (an app says so at each start: they come and go) */
 	const char *ids[MAXM - NFIXED], *names[MAXM - NFIXED];
-	int n = screensaver_faces ? screensaver_faces(ids, names, MAXM - NFIXED) : 0, k = NFIXED;
+	int n = screensaver_faces(ids, names, MAXM - NFIXED), k = NFIXED;
 	for (int i = 0; i < n && k < MAXM; i++) {
 		int dup = 0;
 		for (int j = 0; j < NFIXED; j++) dup |= !strcmp(ids[i], MODES[j].id);
@@ -60,7 +59,6 @@ static void modes_load(void) {   /* the apps' faces now (an app says so at each 
 int screensaver_cols = 3;   /* (cyberslate.h) */
 static void conf_path(char *p, size_t n) { cfg_path(p, n, "screensaver.conf"); }
 void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", cs_home); }
-Screen *screensaver_photos;      /* (cyberslate.h) Photos, to pick the photo */
 static int have_photo(void) {
 	char p[600];
 	struct stat st;
@@ -138,13 +136,12 @@ int screensaver_updates_event(const Ev *e) {
 	redraw(RD_FAST);
 	return 1;
 }
-void (*screensaver_chosen)(const char *id);   /* (cyberslate.h) the program's, when a choice is made */
 void screensaver_set(const char *id) {
 	char p[600];
 	conf_path(p, sizeof(p));
 	cfg_set(p, "mode", id);
 	logm("screensaver: %s", id);
-	if (screensaver_chosen) screensaver_chosen(id);
+	screensaver_chosen(id);
 }
 
 /* a crescent moon and two stars */
@@ -311,10 +308,8 @@ static void ss_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot < HOT_MODE0 || e->hot >= HOT_MODE0 + NMODES || !offered(e->hot - HOT_MODE0)) return;
 	const char *id = MODES[e->hot - HOT_MODE0].id;
-	if (!strcmp(id, "photo") && screensaver_photos && (!have_photo() || !strcmp(screensaver_mode(), "photo"))) {
-		push(screensaver_photos);
-		return;
-	}
+	if (!strcmp(id, "photo") && (!have_photo() || !strcmp(screensaver_mode(), "photo")) && os_app_open("photos", ""))
+		return;   /* (one is picked in Photos, where it is installed) */
 	screensaver_set(id), redraw(RD_FAST);
 }
 static void ss_resume(void) { thumb_load(M_PHOTO), redraw(RD_FAST); }

@@ -125,7 +125,7 @@ static void crx_leases_look(void) {
 static void crx_check_ap(void) {
 	if (!crx_owner || !pa_alive(crx_owner)) return;
 	if (!crx_want_ap) return;
-	const AbNet *n = ownnet_state();
+	const OsOwnNet *n = ownnet_state();
 	if (!crx_ap_sent) {
 		if (n && n->state == 2) {
 			char j[256];

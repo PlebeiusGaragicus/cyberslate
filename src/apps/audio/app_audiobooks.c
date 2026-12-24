@@ -282,7 +282,7 @@ void ab_draw_now(const char *title) {
 }
 static void lib_draw(void) {
 	clear_screen(WHITE);
-	HeaderBtn hb[] = {{audiobooks_wifi_on ? "+" : NULL, HOT_ADD}};
+	HeaderBtn hb[] = {{"+", HOT_ADD}};
 	header_n("Audiobooks", hb, 1);
 	ab_draw_now("Audiobooks");
 	if (ab_nbk < 0 || (ab_nbk == 0 && ab_indexing)) {
@@ -292,10 +292,7 @@ static void lib_draw(void) {
 	if (ab_nbk == 0) {
 		text_box(SEMI, 14, MARGIN, 330, DW - 2 * MARGIN, 60, CENTRE, BLACK, "No audiobooks yet");
 		text_wrap(SANS, 10.5, MARGIN + 30, 410, DW - 2 * MARGIN - 60, 0, 0, CENTRE, DARK,
-			  audiobooks_wifi_on ? (audiobooks_youtube ? "Tap + to find one on YouTube, or to send books from a computer or phone."
-								      : "Tap + to add them over Wi-Fi, or copy book folders of MP3s (or M4B files) into "
-									"the \"audiobooks\" folder over USB.")
-					      : "Copy book folders of MP3s (or M4B files) into the \"audiobooks\" folder over USB.");
+			  "Tap + to find one on YouTube, or to send books from a computer or phone.");
 		return;
 	}
 	if (lpage >= l_pages()) lpage = l_pages() - 1;
@@ -316,7 +313,7 @@ static void lib_event(const Ev *e) {
 	}
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (e->hot == HOT_ADD && audiobooks_wifi_on) { push(audiobooks_youtube || audiobooks_ownnet || audiobooks_localsend ? &ab_src_screen : &ab_add_screen); return; }
+	if (e->hot == HOT_ADD) { push(&ab_src_screen); return; }
 	if (e->hot == HOT_MINI) { push(&audiobook_screen); return; }
 	if (e->hot == HOT_MINI_PLAY) { ab_toggle_tap(); redraw(RD_FAST); return; }
 	if (e->hot >= HOT_ROW0 && e->hot < HOT_ROW0 + ab_nbk) {
@@ -538,7 +535,7 @@ static void p_draw_landscape(void) {
 	if (ab_as.smart || ab_as.boost) disc(rcx + 24, riy - 23, 5.5, BLACK);
 	hot(HOT_FX, rcx - 38, riy - 36, 76, 72, 36);
 	riy += rigap;
-	if (audiobooks_ai) {
+	{   /* the AI button */
 		char d[800];
 		int pct = 0, st = ab_ai_dir(d, sizeof(d), 0) ? os_transcript_state(d, &pct, NULL, 0) : TR_NONE, off = os_net_held();
 		icon_agent(rcx, riy, 50, off && st != TR_DONE ? GRAY : BLACK);
@@ -641,7 +638,7 @@ static void p_draw(void) {
 		if (ab_as.smart || ab_as.boost) disc(rx + 26, ry - 26, 6, BLACK);   /* (a dot: an effect is on) */
 		hot(HOT_FX, rx - 44, ry - 44, 88, 88, 44);
 	}
-	if (audiobooks_ai) {   /* the AI button: under the effects (Audiobooks: level with Contents), the Agent's sign */
+	{   /* the AI button: under the effects (Audiobooks: level with Contents), the Agent's sign */
 		double rx = DW - P_SIDE_X, ry = PLAYER_SIDE_TOP + 28 + (ab_host ? (ab_host->notes ? 200 : 100) : 0);
 		char d[800];
 		int pct = 0, st = ab_ai_dir(d, sizeof(d), 0) ? os_transcript_state(d, &pct, NULL, 0) : TR_NONE, off = os_net_held();

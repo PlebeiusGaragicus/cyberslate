@@ -39,7 +39,6 @@ extern int sleep_form;               /* C screen drawn as sleep screen, not open
 extern Screen messages_pick_screen;
 int messages_bitchat_on(void);   /* Bitchat turned on (the header's ✦ in Messages); off by default */
 const char *messages_proto(void);   /* the chosen protocol ("whitenoise", "bitchat"), "" before one is chosen */
-void messages_menu(void);           /* the popover under the protocol's title */
 /* Papers (app_papers.h) */
 extern Screen papers_topics_screen, papers_choose_screen;
 void icon_quizme(double cx, double cy, double s, int g);
@@ -248,10 +247,8 @@ void icon_piggyback(double cx, double cy, double s, int g);
 void piggyback_tick(void);
 int piggyback_up(void);       /* its network is up, or coming up */
 /* ownnet.c: the slate's own network for a screen's page (Audiobooks › + › Over the slate's own network, Cashu receive) */
-struct AbNet;
-void ownnet_onoff(int on);
 void ownnet_onoff_for(int on, const char *who);
-const struct AbNet *ownnet_state(void);
+const OsOwnNet *ownnet_state(void);
 int ownnet_hosted(WifiOwn *o);   /* 1 and *O: its network is up, or coming up */
 Screen *piggyback_status(const char **says);   /* up: its screen, and *SAYS what it is doing (the control center's Wi-Fi tile); NULL: off */
 int piggyback_linked(void);   /* an allowed phone's page is polling: a request can go through it */
@@ -391,7 +388,6 @@ extern void (*headset_voice)(void);  /* … what that press does (cyberslate.c) 
 int headset_linked(void);           /* a headset is connected for calls, as last told (no file read: its events keep it) */
 int headset_calls_now(void);        /* … queried directly from cyberslate-btd */
 extern void (*headset_changed)(void);   /* … and what a change does when the control center isn't up (the players' pill) */
-extern Screen *screensaver_photos;      /* app_screensaver.c: Photos, to pick the photo (NULL: none) */
 void tickets_from_panel(void), icon_tickets(double cx, double cy, double s, int g);
 /* a new ticket with that picture, and its marks (markup.c's strokes: NP points; 0 none) */
 void tickets_from_pixels(const unsigned char *px, int w, int h, int stride, const float *pts, int np);
@@ -424,10 +420,10 @@ void cover_woke(int src);            /* power 0: SRC, powerd's outOfScreenSaver 
 extern const char *sleep_wake_modes;   /* the sleep screens a wake updates, by id ("today") */
 extern int (*sleep_has_data)(const char *mode);     /* MODE has cached data (0: fetch before draw) */
 extern int (*sleep_mode_syncs)(const char *mode);   /* MODE wakes to sync even if not in sleep_wake_modes */
-extern int (*screensaver_faces)(const char **ids, const char **names, int max);   /* Python apps' sleep faces */
+int screensaver_faces(const char **ids, const char **names, int max);   /* (cyberslate.c) Python apps' sleep faces: how many */
 extern int (*sleep_ssh_may_start)(void);   /* the program's: SSH may come back at a wake (NULL: always; CyberSlate:
 					    * not while the user holds Wi-Fi off, wifi_need.c) */
-extern void (*screensaver_chosen)(const char *id);   /* app_screensaver.c: the program's, as a sleep screen is chosen */
+void screensaver_chosen(const char *id);   /* (cyberslate.c) a sleep screen is chosen: a face with nothing cached fetches */
 int sleepscreen_save(const unsigned char *px, int w, int h, int stride);   /* save frame → run_path("last-sleep.png") */
 void sleepscreen_unsave(void);
 int sleep_mode_wakes(const char *mode);   /* 1: MODE has scheduled RTC wakes enabled (and Wi-Fi not held off by mode) */

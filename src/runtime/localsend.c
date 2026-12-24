@@ -613,7 +613,7 @@ void localsend_route(const LsItem *it, int n) {
 	if (moved) hist_save();
 }
 static void app_done(const LsItem *it, int n, const char *why, void *ctx) { (void)why, (void)ctx, localsend_route(it, n); }
-/* the card for an app that takes one kind: Audiobooks' + (its hook, audiobooks_localsend), Books' + */
+/* the card for an app that takes one kind: Audiobooks' + (os_receive_audiobooks), Books' + (os_receive_books) */
 static void ab_done(const LsItem *it, int n, const char *why, void *ctx) {
 	(void)why, (void)ctx;
 	localsend_route(it, n);

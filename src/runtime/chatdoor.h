@@ -23,7 +23,6 @@ int chat_take_key(const char *key, const char *id);              /* … one with
 /* a chat that has begun: USER sent to the model (SHOWN in its bubble, if given) and ANSWER its reply, tagged KEY */
 int chat_seed(const char *user, const char *shown, const char *answer, const char *key);
 int chat_start(const char *text);                                /* a new chat, TEXT its first message, sent */
-extern void (*chat_listen_at)(const char *dir, double s);        /* a recording played from S seconds (< 0: where it was) */
 /* an article kept under cache/books/article-HASH/ (meta: kind=article, app, source; paper.md), HASH of APP and KEY
  * (TITLE if KEY is empty): 0 = written, DIR its folder */
 int chat_article_cache(const char *app, const char *key, const char *title, const char *author, const char *url,

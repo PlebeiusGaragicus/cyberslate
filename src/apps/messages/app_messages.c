@@ -18,7 +18,7 @@
  * Bitchat defaults to off because its security on the CyberSlate is unproven; it is enabled explicitly on Messages'
  * page of settings, the header's ✦ (config/messages.conf "bitchat=1"). When off: no card, no popover row, the deep
  * link is refused (main.c cyberslate_open) and cyberslate-bitchat never starts (app_bitchat.c hp_start checks
- * bitchat_allowed); turning it off while chosen clears the active choice.
+ * messages_bitchat_on); turning it off while chosen clears the active choice.
  * Adding a protocol: add a row to PROTOS (its screen's title calls header_switch(…, HOT) and a tap calls messages_menu()).
  */
 #include <math.h>

@@ -32,10 +32,6 @@
 #include "os.h"
 
 const char *bitchat_cmd;   /* cyberslate-bitchat (set by cyberslate); NULL: the screens draw, nothing is heard */
-/* Messages protocol switcher: when set, the title is a pill ("Bitchat" with a chevron) that invokes this callback,
- * and the triple-tap wipe hotspot moves to the blank header band to its right */
-int (*bitchat_allowed)(void);
-void (*bitchat_switch)(void);
 Screen bitchat_screen, bitchat_dm_screen, bitchat_name_screen;
 
 /* ---- what's known (memory only) ---------------------------------------------------------------------------------- */
@@ -130,7 +126,7 @@ static int wiping_(void);
 static void hp_poll(void);
 static void hp_start(void) {   /* (not while a wipe runs: the new helper would end `cyberslate-bitchat -W` before it's done) */
 	if (!bitchat_cmd || demo || wiping_() || helper_running(&hp)) return;
-	if (bitchat_allowed && !bitchat_allowed()) { logm("bitchat: off in Messages' settings: no helper"); return; }
+	if (!messages_bitchat_on()) { logm("bitchat: off in Messages' settings: no helper"); return; }
 	hp_stop();
 	char *const av[] = {(char *)bitchat_cmd, NULL};
 	if (!helper_start(&hp, av, NULL)) return;
@@ -384,14 +380,13 @@ static void draw_chat(void) {
 		title = p ? shown(p->id, p->nick, nb, sizeof(nb)) : "Private chat";
 		header(title, NULL, 0);
 	} else {
-		if (bitchat_switch) {   /* (the pill switches; three taps beside it: the wipe) */
-			double r = header_switch(title, NULL, 0, HOT_SWITCH) + 8;
-			if (header_right_x() - 8 > r) hot_plain(HOT_TITLE, r, 0, header_right_x() - 8 - r, HEADER_H);
-		} else header(title, NULL, 0);
+		double r = header_switch(title, NULL, 0, HOT_SWITCH) + 8;   /* (the pill switches Messages' protocol; three
+			taps in the blank band beside it: the wipe) */
+		if (header_right_x() - 8 > r) hot_plain(HOT_TITLE, r, 0, header_right_x() - 8 - r, HEADER_H);
 		order_peers();
 		chip_rows = layout_chips(1);
 	}
-	if (!bitchat_switch || top() != &bitchat_screen)
+	if (top() != &bitchat_screen)
 		hot_plain(HOT_TITLE, 76, 0, fmin(text_w(SEMI, 15, title) + 40, DW - 76 - 140), HEADER_H);   /* (three taps: the wipe) */
 	draw_status();
 	draw_msgs();
@@ -555,7 +550,7 @@ static void send_message(void) {
 static void wipe_now(void);
 static void wipe_yes(void *ctx) { (void)ctx; wipe_now(); }
 static void chat_event(const Ev *e) {
-	if (e->type == EV_TAP && e->hot == HOT_SWITCH && bitchat_switch) { bitchat_switch(); return; }
+	if (e->type == EV_TAP && e->hot == HOT_SWITCH) { messages_menu(); return; }
 	if (e->type == EV_TAP && e->hot == HOT_TITLE) {   /* three taps, each within 0.7 s of the last */
 		static double t0;
 		static int taps;

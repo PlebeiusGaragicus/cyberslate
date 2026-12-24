@@ -1,6 +1,6 @@
 /*
  * sshshare.h — SSH › Add a computer's key (sshshare.c: never in a build that holds money keys). The screen
- * (app_ssh.c's ssh_share_open), and Web config's page (webconfig.c) offering the same key as a file.
+ * (app_ssh.c's Add a computer), and Web config's page (webconfig.c) offering the same key as a file.
  */
 #ifndef CYBERSLATE_SSHSHARE_H
 #define CYBERSLATE_SSHSHARE_H
@@ -15,5 +15,4 @@ const char *ssh_share_host(void);            /* cyberslate.local */
 void ssh_share_push(void);                   /* the screen */
 #include "ui.h"
 extern Screen ssh_share_screen, ssh_forget_screen;   /* (the screen; its Forget's warning card) */
-extern void (*ssh_share_open)(void);         /* (app_ssh.c) prog_init's: ssh_share_push; NULL: none */
 #endif

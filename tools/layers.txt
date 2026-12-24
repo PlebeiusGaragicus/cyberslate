@@ -3,7 +3,6 @@ src/apps/audio/app_pinknoise.c src/audio/noise_synth.h
 src/boot/wifi_need.c src/apps/agent/agent.h
 src/runtime/localsend.c src/apps/audio/abook.h
 src/runtime/localsend_serve.c src/apps/audio/abook.h
-src/runtime/ownnet.c src/apps/audio/abook.h
 src/runtime/pyapp_internal.h src/apps/audio/abook.h
 src/shell/app_info.c src/apps/agent/agentopts.h
 src/shell/cyberslate.c src/apps/audio/abook.h

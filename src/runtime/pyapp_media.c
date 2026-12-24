@@ -777,7 +777,7 @@ void pa_about_open(PyApp *a, const char *l, const jtok *t) {
 	snprintf(p, sizeof(p), "%s/meta", dir);
 	read_file(p, m, sizeof(m));
 	pa_log(a, "about_open: %s", name);
-	if (strstr(m, "\nkind=transcript")) { if (chat_listen_at) chat_listen_at(dir, ti >= 0 ? strtod(l + t[ti].start, NULL) : -1); }
+	if (strstr(m, "\nkind=transcript")) os_listen_at(dir, ti >= 0 ? strtod(l + t[ti].start, NULL) : -1);
 	else if (strstr(m, "\nkind=article")) toast("Open it from its app");
 	else reader_from_chat = 1, reader_open_dir(dir);
 }

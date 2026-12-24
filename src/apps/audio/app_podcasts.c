@@ -26,8 +26,6 @@
 #include "pod.h"
 #include "reader/xml.h"
 
-void (*podcasts_wifi_on)(void);   /* Wi-Fi on, if it's off (cyberslate's wifi_auto_on); NULL: never turned on from here */
-void (*podcasts_wifi_user)(void); /* Wi-Fi for user-initiated actions (download, search); NULL: podcasts_wifi_on */
 Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
 static const AbHost HOST;
 
@@ -41,10 +39,8 @@ static const AbHost HOST;
 
 static Pods P;
 static int bg_feeds;   /* (the background reads the feeds too: podcasts_sync) */
-static void wifi_user(void) {
-	if (podcasts_wifi_user) podcasts_wifi_user();
-	else if (podcasts_wifi_on) podcasts_wifi_on();
-}
+/* Wi-Fi for what the owner asks for (a download, a search, Refresh), even if held off; the fetching keeps it after */
+static void wifi_user(void) { os_net_need("Podcasts", 120000, 1); }
 static int pod_open, pod_bg, pod_gen;   /* (pod_bg: closed, the downloads going on: P still loaded) */   /* (pod_gen: a child's answer from before the app closed is dropped) */
 static PodShow *show_by(const char *id) {
 	for (int i = 0; i < P.n; i++)
@@ -327,9 +323,10 @@ static void net_kick(void) {   /* the next thing to fetch, if Wi-Fi has an addre
 	}
 	if (!have_ip()) {
 		if (!net_since) net_since = now_ms(), net_asked = 0, logm("podcasts: waiting for Wi-Fi");
-		if (now_ms() - net_asked >= 30000) {   /* (asked again every 30 s: the host says no while the slate sleeps) */
+		if (now_ms() - net_asked >= 30000) {   /* (asked again every 30 s, never in a sleep: a wake brings Wi-Fi back and
+							* the download goes on. In the background it is only a sync that is due) */
 			net_asked = now_ms();
-			if (podcasts_wifi_on) podcasts_wifi_on();
+			if (os_awake()) os_sync_if_stale();
 		}
 		return;   /* (the tick asks again) */
 	}
@@ -1631,7 +1628,7 @@ static void s_draw(void) {
 		double hy = text_wrap(SANS, 10, MARGIN + 10, y + 10, DW - 2 * MARGIN - 20, 0, 0, LEFT, DARK,
 				      "Type a show's name to search Apple's podcast directory, or a feed's address (https://…) to "
 				      "subscribe to it.");
-		if ((audiobooks_wifi_on || getenv("CYBERSLATE_PREVIEW")) && (!ed_osk() || hy + 110 < KB_TOP))   /* (Overcast OPML
+		if (!ed_osk() || hy + 110 < KB_TOP)   /* (Overcast OPML
 			or feed list import over Wi-Fi) */
 			button(HOT_IMPORT, MARGIN + 10, hy + 24, DW - 2 * MARGIN - 20, 72, "Import from a computer or phone", 0);
 		return;

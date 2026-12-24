@@ -77,19 +77,8 @@ void ab_draw_now(const char *title);   /* after the header TITLE: the book in th
 void ab_cover_refresh(void);          /* drop cached player/pill/doze covers (e.g. after show artwork arrives) */
 
 extern const char *audiobooks_play_cmd;             /* cyberslate-play (set by the shell); NULL: nothing plays */
-extern void (*audiobooks_wifi_on)(void);            /* Wi-Fi on, if it's off (set by the shell); NULL: no Add audiobooks */
 const char *audiobooks_resume(const char *id, int play);   /* book ID in the player at its place; NULL ok, else why not */
-/* Audiobooks › +: where books come from besides Wi-Fi, by hooks the system sets (NULL: not offered). The slate's own
- * network (ownnet.c): state -1 failed (why), 0 off, 1 starting, 2 up */
-typedef struct AbNet { int state; char ssid[64], psk[32], ip[64], why[200]; } AbNet;
-extern void (*audiobooks_youtube)(void);            /* YouTube's search (the Python app `youtube`) over the library */
-extern void (*audiobooks_localsend)(void);          /* the LocalSend card, audio only (localsend.c): files from a phone's LocalSend app */
-extern void (*audiobooks_ownnet)(int on);           /* the slate's own network: started (1), stopped (0) */
-extern const AbNet *(*audiobooks_ownnet_state)(void);
 void audiobooks_added(void);          /* (pyapp.c's add_audiobook) a book came in: the library looks again */
-/* the AI button: opens the Agent about the recording in the player (DIR, transcript.c); CHAT_NAME NULL starts a new
- * chat (beginning transcription if needed), "" opens the current chat, or a filed name reopens that thread; NULL: no button */
-extern void (*audiobooks_ai)(const char *dir, const char *title, const char *chat_name);
 /* (apps.h's open-at, by time) book ID from S seconds of the whole; the player shown. NULL ok, else why not */
 const char *audiobooks_open_at_s(const char *id, double s);
 int ab_play_at_s(const AbBook *b, double s);   /* B from S seconds of the whole (its file found), the way back kept */

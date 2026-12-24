@@ -68,9 +68,6 @@ int rd_out_want;      /* play as soon as they connect (Play, Connect or Bluetoot
 int rd_out_lost;      /* the card says they went while playing (else: there were none at Play) */
 int rd_out_card_due;  /* the card waits for a panel over the page or the player to close */
 double rd_out_asked;  /* when the card's Connect was tapped (0: not) */
-void (*reader_bt_open)(void);
-const char *(*reader_bt_last)(void);
-void (*reader_bt_connect)(void);
 int reader_listen_next;                    /* set by Books' Listen: the Reader opens with the player over it, playing */
 char reader_cover[600], reader_author[256];   /* Books' cover thumbnail and author for the player ("" = none) */
 int rd_st_known = -1;   /* the Studio's endpoint and key: -1 not looked at yet (reader_enter), 0 none, 1 there */

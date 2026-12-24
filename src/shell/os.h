@@ -132,6 +132,15 @@ int os_net_dump(char *out, size_t n);
 typedef struct { char bssid[18], ssid[33], tsf[24]; int freq, level, age; } OsNetBss;
 int os_net_heard(OsNetBss *b, int n, int max);
 int os_net_ssid(char *out, size_t n);
+/* A sync of everything (src/shell/statusrow.c), which turns Wi-Fi on for itself, if the last is 6 h old or more; nothing
+ * while the owner holds Wi-Fi off */
+void os_sync_if_stale(void);
+/* The slate's own network (src/runtime/ownnet.c), for a screen whose page a phone opens where there is no Wi-Fi: ON for
+ * WHO ("audiobooks") from the screen's opening to its close. Its state: -1 failed (WHY), 0 off, 1 starting, 2 up, with
+ * its name, its password and the slate's address on it */
+typedef struct { int state; char ssid[64], psk[32], ip[64], why[200]; } OsOwnNet;
+void os_ownnet(int on, const char *who);
+const OsOwnNet *os_ownnet_state(void);
 
 int os_radio_mode(void);
 long os_radio_mode_since(void);
@@ -204,6 +213,12 @@ void standby_dock(const char *turn, const char *act);
 #include "chatdoor.h"
 #include "player_ui.h"
 #include "speak.h"
+/* A recording and the Agent (src/shell/cyberslate.c). One app at a time: each closes the one in front.
+ *   os_chat_recording  Blank Slate about the recording TITLE, whose transcript's folder is DIR (begun if there is none):
+ *                      CHAT NULL a new chat, "" the one in front, else the kept one with that id
+ *   os_listen_at       the recording of the transcript DIR in its player, from S seconds of the whole (< 0: its place) */
+void os_chat_recording(const char *dir, const char *title, const char *chat);
+void os_listen_at(const char *dir, double s);
 
 /* ---- Files from a phone (src/runtime/localsend.c) ---- */
 enum { LS_BOOK = 1, LS_AUDIO = 2, LS_IMAGE = 4, LS_TEXT = 8, LS_ANY = 16 };   /* the kinds a receive asks for, or'ed */
@@ -228,6 +243,7 @@ int os_receive(const LsAsk *ask, ls_done_fn done, void *ctx);
  * 0: moved, DST where; -1 */
 int os_receive_move(const char *src, const char *dir, char *dst, size_t n);
 void os_receive_books(void);   /* the card for Books: what comes is filed in the library's folder by the system */
+void os_receive_audiobooks(void);   /* … for Audiobooks: audio, filed as books */
 
 /* ---- A recording's transcript (src/runtime/transcript.c) ----
  * Made by ABVStudio, one at a time, and kept in a folder of the recording's own (DIR): sentences.tsv, paper.md (its

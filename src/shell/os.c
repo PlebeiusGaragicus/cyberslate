@@ -244,6 +244,10 @@ int os_net_ssid(char *out, size_t n) {
 	return out[0] != 0;
 }
 
+void os_sync_if_stale(void) { srow_sync_if_stale(); }
+void os_ownnet(int on, const char *who) { ownnet_onoff_for(on, who); }
+const OsOwnNet *os_ownnet_state(void) { return ownnet_state(); }
+
 int os_radio_mode(void) { return radio_mode(); }
 long os_radio_mode_since(void) { return radio_mode_since(); }
 void os_radio_mode_set(int mode, const char *who) { radio_mode_set(mode, who); }
@@ -313,6 +317,7 @@ int os_bt_dump(char *out, size_t n) { return btd_active() ? btd_dump(out, n) : -
 int os_receive(const LsAsk *ask, ls_done_fn done, void *ctx) { return localsend_receive(ask, done, ctx); }
 int os_receive_move(const char *src, const char *dir, char *dst, size_t n) { return localsend_move(src, dir, dst, n); }
 void os_receive_books(void) { localsend_books(); }
+void os_receive_audiobooks(void) { localsend_audiobooks(); }
 
 /* ---- A recording's transcript ----------------------------------------------------------------------------------- */
 void os_transcript_dir(const char *key, char *dir, size_t n) { transcript_dir_of(key, dir, n); }

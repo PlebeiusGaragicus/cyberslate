@@ -6,7 +6,6 @@
 /* ---- the AI button ---------------------------------------------------------------------------------------------------
  * Prepares the recording's transcript (transcript.c) and opens a new Agent chat about it; once a transcript exists,
  * tapping shows a card to either Ask the Agent or Read the transcript (where tapping a sentence jumps playback there). */
-void (*audiobooks_ai)(const char *dir, const char *title, const char *chat_name);
 /* B's transcript folder made (its meta and files: each file once, at where it starts in the whole; an M4B's parts are
  * one file). KEY podcast:ID or abook:ID; URL its address ("" none) */
 static int prep_book(const AbBook *b, const char *key, const char *url, char *dir, size_t n) {
@@ -88,7 +87,7 @@ static void ai_go(const char *chat_name) {   /* open Agent chat about this recor
 	logm("audiobooks: AI: %s (%s%s%s)", ab_pb.title, d, chat_name ? ", thread " : "", chat_name ? (chat_name[0] ? chat_name : "current") : "");
 	char title[300];
 	snprintf(title, sizeof(title), "%s", ab_pb.title);
-	audiobooks_ai(d, title, chat_name);
+	os_chat_recording(d, title, chat_name);
 }
 
 /* the AI card (always shown on AI button tap): transcript status/action (Transcribe, live progress, or Read + Redo)
@@ -300,7 +299,7 @@ Screen ab_ai_screen = {.name = "audiobook_ai", .enter = ai_enter, .resume = ai_r
 		       .tick = ai_tick, .overlay = 1, .area = ai_area, .blur = 1};
 void ab_ai_tap(void) {
 	char d[800];
-	if (!audiobooks_ai || !ab_ai_dir(d, sizeof(d), 0)) return;
+	if (!ab_ai_dir(d, sizeof(d), 0)) return;
 	push(&ab_ai_screen);
 }
 /* synced transcript screen: groups sentences from sentences.tsv (falling back to paper.md) into timestamped

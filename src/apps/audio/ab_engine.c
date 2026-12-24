@@ -7,11 +7,6 @@
 
 
 const char *audiobooks_play_cmd;   /* cyberslate-play (set by cyberslate); NULL: the screens draw, nothing plays */
-void (*audiobooks_wifi_on)(void);    /* Wi-Fi on, if it's off (cyberslate's wifi_auto_on); NULL: no Add audiobooks */
-void (*audiobooks_localsend)(void);          /* Audiobooks › + › From the LocalSend app (cyberslate's: localsend.c's card, audio only) */
-void (*audiobooks_youtube)(void);            /* Audiobooks › + › Search YouTube (cyberslate's: the Python app `youtube`) */
-void (*audiobooks_ownnet)(int on);           /* … › Over the slate's own network (cyberslate's ownnet.c) */
-const AbNet *(*audiobooks_ownnet_state)(void);
 const AbHost *ab_host;   /* another app's player (Podcasts), NULL: Audiobooks' own */
 
 /* ---- settings (CYBERSLATE_HOME/config/audiobooks.conf, or the host's) -------------------------------------------------- */

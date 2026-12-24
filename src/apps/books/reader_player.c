@@ -765,7 +765,7 @@ Screen rd_voice_screen = {.name = "voice", .enter = voice_enter, .draw = voice_d
 /* ---- No headphones -----------------------------------------------------------------------------------------------
  * The Kindle Basic has no speaker, so this card opens over the page or player when Play is tapped without headphones
  * or when headphones disconnect during playback (which pauses and holds audio in cyberslate-tts). Offers Connect NAME
- * (last headphones via reader_bt_connect, enabling Bluetooth if off), Bluetooth › (returns here automatically on
+ * (the last headphones, enabling Bluetooth if off), Bluetooth › (returns here automatically on
  * connect), and Not now (or tap outside). After Play, Connect or Bluetooth › it auto-resumes on connect (out_want);
  * after a mid-playback disconnect alone, it stays paused until Play is tapped. */
 static const OutCard OC = {.who = "listen", .paused = "Listening is paused. This slate plays only through Bluetooth headphones.",

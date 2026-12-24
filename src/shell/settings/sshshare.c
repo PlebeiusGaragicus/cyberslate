@@ -9,8 +9,7 @@
  * Shared as a QR code (shell snippet saving ~/.ssh/cyberslate_ed25519 and connecting) and as a file download in Web
  * Config (webconfig.c: /TOKEN/ssh/cyberslate_ed25519). Anyone who sees the QR code can log in as root.
  *
- * A program that holds money keys leaves this file out of its build: app_ssh.c only calls ssh_share_open when
- * cyberslate.c sets it.
+ * A program that holds money keys leaves this file, and app_ssh.c's Add a computer, out of its build.
  */
 #include <fcntl.h>
 #include <stdint.h>
@@ -307,4 +306,4 @@ static void sh_enter(void) {
 }
 static void sh_leave(void) { shown = armed = 0; }
 Screen ssh_share_screen = {.name = "ssh_share", .enter = sh_enter, .leave = sh_leave, .draw = sh_draw, .event = sh_event};
-void ssh_share_push(void) { push(&ssh_share_screen); }   /* (cyberslate.c: ssh_share_open) */
+void ssh_share_push(void) { push(&ssh_share_screen); }   /* (app_ssh.c: Add a computer) */

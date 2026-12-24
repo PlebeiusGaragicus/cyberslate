@@ -56,7 +56,7 @@ static void woke(void) { cover_woke(shell_wake_src), power_woke(), awake_woke();
 static int face_syncs(const char *mode) { return (pyapp_sleep_caps(mode) & 2) != 0; }   /* (sleepscreen.c: it wakes for it) */
 static char face_boot_id[32];
 static double face_boot_at;
-static void face_chosen(const char *id) {   /* chosen in Screensaver with no cached data yet: fetch right away */
+void screensaver_chosen(const char *id) {   /* (cyberslate.h) chosen in Screensaver with no cached data yet: fetch right away */
 	if (!id || !id[0] || getenv("CYBERSLATE_PREVIEW") || wifi_mode_held()) return;
 	if (!(pyapp_sleep_caps(id) & 2) || pyapp_sleep_has_data(id)) return;
 	if (wifi_online()) {
@@ -79,7 +79,7 @@ static void face_boot_tick(void) {
 		if (!pyapp_sleep_has_data(id)) pyapp_sleep_sync_now(id);
 	}
 }
-static int py_faces(const char **ids, const char **names, int max) {   /* (Screensaver's cards: the Python apps' faces) */
+int screensaver_faces(const char **ids, const char **names, int max) {   /* (cyberslate.h: Screensaver's cards: the Python apps' faces) */
 	int n;
 	/* rescan app folders first: long-lived processes like sleepd never open Apps, so without a rescan they miss
 	 * sleep faces added after startup and fall back to Today */
@@ -102,8 +102,6 @@ static int wifi_hosted(WifiOwn *o) {   /* (status.c's Wi-Fi tile) the network th
 void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are their defaults, but these name its own parts) */
 	sleep_mode_syncs = face_syncs;   /* (a Python app's sleep face with a sleep sync wakes as Today does) */
 	sleep_has_data = pyapp_sleep_has_data;   /* (empty cache bootstraps on sleep instead of showing "No data yet") */
-	screensaver_faces = py_faces;   /* (… and Screensaver offers it) */
-	screensaver_chosen = face_chosen;   /* (choosing a face with empty cache fetches immediately) */
 	wifi_need_init();   /* (Wi-Fi on only when needed: wifi_need.c) */
 	if (getenv("CYBERSLATE_STAY_FILE")) ssh_stay_file = getenv("CYBERSLATE_STAY_FILE");
 	else {
@@ -115,7 +113,6 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
 	status_batt_first = 1, status_bt_first = 1;
 	status_wifi_own = wifi_hosted, wifi_own_net = piggyback_up;   /* (the Wi-Fi tile while the slate hosts a network; the header's arcs while Piggyback's is up) */
-	ssh_share_open = ssh_share_push;   /* (SSH › Add a computer: a key for a laptop, sshshare.c) */
 	status_play = (StatusPlay){media_last_state, media_last_toggle, media_last_open};   /* (the control center's play row) */
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
 	status_sync = &srow_status_sync;   /* (… and its Sync: statusrow.c) */
@@ -204,15 +201,6 @@ static int closes_app(void) {
 	       || t == pyapp_screen("journal")
 	       ;
 }
-/* Podcasts' Wi-Fi: never turn it on while asleep (its daemon has it off in a sleep; a stalled download
- * retries every 30 s and would otherwise wake the radio — the wake restores Wi-Fi and the download resumes). Background
- * requests only trigger a sync if one is due (6 h); explicit user actions (download, search, Refresh) turn Wi-Fi on
- * even if held off. */
-static void pod_wifi_on(void) {
-	if (!cyberslate_awake()) return;
-	srow_sync_if_stale();
-}   /* (not between a power 1 and the wake's repaint) */
-static void pod_wifi_user(void) { wifi_need_for("Podcasts", 120000, 1); }   /* (its fetching keeps it after) */
 /* the apps whose data the sync brings (opening one 6 h after the last sync: a sync of everything) */
 static int sync_app(const char *app) {
 	static const char *const A[] = {"audio", "podcasts", "calendar", "day", "tomorrow", "todo", "today", "whitenoise", "messages", "blockclock", "mempool"};
@@ -473,24 +461,14 @@ void prog_setup(const Start *st, int shot) {
 	snprintf(bitchat, sizeof(bitchat), "%s/bin/cyberslate-bitchat", getenv("CYBERSLATE_DIR"));
 	if (runnable(bitchat)) bitchat_cmd = bitchat;
 	bt_keyboards = 1;
-	bitchat_allowed = messages_bitchat_on;
-	bitchat_switch = messages_menu;
-	audiobooks_wifi_on = wifi_auto_on;
-	podcasts_wifi_on = pod_wifi_on, podcasts_wifi_user = pod_wifi_user;
-	reader_bt_open = bt_listen_open, reader_bt_last = bt_last_name, reader_bt_connect = bt_connect_last;
 	from_apps = st->first == &apps_screen;
 }
-static void open_youtube(void) {   /* (Audiobooks › + › Search YouTube) the Python app `youtube` over the library */
-	Screen *s = pyapp_screen("youtube");
-	if (s) pyapp_push_at(s, "");
-	else toast("YouTube isn't on this slate");
-}
-/* a recording and the Agent (transcript.c): the players' AI popup opens either a new chat (chat_name == NULL) or an
- * existing thread about it (one app at a time: the player closes); a time tapped in its answers, or Listen ›, reopens the player there */
-static void audio_ai(const char *dir, const char *title, const char *chat_name) {
+/* (os.h) a recording and the Agent (transcript.c): the players' AI popup opens a chat about it; a time tapped in its
+ * answers, or Listen ›, opens the player there */
+void os_chat_recording(const char *dir, const char *title, const char *chat) {
 	cyberslate_close_app();
 	cyberslate_open("chat");
-	if (chat_name) { chat_take(chat_name); return; }
+	if (chat) { chat_take(chat); return; }
 	if (transcript_state(dir, NULL, NULL, 0) != TR_DONE) {   /* (made while the chat opens: about 25 s an hour of sound; the chat waits for it) */
 		int r = transcript_start(dir);
 		if (r == TR_START_NOKEY) toast("Transcripts need ABVStudio's key");
@@ -498,7 +476,7 @@ static void audio_ai(const char *dir, const char *title, const char *chat_name) 
 	}
 	chat_about(dir, title, 1);
 }
-static void listen_at(const char *dir, double s) {
+void os_listen_at(const char *dir, double s) {
 	char p[900], m[2400], key[200] = "";
 	snprintf(p, sizeof(p), "%s/meta", dir);
 	if (read_file(p, m, sizeof(m)) > 0 && strstr(m, "\nkey=")) snprintf(key, sizeof(key), "%.*s", (int)strcspn(strstr(m, "\nkey=") + 5, "\n"), strstr(m, "\nkey=") + 5);
@@ -513,11 +491,6 @@ static void listen_at(const char *dir, double s) {
 	if (e) toast(e);
 }
 void prog_setup_late(void) {
-	audiobooks_ai = audio_ai, chat_listen_at = listen_at;
-	audiobooks_localsend = localsend_audiobooks;   /* (Audiobooks › + › From the LocalSend app) */
-	audiobooks_youtube = open_youtube;   /* (Audiobooks › +: YouTube, the slate's own network) */
-	audiobooks_ownnet = ownnet_onoff, audiobooks_ownnet_state = ownnet_state;
-	screensaver_photos = pyapp_screen("photos");   /* (Screensaver › Photo picks one in Photos; NULL: not installed) */
 	calsync_setup();   /* (the sync arrows, left of the Wi-Fi icon, on a Python app's screen that asks for them) */
 	prog_goto = pyapp_goto;   /* (`shot quizme+qdeck`: a Python app's own screens) */
 	header_is_close = closes_app;   /* (wifi_icon_visible stays NULL so the Wi-Fi arcs appear on every screen) */

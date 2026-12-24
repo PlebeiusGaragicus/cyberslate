@@ -21,6 +21,7 @@
 #include "apps.h"
 #include "os.h"
 #include "cyberslate.h"
+#include "sshshare.h"
 
 #define MAX_SECS 7200   /* a Kindle's sshd.sh auto-stop */
 const char *ssh_script, *ssh_keys_file, *ssh_dropbear;
@@ -29,9 +30,6 @@ const char *ssh_stay_file;   /* (apps.h) */
 int ssh_switching;            /* (apps.h) guards against starting/stopping SSH concurrently from two switches */
 int ssh_stay_on(void) { return ssh_stay_file && access(ssh_stay_file, F_OK) == 0; }
 const char *ssh_name;   /* set: the Mac finds it by this name too (NAME.local, kmdns) */
-/* Set by prog_init (sshshare.c): adds "Add a computer" in the header to share a client key via QR code. NULL: none
- * (a program that holds money keys never displays private keys). */
-void (*ssh_share_open)(void);
 static void cs_path(char *p, size_t n, const char *set, const char *base, const char *rel) {
 	if (set) snprintf(p, n, "%s", set);
 	else snprintf(p, n, "%s/%s", base, rel);
@@ -161,7 +159,7 @@ static void wifi_button(double cx, double y) {
 static void draw(void) {
 	char s[256], ip[32];
 	clear_screen(WHITE);
-	header("SSH", ssh_share_open ? "Add a computer" : NULL, ssh_share_open ? HOT_SHARE : 0);
+	header("SSH", "Add a computer", HOT_SHARE);
 	int on = ssh_running(), have_ip = os_net_ip(ip, sizeof(ip)), wide = DW > 900;
 	shown_sig = signature();
 	double cy = HEADER_H + 46;
@@ -258,7 +256,7 @@ static void event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
-	if (e->type == EV_TAP && e->hot == HOT_SHARE && ssh_share_open) { ssh_share_open(); return; }
+	if (e->type == EV_TAP && e->hot == HOT_SHARE) { ssh_share_push(); return; }   /* (a key for a laptop, by QR: sshshare.c) */
 	if (e->type == EV_TAP && e->hot == HOT_STAY && ssh_stay_file) {
 		int on = !ssh_stay_on();
 		if (on) { ensure_parent(ssh_stay_file); FILE *f = fopen(ssh_stay_file, "w"); if (f) fputs("SSH stays on (the SSH app's Stay on: development)\n", f), fclose(f); }

@@ -841,7 +841,7 @@ static void au_add_tap(void) {
 		push(&pinknoise_screen);
 	} else {
 		if (ab_host != NULL) { ab_save_place(1); ab_use(NULL); }
-		push((audiobooks_youtube || audiobooks_ownnet || audiobooks_localsend) ? &ab_src_screen : &ab_add_screen);
+		push(&ab_src_screen);
 	}
 }
 
