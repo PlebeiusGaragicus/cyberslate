@@ -306,9 +306,9 @@ void lock_woke(void);           /* power 0 (or started locked): the 10 s start *
 int lock_showing(void);         /* the lock is on the stack: nothing may open over it (the headphones' Play) */
 int lock_left_shown(void);      /* (as the shell starts) the shell before this one went while its lock was up */
 void icon_unlock(double cx, double cy, double s, int g);
-/* app_nightshift.c: Settings › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
+/* app_nightshift.c: Settings › Night Shift (the night itself: nightshift.h) */
 extern Screen nightshift_screen;
-void nightshift_tick(void), nightshift_tick_now(void), icon_nightshift(double cx, double cy, double s, int g);
+void icon_nightshift(double cx, double cy, double s, int g);
 /* app_tickets.c: Tickets, notes for the agent that builds the CyberSlate (tools/vibecode.sh); kept by tickets.h */
 extern Screen tickets_screen, ticket_screen, ticket_more_screen, tickets_new_screen, tickets_filed_screen;
 /* status.c's control center, as the program wants it; its Sync row: statusrow.c's (srow_status_sync, cyberslate.c),

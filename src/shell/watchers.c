@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "btstate.h"
+#include "nightshift.h"
 #include "shell_int.h"
 
 void (*prog_headphones)(int button);

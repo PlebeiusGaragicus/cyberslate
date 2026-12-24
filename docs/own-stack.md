@@ -101,7 +101,7 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
   nothing; a command that fails leaves the slate up, lit, to be asked again. The shell stays on its "Turning off…"
   screen for the script to stop it. Turning the slate off never waits on a daemon: with no `powerd`, one that does
   not answer, or the shell still running 10 s after one said it would, the shell runs the script itself and ends.
-- **The night's hours** are the shell's clock (`src/shell/settings/app_nightshift.c`: Off, sunset to sunrise, or two
+- **The night's hours** are the shell's clock (`src/shell/nightshift.c`: Off, sunset to sunrise, or two
   times; 21:00 to 06:00 unless set) and the daemon's doing: `night on [WARMTH]` | `night off`. In them the light is
   never under 1, awake and in standby (the level told stays the user's), and the warmth is the night's if one is set.
   Dark mode switches with the hours only if Night Shift's own switch is on.
