@@ -53,7 +53,7 @@ Optional: without it the app is named after its folder.
 | Key | What |
 |---|---|
 | `name` | under its tile; without it, the folder's name capitalised |
-| `what` | the line on its page in Apps (hold its tile) |
+| `what` | the line on its page of settings (the header's ✦) |
 | `after` | the id of the app its tile follows, of its own kind (core or vibe-coded); otherwise the last of its kind |
 | `icon` | a system glyph by name, `"icon.svg"` in its folder, or shapes in a 100-wide box centred on (0, 0); without it, its first letter. How: `pyapps/vibecoder/skills/icon/SKILL.md` |
 | `net` | `1`: opening it turns Wi-Fi on |
@@ -172,8 +172,8 @@ class BitcoinSettings(kit.Settings):
     def changed(self, key: str, value) -> None: ...                # optional: changed while the app runs
 ```
 
-The system draws them as rows on the app's page in Apps (hold its tile); `self.app.settings.years` is an int in every
-screen. Also `kit.Number`, `kit.Date`, `kit.Text`, `kit.VoicePick` (`py/kit_settings.py`; `tests/setting-kinds-test.py`).
+The system draws them as rows on the app's page of settings (the header's ✦); `self.app.settings.years` is an int in
+every screen. Also `kit.Number`, `kit.Date`, `kit.Text`, `kit.VoicePick` (`py/kit_settings.py`; `tests/setting-kinds-test.py`).
 They are kept in `app.data/settings.conf`. Examples: `vibe/blockclock`, `vibe/quizme`. An app whose settings are more
 than rows (Calendar's list of calendars) draws its own screen, named by the manifest's `settings`.
 

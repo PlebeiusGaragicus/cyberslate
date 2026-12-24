@@ -329,7 +329,7 @@ def time_label(hm):   # "9:14 PM"
 def now_stamp(): return time.strftime("%Y-%m-%d"), time.strftime("%H:%M")
 
 
-def auto_transcribe():   # (app.json's switch "auto", on Journal's page in Apps: hold its tile)
+def auto_transcribe():   # (app.json's switch "auto", on Journal's page of settings: the header's ✦)
     return app.setting("auto", True)
 
 

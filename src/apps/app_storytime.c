@@ -1100,7 +1100,7 @@ static void go_button(double y, const char *label, int ready) {
 }
 static void style_path(const char *name, char *o, size_t n) { snprintf(o, n, "%s/storytime/styles/%s.jpg", cs_home, name); }
 static const int LENS[3] = {30, 60, 90};
-/* Default story length in minutes (config/storytime.conf minutes=, configured via Apps › hold Storytime) */
+/* Default story length in minutes (config/storytime.conf minutes=, set on its page of settings: the header's ✦) */
 int storytime_minutes(void) {
 	char p[700];
 	cfg_path(p, sizeof(p), "storytime.conf");
@@ -1715,7 +1715,7 @@ static void view_leave(void) { gray_free(&vimg), pics_free(); }
 Screen storytime_view_screen = {.name = "storytime-view", .enter = view_enter, .draw = view_draw, .event = view_event,
 				.leave = view_leave};
 
-/* ---- Apps › hold Storytime: per-app settings (RApp.settings) -------------------------------------------------------- */
+/* ---- the header's ✦ in Storytime: per-app settings (RApp.settings) -------------------------------------------------- */
 enum { HOT_SET_LEN0 = SETTING_HOT0 };
 double storytime_settings(double y) {
 	static const char *const L[] = {"30 min", "60 min", "90 min"};

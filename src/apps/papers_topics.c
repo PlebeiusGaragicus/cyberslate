@@ -6,7 +6,7 @@
  *   organized into arXiv's 8 groups in sentence case.
  *   Followed: config/papers-topics.txt, one id per line in chosen order; between 1 and FOLLOW_MAX topics (falls back
  *   to DEFAULT when absent).
- *   papers_choose_screen (Papers' topic bar › Choose topics, or Apps › hold Papers › Topics): lists the 8 groups with
+ *   papers_choose_screen (Papers' topic bar › Choose topics, or the header's ✦ › Topics): lists the 8 groups with
  *   followed counts, then switches per category (9 per page). Changing the set clears the "All my topics" cache.
  */
 #include <stdio.h>

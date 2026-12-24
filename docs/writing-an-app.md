@@ -76,7 +76,7 @@ Bigger data: a folder of its own under `CYBERSLATE_HOME` (lists as JSONL, writte
 - The network: in a child (`spawn` of `curl`, or a `cyberslate SUBCOMMAND` child using `net.h`). Wi-Fi may be off: say so,
   don't wait.
 
-## Its Settings page (Apps › hold the tile)
+## Its Settings page (the header's ✦)
 
 ```c
 double example_settings(double y);        /* draw rows from y with toolkit/settings.h, return the next y */

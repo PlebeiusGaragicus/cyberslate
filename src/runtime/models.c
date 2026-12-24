@@ -1,7 +1,7 @@
 /*
  * models.c — the models the slate can ask: the list (`cyberslate agent-models`, kept in cache/models.txt), the
- * default every chat, call and app starts on, and the screen that chooses it (Settings › Providers, Apps › hold
- * Assistant).
+ * default every chat, call and app starts on, and the screen that chooses it (Settings › Providers, the
+ * header's ✦ in Assistant).
  */
 #include <stdint.h>
 #include <stdio.h>

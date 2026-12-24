@@ -5,7 +5,7 @@
  *
  * Topics: any followed arXiv categories (papers_topics.c, up to FOLLOW_MAX; defaults to eight cs.* topics), "All my
  * topics" (the union; default view), and Saved (reading list). Selected from the topic bar overlay under the header;
- * Choose topics › opens papers_choose_screen (also reachable via Apps › hold Papers › Topics).
+ * Choose topics › opens papers_choose_screen (also reachable via the header's ✦ › Topics).
  *
  * The list: fetched from arXiv's Atom API (export.arxiv.org/api/query; cat:… sorted by submission date descending,
  * 40 per page; arXiv asks for at most one request every 3 s). Each row shows the title (inline LaTeX rendered via
@@ -53,7 +53,7 @@
 #define ROW_W (DW - 2 * MARGIN - GUT)
 #define MAXPG 400
 
-/* the topics: "All my topics" (any followed: the default), each followed one (papers_topics.c: Apps › hold Papers ›
+/* the topics: "All my topics" (any followed: the default), each followed one (papers_topics.c: the header's ✦ ›
  * Topics, or the topic bar's Choose topics ›; the eight above by default), Saved */
 #define MAXT (FOLLOW_MAX + 2)
 typedef struct { char key[24], name[100], query[FOLLOW_MAX * 26 + 8]; } Topic;   /* query "": Saved */
@@ -1167,7 +1167,7 @@ static void hist_event(const Ev *e) {
 }
 Screen paper_chats_screen = {.name = "paper_chats", .enter = hist_enter, .draw = hist_draw, .event = hist_event};
 
-/* ---- Apps › hold Papers: per-app settings (RApp.settings) ----------------------------------------------------------- */
+/* ---- the header's ✦ in Papers: per-app settings (RApp.settings) ----------------------------------------------------- */
 enum { HOT_SET_TOPICS = SETTING_HOT0 };
 double papers_settings(double y) {
 	char f[FOLLOW_MAX][24], v[FOLLOW_MAX * 26 + 8] = "";

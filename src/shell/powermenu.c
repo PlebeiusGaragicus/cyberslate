@@ -2,7 +2,7 @@
  * powermenu.c — what the power button means, and the power pop-up.
  *
  * A tap (docs/device-contract.md): awake → standby, standby → awake. Asked of cyberslate-powerd, whose state it is
- * (standby.c). Before that, a tap ends what is being recorded or dictated and does nothing more. Over the lock a tap
+ * (standby.c). On the way to standby a tap ends a dictation; a recording goes on under the face. Over the lock a tap
  * sleeps the slate again.
  *
  * A hold opens the power pop-up, a card in the middle of the screen: Sleep, Restart, Power off, Return to Kobo

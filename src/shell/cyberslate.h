@@ -42,7 +42,7 @@ extern Screen whitenoise_screen, whitenoise_chat_screen;
 /* app_messages.c: Messages, one tile for White Noise and Bitchat: the first open's cards (nothing connects
  * until one is chosen), then the chosen one's screen, whose title (a pill) opens messages_menu, the popover to switch */
 extern Screen messages_pick_screen, messages_menu_screen;
-int messages_bitchat_on(void);   /* Bitchat turned on (Apps › hold Messages); off by default */
+int messages_bitchat_on(void);   /* Bitchat turned on (the header's ✦ in Messages); off by default */
 void messages_set_bitchat(int on);
 const char *messages_proto(void);   /* the chosen protocol ("whitenoise", "bitchat"), "" before one is chosen */
 void messages_menu(void);           /* the popover under the protocol's title */
@@ -88,7 +88,7 @@ typedef struct {
 	Screen *screen;
 	int net;
 	void (*tick)(void), (*online)(void);
-	/* its page in Apps (hold its tile), under the tile and the name: SETTINGS draws its rows from Y with
+	/* its page of settings (the header's ✦ in it), under the tile and the name: SETTINGS draws its rows from Y with
 	 * toolkit/settings.h's and returns the next y; SETTINGS_TAP takes a tap on one of them (1: it was its own).
 	 * Both NULL: the page has only Open. Each app's are in its own file (docs/writing-an-app.md) */
 	double (*settings)(double y);
@@ -623,7 +623,7 @@ void light_said_again(void);  /* the power daemon is back after going: the LED a
 void light_night(int on, int warmth);   /* (os.h: os_light_night) */
 void dictate_tap(void);    /* the key: start listening; again: stop, and the words go in where the cursor is */
 void dictate_cancel(const char *why);   /* dictation, if any, ends now with nothing typed (the power button) */
-double voice_settings(double y);             /* Settings › hold Bluetooth: headset mic stack switch */
+double voice_settings(double y);             /* apps:info:bluetooth: headset mic stack switch */
 int voice_settings_tap(const Ev *e);
 int headset_stack(void);                     /* (headset.c) our Bluetooth stack is active */
 void audiobooks_release(void);               /* (app_audiobooks.c) pause player and close audio stream */

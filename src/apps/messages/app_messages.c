@@ -15,10 +15,10 @@
  * Apps' Messages tile opens the chosen protocol straight away (cyberslate_open("messages") → messages_proto()). The
  * deep links `whitenoise` and `bitchat` open one directly without changing the saved choice. White Noise's background
  * check (statusrow.c) and the tile's unread badge only run while White Noise is the chosen protocol.
- * Bitchat defaults to off because its security on the CyberSlate is unproven; it is enabled explicitly via Apps › hold
- * Messages (config/messages.conf "bitchat=1"). When off: no card, no popover row, the deep link is refused (main.c
- * cyberslate_open) and cyberslate-bitchat never starts (app_bitchat.c hp_start checks bitchat_allowed); turning it off while
- * chosen clears the active choice.
+ * Bitchat defaults to off because its security on the CyberSlate is unproven; it is enabled explicitly on Messages'
+ * page of settings, the header's ✦ (config/messages.conf "bitchat=1"). When off: no card, no popover row, the deep
+ * link is refused (main.c cyberslate_open) and cyberslate-bitchat never starts (app_bitchat.c hp_start checks
+ * bitchat_allowed); turning it off while chosen clears the active choice.
  * Adding a protocol: add a row to PROTOS (its screen's title calls header_switch(…, HOT) and a tap calls messages_menu()).
  */
 #include <math.h>
@@ -175,7 +175,7 @@ void messages_menu(void) {   /* (from the protocol's screen: its title's pill) *
 	push(&messages_menu_screen);
 }
 
-/* ---- Apps › hold Messages: its settings (RApp.settings) ------------------------------------------------------------ */
+/* ---- the header's ✦ in Messages: its settings (RApp.settings) ------------------------------------------------------ */
 enum { HOT_SET_BITCHAT = SETTING_HOT0 };
 double messages_settings(double y) {
 	int on = messages_bitchat_on();

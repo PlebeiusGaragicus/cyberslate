@@ -1,5 +1,5 @@
 /*
- * settings.h — the rows a Settings page is made of. An app's page in Apps (hold its tile) is the app's own:
+ * settings.h — the rows a Settings page is made of. An app's page (the header's ✦ in it) is the app's own:
  *   double myapp_settings(double y)          draws its rows from Y with these, returns the next y
  *   int myapp_settings_tap(const Ev *e)      a tap on one of its hots: 1 if it was its own
  * named in its row of the app table (RApp.settings, .settings_tap: cyberslate.h; docs/writing-an-app.md). Its hot ids

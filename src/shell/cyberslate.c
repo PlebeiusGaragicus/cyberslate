@@ -150,7 +150,7 @@ static void voice_open(void);
  * there. In standby the slate stays there: Journal opens under the face. */
 void journal_voice_press(void) {
 	if (lock_showing()) { logm("journal: the headset's button, but the slate is locked"); return; }
-	/* (a recording that is on is stopped by the same press, whatever became of its headset) */
+	/* (with a recording on, the press is for it, whatever became of its headset: voice_open) */
 	if (!headset_mic() && !(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) {
 		logm("journal: a voice memo asked for: no microphone connected");   /* (nothing opens: there is none without a headset) */
 		if (slate_standby()) standby_say("No microphone connected");
@@ -252,7 +252,8 @@ void cyberslate_close_app(void) {
 static int home_swipe(void) {
 	if (top() == &apps_screen || stack_has(&lock_screen) || stack_has(&unlock_screen)) return 0;
 	/* never leave while a voice memo is recording, so an accidental swipe cannot interrupt or hide an active
-	 * recording; only Stop, the headset button, or the power button ends it */
+	 * recording: its own screen ends it (or, said at a pause, "stop recording"). The headset's button pauses Journal's
+	 * and stops another app's; the power button's tap goes to standby, and the recording goes on under the face */
 	if (pyapp_sound_busy() & 1) {
 		logm("home: a swipe down from the top edge over %s: a recording is on, it goes on", top()->name);
 		toast_note("Recording in progress", "Stop recording to return to the home screen");

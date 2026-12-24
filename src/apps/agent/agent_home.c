@@ -189,7 +189,7 @@ static void home_tick(void) {   /* (an answer coming: the list says when it has 
 Screen agent_home_screen = {.name = "assistant_home", .enter = home_enter, .draw = home_draw, .event = home_event, .resume = home_resume,
 			     .tick = home_tick, .tick_ms = 3000};
 
-/* ---- Apps › hold Assistant: its settings (RApp.settings) ---------------------------------------------------------- */
+/* ---- the header's ✦ in Assistant: its settings (RApp.settings) ---------------------------------------------------- */
 enum { HOT_SET_MODEL = SETTING_HOT0, HOT_SET_CHAT };
 double agent_settings(double y) {
 	char m[200] = "", def[200], cur[200];

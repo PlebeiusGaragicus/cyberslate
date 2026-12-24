@@ -1,5 +1,5 @@
 /*
- * app_info.c — per-app Settings page (long-press a tile), declared Python settings UI, and Archive card.
+ * app_info.c — per-app Settings page (the header's ✦ in an app), declared Python settings UI, and Archive card.
  */
 #include <ctype.h>
 #include <stdio.h>
@@ -70,8 +70,9 @@ void apps_genie_open(void) {
 }
 
 /* ---- an app's page: Settings ------------------------------------------------------------------------------------ */
-/* Per-app settings page (hold an app tile): displays the tile, name, and a small Open button in one top row, with all
- * of the app's settings directly below in a band scrolled by up/down swipe on release (no nested settings drill-down).
+/* Per-app settings page (the header's ✦ in an app; the deep link apps:info:ID, which adds a small Open button): the
+ * tile and the name in one top row, with all of the app's settings directly below in a band scrolled by up/down swipe
+ * on release (no nested settings drill-down).
  * C apps provide RApp.settings / .settings_tap using toolkit/settings.h; Python apps use declared kit.Settings
  * (pyapp_setting) and app.json switches. Apps needing custom UI (e.g. Calendar's list of calendar URLs) declare
  * app.json "settings": NAME and draw their own screen starting with the same top row (apps_page_head / d.app_head). */

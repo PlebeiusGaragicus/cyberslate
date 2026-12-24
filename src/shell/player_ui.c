@@ -464,7 +464,7 @@ void player_header_title(const char *t, double right) {   /* (player_ui.h) */
 	text_box(SEMI, fs, 76, 0, w, HEADER_H, LEFT, BLACK, t);
 }
 
-/* ---- Apps › hold Podcasts / Audiobooks: skip interval settings (RApp.settings) --------------------------------------- */
+/* ---- apps:info:podcasts, apps:info:audiobooks: skip intervals (RApp.settings; Audio's ✦ has its own: app_audio.c) ---- */
 enum { HOT_SET_SKIPB0 = SETTING_HOT0, HOT_SET_SKIPF0 = SETTING_HOT0 + 10 };
 static double skip_settings(double y, const char *conf) {
 	static const char *const L[PLAYER_SKIPS_N] = {"10 s", "15 s", "30 s", "45 s", "60 s"};
