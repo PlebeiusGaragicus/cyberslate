@@ -1767,6 +1767,9 @@ static void client_close(Client *c) {
 		logf("the shell stopped listening: its %d stay%s dropped", g_nstays, g_nstays == 1 ? "" : "s");
 		g_nstays = 0;
 	}
+	/* (its hold for the sleep face's fetch: a shell that goes in the middle of one never lets go of it, and the slate
+	 * would suspend no more and leave its radios on) */
+	if (was_shell && !has_shell_subscriber() && hold_del("sleep-sync") == 0) logf("the shell stopped listening: its hold for the sleep face's fetch dropped");
 	if (g_state == ST_PREPARING && !has_shell_subscriber())
 		finish_enter_sleep(g_prep_reason);
 	if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at <= 0)

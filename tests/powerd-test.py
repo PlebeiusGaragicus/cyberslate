@@ -412,6 +412,26 @@ try:
         dk.close()
         shutil.rmtree(ktmp, ignore_errors=True)
 
+    # 7b11. The shell's hold for the sleep face's fetch goes with the shell: one that dies in the middle of a fetch does
+    #       not keep the slate from its suspend (and with it the radios on)
+    dh = MockPowerd()
+    try:
+        os.mkfifo(dh.state_file)
+        sh = dh._connect()
+        assert dh.cmd_on(sh, "subscribe shell") == "ok subscribed"
+        eh = len(dh.events)
+        dh.cmd("sleep"); dh.cmd("sleep_ready"); dh.cmd("hold sleep-sync")
+        time.sleep(0.9)   # (well past the delay and the grace)
+        kept = not any(e.startswith(("readyToSuspend", "suspending")) for e in dh.events[eh:]) and "holds=1" in dh.cmd("status")
+        sh.close()
+        ev_h = dh.wait_event("suspending", secs=2.5, start=eh)
+        check("7b11. The shell gone in the middle of the sleep face's fetch: its hold is dropped and the slate suspends",
+              kept and ev_h == "suspending mem", f"kept={kept} evs={dh.events[eh:]}")
+        release_suspend(dh)
+        os.unlink(dh.state_file)
+    finally:
+        dh.close()
+
     # 7c-d. Dedicated low-poll daemon: CYBERSLATE_POWERD_INIT_LIGHT + charger plug during suspend stays in screenSaver
     dc = MockPowerd(extra_env={"CYBERSLATE_POWERD_POLL_MS": "30000", "CYBERSLATE_POWERD_INIT_LIGHT": "15"}, init_fl="0\n")
     try:
