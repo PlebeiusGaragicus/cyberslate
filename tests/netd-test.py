@@ -6,7 +6,8 @@ tests/netd-test.py — comprehensive unit & integration tests for cyberslate-net
     SELECT_NETWORK, REMOVE_NETWORK, SAVE_CONFIG, DISCONNECT, RECONNECT + unsolicited CTRL-EVENTs)
   - Mock /dev/wmtWifi, mock udhcpc calling real device/dhcp.sh (atomic resolv.conf + NTP + hwclock)
   - Boondocking / No emissions enforcement via config/radio.conf
-  - AP mode pause/resume (ap-pause / ap-resume)
+  - The slate's own network: the station paused and resumed (ap-pause / ap-resume), and between the two the radio's
+    mode by the daemon (ap-start / ap-stop: A and S to the stand-in /dev/wmtWifi)
   - Live end-to-end integration: cyberslate-host (Settings › Wi-Fi + header icon) <-> cyberslate-netd-host
 
 Usage: python3 -I tests/netd-test.py [BUILD_DIR/cyberslate-host]
@@ -141,13 +142,29 @@ try:
           rep_on == "ok on" and rfile(d.wmt_file) == "1" and ev_on == "state CONNECTED",
           f"rep={rep_on} ev={ev_on} st={d.cmd('status')}")
 
-    # 7. AP mode pause & resume (hostnet.sh)
+    # 7. AP mode pause & resume (hostnet.sh), and the radio's mode between the two
+    rep_np = d.cmd("ap-start")
+    check("7a0. ap-start with the station up: refused, the radio's node untouched",
+          rep_np == "err not paused" and rfile(d.wmt_file) == "1" and "radio=1 state=CONNECTED" in d.cmd("status"), rep_np)
     check("7a. ap-pause suspends STA cleanly without breaking daemon",
           d.cmd("ap-pause") == "ok ap-paused" and "radio=0 state=NA" in d.cmd("status"))
+    wfile(d.radio_conf, "mode=none\n")
+    rep_held = d.cmd("ap-start")
+    os.unlink(d.radio_conf)
+    check("7a1. ap-start under a radio mode: refused at the daemon, the node untouched",
+          rep_held == "err held by No emissions" and rfile(d.wmt_file) == "1", f"{rep_held} wmt={rfile(d.wmt_file)!r}")
+    rep_ap = d.cmd("ap-start")
+    check("7a2. ap-start: the daemon writes A to the radio's node, the station still paused",
+          rep_ap == "ok ap-started" and rfile(d.wmt_file) == "A" and "radio=0 state=NA" in d.cmd("status")
+          and d.cmd("on") == "err AP mode active", f"{rep_ap} wmt={rfile(d.wmt_file)!r}")
+    rep_st = d.cmd("ap-stop")
+    check("7a3. ap-stop: the daemon writes S, and the station stays paused until ap-resume",
+          rep_st == "ok ap-stopped" and rfile(d.wmt_file) == "S" and "radio=0 state=NA" in d.cmd("status"),
+          f"{rep_st} wmt={rfile(d.wmt_file)!r}")
     e7 = len(d.events)
     check("7b. ap-resume 1 restarts STA and reconnects to saved Wi-Fi",
-          d.cmd("ap-resume 1") == "ok ap-resumed" and d.wait_event("state CONNECTED", secs=3.0, start=e7) == "state CONNECTED",
-          d.cmd("status"))
+          d.cmd("ap-resume 1") == "ok ap-resumed" and d.wait_event("state CONNECTED", secs=3.0, start=e7) == "state CONNECTED"
+          and rfile(d.wmt_file) == "1", d.cmd("status") + f" wmt={rfile(d.wmt_file)!r}")
 
     # 7c. PENDING -> READY transition on CTRL-EVENT-SCAN-RESULTS when no saved AP is in range
     d.cmd("off")

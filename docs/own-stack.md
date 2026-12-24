@@ -161,7 +161,12 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
 
 ## Wi-Fi (`cyberslate-netd`)
 
-- `/dev/wmtWifi` takes `"1"` (station), `"0"` (off), `"A"` (AP mode for Piggyback/ownnet); Bluetooth is untouched.
+- `/dev/wmtWifi` takes `"1"` (on, a station), `"0"` (off), and for the network the slate hosts `"A"` (an access
+  point: the driver makes `ap0`) and `"S"` (a station again); Bluetooth is untouched. Only the daemon writes it.
+- **The slate's own network** (`device/hostnet.sh`: Piggyback, Web Config, an app's hotspot) asks the daemon for the
+  radio: `ap-pause` (the station side stopped), `ap-start` (`A`; refused unless paused, and under a radio mode),
+  `ap-stop` (`S`), `ap-resume 0|1` (Wi-Fi as it was). The script's own part is what runs on `ap0`: hostapd, the
+  addresses, DHCP and DNS. With no daemon answering it writes the letter itself, so that the network still comes down.
 - Networks live in `/var/local/cyberslate/wpa_supplicant.conf` (0600, sanitized with `ctrl_interface`,
   `update_config=1`, and `country=US` for 5 GHz US channels).
 - Targets stock `/bin/wpa_supplicant 2.9` on Linux 4.9.77 (`wlan_drv_gen4m`): omits 2.10-only `sae_pwe`, clears BSSID
@@ -190,6 +195,6 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
 
 ## Checking it
 
-Host tests (`tools/check.sh`): `os-layer-test.py`, `powerd-test.py`, `netd-test.py`, `btd-test.py`,
+Host tests (`tools/check.sh`): `os-layer-test.py`, `powerd-test.py`, `netd-test.py`, `hostnet-test.py`, `btd-test.py`,
 `btd-profiles-test.py`, `startup-test.py`, `evdev-test.py`, `pagebtn-test.py`, `standby-test.py`, `light-test.py`,
 `color-ref-test.py`, `awake-test.py`, and the full app tap/screenshot suite (`tests/mock_daemons.py`).

@@ -9,7 +9,9 @@
  *   - Spawns udhcpc (with /mnt/us/cyberslate/dhcp.sh for IP, routes, /var/run/resolv.conf, kmdns, and NTP+hwclock)
  *     on CTRL-EVENT-CONNECTED and tears it down cleanly on disconnect or radio off.
  *   - Enforces CyberSlate radio modes (Boondocking / No emissions in config/radio.conf) at the daemon boundary.
- *   - Supports clean AP-mode pause/resume (ap-pause / ap-resume) for hostnet.sh (Piggyback / LocalSend / Web Config).
+ *   - The slate's own network (hostnet.sh: Piggyback, Web Config, a hotspot of an app's): the station side paused and
+ *     resumed (ap-pause / ap-resume), and between the two the radio's mode, an access point and a station again
+ *     (ap-start / ap-stop: "A" and "S" to /dev/wmtWifi). hostnet.sh runs hostapd and the addresses on ap0.
  *   - Exposes a line-based UNIX stream control socket (/var/run/cyberslate/netd.sock) plus `--cmd` CLI client mode.
  *
  * Environment overrides (all optional; used by tools/netd-test.py on host):
@@ -762,6 +764,13 @@ static int radio_hw_off(void) {
 	return 0;
 }
 
+/* The radio's mode for the network the slate hosts: "A" an access point (the driver makes ap0), "S" a station again.
+ * A line, as a shell's echo writes it. */
+static int radio_hw_mode(char mode) {
+	char v[3] = {mode, '\n', 0};
+	return write_dev(cfg_wmt_dev, v);
+}
+
 static int do_radio_on(const char *why, int kick, char *err, size_t en) {
 	const char *held = radio_mode_held();
 	if (held) {
@@ -1377,6 +1386,32 @@ static void handle_cmd(Client *c, char *line) {
 		set_sig(0, 0);
 		set_state("NA");
 		send_all(c->fd, "ok ap-paused\n");
+	} else if (!strcmp(line, "ap-start")) {
+		/* (between ap-pause and ap-resume: this daemon's wpa_supplicant is never on a radio that is an access point,
+		 * and a radio mode holds this as it holds the station) */
+		const char *held = radio_mode_held();
+		if (held) {
+			logf("ap-start refused: held by %s", held);
+			snprintf(out, sizeof(out), "err held by %s\n", held);
+			send_all(c->fd, out);
+		} else if (g_radio != RADIO_AP) {
+			send_all(c->fd, "err not paused\n");
+		} else if (radio_hw_mode('A') != 0) {
+			logf("ap-start: %s takes no A: %s", cfg_wmt_dev, strerror(errno));
+			send_all(c->fd, "err no AP mode\n");
+		} else {
+			logf("ap-start: the radio is an access point");
+			send_all(c->fd, "ok ap-started\n");
+		}
+	} else if (!strcmp(line, "ap-stop")) {
+		/* (asked for whatever this daemon knows: hostnet.sh ends a network that outlived a restart of it too) */
+		if (radio_hw_mode('S') != 0) {
+			logf("ap-stop: %s takes no S: %s", cfg_wmt_dev, strerror(errno));
+			send_all(c->fd, "err no station mode\n");
+		} else {
+			logf("ap-stop: the radio is a station");
+			send_all(c->fd, "ok ap-stopped\n");
+		}
 	} else if (!strcmp(line, "ap-resume") || !strncmp(line, "ap-resume ", 10)) {
 		int want_on = !strncmp(line, "ap-resume 0", 11) ? 0 : 1;
 		logf("ap-resume: returning from AP mode (want_on=%d)", want_on);

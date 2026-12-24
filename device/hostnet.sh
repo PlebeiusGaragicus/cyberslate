@@ -7,12 +7,20 @@
 #   hostnet.sh status                     → "on SSID PSK IP STATIONS" or "off"
 #   hostnet.sh wifi-apply                 → applies queued Wi-Fi networks in cyberslate-netd
 #
+# The radio is cyberslate-netd's (docs/own-stack.md, "Wi-Fi"): the station side is paused and resumed by it, and the
+# radio's mode, an access point and a station again, is asked of it (radio_mode). This script's own part is what runs
+# on ap0: hostapd, the addresses, DHCP and DNS, the firewall's three ports, and the guard that ends it.
+#
 # BusyBox ash. Log: $CYBERSLATE_HOME/logs/hostnet.txt.
+# Tests (tests/hostnet-test.py): HOSTNET_RUN (its folder), CYBERSLATE_NETD_SOCK and CYBERSLATE_NETD_WMT_DEV (the
+# daemon's own two: its socket, the radio's node).
 D=${CYBERSLATE_DIR:-/opt/cyberslate}
 H=${CYBERSLATE_HOME:-/mnt/onboard/cyberslate}
-R=/var/run/hostnet
+R=${HOSTNET_RUN:-/var/run/hostnet}
 HOSTAPD=$D/bin/hostapd
 NETD=$D/bin/cyberslate-netd
+NETD_SOCK=${CYBERSLATE_NETD_SOCK:-/var/run/cyberslate/netd.sock}
+WMT=${CYBERSLATE_NETD_WMT_DEV:-/dev/wmtWifi}
 POWERD=$D/bin/cyberslate-powerd
 IP=10.42.0.1
 NET=10.42.0
@@ -21,11 +29,30 @@ LOG=$H/logs/hostnet.txt
 mkdir -p $R "$H/logs"
 log() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+netd_up() { [ -S "$NETD_SOCK" ] && [ -x "$NETD" ]; }
+
+# radio_mode ap-start A | ap-stop S: the radio an access point (the driver makes ap0), or a station again. It is
+# asked of cyberslate-netd, whose answer stands: its refusal is one. With no netd answering (none runs, or one that
+# does not know the command), the letter is written to the radio's node from here, so that the slate's own network
+# still comes up and, whatever became of the daemon, still comes down.
+radio_mode() {
+	if netd_up; then
+		a=$("$NETD" --cmd "$1" 2>&1)
+		case "$a" in
+		ok*) return 0 ;;
+		""|"err unknown command") ;;
+		*) log "$1: cyberslate-netd: $a"; return 1 ;;
+		esac
+	fi
+	log "$1: no cyberslate-netd answers: $2 to $WMT from here"
+	echo "$2" > "$WMT"
+}
 
 stop_net() {
 	exec 8> $R/stoplock
 	flock 8
-	[ -f $R/state ] || [ -f $R/hostapd.pid ] || { exec 8>&-; echo "off"; return 0; }
+	# (wireless: a start that failed after it paused the station has Wi-Fi put back as it was)
+	[ -f $R/state ] || [ -f $R/hostapd.pid ] || [ -f $R/wireless ] || { exec 8>&-; echo "off"; return 0; }
 	log "stop: $1"
 	rm -f $R/state
 	for p in hostapd udhcpd dnsd; do
@@ -38,11 +65,11 @@ stop_net() {
 	done
 	sleep 1
 	ip addr flush dev ap0 2>/dev/null
-	ip link show ap0 > /dev/null 2>&1 && echo S > /dev/wmtWifi && sleep 3
+	ip link show ap0 > /dev/null 2>&1 && radio_mode ap-stop S && sleep 3
 	ip link set wlan0 down
 	iw dev wlan0 set type managed 2>/dev/null
 	ip link set wlan0 up
-	if [ -S /var/run/cyberslate/netd.sock ] && [ -x "$NETD" ]; then
+	if netd_up; then
 		want=$(cat $R/wireless 2>/dev/null)
 		if [ "$want" = 0 ]; then
 			"$NETD" --cmd ap-resume 0 > /dev/null 2>&1
@@ -74,7 +101,7 @@ wifi_apply() {
 	[ -f "$P" ] || return 0
 	while IFS="	" read -r e m k; do
 		[ -n "$e" ] || continue
-		if [ -S /var/run/cyberslate/netd.sock ] && [ -x "$NETD" ]; then
+		if netd_up; then
 			tf="${CYBERSLATE_SECRETS:-/var/local/cyberslate}/.wifi-add.$$"
 			(umask 077; printf '%s\n%s\n%s\n' "$e" "$([ "$m" = none ] && echo 0 || echo 1)" "$k" > "$tf")
 			if "$NETD" --cmd add-file "$tf" > /dev/null 2>&1; then log "wifi: \"$e\" saved (cyberslate-netd)"
@@ -105,14 +132,13 @@ start)
 	if [ -n "$m" ]; then log "start refused: $m holds Wi-Fi off"; echo "fail $m holds Wi-Fi off"; exit 1; fi
 	if alive $R/hostapd.pid && [ -f $R/state ]; then echo "on $(cat $R/state)"; exit 0; fi
 	[ -x "$HOSTAPD" ] || { echo "fail no hostapd"; exit 1; }
-	[ -c /dev/wmtWifi ] || { echo "fail no AP mode (/dev/wmtWifi)"; exit 1; }
 	exec 8> $R/stoplock
 	flock 8
 	exec 8>&-
 	strays
 	exec 9> $R/lock
 	flock -n 9 || { echo "fail busy"; exit 1; }
-	if [ -S /var/run/cyberslate/netd.sock ] && [ -x "$NETD" ]; then
+	if netd_up; then
 		w=$("$NETD" --cmd radio 2>/dev/null)
 		echo "${w:-1}" > $R/wireless
 		if [ "$w" = 0 ]; then
@@ -131,7 +157,7 @@ start)
 	else
 		fail "cyberslate-netd not running"
 	fi
-	echo A > /dev/wmtWifi || fail "AP mode refused"
+	radio_mode ap-start A || fail "AP mode refused"
 	i=0
 	while [ $i -lt 10 ] && ! ip link show ap0 > /dev/null 2>&1; do sleep 1; i=$((i + 1)); done
 	ip link show ap0 > /dev/null 2>&1 || fail "no ap0"
