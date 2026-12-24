@@ -392,9 +392,6 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 	double t_send = tlog_on ? now_ms() : 0;
 	int sent = ioctl(fd, KOBO_HWTCON_SEND_UPDATE, &upd);
 	if (tlog_on) tlog("send #%u wfm %u %u,%u %ux%u %.1f ms", upd.update_marker, upd.waveform_mode, left, top, ww, hh, now_ms() - t_send);
-	if (sent >= 0 && ui_actual_nrects >= 0 && ui_actual_nrects < UI_PARTS)
-		ui_actual_rects[ui_actual_nrects] = (Rect){(int)left, (int)top, (int)ww, (int)hh},
-		ui_actual_colour[ui_actual_nrects++] = has_color && req != WFM_A2 && req != WFM_DU;
 	if (sent < 0) {
 		logm("hwtcon: send_update(%u,%u %ux%u wfm=%u mode=%u flags=0x%x) failed: %s",
 		     left, top, ww, hh, upd.waveform_mode, upd.update_mode, upd.flags, strerror(errno));
@@ -451,16 +448,17 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 				if (bi.any_color != in_color)
 					in_color = bi.any_color, logm("panel: the whole screen refreshed in %s", in_color ? "colour" : "grey (nothing on it is drawn in colour)");
 			}
-			ui_actual_nrects = 0;   /* (kobo_hwtcon_refresh adds each it sends) */
+			ui_actual_nrects = -1;
 			int r = bi.any_color ? refresh_colour(fd, top, left, ww, hh, c, COL_NEW) : kobo_hwtcon_refresh(fd, top, left, ww, hh, c, 0);
 			rb_last_refresh_at = now_ms();
 			return r;
 		}
-		ui_actual_nrects = 0;
+		ui_actual_nrects = bi.nbands;
 		if (bi.nbands == 0) return 0;
 		int r = 0;
 		for (int i = 0; i < bi.nbands; i++) {
 			const DirtyBand *b = &bi.bands[i];
+			ui_actual_rects[i] = (Rect){(int)b->left, (int)b->top, (int)b->width, (int)b->height};
 			int fast = c->wfm_mode == WFM_A2 || c->wfm_mode == WFM_DU;   /* (black and white: colour or not) */
 			if ((b->color && !fast ? refresh_colour(fd, b->top, b->left, b->width, b->height, c, COL_NEW | COL_CHANGED)
 					       : kobo_hwtcon_refresh(fd, b->top, b->left, b->width, b->height, c, b->color)) < 0)

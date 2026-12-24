@@ -102,7 +102,6 @@ void on_power(const char *what, int value) {
 		prog_closing();
 		if (top() != before) ui_draw_now();
 		if (!getenv("CYBERSLATE_NO_SLEEPSCREEN")) shell_render_sleepscreen("sleep_prepare");
-		wait_ink();   /* (what of the sleep face waits for the panel is sent before refreshes are held) */
 		rb_hold_refresh = 1, rb_held = 0;
 		prep_rendered = 1;
 		if (powerd_active()) powerd_cmd("sleep_ready", NULL, 0);
@@ -119,7 +118,6 @@ void on_power(const char *what, int value) {
 			slept = 1;
 			ui_input_set_off(1);   /* (a sleeping slate is off: a finger, the pen and a keyboard do nothing to it, in the
 						 * seconds before the suspend and while a job holds it up; the power button is the daemon's) */
-			wait_ink();
 			rb_hold_refresh = 1, rb_held = 0;
 			int afd = open(run_path("asleep"), O_WRONLY | O_CREAT | O_TRUNC, 0644);
 			if (afd >= 0) close(afd);
