@@ -25,14 +25,13 @@
 
 #include "apps.h"
 #include "plat.h"
+#include "screensaver.h"
 
 void logm(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 const char *env_or(const char *name, const char *def);
 extern const char *cs_home;
 extern int inv_gray;
 double now_ms(void);
-const char *screensaver_mode(void);
-int screensaver_updates(void);
 int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);

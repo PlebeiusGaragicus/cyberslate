@@ -122,7 +122,7 @@ int warmth_read(void), warmth_level(void), warmth_max(void), warmth_is_ref(void)
 void warmth_set(int n), warmth_ref(int on, const char *who);
 int wn_unread_count(void);         /* White Noise's unread messages, -1 if it isn't set up */
 
-/* app_screensaver.c: Screensaver (Apps › Settings): Today, the Block Clock, an app's face, a photo, or the screen it slept on */
+/* app_screensaver.c: Settings › Screensaver (what is chosen: screensaver.h) */
 extern Screen screensaver_screen;
 /* the power button, the CyberSlate's all the time (powermenu.c) */
 extern Screen power_opts_screen, power_going_screen;   /* the power pop-up; the screen a restart or a power-off leaves */
@@ -200,13 +200,6 @@ void awake_tick(void);       /* (prog_tick, once a second) */
 void awake_sleeping(void);   /* (prog_sleeping, `power 1`) */
 void awake_woke(void);       /* (prog_woke, `power 0`) */
 const char *awake_ssh_pidfile(void);   /* sshd's pid file (/var/run/kssh.pid; CYBERSLATE_SSH_PID in tests) */
-const char *screensaver_mode_name(void);   /* the chosen sleep screen's name ("Today", "Block Clock", …) */
-const char *screensaver_mode(void);   /* "today" (the default), "blockclock", "book" or "photo" (config/screensaver.conf) */
-int screensaver_updates(void);        /* Updates while asleep: wakes a day, 0 (Off), 1 (midnight) or 4 (config: update=) */
-void screensaver_set(const char *id);
-void screensaver_photo_path(char *p, size_t n);   /* the Photo mode's picture: config/sleep-photo.jpg */
-extern Screen sleepphoto_screen;      /* `cyberslate sleepscreen photo`: that picture filling the screen (cropped, no bars) */
-extern Screen sleepblur_screen;       /* `cyberslate sleepscreen none`: the screen it went to sleep on, blurred (sleep_under) */
 extern int screensaver_cols;          /* the cards across (3 on CyberSlate) */
 double screensaver_updates_draw(double y);   /* Updates while asleep from Y (design units, MARGIN to MARGIN): where it ends */
 int screensaver_updates_event(const Ev *e);  /* a tap on it: 1 (handled, redrawn) */
@@ -428,7 +421,6 @@ void sleep_ssh_resume_on_wake(void);      /* restart SSH on wake if Stay on or k
 #define LOCK_SHOWN run_path("lock-shown")   /* the app's pid while its lock shows after a wake (lockscreen.c) */
 int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
 int sleep_grab_fb(const char *path, const unsigned char *px, int w, int h, int stride, int rot);
-const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; CYBERSLATE_SLEEP_UNDER: tests) */
 
 /* app_bluetooth.c: Settings › Bluetooth (its state: btstate.h) */
 extern Screen bluetooth_screen;

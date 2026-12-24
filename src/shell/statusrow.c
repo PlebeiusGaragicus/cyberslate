@@ -25,6 +25,7 @@
 #include "icons.h"
 #include "player_ui.h"
 #include "cyberslate.h"
+#include "screensaver.h"
 
 #define AUTO_SYNC_S (6 * 3600)   /* auto-sync when opening Apps or a synced app if the last sync is at least 6 h old */
 #define BURST_MAX_MS 75000.0      /* a sync gives up after this (Wi-Fi never came, a relay hung) */

@@ -12,7 +12,7 @@ host = sys.argv[1] if len(sys.argv) > 1 else None
 ok = []
 def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-300:]))
 ADD = 62                # src/apps/audio/app_audiobooks.c: the library's + (HOT_ADD)
-PHOTO = 12              # src/shell/settings/app_screensaver.c: Photo's card (HOT_MODE0 + M_PHOTO)
+PHOTO = 12              # src/shell/settings/app_screensaver.c: Photo's card (HOT_MODE0 + SS_PHOTO)
 SWITCH = 7305           # src/apps/messages/app_bitchat.c: the title's pill (HOT_SWITCH)
 
 s = Slate("audiobooks", host=host, env={"CYBERSLATE_ALL_APPS": "1", "CYBERSLATE_FAKE_IP": "127.0.0.1"})

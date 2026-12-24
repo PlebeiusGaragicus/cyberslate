@@ -4,6 +4,7 @@
 #include "btstate.h"
 #include "os.h"
 #include "pyapp_internal.h"
+#include "screensaver.h"
 #include "tickets.h"
 
 static int pa_tickets_allowed(const PyApp *a) {

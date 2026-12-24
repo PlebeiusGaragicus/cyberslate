@@ -1,106 +1,19 @@
 /*
- * app_screensaver.c — Apps › Settings › Screensaver: picks the sleep screen via preview cards, saved in
- * CYBERSLATE_HOME/config/screensaver.conf as `mode=today|blockclock|book|photo|none|<app-face>` (defaults to the first
- * offered mode):
- *   Today       the date, the next 24 hours of calendars, and to-dos;
- *   Block Clock the blockclock app's sleep face (no fetch): cached Bitcoin numbers;
- *   Book cover  Amazon's own lock-screen cover; choosing it removes our custom sleep image (sleepscreen_unsave);
- *   Photo       a picture chosen in Photos (Info › Use as sleep screen), copied to config/sleep-photo.jpg (Photos'
- *               cache keeps only the newest 150) and scaled to cover the screen with overflow cropped and no bars
- *               (sleepphoto_screen);
- *   None        the screen open when going to sleep (captured to SLEEP_UNDER by sleepscreen.c), blurred like a popup
- *               backdrop (sleepblur_screen).
- * When a custom mode is active and Amazon's book covers are enabled (BookCover.preference), a note warns that the
- * cover flashes first. sleepscreen.c reads the setting on every sleep.
- * CyberSlate shows 3 columns (screensaver_cols) and puts the update schedule in Settings › Sync (app_sync.c). At least
- * two card rows are always sized for.
- * UPDATES WHILE ASLEEP (Off | Midnight | 4 a day, screensaver_updates): controls how often updatable sleep screens
- * (sleepscreen.c sleep_wake_modes) wake, join Wi-Fi, and fetch.
+ * app_screensaver.c — Settings › Screensaver: picks the sleep screen via preview cards, and Settings › Sync's Updates
+ * while asleep (Off | Midnight | 4 a day). What is chosen is screensaver.c's.
  */
 #include <math.h>
 #include <stdint.h>
-#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <unistd.h>
 
-#include "blur.h"
-#include "cfg.h"
 #include "apps.h"
-#include "icons.h"
 #include "cyberslate.h"
+#include "icons.h"
+#include "screensaver.h"
 
-/* Fixed sleep modes followed by app-provided sleep faces (Python apps with `sleep=`, queried via screensaver_faces).
- * Each face card uses a capture at CYBERSLATE_HOME/pyapps/ID.face.png, generated on demand. */
-#define MAXM 16
-#define NFIXED 4
-static struct { const char *id, *name; } MODES[MAXM] = {
-	{"today", "Today"}, {"blockclock", "Block Clock"}, {"photo", "Photo"}, {"none", "None"},
-};
-static int NMODES = NFIXED;
-#define M_PHOTO 2
-#define M_NONE 3
-static char face_ids[MAXM - NFIXED][32], face_names[MAXM - NFIXED][48];
-static void modes_load(void) {   /* the apps' faces now (an app says so at each start: they come and go) */
-	const char *ids[MAXM - NFIXED], *names[MAXM - NFIXED];
-	int n = screensaver_faces(ids, names, MAXM - NFIXED), k = NFIXED;
-	for (int i = 0; i < n && k < MAXM; i++) {
-		int dup = 0;
-		for (int j = 0; j < NFIXED; j++) dup |= !strcmp(ids[i], MODES[j].id);
-		if (dup) continue;
-		snprintf(face_ids[k - NFIXED], sizeof(face_ids[0]), "%s", ids[i]);
-		snprintf(face_names[k - NFIXED], sizeof(face_names[0]), "%s", names[i]);
-		MODES[k].id = face_ids[k - NFIXED], MODES[k].name = face_names[k - NFIXED], k++;
-	}
-	NMODES = k;
-}
-#define SS_DEFAULT "today blockclock photo none"
 int screensaver_cols = 3;   /* (cyberslate.h) */
-static void conf_path(char *p, size_t n) { cfg_path(p, n, "screensaver.conf"); }
-void screensaver_photo_path(char *p, size_t n) { snprintf(p, n, "%s/config/sleep-photo.jpg", cs_home); }
-static int have_photo(void) {
-	char p[600];
-	struct stat st;
-	screensaver_photo_path(p, sizeof(p));
-	return !stat(p, &st) && st.st_size > 0;
-}
-static int order(int *o) {   /* the modes offered, as MODES indexes in SS_DEFAULT order (then the apps' faces): how many */
-	const char *s = SS_DEFAULT;
-	int n = 0;
-	while (*s && n < NMODES) {
-		while (*s == ' ') s++;
-		size_t l = strcspn(s, " ");
-		for (int i = 0; i < NMODES && l; i++)
-			if (strlen(MODES[i].id) == l && !strncmp(s, MODES[i].id, l)) o[n++] = i;
-		s += l;
-	}
-	for (int i = NFIXED; i < NMODES && n < MAXM; i++) o[n++] = i;
-	return n;
-}
-static int offered(int i) {
-	int o[MAXM], n = order(o);
-	for (int k = 0; k < n; k++) if (o[k] == i) return 1;
-	return 0;
-}
-const char *screensaver_mode(void) {
-	char p[600], m[64];
-	conf_path(p, sizeof(p));
-	modes_load();
-	if (cfg_get(p, "mode", m, sizeof(m)))
-		for (int i = 0; i < NMODES; i++)
-			if (!strcmp(m, MODES[i].id) && offered(i)) return MODES[i].id;
-	int o[MAXM];
-	return order(o) ? MODES[o[0]].id : "today";   /* (none chosen yet: the first offered) */
-}
-/* (cyberslate.h) Updates while asleep: config/screensaver.conf update=off|midnight|4, returning the daily wake count
- * (0, 1, or 4) for sleep screens that refresh while asleep (sleepscreen.c sleep_wake_modes). Defaults to 4. */
-int screensaver_updates(void) {
-	char p[600], v[16] = "";
-	conf_path(p, sizeof(p));
-	cfg_get(p, "update", v, sizeof(v));
-	return !strcmp(v, "off") ? 0 : !strcmp(v, "midnight") ? 1 : 4;
-}
 static const char *const UPD_ID[] = {"off", "midnight", "4"}, *const UPD_NAME[] = {"Off", "Midnight", "4 a day"};
 static const char *const UPD_SAY[] = {
 	"Never wakes to update: it shows what it had when it went to sleep.",
@@ -129,19 +42,9 @@ double screensaver_updates_draw(double uy) {
 }
 int screensaver_updates_event(const Ev *e) {
 	if (e->type != EV_TAP || e->hot < HOT_UPD0 || e->hot >= HOT_UPD0 + 3) return 0;
-	char p[600];
-	conf_path(p, sizeof(p));
-	cfg_set(p, "update", UPD_ID[e->hot - HOT_UPD0]);
-	logm("screensaver: updates while asleep: %s", UPD_ID[e->hot - HOT_UPD0]);
+	screensaver_updates_set(UPD_ID[e->hot - HOT_UPD0]);
 	redraw(RD_FAST);
 	return 1;
-}
-void screensaver_set(const char *id) {
-	char p[600];
-	conf_path(p, sizeof(p));
-	cfg_set(p, "mode", id);
-	logm("screensaver: %s", id);
-	screensaver_chosen(id);
 }
 
 /* a crescent moon and two stars */
@@ -157,22 +60,7 @@ void icon_screensaver(double cx, double cy, double s, int g) {
  * ss-blockclock.png, generated with `cyberslate sleepscreen MODE --png FILE`). Book cover shows the thumbnail of the
  * most recently opened book in cc.db (Amazon draws the real cover). Photo shows config/sleep-photo.jpg; tapping when
  * unset or already active opens Photos to pick one. */
-int stbi_info(char const *filename, int *x, int *y, int *comp);
-/* Scale image to cover a W × H device-px box without letterboxing; overflow is clipped when drawn centred. */
-static Gray load_cover(const char *path, int w, int h) {
-	int iw, ih, n;
-	Gray g = {0, 0, NULL, NULL};
-	if (!stbi_info(path, &iw, &ih, &n) || iw < 1 || ih < 1) return g;
-	double k = fmax((double)w / iw, (double)h / ih);
-	return image_load(path, (int)ceil(iw * k), (int)ceil(ih * k));
-}
-static void draw_cover(const Gray *g, Rect box) {   /* centred on BOX, clipped to it */
-	Rect was = current_clip();
-	set_clip(box);
-	image_draw(g, box.x + (box.w - g->w) / 2, box.y + (box.h - g->h) / 2);
-	set_clip(was);
-}
-static Gray thumbs[MAXM];
+static Gray thumbs[SS_MAX];
 static void face_card(int i);
 #define CARD_TOP (HEADER_H + 74)
 #define GAP 22.0
@@ -187,7 +75,7 @@ static double cur_box_w(void) { return box_w > 0 ? box_w : DW - 2 * MARGIN; }
 static int cols(void) { return box_cols ? box_cols : screensaver_cols > 1 ? screensaver_cols : 2; }
 static double card_w(void) { return (cur_box_w() - (cols() - 1) * GAP) / cols(); }
 static int rows(void) {   /* (as many as the cards need, at least two: the cards keep their size as more come) */
-	int o[MAXM], n = shown_modes(o), r = (n + cols() - 1) / cols();
+	int o[SS_MAX], n = shown_modes(o), r = (n + cols() - 1) / cols();
 	return r < 2 ? 2 : r;
 }
 static double card_h(void) {   /* (as tall as its picture needs, the panel's shape at the card's width; less if the rows
@@ -206,24 +94,24 @@ static void thumb_load(int i) {
 	char p[700];
 	double pw, ph;
 	pic_box(&pw, &ph);
-	if (i != M_PHOTO && i < NFIXED && thumbs[i].px) return;   /* static PNGs are decoded once per run */
+	if (i != SS_PHOTO && i < SS_FIXED && thumbs[i].px) return;   /* static PNGs are decoded once per run */
 	gray_free(&thumbs[i]);
 	if (i == 0) snprintf(p, sizeof(p), "%s/icons/ss-today.png", cs_dir);
 	else if (i == 1) snprintf(p, sizeof(p), "%s/icons/ss-blockclock.png", cs_dir);
-	else if (i == M_NONE) snprintf(p, sizeof(p), "%s/icons/ss-none.png", cs_dir);
-	else if (i >= NFIXED) { face_card(i); return; }
+	else if (i == SS_NONE) snprintf(p, sizeof(p), "%s/icons/ss-none.png", cs_dir);
+	else if (i >= SS_FIXED) { face_card(i); return; }
 	else screensaver_photo_path(p, sizeof(p));
-	if (p[0] && exists(p)) thumbs[i] = i == M_PHOTO ? load_cover(p, px(pw), px(ph)) : image_load(p, px(pw), px(ph));
+	if (p[0] && exists(p)) thumbs[i] = i == SS_PHOTO ? cover_load(p, px(pw), px(ph)) : image_load(p, px(pw), px(ph));
 }
 /* an app's face as its card: CYBERSLATE_HOME/pyapps/ID.face.png, captured by `cyberslate sleepscreen ID --png` when there is
  * none or its face changed since (pyapps/ID.face, written at each sleep) */
-static void face_png(int i, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face.png", cs_home, MODES[i].id); }
-static int capturing[MAXM];
+static void face_png(int i, char *p, size_t n) { snprintf(p, n, "%s/pyapps/%s.face.png", cs_home, ss_modes[i].id); }
+static int capturing[SS_MAX];
 static void face_captured(int st, const char *out, void *ctx) {
 	(void)out;
 	int i = (int)(intptr_t)ctx;
 	capturing[i] = 0;
-	if (st != 0 || i >= NMODES) { logm("screensaver: %s's card couldn't be made (%d)", i < NMODES ? MODES[i].id : "?", st); return; }
+	if (st != 0 || i >= ss_nmodes) { logm("screensaver: %s's card couldn't be made (%d)", i < ss_nmodes ? ss_modes[i].id : "?", st); return; }
 	gray_free(&thumbs[i]);
 	face_card(i);
 	if (top() == &screensaver_screen) redraw(RD_FAST);
@@ -233,13 +121,13 @@ static void face_card(int i) {
 	double pw, ph;
 	pic_box(&pw, &ph);
 	face_png(i, p, sizeof(p));
-	snprintf(f, sizeof(f), "%s/pyapps/%s.face", cs_home, MODES[i].id);
+	snprintf(f, sizeof(f), "%s/pyapps/%s.face", cs_home, ss_modes[i].id);
 	struct stat sp, sf;
 	int have = !stat(p, &sp), stale = have && !stat(f, &sf) && sf.st_mtime > sp.st_mtime;
 	if (have && !thumbs[i].px) thumbs[i] = image_load(p, px(pw), px(ph));
 	if ((have && !stale) || capturing[i]) return;
 	sh_quote(q, sizeof(q), p);
-	snprintf(cmd, sizeof(cmd), "'%s' sleepscreen %s --png %s >/dev/null 2>&1", self_exe, MODES[i].id, q);
+	snprintf(cmd, sizeof(cmd), "'%s' sleepscreen %s --png %s >/dev/null 2>&1", self_exe, ss_modes[i].id, q);
 	capturing[i] = 1;
 	spawn(cmd, face_captured, (void *)(intptr_t)i);
 }
@@ -248,42 +136,42 @@ static void ss_enter(void) {
 	double pw, ph;
 	pic_box(&pw, &ph);
 	if (fabs(pw - thumbs_pw) > 0.5)
-		for (int i = 0; i < NMODES; i++) gray_free(&thumbs[i]);
+		for (int i = 0; i < ss_nmodes; i++) gray_free(&thumbs[i]);
 	thumbs_pw = pw;
-	modes_load();
-	for (int i = 0; i < NMODES; i++) if (offered(i)) thumb_load(i);
+	screensaver_modes_load();
+	for (int i = 0; i < ss_nmodes; i++) if (screensaver_offered(i)) thumb_load(i);
 }
-static void ss_leave(void) { gray_free(&thumbs[M_PHOTO]); }
+static void ss_leave(void) { gray_free(&thumbs[SS_PHOTO]); }
 static int shown_modes(int *o) {   /* the cards on screen, in order */
-	int n = order(o), k = 0;
+	int n = screensaver_order(o), k = 0;
 	for (int j = 0; j < n; j++)
-		if (!(quick && o[j] == M_PHOTO && !have_photo())) o[k++] = o[j];
+		if (!(quick && o[j] == SS_PHOTO && !screensaver_have_photo())) o[k++] = o[j];
 	return k;
 }
 static void cards_draw(void) {
 	const char *cur = screensaver_mode();
 	double cw = card_w(), ch = card_h(), pw, ph;
 	pic_box(&pw, &ph);
-	int ord[MAXM], nord = shown_modes(ord);
+	int ord[SS_MAX], nord = shown_modes(ord);
 	for (int j = 0; j < nord; j++) {
 		int i = ord[j];
 		double x = box_x + (j % cols()) * (cw + GAP), y = box_y + (j / cols()) * (ch + GAP);
-		int on = !strcmp(cur, MODES[i].id);
+		int on = !strcmp(cur, ss_modes[i].id);
 		double px0 = x + (cw - pw) / 2, py0 = y + 14;
 		const Gray *g = &thumbs[i];
-		if (g->px && i == M_PHOTO) {
+		if (g->px && i == SS_PHOTO) {
 			Rect b = drect(px0, py0, pw, ph);
-			draw_cover(g, b);
+			cover_draw(g, b);
 			round_frame(px0 - 1, py0 - 1, pw + 2, ph + 2, 2, 1.5, GRAY);
 		} else if (g->px) {
 			image_draw(g, (int)(X(px0 + (pw - g->w / U) / 2) + 0.5), (int)(Y(py0 + (ph - g->h / U) / 2) + 0.5));
 			round_frame(px0 + (pw - g->w / U) / 2 - 1, py0 + (ph - g->h / U) / 2 - 1, g->w / U + 2, g->h / U + 2, 2, 1.5, GRAY);
 		} else {
 			round_rect(px0, py0, pw, ph, 8, PALE);
-			if (i == M_PHOTO)
+			if (i == SS_PHOTO)
 				text_wrap(SANS, 9, px0 + 14, py0 + ph / 2 - 40, pw - 28, 3, 0, CENTRE, DARK, "Tap to choose one in Photos");
 		}
-		const char *name = MODES[i].name;
+		const char *name = ss_modes[i].name;
 		double fs = cols() > 2 ? 10 : 11;   /* (3 across: "✓ Block Clock" in a narrower card) */
 		double nw = text_w(on ? SEMI : SANS, fs, name) + (on ? 40 : 0), nx = x + (cw - nw) / 2, ly = y + ch - LABEL_H - 4;
 		if (on) {   /* ✓ in a disc before the name */
@@ -306,93 +194,16 @@ static void ss_draw(void) {
 static void ss_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (e->hot < HOT_MODE0 || e->hot >= HOT_MODE0 + NMODES || !offered(e->hot - HOT_MODE0)) return;
-	const char *id = MODES[e->hot - HOT_MODE0].id;
-	if (!strcmp(id, "photo") && (!have_photo() || !strcmp(screensaver_mode(), "photo")) && os_app_open("photos", ""))
+	if (e->hot < HOT_MODE0 || e->hot >= HOT_MODE0 + ss_nmodes || !screensaver_offered(e->hot - HOT_MODE0)) return;
+	const char *id = ss_modes[e->hot - HOT_MODE0].id;
+	if (!strcmp(id, "photo") && (!screensaver_have_photo() || !strcmp(screensaver_mode(), "photo")) && os_app_open("photos", ""))
 		return;   /* (one is picked in Photos, where it is installed) */
 	screensaver_set(id), redraw(RD_FAST);
 }
-static void ss_resume(void) { thumb_load(M_PHOTO), redraw(RD_FAST); }
+static void ss_resume(void) { thumb_load(SS_PHOTO), redraw(RD_FAST); }
 static void ss_enter_full(void) {
 	quick = 0, box_x = MARGIN, box_y = CARD_TOP, box_w = DW - 2 * MARGIN, box_h = -1, box_cols = 0;
 	ss_enter();
 }
 Screen screensaver_screen = {.name = "screensaver", .enter = ss_enter_full, .draw = ss_draw, .event = ss_event,
 			     .resume = ss_resume, .leave = ss_leave};
-
-const char *screensaver_mode_name(void) {   /* (cyberslate.h) the chosen one's name: "Today", "Block Clock", … */
-	const char *m = screensaver_mode();
-	for (int i = 0; i < NMODES; i++)
-		if (!strcmp(m, MODES[i].id)) return MODES[i].name;
-	return m;
-}
-
-/* ---- the Photo sleep screen (`cyberslate sleepscreen photo`): the chosen picture filling the screen (cropped, no bars) - */
-static Gray sp_img;
-static void sp_enter(void) {
-	char p[600];
-	screensaver_photo_path(p, sizeof(p));
-	gray_free(&sp_img);
-	sp_img = load_cover(p, W, H);
-}
-static void sp_draw(void) {
-	clear_screen(WHITE);
-	if (sp_img.px) draw_cover(&sp_img, (Rect){0, 0, W, H});   /* (the whole panel, to its last pixel) */
-}
-static void sp_leave(void) { gray_free(&sp_img); }
-Screen sleepphoto_screen = {.name = "sleepphoto", .enter = sp_enter, .draw = sp_draw, .leave = sp_leave};
-
-/* ---- None sleep screen (`cyberslate sleepscreen none`): blurs and washes the captured pre-sleep screen (SLEEP_UNDER, or
- * CYBERSLATE_SLEEP_UNDER .png for card capture) via blur_backdrop. Rotates the capture if the panel orientation changed
- * (e.g. Oasis accelerometer). */
-#define UNDER_WASH 40   /* (lighter than the popups' 70: it's the whole screen, nothing over it) */
-static unsigned char *sb_px;   /* W × H fb bytes, blurred */
-const char *sleep_under_path(void) { return env_or("CYBERSLATE_SLEEP_UNDER", SLEEP_UNDER); }
-static unsigned char *under_load(int *inv) {   /* the grab as W × H fb bytes (stride W), turned to the panel's way */
-	const char *path = sleep_under_path();
-	size_t pl = strlen(path);
-	*inv = inv_gray;
-	if (pl > 4 && !strcmp(path + pl - 4, ".png")) {
-		Gray g = image_load(path, W, H);
-		*inv = 0;
-		if (!g.px || g.w != W || g.h != H) { gray_free(&g); return NULL; }
-		return g.px;
-	}
-	FILE *f = fopen(path, "rb");
-	int32_t hd[5];
-	if (!f) return NULL;
-	if (fread(hd, sizeof(hd), 1, f) != 1 || hd[0] != 0x31555352 || hd[1] < 1 || hd[2] < 1 || hd[3] < hd[1] || hd[3] > 1 << 14 ||
-	    hd[2] > 1 << 14) { fclose(f); return NULL; }
-	int gw = hd[1], gh = hd[2], gs = hd[3], k = (hd[4] - fb_rotate) & 3;
-	unsigned char *g = malloc((size_t)gs * gh), *out = NULL;
-	if (g && fread(g, (size_t)gs * gh, 1, f) == 1) {
-		int same = gw == W && gh == H, swap = gw == H && gh == W;
-		if (fb_rotate < 0 || !(k & 1)) k = same ? (fb_rotate < 0 ? 0 : k) : -1;
-		else if (!swap) k = -1;
-		if (k >= 0 && (out = malloc((size_t)W * H)))
-			for (int y = 0; y < H; y++)
-				for (int x = 0; x < W; x++) {   /* (k quarter turns clockwise) */
-					int sx = k == 0 ? x : k == 1 ? y : k == 2 ? gw - 1 - x : gw - 1 - y;
-					int sy = k == 0 ? y : k == 1 ? gh - 1 - x : k == 2 ? gh - 1 - y : x;
-					out[(size_t)y * W + x] = g[(size_t)sy * gs + sx];
-				}
-		if (k < 0) logm("sleepscreen: none: the grab is %dx%d, the panel %dx%d: not drawn", gw, gh, W, H);
-		else if (k) logm("sleepscreen: none: the grab turned %d quarter%s (rotate %d, now %d)", k, k == 1 ? "" : "s", hd[4], fb_rotate);
-	}
-	free(g);
-	fclose(f);
-	return out;
-}
-static void sb_enter(void) {
-	int inv;
-	unsigned char *u = under_load(&inv);
-	free(sb_px);
-	sb_px = u ? blur_backdrop(u, (size_t)W, inv, UNDER_WASH) : NULL;
-	free(u);
-}
-static void sb_draw(void) {
-	if (!sb_px) { clear_screen(WHITE); return; }
-	for (int y = 0; y < H; y++) memcpy(fb + (size_t)y * stride, sb_px + (size_t)y * W, (size_t)W);
-}
-static void sb_leave(void) { free(sb_px), sb_px = NULL; }
-Screen sleepblur_screen = {.name = "sleepblur", .enter = sb_enter, .draw = sb_draw, .leave = sb_leave};

@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "cyberslate.h"
+#include "screensaver.h"
 
 /* two arrows chasing each other round a circle */
 void icon_sync(double cx, double cy, double s, int g) {

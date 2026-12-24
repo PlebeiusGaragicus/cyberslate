@@ -27,6 +27,7 @@
 #include "qrcodegen.h"
 #include "reader/reader.h"
 #include "cyberslate.h"
+#include "screensaver.h"
 #include "shell_int.h"
 
 int needs_net(const char *app) {

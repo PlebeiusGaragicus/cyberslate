@@ -29,6 +29,7 @@
 #include "os.h"
 #include "papers_files.h"
 #include "cyberslate.h"
+#include "screensaver.h"
 #include "apps_int.h"
 #include "shell.h"
 #include "editor.h"
