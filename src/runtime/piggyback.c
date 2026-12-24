@@ -15,7 +15,7 @@
  *     phone browser.
  *   What uses it: a Python app's transcribe (pyapp.c), when Wi-Fi has no internet; apps query app.piggyback().
  * Tests (the Mac): CYBERSLATE_HOSTNET (a stand-in for hostnet.sh), HOSTNET_RUN (its folder), CYBERSLATE_PIGGYBACK_PORT,
- * CYBERSLATE_PIGGYBACK_SPOOL. tools/piggyback-test.py.
+ * CYBERSLATE_PIGGYBACK_SPOOL. tests/piggyback-test.py.
  */
 #include <math.h>
 #include <signal.h>

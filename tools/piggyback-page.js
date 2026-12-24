@@ -1,4 +1,4 @@
-// tools/piggyback-page.js — Piggyback's page (cyberslate/pages/piggyback.html) run under Node, for tools/piggyback-test.py:
+// tools/piggyback-page.js — Piggyback's page (device/pages/piggyback.html) run under Node, for tests/piggyback-test.py:
 // its own script, a stand-in for the page around it (the elements it writes to), the real fetch, FormData and Blob.
 //   node tools/piggyback-page.js PAGE.html http://127.0.0.1:PORT/TOKEN SECONDS   → its state and log lines on stdout
 const fs = require("fs");
