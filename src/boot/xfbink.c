@@ -143,63 +143,54 @@ static BlitInfo fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh)
 	uint32_t y0 = top < (uint32_t)h ? top : (uint32_t)h;
 	uint32_t x1 = left + ww < (uint32_t)w ? left + ww : (uint32_t)w;
 	uint32_t y1 = top + hh < (uint32_t)h ? top + hh : (uint32_t)h;
+	if (x0 >= x1 || y0 >= y1) return bi;
 	uint32_t bx0[MAX_DIRTY_BANDS], bx1[MAX_DIRTY_BANDS], by0[MAX_DIRTY_BANDS], by1[MAX_DIRTY_BANDS];
 	int bcol[MAX_DIRTY_BANDS];
 	int nb = 0;
 	uint32_t amask = 0xFFu << a_off;
-	int has_rgb = fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
+	int rgb_on = fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
+	static uint32_t *line;   /* a row as the panel will have it, made in ordinary memory: only what differs is written */
+	static int line_w;
+	if (line_w < w) {
+		free(line), line = malloc((size_t)w * 4u), line_w = line ? w : 0;
+		if (!line) return bi;
+	}
+	uint32_t n = x1 - x0, dk = soft_dark ? 0xFFu : 0u, grey = (1u << r_off) | (1u << g_off) | (1u << b_off);
 	for (uint32_t y = y0; y < y1; y++) {
 		size_t row_off = (size_t)y * (size_t)w + x0;
 		const unsigned char *src = mem + row_off;
 		uint32_t *dst = (uint32_t *)(hw_fb + (size_t)y * (size_t)hw_stride) + x0;
 		uint32_t rx0 = x1, rx1 = 0;
 		int rdirty = 0, rcolor = 0;
-		if (!has_rgb) {
-			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
-				uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
-				uint32_t pix = amask | (g << r_off) | (g << g_off) | (g << b_off);
-				uint32_t old = dst[x];
-				if (old != pix) {
-					dst[x] = pix;
-					uint32_t ax = x0 + x;
-					if (ax < rx0) rx0 = ax;
-					if (ax > rx1) rx1 = ax;
-					rdirty = 1;
-					if (!rcolor) {
-						uint32_t or_ = (old >> r_off) & 0xFFu, og_ = (old >> g_off) & 0xFFu, ob_ = (old >> b_off) & 0xFFu;
-						if (or_ != og_ || og_ != ob_) rcolor = 1;
-					}
-				}
-			}
-		} else {
+#pragma clang loop vectorize(enable) interleave(enable)
+		for (uint32_t x = 0; x < n; x++) line[x] = amask | (((uint32_t)src[x] ^ dk) * grey);
+		if (rgb_on && memchr(fb_rgb_tag + row_off, 1, n)) {   /* (most rows have no colour) */
 			const unsigned char *tag = fb_rgb_tag + row_off;
 			const unsigned char *lum = fb_rgb_luma + row_off;
 			const unsigned char *rgb = fb_rgb + row_off * 3u;
-			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
-				uint32_t pix;
-				int is_chr = 0;
-				if (tag[x] && src[x] == lum[x]) {
-					const unsigned char *c = rgb + (size_t)x * 3u;
-					if (c[0] != c[1] || c[1] != c[2]) { is_chr = 1; bi.any_color = 1; }
-					pix = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
-				} else {
-					uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
-					pix = amask | (g << r_off) | (g << g_off) | (g << b_off);
-				}
-				uint32_t old = dst[x];
-				if (old != pix) {
-					dst[x] = pix;
-					uint32_t ax = x0 + x;
-					if (ax < rx0) rx0 = ax;
-					if (ax > rx1) rx1 = ax;
-					rdirty = 1;
-					if (is_chr) rcolor = 1;
-					else if (!rcolor) {
-						uint32_t or_ = (old >> r_off) & 0xFFu, og_ = (old >> g_off) & 0xFFu, ob_ = (old >> b_off) & 0xFFu;
-						if (or_ != og_ || og_ != ob_) rcolor = 1;
-					}
-				}
+			for (uint32_t x = 0; x < n; x++) {
+				if (!tag[x] || src[x] != lum[x]) continue;
+				const unsigned char *c = rgb + (size_t)x * 3u;
+				line[x] = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
+				if (c[0] != c[1] || c[1] != c[2]) bi.any_color = 1;
 			}
+		}
+		uint32_t differs = 0;   /* (not memcmp: musl's goes a byte at a time) */
+#pragma clang loop vectorize(enable) interleave(enable)
+		for (uint32_t x = 0; x < n; x++) differs |= line[x] ^ dst[x];
+		if (differs) {
+			uint32_t a = 0, b = n - 1;
+			while (line[a] == dst[a]) a++;
+			while (line[b] == dst[b]) b--;
+			for (uint32_t x = a; x <= b && !rcolor; x++) {   /* a pixel that had colour, or gets it */
+				uint32_t old = dst[x], pix = line[x];
+				if (old == pix) continue;
+#define CHROMA(p) ((((p) >> r_off) ^ ((p) >> g_off)) & 0xFFu || (((p) >> g_off) ^ ((p) >> b_off)) & 0xFFu)
+				if (CHROMA(old) || CHROMA(pix)) rcolor = 1;
+#undef CHROMA
+			}
+			memcpy(dst + a, line + a, (size_t)(b - a + 1) * 4u);
+			rx0 = x0 + a, rx1 = x0 + b, rdirty = 1;
 		}
 		if (rdirty) {
 			if (nb == 0 || (nb < MAX_DIRTY_BANDS && y > by1[nb - 1] + DIRTY_BAND_GAP)) {
