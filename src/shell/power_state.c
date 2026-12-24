@@ -10,6 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "btstate.h"
 #include "player_ui.h"
 #include "shell_int.h"
 

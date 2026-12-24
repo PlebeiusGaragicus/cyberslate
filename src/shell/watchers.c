@@ -20,6 +20,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "btstate.h"
 #include "shell_int.h"
 
 void (*prog_headphones)(int button);

@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "btstate.h"
 #include "player_ui.h"
 #include "apps.h"
 #include "icons.h"

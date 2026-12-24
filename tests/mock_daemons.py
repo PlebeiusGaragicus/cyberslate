@@ -9,7 +9,7 @@ Used by:
   - Unit tests (`from mock_daemons import MockDaemons`)
 
 Speaks the exact line protocols parsed by src/boot/{powerd,netd,btd}_cli.c, app_wifinets.c,
-and app_bluetooth.c.
+and btstate.c.
 """
 import argparse
 import os

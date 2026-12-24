@@ -16,6 +16,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "btstate.h"
 #include "blur.h"
 #include "cyberslate.h"
 #include "icons.h"

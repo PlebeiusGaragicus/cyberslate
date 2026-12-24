@@ -430,29 +430,17 @@ int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
 int sleep_grab_fb(const char *path, const unsigned char *px, int w, int h, int stride, int rot);
 const char *sleep_under_path(void);  /* app_screensaver.c: the grab None draws (SLEEP_UNDER; CYBERSLATE_SLEEP_UNDER: tests) */
 
-/* app_bluetooth.c: Bluetooth: on/off, the connection, paired devices (Connect/Disconnect), through acsbtfd;
- * its state for Apps' row */
+/* app_bluetooth.c: Settings › Bluetooth (its state: btstate.h) */
 extern Screen bluetooth_screen;
-extern int bt_keyboards;   /* Pair a device offers Keyboard (1, default); 0 where there's no HID host to pair one with */
 void icon_bluetooth(double cx, double cy, double s, int g);
-void bt_tick(int every_ms);
-extern int bt_events;           /* shell.c's radio watcher is up: btfd's changes come to bt_changed */
-void bt_changed(int state);     /* btfd's BTstateChanged */
-extern int wifi_events;         /* … wifid's and cmd's to wifi_event */
+extern int wifi_events;         /* shell.c's radio watcher is up: wifid's and cmd's to wifi_event */
 void wifi_event(int kind, int v);   /* 1 wirelessEnable, 2 signal of 5, 3 cmState code */
 void wifi_gave_up(void);            /* the daemon's `gaveup`: 15 minutes with no network joined, the radio off */
 void wifi_retry(const char *why);   /* … on again, if that is why it is off (the charger, a wake, back to awake) */
 void wifi_auth_failed(const char *why);   /* app_wifinets.c: netd reported auth/assoc failure while joining */
 int wifi_cm_code(const char *s);
 void wifi_ask_now(void);   /* ask acsbtfd if it's been EVERY_MS (in the background) */
-int bt_state(void);           /* -1 not known yet, 0 off, 1 on, 2 connected, 3 turning on, 4 turning off */
-int bt_connected_count(void); /* number of connected audio headsets (0, 1, or 2) */
-const char *bt_name(void);    /* the connected device's name ("" if none) */
-int bt_look(void);            /* everything shown, as one number: a change means redraw */
 void bt_listen_open(void);    /* (Listen's No-headphones card) this screen, closed by itself once headphones connect */
-const char *bt_last_name(void);   /* the headphones last connected, else the first paired ("" none) */
-void bt_connect_last(void);   /* Bluetooth on if off, then Connect those (in the background) */
-void bt_set(int on);          /* Bluetooth on or off (BTenable; the panel's tile) */
 
 /* hwkbd.c: Bluetooth keyboard and hardware page-turn buttons (polled directly in ui_loop()) */
 void uhid_allow(void);

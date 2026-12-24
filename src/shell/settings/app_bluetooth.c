@@ -1,30 +1,19 @@
 /*
- * app_bluetooth.c — Bluetooth: radio toggle, dual-headset routing, paired device management, and pairing
- * (audio headsets and HID keyboards) via cyberslate-btd.
+ * app_bluetooth.c — Settings › Bluetooth: the radio's switch, two headsets' routing, the paired devices, pairing one
+ * (headphones, a keyboard), and the radio modes. What it shows and asks is btstate.c's.
  */
-#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
 
-#include "cfg.h"
-#include "icons.h"
-#include "os.h"
-#include "call.h"
+#include "btstate.h"
 #include "cyberslate.h"
+#include "icons.h"
 
-static int bt_idle_on(void) {
-	char p[600];
-	cfg_path(p, sizeof(p), "radio.conf");
-	return cfg_int(p, "bt_idle_min", 15) > 0;
-}
-static int bt_sounding(void) { return os_media_is_playing(); }
-static double ne_armed;
+static double ne_armed;   /* No emissions tapped once while something plays */
+static double return_at;  /* opened from Listen (bt_listen_open): closed once headphones connect */
 
 void icon_bluetooth(double cx, double cy, double s, int g) {
 	double t = s * 0.075, h = s * 0.36, w = s * 0.19;
@@ -35,322 +24,8 @@ void icon_bluetooth(double cx, double cy, double s, int g) {
 	line(cx + w, cy + h / 2, cx - w, cy - h / 2, t, g);
 }
 
-/* ---- state (synced from cyberslate-btd) ------------------------------------------------------------------------- */
-#define MAXDEV 8
-typedef struct { char addr[20], name[64]; int connected, cod, hid, slot, pin_slot, batt, chg; } BtDev;
-static int st = -1;
-static char cname[64];
-static BtDev dev[MAXDEV];
-static int ndev = -1;
-static BtDev found[MAXDEV];
-static int nfound;
-static BtdSlot btd_sl[2];
-static int btd_route = 3;
-static int btd_sco = 0;
-static int btd_nconn = 0;
-static int btd_pin = -1;
-static double scan_at;
-enum { PK_NONE, PK_AUDIO };
-static int pk;
-static char pairing[20], pairing_name[64];
-static double pairing_at, answered_at, return_at;
-#define SCAN_MS 20000.0
-#define WAIT_MS 20000.0
-#define PAIR_MS 65000.0
-static int want = -1;
-static char acting[20];
-static int acting_conn;
-static double asked_at, want_at, acting_at;
-
-int bt_keyboards = 1;
-int bt_events;
-
-static int addr_ok(const char *a) {
-	if (!*a) return 0;
-	for (; *a; a++) if (!(*a == ':' || (*a >= '0' && *a <= '9') || (*a >= 'A' && *a <= 'F') || (*a >= 'a' && *a <= 'f'))) return 0;
-	return 1;
-}
-static void last_path(char *p, size_t n) { snprintf(p, n, "%s/cache/bt-last", cs_home); }
-static void cache_path(char *p, size_t n) { snprintf(p, n, "%s/cache/bt-paired", cs_home); }
-
-static void cache_load(void) {
-	char p[600], b[1024];
-	cache_path(p, sizeof(p));
-	ndev = 0;
-	if (read_file(p, b, sizeof(b)) <= 0) return;
-	for (char *sv, *l = strtok_r(b, "\n", &sv); l && ndev < MAXDEV; l = strtok_r(NULL, "\n", &sv)) {
-		char *sp = strchr(l, ' ');
-		if (!sp) continue;
-		*sp = 0;
-		BtDev *d = &dev[ndev++];
-		memset(d, 0, sizeof(*d));
-		snprintf(d->addr, sizeof(d->addr), "%s", l);
-		snprintf(d->name, sizeof(d->name), "%s", sp + 1);
-		d->batt = -1;
-	}
-}
-static void cache_save(void) {
-	char p[600], b[1024] = "";
-	snprintf(p, sizeof(p), "%s/cache", cs_home);
-	mkdir(p, 0755);
-	for (int i = 0; i < ndev; i++)
-		snprintf(b + strlen(b), sizeof(b) - strlen(b), "%s %s\n", dev[i].addr, dev[i].name);
-	cache_path(p, sizeof(p));
-	write_file(p, b);
-}
-
-static int look(void) {
-	unsigned h = (unsigned)(st + 2) * 7 + (unsigned)(want + 2) * 131 + (acting[0] ? 977 : 0) +
-		     (unsigned)btd_route * 29 + (unsigned)btd_nconn * 43 + (unsigned)btd_sco * 17 +
-		     (unsigned)(btd_pin + 2) * 19;
-	for (const char *p = cname; *p; p++) h = h * 31 + (unsigned char)*p;
-	for (int i = 0; i < ndev; i++) {
-		h = h * 17 + (unsigned)dev[i].connected + (unsigned)dev[i].slot * 5 + (unsigned)dev[i].pin_slot * 11 +
-		    (unsigned)(dev[i].batt + 2) * 3;
-		for (const char *p = dev[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
-	}
-	return (int)(h & 0x7fffffff);
-}
-
-static void btd_refresh(void) {
-	char d[4096];
-	if (!os_bt_available() || os_bt_dump(d, sizeof(d)) != 0) return;
-	BtDev nd[MAXDEV], fd[MAXDEV];
-	int nn = 0, nf = 0, s = -1, route = 3, sco = 0, pin_code = -1;
-	BtdSlot sl[2];
-	memset(sl, 0, sizeof(sl));
-	sl[0].vol = sl[0].batt = -1;
-	sl[1].vol = sl[1].batt = -1;
-
-	for (char *sv, *l = strtok_r(d, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv)) {
-		if (l[0] == 'S' && l[1] == ' ') s = atoi(l + 2);
-		else if (l[0] == 'D' && l[1] == ' ') route = !strcmp(l + 2, "1") ? 1 : !strcmp(l + 2, "2") ? 2 : 3;
-		else if (l[0] == 'M' && l[1] == ' ') sco = atoi(l + 2);
-		else if (l[0] == 'K' && l[1] == ' ') {
-			char pa[24] = "";
-			int pv = -1;
-			if (sscanf(l + 2, "%23s %d", pa, &pv) == 2 && (!pairing[0] || !strcasecmp(pa, pairing))) pin_code = pv;
-		} else if (l[0] == 'L' && l[1] == ' ') {
-			int sid = 0, conn = 0, a2dp = 0, hfp = 0, vol = -1, batt = -1, chg = 0, off = 0;
-			char addr[24] = "", pin[24] = "";
-			if (sscanf(l + 2, "%d %23s %d %d %d %d %d %d %23s %n",
-				   &sid, addr, &conn, &a2dp, &hfp, &vol, &batt, &chg, pin, &off) >= 9 &&
-			    (sid == 1 || sid == 2)) {
-				BtdSlot *sp = &sl[sid - 1];
-				sp->connected = conn > 0;
-				sp->a2dp = a2dp > 0;
-				sp->hfp = hfp > 0;
-				sp->vol = vol;
-				sp->batt = batt;
-				sp->chg = chg > 0;
-				if (strcmp(addr, "-") != 0) snprintf(sp->addr, sizeof(sp->addr), "%s", addr);
-				if (strcmp(pin, "-") != 0) snprintf(sp->pin, sizeof(sp->pin), "%s", pin);
-				if (off > 0 && strcmp(l + 2 + off, "-") != 0)
-					snprintf(sp->name, sizeof(sp->name), "%s", l + 2 + off);
-			}
-		} else if (l[0] == 'P' && l[1] == ' ' && nn < MAXDEV) {
-			char addr[24] = "";
-			unsigned cod = 0;
-			int conn = 0, sid = 0, hid = 0, off = 0;
-			if (sscanf(l + 2, "%23s %d %d %x %d %n", addr, &conn, &sid, &cod, &hid, &off) >= 5 && addr_ok(addr)) {
-				BtDev *p = &nd[nn++];
-				memset(p, 0, sizeof(*p));
-				snprintf(p->addr, sizeof(p->addr), "%s", addr);
-				p->connected = conn > 0;
-				p->slot = (sid == 1 || sid == 2) ? sid : 0;
-				p->cod = (int)cod;
-				p->hid = hid > 0;
-				p->batt = -1;
-				if (off > 0 && strcmp(l + 2 + off, "-") != 0)
-					snprintf(p->name, sizeof(p->name), "%s", l + 2 + off);
-			}
-		} else if (l[0] == 'F' && l[1] == ' ' && nf < MAXDEV) {
-			char addr[24] = "";
-			int rssi = -127, off = 0;
-			unsigned cod = 0;
-			if (sscanf(l + 2, "%23s %d %x %n", addr, &rssi, &cod, &off) >= 3 && addr_ok(addr)) {
-				int known = 0;
-				for (int k = 0; k < nn; k++) if (!strcasecmp(nd[k].addr, addr)) { known = 1; break; }
-				if (!known) {
-					BtDev *f = &fd[nf++];
-					memset(f, 0, sizeof(*f));
-					snprintf(f->addr, sizeof(f->addr), "%s", addr);
-					f->cod = (int)cod;
-					f->batt = -1;
-					if (off > 0 && strcmp(l + 2 + off, "-") != 0)
-						snprintf(f->name, sizeof(f->name), "%s", l + 2 + off);
-				}
-			}
-		}
-	}
-	if (s < 0) return;
-
-	memcpy(btd_sl, sl, sizeof(sl));
-	btd_route = route;
-	btd_sco = sco;
-	btd_pin = pin_code;
-	btd_nconn = (sl[0].connected ? 1 : 0) + (sl[1].connected ? 1 : 0);
-
-	for (int i = 0; i < nn; i++) {
-		for (int k = 0; k < 2; k++) {
-			if (sl[k].pin[0] && !strcasecmp(sl[k].pin, nd[i].addr)) nd[i].pin_slot = k + 1;
-			if (sl[k].connected && sl[k].addr[0] && !strcasecmp(sl[k].addr, nd[i].addr)) {
-				nd[i].slot = k + 1;
-				nd[i].batt = sl[k].batt;
-				nd[i].chg = sl[k].chg;
-			}
-		}
-	}
-
-	if (btd_nconn >= 2)
-		snprintf(cname, sizeof(cname), "%s + %s", sl[0].name[0] ? sl[0].name : "#1", sl[1].name[0] ? sl[1].name : "#2");
-	else if (sl[0].connected)
-		snprintf(cname, sizeof(cname), "%s", sl[0].name[0] ? sl[0].name : sl[0].addr);
-	else if (sl[1].connected)
-		snprintf(cname, sizeof(cname), "%s", sl[1].name[0] ? sl[1].name : sl[1].addr);
-	else
-		cname[0] = 0;
-
-	st = s;
-	answered_at = now_ms();
-	nfound = nf;
-	if (nf > 0) memcpy(found, fd, sizeof(BtDev) * (size_t)nf);
-	int same = nn == ndev;
-	for (int i = 0; same && i < nn; i++) same = !strcmp(nd[i].addr, dev[i].addr) && !strcmp(nd[i].name, dev[i].name);
-	memcpy(dev, nd, sizeof(BtDev) * (size_t)nn);
-	ndev = nn;
-	if (!same) cache_save();
-
-	for (int i = 0; i < nn; i++)
-		if (nd[i].connected && !nd[i].hid && addr_ok(nd[i].addr)) {
-			char p[600], b[32] = "";
-			last_path(p, sizeof(p));
-			read_file(p, b, sizeof(b));
-			b[strcspn(b, "\n")] = 0;
-			if (strcmp(b, nd[i].addr)) snprintf(b, sizeof(b), "%s\n", nd[i].addr), write_file(p, b);
-			break;
-		}
-
-	if (want >= 0 && ((want == 1) == (st > 0) || now_ms() - want_at > WAIT_MS)) want = -1;
-	if (pairing[0]) {
-		int paired_now = 0, conn_now = 0;
-		for (int i = 0; i < ndev; i++)
-			if (!strcasecmp(dev[i].addr, pairing)) { paired_now = 1; conn_now = dev[i].connected; break; }
-		if (conn_now || now_ms() - pairing_at > PAIR_MS) {
-			pairing[0] = 0, pairing_name[0] = 0;
-			if (paired_now) pk = PK_NONE, scan_at = 0, nfound = 0;
-		}
-	}
-	if (acting[0]) {
-		int done = now_ms() - acting_at > WAIT_MS;
-		for (int i = 0; i < ndev; i++)
-			if (!strcasecmp(dev[i].addr, acting) && dev[i].connected == acting_conn) done = 1;
-		if (done) acting[0] = 0;
-	}
-}
-
-void bt_tick(int every_ms) {
-	if (ndev < 0) cache_load();
-	if (!os_bt_available()) return;
-	int scanning = scan_at > 0 && now_ms() - scan_at < SCAN_MS + 5000;
-	if (want >= 0 || acting[0] || pairing[0] || scanning) every_ms = 500;
-	if (now_ms() - asked_at < every_ms - 100) return;
-	asked_at = now_ms();
-	btd_refresh();
-}
-
-void bt_changed(int v) {
-	if (v >= 0 && v <= 2 && v != st) logm("bluetooth: btd says %s (it was %d)", v == 2 ? "connected" : v == 1 ? "on" : "off", st);
-	int was = st;
-	if (v >= 0 && v <= 2) {
-		st = v;
-		if (want >= 0 && (want == 1) == (st > 0)) want = -1;
-	}
-	asked_at = 0;
-	if (was > 0 && st == 0) headset_event(1);
-	/* A call has no microphone and no voice without its headset, and its helper is not told the link is gone (the
-	 * daemon's socket stays open): left on, it stayed the standby for as long as it ran. */
-	if (was == 2 && st != 2 && call_busy()) logm("call: the headset has gone: the call ends"), call_end();
-}
-
-int bt_state(void) { return want == 1 && st < 1 ? 3 : want == 0 && st > 0 ? 4 : st; }
-int bt_connected_count(void) {
-	if (getenv("CYBERSLATE_HEADSET2") && getenv("CYBERSLATE_HEADSET2")[0]) return 2;
-	return btd_nconn;
-}
-const char *bt_name(void) { return st == 2 ? cname : ""; }
-int bt_look(void) { return look(); }
-
-void bt_listen_open(void) {
-	return_at = now_ms();
-	push(&bluetooth_screen);
-}
-const char *bt_last_name(void) {
-	if (ndev < 0) cache_load();
-	char p[600], b[32] = "";
-	last_path(p, sizeof(p));
-	read_file(p, b, sizeof(b));
-	b[strcspn(b, "\n")] = 0;
-	for (int i = 0; i < ndev; i++) if (!strcmp(dev[i].addr, b)) return dev[i].name[0] ? dev[i].name : dev[i].addr;
-	return ndev > 0 ? (dev[0].name[0] ? dev[0].name : dev[0].addr) : "";
-}
-void bt_connect_last(void) {
-	if (ndev < 0) cache_load();
-	const char *name = bt_last_name();
-	const char *a = "";
-	for (int i = 0; i < ndev; i++) if (!strcmp(dev[i].name, name) || !strcmp(dev[i].addr, name)) { a = dev[i].addr; break; }
-	if (!addr_ok(a)) return;
-	if (os_bt_mode_held()) { logm("bluetooth: connect %s asked: %s holds Bluetooth off", name, os_bt_mode_held()); return; }
-	logm("bluetooth: connect %s for Listen", name);
-	if (os_bt_available()) {
-		os_bt_set_radio(1);
-		os_bt_connect(a, 0);
-		asked_at = 0;
-	}
-}
-static void bt_switch(int on) {
-	if (on && os_bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", os_bt_mode_held()); return; }
-	logm("bluetooth: %s", on ? "on" : "off");
-	if (os_bt_available()) os_bt_set_radio(on);
-	want = on, want_at = now_ms(), asked_at = 0;
-}
-void bt_set(int on) { bt_switch(on); }
-
-static void bt_scan(void) {
-	logm("bluetooth: searching");
-	if (os_bt_available()) os_bt_scan(15);
-	scan_at = now_ms(), nfound = 0, asked_at = 0;
-}
-static void bt_leave_scan(void) {
-	if (os_bt_available()) os_bt_scan_stop();
-}
-static void bt_pair(int i) {
-	if (!addr_ok(found[i].addr)) return;
-	const char *nm = found[i].name[0] ? found[i].name : found[i].addr;
-	logm("bluetooth: pair %s (%s)", nm, found[i].addr);
-	if (os_bt_available()) os_bt_pair(found[i].addr);
-	snprintf(pairing, sizeof(pairing), "%s", found[i].addr);
-	snprintf(pairing_name, sizeof(pairing_name), "%s", nm);
-	scan_at = 0, pairing_at = now_ms(), asked_at = 0;
-}
 static int is_keyboard(int cod) { return ((cod >> 8) & 0x1f) == 5 && (cod & 0x40); }
 static int dev_keyboard(const BtDev *d) { return is_keyboard(d->cod) || d->hid; }
-static void bt_connect(int i, int conn) {
-	logm("bluetooth: %s %s", conn ? "connect" : "disconnect", dev[i].name);
-	if (os_bt_available() && addr_ok(dev[i].addr)) {
-		if (conn) os_bt_connect(dev[i].addr, dev[i].pin_slot);
-		else os_bt_disconnect(dev[i].addr);
-	}
-	snprintf(acting, sizeof(acting), "%s", dev[i].addr);
-	acting_conn = conn, acting_at = now_ms(), asked_at = 0;
-}
-static void bt_forget(int i) {
-	logm("bluetooth: forget %s (%s)", dev[i].name, dev[i].addr);
-	if (os_bt_available() && addr_ok(dev[i].addr)) os_bt_forget(dev[i].addr);
-	memmove(&dev[i], &dev[i + 1], sizeof(BtDev) * (size_t)(ndev - i - 1)), ndev--;
-	cache_save();
-	asked_at = 0;
-}
 
 /* ---- the screen ------------------------------------------------------------------------------------------------ */
 enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_CANCEL,
@@ -367,20 +42,20 @@ enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_CANCEL,
 #define SEC_H 68.0
 #define ROW_H 92.0
 static int shown = -1;
-static int scanning(void) { return scan_at > 0 && now_ms() - scan_at < SCAN_MS; }
 static int full_look(void) {
-	unsigned h = (unsigned)look() * 7 + (unsigned)nfound * 3 + (unsigned)scanning() + (pairing[0] ? 911u : 0u) +
-		     (unsigned)pk * 4099 +
+	const BtView *bt = bt_view();
+	unsigned h = (unsigned)bt_look() * 7 + (unsigned)bt->nfound * 3 + (unsigned)bt_scanning() + (bt->pairing[0] ? 911u : 0u) +
+		     (unsigned)bt->adding * 4099 +
 		     (unsigned)(headset_battery() + 2) * 19 + (unsigned)headset_battery_charging() * 53 +
 		     (unsigned)os_radio_mode() * 13 + (unsigned)bt_idle_on() * 29 +
 		     (unsigned)(ne_armed > 0 && now_ms() - ne_armed < 4000) * 61;
-	for (int i = 0; i < nfound; i++) {
-		for (const char *p = found[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
-		for (const char *p = found[i].name; *p; p++) h = h * 31 + (unsigned char)*p;
+	for (int i = 0; i < bt->nfound; i++) {
+		for (const char *p = bt->found[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
+		for (const char *p = bt->found[i].name; *p; p++) h = h * 31 + (unsigned char)*p;
 	}
-	if (pairing[0])
-		for (int i = 0; i < ndev; i++)
-			if (!strcasecmp(dev[i].addr, pairing)) h = h * 17 + 1 + (unsigned)dev[i].connected;
+	if (bt->pairing[0])
+		for (int i = 0; i < bt->ndev; i++)
+			if (!strcasecmp(bt->dev[i].addr, bt->pairing)) h = h * 17 + 1 + (unsigned)bt->dev[i].connected;
 	return (int)(h & 0x7fffffff);
 }
 static double section_bar(double y, const char *title, int right_hot, const char *right_label) {
@@ -392,6 +67,7 @@ static double section_bar(double y, const char *title, int right_hot, const char
 }
 
 static void bt_draw(void) {
+	const BtView *bt = bt_view();
 	shown = full_look();
 	clear_screen(WHITE);
 	header("Bluetooth", NULL, 0);
@@ -401,13 +77,13 @@ static void bt_draw(void) {
 	char title[96], sub[128];
 	sub[0] = 0;
 	int nconn = 0, nconn_audio = 0;
-	for (int i = 0; i < ndev; i++) {
-		if (dev[i].connected) {
+	for (int i = 0; i < bt->ndev; i++) {
+		if (bt->dev[i].connected) {
 			nconn++;
-			if (!dev_keyboard(&dev[i])) nconn_audio++;
+			if (!dev_keyboard(&bt->dev[i])) nconn_audio++;
 		}
 	}
-	if (btd_nconn > nconn_audio) nconn_audio = btd_nconn;
+	if (bt->nconn > nconn_audio) nconn_audio = bt->nconn;
 	if (s < 0) snprintf(title, sizeof(title), "Asking…");
 	else if (s == 3) snprintf(title, sizeof(title), "Turning on…");
 	else if (s == 4) snprintf(title, sizeof(title), "Turning off…");
@@ -416,19 +92,19 @@ static void bt_draw(void) {
 		if (nconn_audio >= 2) {
 			snprintf(title, sizeof(title), "2 headsets connected");
 			snprintf(sub, sizeof(sub), "#1 %s \xc2\xb7 #2 %s",
-				 btd_sl[0].name[0] ? btd_sl[0].name : "Headset 1",
-				 btd_sl[1].name[0] ? btd_sl[1].name : "Headset 2");
+				 bt->slot[0].name[0] ? bt->slot[0].name : "Headset 1",
+				 bt->slot[1].name[0] ? bt->slot[1].name : "Headset 2");
 		} else if (nconn >= 2) {
 			snprintf(title, sizeof(title), "%d devices connected", nconn);
 			snprintf(sub, sizeof(sub), "Audio and input active");
 		} else {
-			snprintf(title, sizeof(title), "%s", cname[0] ? cname : "Connected");
+			snprintf(title, sizeof(title), "%s", bt->name[0] ? bt->name : "Connected");
 			if (hb >= 0) snprintf(sub, sizeof(sub), "Connected \xc2\xb7 %d%%%s", hb, hc ? " charging" : "");
 			else snprintf(sub, sizeof(sub), "Connected");
 		}
 	} else if (s == 1) {
 		snprintf(title, sizeof(title), "Not connected");
-		snprintf(sub, sizeof(sub), ndev > 0 ? "Tap a device below, or + Pair" : "Tap + Pair to add headphones or keyboard");
+		snprintf(sub, sizeof(sub), bt->ndev > 0 ? "Tap a device below, or + Pair" : "Tap + Pair to add headphones or keyboard");
 	} else {
 		snprintf(title, sizeof(title), "Off");
 		snprintf(sub, sizeof(sub), "Toggle switch to turn on");
@@ -444,7 +120,7 @@ static void bt_draw(void) {
 	hot_shape(HOT_SWITCH, sx - 8, sy - 8, SWITCH_W + 16, SWITCH_H + 16, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 
 	double sec_y = SEC_Y;
-	if (nconn_audio >= 2 && pk == PK_NONE) {
+	if (nconn_audio >= 2 && !bt->adding) {
 		double ry = CARD_Y + CARD_H + 12, rh = 50, rr = rh / 2;
 		text_box(SEMI, 9.5, MARGIN, ry, 106, rh, LEFT, DARK, "AUDIO");
 		double px = MARGIN + 110;
@@ -454,7 +130,7 @@ static void bt_draw(void) {
 			{HOT_ROUTE_2,    2,  80, "#2"},
 		};
 		for (int k = 0; k < 3; k++) {
-			int act = btd_route == pills[k].val;
+			int act = bt->route == pills[k].val;
 			if (act) round_rect(px, ry, pills[k].w, rh, rr, BLACK);
 			else { round_rect(px, ry, pills[k].w, rh, rr, WHITE); round_frame(px, ry, pills[k].w, rh, rr, 2, BLACK); }
 			text_box(SEMI, 10, px, ry, pills[k].w, rh, CENTRE, act ? WHITE : BLACK, pills[k].lbl);
@@ -466,20 +142,20 @@ static void bt_draw(void) {
 		sec_y = ry + rh + 12;
 	}
 
-	if (pk != PK_NONE && (s == 1 || s == 2)) {
-		double y = section_bar(sec_y, "PAIR A DEVICE", HOT_PK_CANCEL, pairing[0] ? NULL : "Cancel");
-		if (pairing[0]) {
+	if (bt->adding && (s == 1 || s == 2)) {
+		double y = section_bar(sec_y, "PAIR A DEVICE", HOT_PK_CANCEL, bt->pairing[0] ? NULL : "Cancel");
+		if (bt->pairing[0]) {
 			int paired_now = 0;
-			for (int i = 0; i < ndev; i++)
-				if (!strcasecmp(dev[i].addr, pairing)) { paired_now = 1; break; }
+			for (int i = 0; i < bt->ndev; i++)
+				if (!strcasecmp(bt->dev[i].addr, bt->pairing)) { paired_now = 1; break; }
 			char msg[160];
 			snprintf(msg, sizeof(msg), paired_now ? "Paired with %s. Connecting…" : "Pairing with %s…",
-				 pairing_name[0] ? pairing_name : pairing);
+				 bt->pairing_name[0] ? bt->pairing_name : bt->pairing);
 			fit_text(msg, sizeof(msg), SEMI, 13, DW - 2 * MARGIN);
 			text_box(SEMI, 13, MARGIN, y + 12, DW - 2 * MARGIN, 52, LEFT, BLACK, msg);
-			if (btd_pin >= 0 && !paired_now) {
+			if (bt->pin >= 0 && !paired_now) {
 				char ptxt[16];
-				snprintf(ptxt, sizeof(ptxt), "%06d", btd_pin);
+				snprintf(ptxt, sizeof(ptxt), "%06d", bt->pin);
 				text_wrap(SANS, 11, MARGIN, y + 68, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
 					  "Type this code on the keyboard, then press Enter:");
 				round_frame(MARGIN, y + 148, DW - 2 * MARGIN, 144, 18, 3, BLACK);
@@ -490,18 +166,18 @@ static void bt_draw(void) {
 			}
 			return;
 		}
-		if (scanning()) {
+		if (bt_scanning()) {
 			text_wrap(SANS, 10.5, MARGIN, y + 8, DW - 2 * MARGIN, 3, 0, LEFT, DARK,
 				  "Searching… Put headphones or keyboard in pairing mode.");
 			y += 108;
 		} else {
-			small_button(HOT_SCAN, MARGIN, y + 10, 280, 56, scan_at > 0 ? "Search again" : "Search", 0);
-			if (scan_at > 0 && !nfound)
+			small_button(HOT_SCAN, MARGIN, y + 10, 280, 56, bt->scan_at > 0 ? "Search again" : "Search", 0);
+			if (bt->scan_at > 0 && !bt->nfound)
 				text_box(SANS, 10, MARGIN + 300, y + 10, DW - 2 * MARGIN - 300, 56, LEFT, DARK, "None found");
 			y += 80;
 		}
-		for (int i = 0; i < nfound && y + ROW_H <= DH - 20; i++, y += ROW_H) {
-			const BtDev *d = &found[i];
+		for (int i = 0; i < bt->nfound && y + ROW_H <= DH - 20; i++, y += ROW_H) {
+			const BtDev *d = &bt->found[i];
 			char nm[64];
 			snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
 			fit_text(nm, sizeof(nm), SANS, 12.5, DW - 2 * MARGIN - BTN_W - 20);
@@ -513,24 +189,24 @@ static void bt_draw(void) {
 		return;
 	}
 	char hdr[48];
-	if (ndev > 0) snprintf(hdr, sizeof(hdr), "PAIRED \xc2\xb7 %d", ndev);
+	if (bt->ndev > 0) snprintf(hdr, sizeof(hdr), "PAIRED \xc2\xb7 %d", bt->ndev);
 	else snprintf(hdr, sizeof(hdr), "PAIRED DEVICES");
 	double y = section_bar(sec_y, hdr, HOT_PAIRDEV, (s == 1 || s == 2) ? "+ Pair" : NULL);
 	const double RADIOS_H = 256.0;
-	if (ndev <= 0) {
+	if (bt->ndev <= 0) {
 		text_box(SANS, 11.5, MARGIN, y + 12, DW - 2 * MARGIN, 52, LEFT, GRAY, on ? "None paired yet" : "Turn Bluetooth on to see them");
 		y += 80;
 	} else {
 		double list_bottom = DH - 12 - RADIOS_H, rh = ROW_H;
-		if (y + ndev * rh > list_bottom) rh = (list_bottom - y) / ndev;
+		if (y + bt->ndev * rh > list_bottom) rh = (list_bottom - y) / bt->ndev;
 		if (rh < 64) rh = 64;
-		for (int i = 0; i < ndev && y + rh <= list_bottom + 0.5; i++, y += rh) {
-			const BtDev *d = &dev[i];
-			int mine = acting[0] && !strcmp(acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
+		for (int i = 0; i < bt->ndev && y + rh <= list_bottom + 0.5; i++, y += rh) {
+			const BtDev *d = &bt->dev[i];
+			int mine = bt->acting[0] && !strcmp(bt->acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
 			int slot_tag = d->slot ? d->slot : d->pin_slot;
 			char sub[64];
 			if (mine)
-				snprintf(sub, sizeof(sub), "%s", acting_conn ? (kbd ? "Connecting\xe2\x80\xa6 press a key" : "Connecting\xe2\x80\xa6") : "Disconnecting\xe2\x80\xa6");
+				snprintf(sub, sizeof(sub), "%s", bt->acting_conn ? (kbd ? "Connecting\xe2\x80\xa6 press a key" : "Connecting\xe2\x80\xa6") : "Disconnecting\xe2\x80\xa6");
 			else if (d->connected && !kbd && d->batt >= 0)
 				snprintf(sub, sizeof(sub), "Connected \xc2\xb7 %d%%%s", d->batt, d->chg ? " charging" : "");
 			else if (d->connected)
@@ -605,20 +281,19 @@ static void bt_draw(void) {
 	}
 }
 static void bt_forget_yes(void *ctx) {
+	const BtView *bt = bt_view();
 	int idx = (int)(intptr_t)ctx;
 	int s = bt_state();
-	if (idx >= 0 && idx < ndev && (s == 1 || s == 2)) bt_forget(idx);
+	if (idx >= 0 && idx < bt->ndev && (s == 1 || s == 2)) bt_forget(idx);
 	redraw(RD_FAST);
 }
 static void bt_event(const Ev *e) {
+	const BtView *bt = bt_view();
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { return_at = 0; pop(); return; }
 	if (e->type != EV_TAP) return;
 	int s = bt_state(), on = s == 1 || s == 2;
 	if (e->hot == HOT_BTIDLE) {
-		char p[600];
-		cfg_path(p, sizeof(p), "radio.conf");
-		cfg_seti(p, "bt_idle_min", bt_idle_on() ? 0 : 15);
-		logm("bluetooth: Bluetooth off when unused: %s", bt_idle_on() ? "after 15 min" : "never");
+		bt_idle_set(!bt_idle_on());
 		redraw(RD_FAST);
 		return;
 	}
@@ -629,7 +304,7 @@ static void bt_event(const Ev *e) {
 	}
 	if (e->hot == HOT_NOEMIT) {
 		int is_on = os_radio_mode() == RADIO_NO_EMISSIONS;
-		if (!is_on && bt_sounding() && !(ne_armed > 0 && now_ms() - ne_armed < 4000)) {
+		if (!is_on && os_media_is_playing() && !(ne_armed > 0 && now_ms() - ne_armed < 4000)) {
 			ne_armed = now_ms();
 			redraw(RD_FAST);
 			return;
@@ -639,52 +314,43 @@ static void bt_event(const Ev *e) {
 		redraw(RD_FAST);
 		return;
 	}
-	if (e->hot == HOT_PAIRDEV && on) { pk = PK_AUDIO; bt_scan(); redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_BOTH && os_bt_available()) { os_bt_route("both"); btd_route = 3; asked_at = 0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_1 && os_bt_available()) { os_bt_route("1"); btd_route = 1; asked_at = 0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_2 && os_bt_available()) { os_bt_route("2"); btd_route = 2; asked_at = 0; redraw(RD_FAST); return; }
-	if (e->hot == HOT_SWAP && os_bt_available()) { os_bt_swap(); asked_at = 0; btd_refresh(); redraw(RD_FAST); return; }
-	if (e->hot >= HOT_PIN0 && e->hot < HOT_PIN0 + ndev && os_bt_available() && on) {
-		int idx = e->hot - HOT_PIN0;
-		if (addr_ok(dev[idx].addr)) {
-			if (dev[idx].pin_slot == 0) os_bt_pin(1, dev[idx].addr);
-			else if (dev[idx].pin_slot == 1) os_bt_pin(2, dev[idx].addr);
-			else os_bt_pin(dev[idx].pin_slot, "none");
-			btd_refresh();
-			redraw(RD_FAST);
-		}
-		return;
-	}
-	if (e->hot == HOT_PK_CANCEL) {
-		if (scanning()) bt_leave_scan();
-		pk = PK_NONE, scan_at = 0, nfound = 0;
+	if (e->hot == HOT_PAIRDEV && on) { bt_scan(); redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_BOTH && os_bt_available()) { bt_route(3); redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_1 && os_bt_available()) { bt_route(1); redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_2 && os_bt_available()) { bt_route(2); redraw(RD_FAST); return; }
+	if (e->hot == HOT_SWAP && os_bt_available()) { bt_swap(); redraw(RD_FAST); return; }
+	if (e->hot >= HOT_PIN0 && e->hot < HOT_PIN0 + bt->ndev && os_bt_available() && on) {
+		bt_pin(e->hot - HOT_PIN0);
 		redraw(RD_FAST);
 		return;
 	}
-	if (e->hot >= HOT_FORGET0 && e->hot < HOT_FORGET0 + ndev && on) {
+	if (e->hot == HOT_PK_CANCEL) {
+		bt_scan_end();
+		redraw(RD_FAST);
+		return;
+	}
+	if (e->hot >= HOT_FORGET0 && e->hot < HOT_FORGET0 + bt->ndev && on) {
 		int idx = e->hot - HOT_FORGET0;
 		char note[180];
-		const char *nm = dev[idx].name[0] ? dev[idx].name : dev[idx].addr;
+		const char *nm = bt->dev[idx].name[0] ? bt->dev[idx].name : bt->dev[idx].addr;
 		snprintf(note, sizeof(note), "%s — to use it again, you'll pair it again.", nm);
 		ui_confirm(e->y, "Forget this device?", note, "Forget", bt_forget_yes, (void *)(intptr_t)idx);
 		return;
 	}
 	if (e->hot == HOT_SWITCH && s >= 0 && s < 3) {
-		if (s != 0) {
-			if (scanning()) bt_leave_scan();
-			pk = PK_NONE, scan_at = 0, nfound = 0, pairing[0] = 0, pairing_name[0] = 0;
-		}
-		bt_switch(s == 0), redraw(RD_FAST);
+		if (s != 0) bt_add_end();
+		bt_set(s == 0), redraw(RD_FAST);
 	}
-	else if (e->hot == HOT_SCAN && (s == 1 || s == 2) && !scanning()) bt_scan(), redraw(RD_FAST);
-	else if (e->hot >= HOT_DEV0 && e->hot < HOT_DEV0 + ndev && !acting[0] && (s == 1 || s == 2))
-		bt_connect(e->hot - HOT_DEV0, !dev[e->hot - HOT_DEV0].connected), redraw(RD_FAST);
-	else if (e->hot >= HOT_DISC0 && e->hot < HOT_DISC0 + nfound && !pairing[0] && (s == 1 || s == 2))
+	else if (e->hot == HOT_SCAN && (s == 1 || s == 2) && !bt_scanning()) bt_scan(), redraw(RD_FAST);
+	else if (e->hot >= HOT_DEV0 && e->hot < HOT_DEV0 + bt->ndev && !bt->acting[0] && (s == 1 || s == 2))
+		bt_connect(e->hot - HOT_DEV0, !bt->dev[e->hot - HOT_DEV0].connected), redraw(RD_FAST);
+	else if (e->hot >= HOT_DISC0 && e->hot < HOT_DISC0 + bt->nfound && !bt->pairing[0] && (s == 1 || s == 2))
 		bt_pair(e->hot - HOT_DISC0), redraw(RD_FAST);
 }
 static void bt_screen_tick(void) {
+	const BtView *bt = bt_view();
 	bt_tick(2000);
-	if (return_at > 0 && top() == &bluetooth_screen && answered_at > return_at && st == 2) {
+	if (return_at > 0 && top() == &bluetooth_screen && bt->answered_at > return_at && bt->st == 2) {
 		logm("bluetooth: connected: back to Listen");
 		return_at = 0;
 		pop();
@@ -692,14 +358,13 @@ static void bt_screen_tick(void) {
 	}
 	if (full_look() != shown && !redraw_pending()) redraw(RD_FAST);
 }
+void bt_listen_open(void) {
+	return_at = now_ms();
+	push(&bluetooth_screen);
+}
 static void bt_enter(void) {
-	asked_at = 0;
-	pk = PK_NONE;
-	bt_tick(0);
+	bt_scan_end();
+	bt_ask();
 }
-static void bt_leave(void) {
-	if (scanning()) bt_leave_scan();
-	scan_at = 0, nfound = 0, pk = PK_NONE, pairing[0] = 0, pairing_name[0] = 0;
-}
-Screen bluetooth_screen = {.name = "bluetooth", .enter = bt_enter, .leave = bt_leave, .draw = bt_draw, .event = bt_event,
+Screen bluetooth_screen = {.name = "bluetooth", .enter = bt_enter, .leave = bt_add_end, .draw = bt_draw, .event = bt_event,
 			   .tick = bt_screen_tick};

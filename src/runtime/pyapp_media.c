@@ -1,6 +1,7 @@
 /*
  * pyapp_media.c — Python app audio recording/playback/transcription, tone instrument, voice calls, and handoffs.
  */
+#include "btstate.h"
 #include "os.h"
 #include "media_session.h"
 #include "pyapp_internal.h"

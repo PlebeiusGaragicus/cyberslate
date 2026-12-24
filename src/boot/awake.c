@@ -62,6 +62,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "btstate.h"
 #include "apps.h"
 #include "cfg.h"
 #include "player_ui.h"

@@ -460,7 +460,6 @@ void prog_setup(const Start *st, int shot) {
 	static char bitchat[600];
 	snprintf(bitchat, sizeof(bitchat), "%s/bin/cyberslate-bitchat", getenv("CYBERSLATE_DIR"));
 	if (runnable(bitchat)) bitchat_cmd = bitchat;
-	bt_keyboards = 1;
 	from_apps = st->first == &apps_screen;
 }
 /* (os.h) a recording and the Agent (transcript.c): the players' AI popup opens a chat about it; a time tapped in its

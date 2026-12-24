@@ -12,6 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "btstate.h"
 #include "editor.h"
 #include "icons.h"
 #include "cyberslate.h"

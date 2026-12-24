@@ -14,6 +14,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "btstate.h"
 #include "call.h"
 #include "cyberslate.h"
 #include "ical.h"

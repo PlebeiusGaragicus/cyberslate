@@ -1,6 +1,7 @@
 /*
  * pyapp_rpc.c — Python app JSON protocol line parser, synchronous query answers, and command dispatch.
  */
+#include "btstate.h"
 #include "os.h"
 #include "pyapp_internal.h"
 #include "tickets.h"
