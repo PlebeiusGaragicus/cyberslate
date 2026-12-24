@@ -8,6 +8,7 @@ Drives cyberslate-btd-host against a mock H4 HCI controller UNIX socket so we ve
   - Radio mode enforcement (No emissions blocks BT and powers off live; Boondocking allows BT)
   - Who may link and pair (a stranger's link refused, no new key unasked, the address a `pair` named may pair)
   - Direct PCM socket framing (PCM_CMD_ROUTE, PCM_CMD_PCM, FLUSH, PAUSE, DRAIN, CLICK)
+  - Across a sleep, by the real power daemon's word and with no shell: off at the suspend's countdown, on at the wake
   - Clean shutdown & socket cleanup
 """
 import json
@@ -704,6 +705,102 @@ def main():
                 ok("bt_idle_min auto-turns Bluetooth off when idle inside cyberslate-btd")
             finally:
                 os.environ.pop("CYBERSLATE_BTD_IDLE_S", None)
+
+            # 13. Across a sleep: the daemon hears the power daemon itself (src/daemons/power_hear.h); no shell runs
+            stop_btd(proc)
+            proc = None
+            with open(rconf, "w") as f:
+                f.write("mode=\n")
+            sys.path.insert(0, os.path.join(ROOT, "tests"))
+            from powerd_fixture import Powerd
+            power = Powerd(extra_env={"CYBERSLATE_POWERD_SUSPEND_DELAY_MS": "900", "CYBERSLATE_POWERD_RTS_GRACE_MS": "60000"})
+            os.environ["CYBERSLATE_POWERD_SOCK"] = power.sock_path
+            open(logf, "w").close()
+            try:
+                proc, sock, pcm, state, rconf, logf = start_btd(tmp, hci_path)
+                said = lambda words: open(logf).read().count(words)
+                is_on = lambda: "radio=1 state=ON" in btd_cmd(sock, "status")
+                is_off = lambda: "radio=0 state=OFF" in btd_cmd(sock, "status")
+
+                def countdown():
+                    e = len(power.events)
+                    power.cmd("sleep")
+                    assert power.wait_event("readyToSuspend", 5.0, e), power.events
+
+                wait_for(lambda: is_on() and said("hearing the power daemon") == 1)
+                e = len(power.events)
+                power.cmd("sleep")
+                assert power.wait_event("sleep", 2.0, e)
+                time.sleep(0.2)
+                power.cmd("wake")
+                time.sleep(1.5)
+                assert is_on() and said("btd: radio off") == 0 and not power.wait_event("readyToSuspend", 0.1, e), open(logf).read()
+                ok("a sleep woken before the suspend's countdown never switches Bluetooth")
+
+                for _ in range(2):
+                    countdown()
+                    wait_for(is_off)
+                    power.cmd("wake")
+                    wait_for(is_on)
+                countdown()
+                power.cmd("wake")   # (right behind the countdown: the controller may still be going off)
+                wait_for(lambda: said("btd: radio off") == 3 and is_on())
+                ok("off at the suspend's countdown, on at the wake")
+
+                btd_cmd(sock, "off")
+                wait_for(is_off)
+                countdown()
+                wait_for(lambda: said("asleep: the radio was off") == 1)
+                power.cmd("wake")
+                time.sleep(1.0)
+                assert is_off() and said("on again") == 3, open(logf).read()
+                ok("Bluetooth that was off before the sleep stays off at the wake")
+
+                btd_cmd(sock, "on")
+                wait_for(is_on)
+                countdown()
+                wait_for(is_off)
+                with open(rconf, "w") as f:
+                    f.write("mode=no-emissions\n")
+                power.cmd("wake")
+                wait_for(lambda: said("the wake: not put back: held by No emissions") == 1)
+                assert is_off()
+                with open(rconf, "w") as f:
+                    f.write("mode=\n")
+                btd_cmd(sock, "on")
+                wait_for(is_on)
+                ok("No emissions set in the sleep: not put back")
+
+                power.restart()
+                wait_for(lambda: said("hearing the power daemon") == 2)
+                countdown()
+                wait_for(is_off)
+                power.cmd("wake")
+                wait_for(is_on)
+                countdown()
+                wait_for(is_off)
+                power.restart()   # (awake as it starts, with no wake to say)
+                wait_for(is_on)
+                wait_for(lambda: said("hearing the power daemon") == 3)
+                countdown()
+                wait_for(is_off)
+                power.p.kill()
+                power.p.wait()
+                wait_for(is_on)
+                ok("the power daemon started again is heard again; gone in the middle of a sleep, Bluetooth is put back")
+                stop_btd(proc)
+                proc = None
+
+                os.environ["CYBERSLATE_POWERD_SOCK"] = os.path.join(tmp, "no-powerd.sock")
+                open(logf, "w").close()
+                proc, sock, pcm, state, rconf, logf = start_btd(tmp, hci_path)
+                wait_for(is_on)
+                time.sleep(2.5)
+                assert is_on() and said("no power daemon to hear") == 1 and said("btd: radio off") == 0, open(logf).read()
+                ok("no power daemon there: said once, and nothing switched")
+            finally:
+                os.environ.pop("CYBERSLATE_POWERD_SOCK", None)
+                power.close()
 
         finally:
             if proc is not None:

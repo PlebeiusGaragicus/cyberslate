@@ -205,7 +205,7 @@ static int closes_app(void) {
 	       || t == pyapp_screen("journal")
 	       ;
 }
-/* Podcasts' Wi-Fi: never turn it on while asleep (Start up › Apps cuts Wi-Fi 100 s into sleep; a stalled download
+/* Podcasts' Wi-Fi: never turn it on while asleep (its daemon has it off in a sleep; a stalled download
  * retries every 30 s and would otherwise wake the radio — the wake restores Wi-Fi and the download resumes). Background
  * requests only trigger a sync if one is due (6 h); explicit user actions (download, search, Refresh) turn Wi-Fi on
  * even if held off. */
@@ -321,7 +321,9 @@ void cyberslate_open(const char *app) {
 void prog_powerkey(void) { power_tap(); }
 /* `cyberslate sleep-sync [--force]`: the sleep face's own fetch during a scheduled wake of a sleeping slate
  * (sleepscreen.c: 00, 06, 12, 18 o'clock), before the face is drawn again. Turns Wi-Fi on if it was off, waits up to
- * WAKE_WIFI_S for it to connect, runs the active sleep face's sync while still asleep, then puts Wi-Fi back. Nothing
+ * WAKE_WIFI_S for it to connect, and runs the active sleep face's sync while still asleep. The Wi-Fi daemon switches it
+ * off again itself, at the countdown that follows (src/daemons/power_hear.h): an off from here could come after a wake
+ * in the middle of the fetch. Not with Wi-Fi switched off by the owner, or held off by a radio mode. Nothing
  * else syncs asleep: a sleep has forgotten the keys the apps' syncs need (docs/device-contract.md). No window.
  * Exit 0 synced, 1 the face's fetch failed, 2 no Wi-Fi, 3 awake. */
 #define WAKE_WIFI_S 100   /* (past powerd's countdown, ~70-85 s after the wake: see the wait's comment) */
@@ -339,7 +341,10 @@ static int sleep_sync(int argc, char **argv) {
 	double t0 = now_ms();
 	int was = -1, up = 0;
 	if (netd_active()) netd_status(&was, NULL, 0, NULL, NULL, 0, NULL, 0);
-	if (was == 0 && wifi_mode_held()) { logm("sleep-sync: none: %s holds Wi-Fi off", wifi_mode_held()); return 0; }
+	if (was == 0 && (wifi_mode_held() || wifi_held())) {
+		logm("sleep-sync: none: %s holds Wi-Fi off", wifi_mode_held() ? wifi_mode_held() : "the user");
+		return 0;
+	}
 	if (was == 0 && netd_active()) netd_cmd("on", NULL, 0);
 	char cm[32] = "", seen[160] = "";
 	for (int i = 0; i < WAKE_WIFI_S * 2 && !up && netd_active(); i++) {
@@ -361,7 +366,7 @@ static int sleep_sync(int argc, char **argv) {
 	logm("sleep: sync: Wi-Fi %s (%.0f s%s; netd %s)%s%s%s (%.0f s in all)",
 	     up ? "connected" : "never connected", tw, was == 0 ? ", turned on" : "", seen,
 	     face > -2 ? ", " : "", face > -2 ? m : "", face > -2 ? (face ? " synced" : " failed") : "", (now_ms() - t0) / 1000);
-	if (was == 0 && netd_active()) netd_cmd("off", NULL, 0);
+	if (was == 0 && force && !sleep_state_ok() && netd_active()) netd_cmd("off", NULL, 0);   /* (asked for by hand, awake: as it was) */
 	return !up ? 2 : face == 0 ? 1 : 0;
 }
 /* What the command line names: an app (APPS), one of Apps' own (OPENS: Apps, then cyberslate_open's), or a deep link to a

@@ -138,6 +138,16 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
   held off by a radio mode. On `rtc_wake`, Shell takes `hold sleep-sync`, runs `cyberslate sleep-sync` in the background
   (the sleep face's own fetch, which needs no key, and nothing else), draws the face again, and releases
   `unhold sleep-sync`. A charger plugged into a sleeping slate fetches nothing: a sleep has forgotten the keys.
+- **The radios across a sleep** are their own daemons' to switch: `cyberslate-netd` and `cyberslate-btd` each `subscribe`
+  to `powerd` (`src/daemons/power_hear.h`), whether or not a shell runs. At `readyToSuspend`, 10 s into a sleep and 4 s
+  before the suspend, each switches its radio off and remembers whether it was on: a sleep woken in those 10 s has
+  switched nothing, and its links are as they were. At `wake` each puts back what the sleep found on. A radio that was
+  off (the owner's switch, a radio mode, no network found) stays off, and a mode set in the sleep refuses the way on.
+  The sleep face's fetch asks `netd` for Wi-Fi, and the countdown that follows it switches it off again; with Wi-Fi
+  switched off by the owner there is no fetch. `powerd` gone in the middle of a sleep, the radios are put back at
+  once; started again, it is heard again within a second. With no `powerd` to hear they are left as they are, and the
+  daemons' logs say so once. The shell switches neither: at a wake it asks for Wi-Fi if it is off and nothing holds it
+  off (`wifi_retry`).
 - **Battery watch:** `powerd` wakes silently on its own RTC schedule (6 h; 2 h ≤20%; 30 min ≤10%) to check battery;
   two consecutive readings ≤2% or ≤3460 mV while discharging trigger `sync` + `poweroff`.
 - **Bezel LED:** `powerd`'s `led off|on|blink`. The shell (`light_mic_pulse`, `src/boot/light.c`) asks for it blinking
@@ -176,7 +186,8 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
   blacklists (`BLACKLIST clear` / `BSSID_IGNORE clear`) and sets `scan_ssid 1` on join/add, deduplicates SSIDs on
   `add-file`, automatically downgrades WPA3-SAE → WPA2-PSK (`ieee80211w=0`) on hotspot `ASSOC-REJECT`/`AUTH-REJECT`/
   `TEMP-DISABLED` before retrying, and emits `event auth_fail <reason>` on persistent failure.
-- Radio modes (`config/radio.conf`: `boondocking`, `no-emissions`) are enforced inside the daemon.
+- Radio modes (`config/radio.conf`: `boondocking`, `no-emissions`) are enforced inside the daemon. Across a sleep it
+  switches the radio itself (Power, above).
 - **What the radio hears** is asked of the daemon: no app has a socket to wpa_supplicant of its own. `scan` scans
   every channel and `scan FREQ,FREQ` those only (`err busy` while one runs); `heard` answers a line an access point up
   to `END`, `B BSSID FREQ LEVEL AGE TSF SSID` (MHz, dBm, seconds since it was heard, its clock at that beacon, its
@@ -197,6 +208,8 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
   radio table loaded from `/data/BT_Addr` in `btd_stpbt.c`).
 - **Who may pair:** Link keys are created and unknown incoming links accepted only for an explicitly requested address
   inside the 2-minute `btd_pair_allowed` window (`incoming_filter`).
+- Across a sleep it switches the radio itself (Power, above), and at the wake the headsets that were connected are
+  connected again.
 - Enforces `mode=no-emissions` in `radio_blocked_by_mode()` and runs built-in `bt_idle_min` auto-off inside
   `housekeep_cb()` (replacing external shell polling).
 - Audio in: `/var/run/cyberslate/a2dp.pcm` (framed 48 kHz PCM from `cyberslate-play`, `-tts`, `-noise`, `-tone`), one

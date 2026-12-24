@@ -150,13 +150,13 @@ if [ -n "$HOST" ]; then
 	fresh "$B/cyberslate-powerd-host" "$D/cyberslate_powerd.c" ||
 		cc -O1 -g -Wall -Wextra -o "$B/cyberslate-powerd-host" "$D/cyberslate_powerd.c"
 	ls -l "$B/cyberslate-powerd-host"
-	fresh "$B/cyberslate-netd-host" "$D/cyberslate_netd.c" ||
+	fresh "$B/cyberslate-netd-host" "$D/cyberslate_netd.c" "$D/power_hear.h" ||
 		cc -O1 -g -Wall -Wextra -o "$B/cyberslate-netd-host" "$D/cyberslate_netd.c"
 	ls -l "$B/cyberslate-netd-host"
 	"$ROOT/tools/build-btstack.sh" --host "$B"
 	BT_SRC="$B/btstack-1.8.3"
 	BT_INC="-I$D -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
-	fresh "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-host/libbtstack.a" ||
+	fresh "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/power_hear.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-host/libbtstack.a" ||
 		cc -O1 -g -Wall -Wextra -Wl,-dead_strip $BT_INC -o "$B/cyberslate-btd-host" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_stpbt.c" "$B/lib-host/libbtstack.a" -lm
 	ls -l "$B/cyberslate-btd-host"
 	fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
@@ -266,13 +266,13 @@ $GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$OUT/cyberslate-duplex" "$A/cybersla
 fresh "$OUT/cyberslate-powerd" "$D/cyberslate_powerd.c" ||
 $CC -static -O2 -s -Wall -Wextra -o "$OUT/cyberslate-powerd" "$D/cyberslate_powerd.c"
 ls -l "$OUT/cyberslate-powerd"
-fresh "$OUT/cyberslate-netd" "$D/cyberslate_netd.c" ||
+fresh "$OUT/cyberslate-netd" "$D/cyberslate_netd.c" "$D/power_hear.h" ||
 $CC -static -O2 -s -Wall -Wextra -o "$OUT/cyberslate-netd" "$D/cyberslate_netd.c"
 ls -l "$OUT/cyberslate-netd"
 "$ROOT/tools/build-btstack.sh" "$B"
 BT_SRC="$B/btstack-1.8.3"
 BT_INC="-I$D -I$BT_SRC/src -I$BT_SRC/platform/posix -I$BT_SRC/3rd-party/bluedroid/encoder/include -I$BT_SRC/3rd-party/bluedroid/decoder/include"
-fresh "$OUT/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
+fresh "$OUT/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_int.h" "$D/power_hear.h" "$D/btd_stpbt.c" "$D/btd_stpbt.h" "$D/btstack_config.h" "$B/lib-arm/libbtstack.a" ||
 $CC -static -Os -s -Wall -Wextra -ffunction-sections -fdata-sections -Wl,--gc-sections $BT_INC -o "$OUT/cyberslate-btd" "$D/cyberslate_btd.c" "$D/btd_audio.c" "$D/btd_profiles.c" "$D/btd_stpbt.c" "$B/lib-arm/libbtstack.a" -lm
 ls -l "$OUT/cyberslate-btd"
 

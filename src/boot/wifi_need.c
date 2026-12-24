@@ -2,8 +2,8 @@
  * wifi_need.c — manual Wi-Fi policy for CyberSlate.
  *
  * Wi-Fi stays in whatever state the user put it in while awake (never auto-turned-off when idle, and never
- * auto-turned-on behind the user's back when they turned it off). Sleep/wake radio handling lives in shell.c
- * (turns Wi-Fi off 100 s after sleep and restores it on wake if it was on).
+ * auto-turned-on behind the user's back when they turned it off). Across a sleep the Wi-Fi daemon switches it itself
+ * (src/daemons/power_hear.h): off at the suspend's countdown, on again at the wake if the sleep found it on.
  *
  * Manual hold-off (`config/wifi.conf hold=1`): turning Wi-Fi off manually sets hold=1 so background auto-syncs and
  * wake-time SSH restart stay quiet until the user turns Wi-Fi back on. Explicit user actions (tapping Sync,

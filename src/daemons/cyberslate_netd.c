@@ -9,6 +9,7 @@
  *   - Spawns udhcpc (with /mnt/us/cyberslate/dhcp.sh for IP, routes, /var/run/resolv.conf, kmdns, and NTP+hwclock)
  *     on CTRL-EVENT-CONNECTED and tears it down cleanly on disconnect or radio off.
  *   - Enforces CyberSlate radio modes (Boondocking / No emissions in config/radio.conf) at the daemon boundary.
+ *   - Off in a sleep and on again at its wake, by the power daemon's word (power_hear.h), whoever else runs.
  *   - The slate's own network (hostnet.sh: Piggyback, Web Config, a hotspot of an app's): the station side paused and
  *     resumed (ap-pause / ap-resume), and between the two the radio's mode, an access point and a station again
  *     (ap-start / ap-stop: "A" and "S" to /dev/wmtWifi). hostnet.sh runs hostapd and the addresses on ap0.
@@ -31,6 +32,7 @@
  *   CYBERSLATE_NETD_INIT_OFF       "1" to start with radio off (default "0")
  *   CYBERSLATE_NETD_SIG_POLL_MS    signal poll interval while connected (default 15000)
  *   CYBERSLATE_NETD_REENABLE_MS    delay after SELECT_NETWORK before re-enabling all saved profiles (default 25000)
+ *   CYBERSLATE_POWERD_SOCK         the power daemon's socket, heard for a sleep (default /var/run/cyberslate/powerd.sock)
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -55,6 +57,8 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "power_hear.h"
 
 #define MAX_CLIENTS 16
 #define MAX_NETS 64
@@ -825,6 +829,14 @@ static void do_radio_off(const char *why) {
 	}
 	set_state("NA");
 }
+
+/* The power daemon's word (power_hear.h). An access point is the slate's own network, hostnet.sh's to end: not "on" here */
+static int sleep_is_on(void) { return g_radio == RADIO_ON; }
+static void sleep_put(int on, const char *why) {
+	if (on) do_radio_on(why, 1, NULL, 0);
+	else do_radio_off(why);
+}
+static PowerHear g_power = {.fd = -1, .is_on = sleep_is_on, .put = sleep_put, .say = logf};
 
 /* ---- wpa_supplicant unsolicited event handler -------------------------------------------------------------------- */
 static void handle_wpa_event(void) {
@@ -1665,6 +1677,7 @@ int main(int argc, char **argv) {
 		do_radio_off(held ? held : "init_off");
 	}
 
+	double power_at = 0;   /* the power daemon is looked for then */
 	while (!g_stop) {
 		/* Reap any exited managed children */
 		int st = 0;
@@ -1681,6 +1694,8 @@ int main(int argc, char **argv) {
 		}
 
 		double t = now_ms();
+		if (g_power.fd < 0 && t >= power_at) power_at = t + POWER_RETRY_MS, power_hear_open(&g_power);
+
 		/* Keep wpa_supplicant connected while radio is on (fast 150 ms ticks right after radio on, then 2 s) */
 		double wpa_gap = (t < g_wpa_boot_until) ? 150.0 : 2000.0;
 		if (g_radio == RADIO_ON && g_wpa_cmd_fd < 0 && t - g_last_wpa_try_ms >= wpa_gap) {
@@ -1773,6 +1788,10 @@ int main(int argc, char **argv) {
 			FD_SET(g_wpa_mon_fd, &rfds);
 			if (g_wpa_mon_fd > maxfd) maxfd = g_wpa_mon_fd;
 		}
+		if (g_power.fd >= 0) {
+			FD_SET(g_power.fd, &rfds);
+			if (g_power.fd > maxfd) maxfd = g_power.fd;
+		}
 		for (int i = 0; i < MAX_CLIENTS; i++) {
 			if (g_clients[i].fd >= 0) {
 				FD_SET(g_clients[i].fd, &rfds);
@@ -1808,6 +1827,8 @@ int main(int argc, char **argv) {
 		}
 		if (g_wpa_mon_fd >= 0 && FD_ISSET(g_wpa_mon_fd, &rfds))
 			handle_wpa_event();
+		if (g_power.fd >= 0 && FD_ISSET(g_power.fd, &rfds) && power_hear_read(&g_power) < 0)
+			power_hear_lost(&g_power);
 
 		for (int i = 0; i < MAX_CLIENTS; i++)
 			if (g_clients[i].fd >= 0 && FD_ISSET(g_clients[i].fd, &rfds))

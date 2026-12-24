@@ -76,7 +76,6 @@ void ui_tick_hook(void) {
 		startup_heartbeat(++hb_seq);
 		wifi_icon_tick();
 	}
-	power_state_tick();
 	if (up) {
 		status_tick();
 		front_check();

@@ -10,6 +10,7 @@
  *   - Pairing only with the address a `pair` / `connect` command named, for two minutes; incoming links only from
  *     that address or a paired device (the radio answers pages whenever it is on: btd_pair_allowed, incoming_filter)
  *   - HID Host (paired Bluetooth keyboards -> /dev/uhid on Linux)
+ *   - Off in a sleep and on again at its wake, by the power daemon's word (power_hear.h), whoever else runs
  *   - Radio-mode policy enforcement (config/radio.conf: No emissions blocks BT; Boondocking allows BT)
  *   - Line-oriented UNIX control/event socket (/var/run/cyberslate/btd.sock) + --cmd one-shot CLI
  *
@@ -48,6 +49,7 @@
 #include "classic/sdp_server.h"
 
 #include "btd_stpbt.h"
+#include "power_hear.h"
 
 #define DEFAULT_SOCK       "/var/run/cyberslate/btd.sock"
 #define DEFAULT_PCM_SOCK   "/var/run/cyberslate/a2dp.pcm"
@@ -1151,6 +1153,34 @@ static void radio_power_off(void) {
 	}
 }
 
+/* The power daemon's word (power_hear.h): asked for every POWER_RETRY_MS by housekeep_cb, read as it comes */
+static int sleep_is_on(void) { return g_radio_want; }
+static void sleep_put(int on, const char *why) {
+	char held[64] = "";
+	if (on && radio_blocked_by_mode(held, sizeof(held))) { btd_log("%s: not put back: held by %s", why, held); return; }
+	btd_log("%s: the radio %s", why, on ? "on again" : "off until the wake");
+	if (on) radio_power_on();
+	else radio_power_off();
+}
+static PowerHear g_power = {.fd = -1, .is_on = sleep_is_on, .put = sleep_put, .say = btd_log};
+static btstack_data_source_t g_power_ds;
+static void power_cb(btstack_data_source_t *ds, btstack_data_source_callback_type_t cb_type) {
+	if (cb_type != DATA_SOURCE_CALLBACK_READ || g_power.fd < 0 || power_hear_read(&g_power) == 0) return;
+	btstack_run_loop_disable_data_source_callbacks(ds, DATA_SOURCE_CALLBACK_READ);
+	btstack_run_loop_remove_data_source(ds);
+	power_hear_lost(&g_power);
+}
+static void power_look(uint32_t now_ms) {
+	static uint32_t looked_ms;
+	if (g_power.fd >= 0 || (looked_ms && now_ms - looked_ms < POWER_RETRY_MS)) return;
+	looked_ms = now_ms ? now_ms : 1;
+	if (power_hear_open(&g_power) < 0) return;
+	btstack_run_loop_set_data_source_fd(&g_power_ds, g_power.fd);
+	btstack_run_loop_set_data_source_handler(&g_power_ds, power_cb);
+	btstack_run_loop_enable_data_source_callbacks(&g_power_ds, DATA_SOURCE_CALLBACK_READ);
+	btstack_run_loop_add_data_source(&g_power_ds);
+}
+
 static void handle_dump(int fd) {
 	char line[256];
 	snprintf(line, sizeof(line), "R %d\nS %d\nD %s\nM %d %d\n",
@@ -1753,6 +1783,7 @@ static void housekeep_cb(btstack_timer_source_t *ts) {
 			idle_since_ms = 0;
 		}
 	}
+	power_look(now_ms);
 	btd_mic_keep_tick(now_ms);
 	btd_conn_queue_pump(now_ms);
 	/* Unwedge stale A2DP suspend or SCO open handshake */

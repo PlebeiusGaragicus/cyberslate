@@ -9,7 +9,8 @@ the cyberslate-host a test was given (tools/check.sh passes BUILD_DIR/cyberslate
     from netd_fixture import MockNetd, check, ok
     d = MockNetd(extra_env={"CYBERSLATE_NETD_GIVEUP_MS": "900"})
     d.cmd("status"); d.dump(); d.dump("heard"); d.wait_event("state CONNECTED"); d.wpa.auto_connect = False; d.close()
-A shell is pointed at it with CYBERSLATE_NETD_SOCK=d.sock_path.
+A shell is pointed at it with CYBERSLATE_NETD_SOCK=d.sock_path. It hears the power daemon a test gives it
+(os.symlink(p.sock_path, d.powerd_sock), p a powerd_fixture.Powerd), and none until then.
 
 MockNetd(wpa_process=True): the daemon starts the fake wpa_supplicant itself, as it starts the real one on the slate
 (CYBERSLATE_NETD_WPA_BIN is a script that runs this file with --wpa). What the daemon does only beside a
@@ -283,6 +284,7 @@ class MockNetd:
         self.stderr_log = os.path.join(self.tmp, "stderr.log")
         self.hotspots = os.path.join(self.tmp, "wifi-hotspots")
         self.route = os.path.join(self.tmp, "route")
+        self.powerd_sock = os.path.join(self.tmp, "powerd.sock")   # (nothing there: a test links a power daemon's to it)
         wfile(self.wmt_file, "0\n")
         wfile(self.hotspots, hotspots)
         wfile(self.route, "Iface\tDestination\tGateway\nwlan0\t00000000\t0100007F\n")   # (the gateway: 127.0.0.1)
@@ -327,6 +329,7 @@ sleep 60
             CYBERSLATE_NETD_RADIO_CONF=self.radio_conf,
             CYBERSLATE_NETD_SIG_POLL_MS="250",
             CYBERSLATE_NETD_REENABLE_MS="600",
+            CYBERSLATE_POWERD_SOCK=self.powerd_sock,
         )
         if extra_env:
             self.env.update(extra_env)

@@ -223,6 +223,7 @@ start_netd() {
 	migrate_wpa_conf
 	rm -f "$NETD_SOCK"
 	CYBERSLATE_NETD_SOCK="$NETD_SOCK" \
+	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
 	CYBERSLATE_NETD_WPA_CONF="$WPA_CONF" \
 	CYBERSLATE_NETD_WPA_BIN="/bin/wpa_supplicant" \
 	CYBERSLATE_NETD_RADIO_CONF="$HOME_DIR/config/radio.conf" \
@@ -246,6 +247,7 @@ start_btd() {
 	fi
 	rm -f "$BTD_SOCK" "$BTD_PCM"
 	CYBERSLATE_BTD_SOCK="$BTD_SOCK" \
+	CYBERSLATE_POWERD_SOCK="$POWERD_SOCK" \
 	CYBERSLATE_BTD_RADIO_CONF="$HOME_DIR/config/radio.conf" \
 	CYBERSLATE_BTD_LOG="$BTD_LOG" \
 	$SETSID "$DIR/bin/cyberslate-btd" \
