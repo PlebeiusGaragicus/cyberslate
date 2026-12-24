@@ -17,7 +17,6 @@
 #include <unistd.h>
 
 #include "fbink.h"
-#include "panel_split.h"
 #include "ui.h"
 
 #ifdef __linux__
@@ -133,11 +132,6 @@ typedef struct {
 	DirtyBand bands[MAX_DIRTY_BANDS];
 } BlitInfo;
 
-/* where the last blit had colour, by cells of PS_CELL pixels: in what is drawn there, or (2) in a pixel it changed */
-static unsigned char col_cell[PS_ROWS][PS_COLS];
-#define COL_NEW 1
-#define COL_CHANGED 2
-
 /* Blit dirty rect into 32-bpp hardware framebuffer and compute up to 4 disjoint pixel-dirty bands against hw_fb. */
 static BlitInfo fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
 	BlitInfo bi;
@@ -153,56 +147,59 @@ static BlitInfo fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh)
 	int bcol[MAX_DIRTY_BANDS];
 	int nb = 0;
 	uint32_t amask = 0xFFu << a_off;
-	int rgb_on = fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
-	int cells = x1 <= PS_COLS * PS_CELL && y1 <= PS_ROWS * PS_CELL;
-	memset(col_cell, 0, sizeof(col_cell));
-	static uint32_t *line;   /* a row as the panel will have it, made in ordinary memory: only what differs is written */
-	static int line_w;
-	if (line_w < w) {
-		free(line), line = malloc((size_t)w * 4u), line_w = line ? w : 0;
-		if (!line) return bi;
-	}
-	uint32_t n = x1 - x0, dk = soft_dark ? 0xFFu : 0u, grey = (1u << r_off) | (1u << g_off) | (1u << b_off);
+	int has_rgb = fb_rgb_on && fb_rgb && fb_rgb_tag && fb_rgb_luma;
 	for (uint32_t y = y0; y < y1; y++) {
 		size_t row_off = (size_t)y * (size_t)w + x0;
 		const unsigned char *src = mem + row_off;
 		uint32_t *dst = (uint32_t *)(hw_fb + (size_t)y * (size_t)hw_stride) + x0;
 		uint32_t rx0 = x1, rx1 = 0;
 		int rdirty = 0, rcolor = 0;
-		unsigned char *cc = cells ? col_cell[y / PS_CELL] : NULL;
-#pragma clang loop vectorize(enable) interleave(enable)
-		for (uint32_t x = 0; x < n; x++) line[x] = amask | (((uint32_t)src[x] ^ dk) * grey);
-		if (rgb_on && memchr(fb_rgb_tag + row_off, 1, n)) {   /* (most rows have no colour) */
+		if (!has_rgb) {
+			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
+				uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
+				uint32_t pix = amask | (g << r_off) | (g << g_off) | (g << b_off);
+				uint32_t old = dst[x];
+				if (old != pix) {
+					dst[x] = pix;
+					uint32_t ax = x0 + x;
+					if (ax < rx0) rx0 = ax;
+					if (ax > rx1) rx1 = ax;
+					rdirty = 1;
+					if (!rcolor) {
+						uint32_t or_ = (old >> r_off) & 0xFFu, og_ = (old >> g_off) & 0xFFu, ob_ = (old >> b_off) & 0xFFu;
+						if (or_ != og_ || og_ != ob_) rcolor = 1;
+					}
+				}
+			}
+		} else {
 			const unsigned char *tag = fb_rgb_tag + row_off;
 			const unsigned char *lum = fb_rgb_luma + row_off;
 			const unsigned char *rgb = fb_rgb + row_off * 3u;
-			for (uint32_t x = 0; x < n; x++) {
-				if (!tag[x] || src[x] != lum[x]) continue;
-				const unsigned char *c = rgb + (size_t)x * 3u;
-				line[x] = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
-				if (c[0] == c[1] && c[1] == c[2]) continue;
-				bi.any_color = 1;
-				if (cc) cc[(x0 + x) / PS_CELL] |= COL_NEW;
-			}
-		}
-		uint32_t differs = 0;   /* (not memcmp: musl's goes a byte at a time) */
-#pragma clang loop vectorize(enable) interleave(enable)
-		for (uint32_t x = 0; x < n; x++) differs |= line[x] ^ dst[x];
-		if (differs) {
-			uint32_t a = 0, b = n - 1;
-			while (line[a] == dst[a]) a++;
-			while (line[b] == dst[b]) b--;
-			for (uint32_t x = a; x <= b; x++) {   /* a pixel that had colour, or gets it */
-				uint32_t old = dst[x], pix = line[x];
-				if (old == pix) continue;
-#define CHROMA(p) ((((p) >> r_off) ^ ((p) >> g_off)) & 0xFFu || (((p) >> g_off) ^ ((p) >> b_off)) & 0xFFu)
-				if (CHROMA(old) || CHROMA(pix)) {
-					rcolor = 1;
-					if (cc) cc[(x0 + x) / PS_CELL] |= COL_CHANGED;
+			for (uint32_t x = 0, n = x1 - x0; x < n; x++) {
+				uint32_t pix;
+				int is_chr = 0;
+				if (tag[x] && src[x] == lum[x]) {
+					const unsigned char *c = rgb + (size_t)x * 3u;
+					if (c[0] != c[1] || c[1] != c[2]) { is_chr = 1; bi.any_color = 1; }
+					pix = amask | ((uint32_t)c[0] << r_off) | ((uint32_t)c[1] << g_off) | ((uint32_t)c[2] << b_off);
+				} else {
+					uint32_t g = soft_dark ? (uint32_t)(255u - src[x]) : (uint32_t)src[x];
+					pix = amask | (g << r_off) | (g << g_off) | (g << b_off);
+				}
+				uint32_t old = dst[x];
+				if (old != pix) {
+					dst[x] = pix;
+					uint32_t ax = x0 + x;
+					if (ax < rx0) rx0 = ax;
+					if (ax > rx1) rx1 = ax;
+					rdirty = 1;
+					if (is_chr) rcolor = 1;
+					else if (!rcolor) {
+						uint32_t or_ = (old >> r_off) & 0xFFu, og_ = (old >> g_off) & 0xFFu, ob_ = (old >> b_off) & 0xFFu;
+						if (or_ != og_ || og_ != ob_) rcolor = 1;
+					}
 				}
 			}
-			memcpy(dst + a, line + a, (size_t)(b - a + 1) * 4u);
-			rx0 = x0 + a, rx1 = x0 + b, rdirty = 1;
 		}
 		if (rdirty) {
 			if (nb == 0 || (nb < MAX_DIRTY_BANDS && y > by1[nb - 1] + DIRTY_BAND_GAP)) {
@@ -389,10 +386,7 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 		}
 	}
 
-	double t_send = tlog_on ? now_ms() : 0;
-	int sent = ioctl(fd, KOBO_HWTCON_SEND_UPDATE, &upd);
-	if (tlog_on) tlog("send #%u wfm %u %u,%u %ux%u %.1f ms", upd.update_marker, upd.waveform_mode, left, top, ww, hh, now_ms() - t_send);
-	if (sent < 0) {
+	if (ioctl(fd, KOBO_HWTCON_SEND_UPDATE, &upd) < 0) {
 		logm("hwtcon: send_update(%u,%u %ux%u wfm=%u mode=%u flags=0x%x) failed: %s",
 		     left, top, ww, hh, upd.waveform_mode, upd.update_mode, upd.flags, strerror(errno));
 		return -1;
@@ -401,30 +395,8 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 }
 #endif
 
-#ifdef __linux__
-/* a refresh with colour in it, sent in parts: the grey ones first (panel_split.h). BITS: which colour counts, what is
- * drawn (a refresh of everything there) or what changed */
-static int refresh_colour(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh, const FBInkConfig *c, int bits) {
-	PanelSplit sp;
-	static unsigned char on[PS_ROWS][PS_COLS];
-	if (ww == 0) ww = (uint32_t)w;
-	if (hh == 0) hh = (uint32_t)h;
-	for (int y = 0; y < PS_ROWS; y++)
-		for (int x = 0; x < PS_COLS; x++) on[y][x] = (col_cell[y][x] & bits) != 0;
-	if (!panel_split(on, (PsRect){(int)left, (int)top, (int)ww, (int)hh}, &sp)) return kobo_hwtcon_refresh(fd, top, left, ww, hh, c, 1);
-	int r = 0;
-	for (int i = 0; i < sp.ngrey; i++)
-		if (kobo_hwtcon_refresh(fd, (uint32_t)sp.grey[i].y, (uint32_t)sp.grey[i].x, (uint32_t)sp.grey[i].w, (uint32_t)sp.grey[i].h, c, 0) < 0) r = -1;
-	ui_ink_usable = hwtcon_marker;
-	for (int i = 0; i < sp.ncol; i++)
-		if (kobo_hwtcon_refresh(fd, (uint32_t)sp.col[i].y, (uint32_t)sp.col[i].x, (uint32_t)sp.col[i].w, (uint32_t)sp.col[i].h, c, 1) < 0) r = -1;
-	return r;
-}
-#endif
-
 int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
 	static int first = 1;
-	ui_ink_usable = 0;
 	if (rb_hold_refresh) {
 		hw_synced = 0;
 		ui_actual_nrects = 0;
@@ -432,9 +404,7 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 		return 0;
 	}
 	if (first) first = 0, logm("first frame %.0f ms after start", now_ms() - cyberslate_t0);
-	double t_blit = tlog_on ? now_ms() : 0;
 	BlitInfo bi = fb32 ? fb32_blit(top, left, ww, hh) : (BlitInfo){0};
-	if (tlog_on) tlog("blit %ux%u %.1f ms", ww, hh, now_ms() - t_blit);
 #ifdef __linux__
 	if (fb32 && kobo_mtk) {
 		int full_clean = !hw_synced || c->is_flashing || c->wfm_mode == WFM_GC16 ||
@@ -449,7 +419,7 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 					in_color = bi.any_color, logm("panel: the whole screen refreshed in %s", in_color ? "colour" : "grey (nothing on it is drawn in colour)");
 			}
 			ui_actual_nrects = -1;
-			int r = bi.any_color ? refresh_colour(fd, top, left, ww, hh, c, COL_NEW) : kobo_hwtcon_refresh(fd, top, left, ww, hh, c, 0);
+			int r = kobo_hwtcon_refresh(fd, top, left, ww, hh, c, bi.any_color);
 			rb_last_refresh_at = now_ms();
 			return r;
 		}
@@ -459,9 +429,7 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 		for (int i = 0; i < bi.nbands; i++) {
 			const DirtyBand *b = &bi.bands[i];
 			ui_actual_rects[i] = (Rect){(int)b->left, (int)b->top, (int)b->width, (int)b->height};
-			int fast = c->wfm_mode == WFM_A2 || c->wfm_mode == WFM_DU;   /* (black and white: colour or not) */
-			if ((b->color && !fast ? refresh_colour(fd, b->top, b->left, b->width, b->height, c, COL_NEW | COL_CHANGED)
-					       : kobo_hwtcon_refresh(fd, b->top, b->left, b->width, b->height, c, b->color)) < 0)
+			if (kobo_hwtcon_refresh(fd, b->top, b->left, b->width, b->height, c, b->color) < 0)
 				r = -1;
 		}
 		rb_last_refresh_at = now_ms();

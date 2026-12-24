@@ -466,8 +466,6 @@ double ui_last_input(void);
  * set; and a full flash cleans the ghosts after this many screens (0: the toolkit's own count). The shell sets both
  * from Settings › Display. */
 extern int ui_tap_settle, ui_flash_every;
-extern unsigned ui_ink_usable;   /* the last refresh went out in parts (panel_split.h): the marker of its last grey one, for the touch
-				  * recorder (0: it went as one) */
 extern int ui_input_off;
 void ui_input_set_off(int off);
 /* … but the pen, where the shell says so (a quick note drawn in standby): on a screen for drawing it draws on the
