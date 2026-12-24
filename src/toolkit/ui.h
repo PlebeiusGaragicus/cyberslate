@@ -163,9 +163,7 @@ void ui_track_ink(void);
 /* wait_ink() uses cell time estimates (≤ 2 s) instead of driver markers, whose store overflows on the Kindle Basic
  * 2024 and can stall 5 s (ui.c). Set before the first update; leave 0 on panels without that overflow. */
 extern int ink_wait_estimated;
-#define UI_PARTS 64
-extern Rect ui_actual_rects[UI_PARTS];   /* what the last refresh sent, and which of it in colour */
-extern unsigned char ui_actual_colour[UI_PARTS];
+extern Rect ui_actual_rects[4];
 extern int ui_actual_nrects;
 int update_free(Rect r, int wf);
 int ink_busy(Rect r);   /* some of R is still inking, by those estimates: a frame sent now would be held behind it */
@@ -468,8 +466,6 @@ double ui_last_input(void);
  * set; and a full flash cleans the ghosts after this many screens (0: the toolkit's own count). The shell sets both
  * from Settings › Display. */
 extern int ui_tap_settle, ui_flash_every;
-extern unsigned ui_ink_usable;   /* the last refresh went out in parts (panel_split.h): the marker of its last grey one, for the touch
-				  * recorder (0: it went as one) */
 extern int ui_input_off;
 void ui_input_set_off(int off);
 /* … but the pen, where the shell says so (a quick note drawn in standby): on a screen for drawing it draws on the

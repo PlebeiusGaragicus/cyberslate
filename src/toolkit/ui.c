@@ -74,7 +74,6 @@ static int geometry(void) {
 int host_fbink_set_rotate(int rot);
 #endif
 
-static void track_again(void);
 int ui_set_rotate(int rot) {
 #ifdef __linux__
 	if (fbfd < 0 || rot < 0 || rot > 3) return -1;
@@ -88,7 +87,6 @@ int ui_set_rotate(int rot) {
 		return -1;
 	}
 	if (fbink_reinit(fbfd, &cfg) < 0 || geometry() < 0) return -1;
-	track_again();
 	fb_rotate = rot;
 	logm("ui: rotated fb0 to %d (%dx%d, canvas %.0fx%.0f)", rot, W, H, DW, DH);
 	redraw(RD_FULL);
@@ -96,7 +94,6 @@ int ui_set_rotate(int rot) {
 #else
 	if (rot < 0 || rot > 3) return -1;
 	if (host_fbink_set_rotate(rot) != 0 || geometry() < 0) return -1;
-	track_again();
 	fb_rotate = rot;
 	redraw(RD_FULL);
 	return 0;
@@ -123,12 +120,13 @@ const char *wf_name(int wf) {
 /* When the touch recorder is enabled, a background thread waits on each update's marker and logs its completion time
  * ("ink" lines). Asking the kernel for a refresh's end holds the framebuffer's lock until it comes, and the next
  * refresh waits for that lock, the main loop with it (measured: 250 ms after a grey one, 540 after a coloured one).
- * So nothing but the recorder asks, and it sleeps through most of the refresh first; what else has to know when a
- * refresh is over goes by how long the panel takes (ink_ms). */
+ * So nothing but the recorder asks, and it sleeps through most of the refresh first; tap settling goes by the clock. */
 #define INKQ 256
 static struct { uint32_t marker; int wf; double t, takes; Rect r; } inkq[INKQ];
 int ui_tap_settle, ui_flash_every;   /* (ui.h) */
 static double settle_until;           /* a new screen is still being shown until then (ui_tap_settle) */
+#define SETTLE_MS 330.0               /* a grey refresh of the whole panel, measured; … */
+#define SETTLE_FLASH_MS 420.0         /* … and one with the flash */
 static int inkq_head, inkq_tail, ink_thread;
 static pthread_mutex_t inkq_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t inkq_cv = PTHREAD_COND_INITIALIZER;
@@ -152,8 +150,7 @@ static void *ink_waiter(void *arg) {
 	}
 	return NULL;
 }
-unsigned ui_ink_usable;   /* (ui.h) */
-static void ink_track(uint32_t marker, int wf, double t, Rect r, int colour) {
+static void ink_track(int wf, double t, Rect r) {
 	if (!ink_thread) {
 		pthread_t th;
 		if (pthread_create(&th, NULL, ink_waiter, NULL) != 0) return;
@@ -163,8 +160,8 @@ static void ink_track(uint32_t marker, int wf, double t, Rect r, int colour) {
 	pthread_mutex_lock(&inkq_mu);
 	int next = (inkq_head + 1) % INKQ;
 	if (next != inkq_tail) {   /* (full: this one isn't timed) */
-		inkq[inkq_head].marker = marker, inkq[inkq_head].wf = wf, inkq[inkq_head].t = t, inkq[inkq_head].r = r;
-		inkq[inkq_head].takes = colour ? 620 : wf == WF_A2 ? 90 : wf == WF_DU ? 180 : 300;
+		inkq[inkq_head].marker = fbink_get_last_marker(), inkq[inkq_head].wf = wf, inkq[inkq_head].t = t, inkq[inkq_head].r = r;
+		inkq[inkq_head].takes = wf == WF_A2 ? 90 : wf == WF_DU ? 180 : 300;
 		inkq_head = next;
 		pthread_cond_signal(&inkq_cv);
 	}
@@ -181,71 +178,49 @@ static void ink_track(uint32_t marker, int wf, double t, Rect r, int colour) {
  * end-of-swipe GC16 drops remaining trail cells). Uses time estimates rather than markers because the driver's
  * marker store can overflow; the touch recorder's "ink" lines verify the margins. */
 #define CELL 24
-static double *cell_end;    /* when all that was sent there is drawn … */
-static double *cell_pic;    /* … and the last picture there (grey, colour), not counting a press's or the pen's black and white */
-static unsigned char *cell_want;   /* 0, or how it is to be sent (K_…; the most thorough asked for) */
-enum { K_NONE, K_A2, K_DU, K_GL16, K_GC16, K_FLASH };
-static int cw, chh, track_ink;
+static double *cell_end;
+static unsigned char *cell_want;
+static int cw, chh, track_ink, want_wf = WF_A2;
 static double want_at;   /* the soonest a wanted cell is done (0: none wanted) */
-/* How long the panel is over a refresh, from the call to its end, measured on the slate (the longest of a few, and a
- * little): a coloured part is twice a grey one. On the Mac nothing is waited for, unless a test stands a panel in
- * (host_fbink.c, which is slower). */
-#define INK_SPARE 20
-static double ink_ms(int wf, int flash, int colour) {
-#ifndef __linux__
-	static int panel = -1;
-	if (panel < 0) panel = getenv("CYBERSLATE_HOST_PANEL") != NULL;
-	if (!panel) return 0;
-	if (wf == WF_GC16 || wf == WF_GL16) return (wf == WF_GC16 ? 366 : 298) + INK_SPARE;   /* (the stand-in's own) */
-#endif
-	if (wf == WF_A2) return 120;
-	if (wf == WF_DU) return 225;
-	if (colour) return 700 + INK_SPARE;
-	return (flash ? 420 : 330) + INK_SPARE;
+/* Waveform durations matching Kobo Libra Colour EC070KH2CB LUT @ ~85 Hz (A2: 8f ~94 ms, DU: 14f ~165 ms,
+ * GL16/REAGL: 23f ~271 ms, GC16: 29f ~341 ms). */
+static double ink_ms(int wf) {
+	return wf == WF_A2 ? 95 : wf == WF_DU ? 165 : (wf == WF_GL16 || wf == WF_REAGL) ? 275 : wf == WF_GC16 ? 345 : 380;
 }
 void ui_track_ink(void) {
 	if (track_ink) return;
 	cw = (W + CELL - 1) / CELL, chh = (H + CELL - 1) / CELL;
-	cell_end = calloc((size_t)(cw * chh), sizeof(double)), cell_pic = calloc((size_t)(cw * chh), sizeof(double)), cell_want = calloc((size_t)(cw * chh), 1);
-	if (!cell_end || !cell_pic || !cell_want) { free(cell_end), free(cell_pic), free(cell_want), cell_end = cell_pic = NULL, cell_want = NULL; return; }
+	cell_end = calloc((size_t)(cw * chh), sizeof(double)), cell_want = calloc((size_t)(cw * chh), 1);
+	if (!cell_end || !cell_want) { free(cell_end), free(cell_want), cell_end = NULL, cell_want = NULL; return; }
 	track_ink = 1;
-}
-static void track_again(void) {   /* the panel turned: the grid is made anew for its shape */
-	if (!track_ink) return;
-	free(cell_end), free(cell_pic), free(cell_want), cell_end = cell_pic = NULL, cell_want = NULL, track_ink = 0, want_at = 0;
-	ui_track_ink();
 }
 static void cells_of(Rect r, int *x0, int *y0, int *x1, int *y1) {   /* (x1, y1 exclusive) */
 	*x0 = r.x / CELL, *y0 = r.y / CELL, *x1 = (r.x + r.w + CELL - 1) / CELL, *y1 = (r.y + r.h + CELL - 1) / CELL;
 	if (*x1 > cw) *x1 = cw;
 	if (*y1 > chh) *y1 = chh;
 }
-static void cells_mark(Rect r, int wf, double now, double ms) {   /* an update went out over R: MS of ink */
+static void cells_mark(Rect r, int wf, double now) {   /* an update went out over R */
 	int x0, y0, x1, y1;
 	cells_of(r, &x0, &y0, &x1, &y1);
 	double start = now;
 	for (int y = y0; y < y1; y++)
 		for (int x = x0; x < x1; x++)
-			if (cell_end[y * cw + x] > now && cell_end[y * cw + x] + 140 > start) start = cell_end[y * cw + x] + 140;   /* (held behind the one it lands on, and that much more) */
-	double end = start + ms;
-	if (end > now + 1500) end = now + 1500;
+			if (cell_end[y * cw + x] > now && cell_end[y * cw + x] + 20 > start) start = cell_end[y * cw + x] + 20;
+	double end = start + ink_ms(wf);
+	if (end > now + 1200) end = now + 1200;
 	for (int y = y0; y < y1; y++)
 		for (int x = x0; x < x1; x++) {
 			if (cell_end[y * cw + x] < end) cell_end[y * cw + x] = end;
-			if (wf != WF_A2 && wf != WF_DU && cell_pic[y * cw + x] < end) cell_pic[y * cw + x] = end;
+			cell_want[y * cw + x] = 0;
 		}
 }
 
-Rect ui_actual_rects[UI_PARTS];
-unsigned char ui_actual_colour[UI_PARTS];
+Rect ui_actual_rects[4];
 int ui_actual_nrects = -1;
 
-static void send_now(Rect r, int wf, int flash) {
-	if (track_ink) {   /* (whatever waited to go here goes with it) */
-		int x0, y0, x1, y1;
-		cells_of(r, &x0, &y0, &x1, &y1);
-		for (int y = y0; y < y1; y++) memset(cell_want + y * cw + x0, 0, (size_t)(x1 - x0));
-	}
+void update(Rect r, int wf, int flash) {
+	r = rect_clamp(r);
+	if (rect_empty(r)) return;
 	cfg.wfm_mode = wfm_of(wf);
 	cfg.is_flashing = flash;
 	double t0 = tlog_on || track_ink ? now_ms() : 0;
@@ -253,43 +228,16 @@ static void send_now(Rect r, int wf, int flash) {
 	fbink_refresh(fbfd, (uint32_t)r.y, (uint32_t)r.x, (uint32_t)r.w, (uint32_t)r.h, &cfg);
 	if (tlog_on && ui_actual_nrects != 0) {
 		tlog("upd #%u %s%s %d,%d %dx%d %.1f ms", fbink_get_last_marker(), wf_name(wf), flash ? " flash" : "", r.x, r.y, r.w, r.h, now_ms() - t0);
-		if (ui_ink_usable) tlog("upd … in parts: grey to #%u, then its colour", ui_ink_usable), ink_track(ui_ink_usable, wf, t0, r, 0);
-		ink_track(fbink_get_last_marker(), wf, t0, r, ui_ink_usable != 0);
+		ink_track(wf, t0, r);
 	}
 	if (ink_wait_estimated && !track_ink) ui_track_ink();   /* (wait_ink's estimates: from the first update on) */
 	if (track_ink) {
 		double ts = t0 ? t0 : now_ms();
-		if (ui_actual_nrects < 0) cells_mark(r, wf, ts, ink_ms(wf, flash, 0));
-		else for (int i = 0; i < ui_actual_nrects; i++) cells_mark(ui_actual_rects[i], wf, ts, ink_ms(wf, flash, ui_actual_colour[i]));
+		if (ui_actual_nrects < 0) cells_mark(r, wf, ts);
+		else for (int i = 0; i < ui_actual_nrects; i++) cells_mark(ui_actual_rects[i], wf, ts);
 	}
 	cfg.is_flashing = false;
 	if (ui_actual_nrects != 0) nupdates++;
-}
-static void send_wanted(void);
-static int pic_busy(Rect r) {   /* a picture is still being drawn in some of R */
-	int x0, y0, x1, y1;
-	cells_of(r, &x0, &y0, &x1, &y1);
-	double now = now_ms();
-	for (int y = y0; y < y1; y++)
-		for (int x = x0; x < x1; x++)
-			if (cell_pic[y * cw + x] > now) return 1;
-	return 0;
-}
-static double free_at(int i) { return cell_want[i] > K_DU ? cell_pic[i] : cell_end[i]; }   /* (cell I: a picture waits for pictures alone) */
-/* R is sent to the panel. Where a refresh is still being drawn the panel may leave the new one out, and the old
- * picture stays (seen: parts of a screen not refreshed as apps opened): so what of R is free goes now and the rest as
- * it comes free (the main loop: want_at), with whatever is drawn there by then. The black and white ones, a press and
- * the pen's ink, go at once and are waited for by none: a new screen comes whole, the control pressed for it included. */
-void update(Rect r, int wf, int flash) {
-	r = rect_clamp(r);
-	if (rect_empty(r)) return;
-	if (!track_ink || wf == WF_A2 || wf == WF_DU || !pic_busy(r)) { send_now(r, wf, flash); return; }
-	int x0, y0, x1, y1, k = flash ? K_FLASH : wf == WF_GC16 || wf == WF_REAGL ? K_GC16 : K_GL16;
-	cells_of(r, &x0, &y0, &x1, &y1);
-	for (int y = y0; y < y1; y++)
-		for (int x = x0; x < x1; x++)
-			if (cell_want[y * cw + x] < k) cell_want[y * cw + x] = (unsigned char)k;
-	send_wanted();
 }
 void update_all(int wf, int flash) { update(full_screen(), wf, flash); }
 
@@ -300,20 +248,18 @@ static void send_wanted(void) {
 	double now = now_ms();
 	want_at = 0;
 	Rect open[64], out[64];
-	int no = 0, nout = 0, kind = K_NONE;   /* (all that is free goes in one way, the most thorough any of it asked for) */
-	for (int i = 0; i < cw * chh; i++)
-		if (cell_want[i] > kind && free_at(i) <= now) kind = cell_want[i];
+	int no = 0, nout = 0;
 	for (int y = 0; y < chh; y++) {
 		Rect row[32];
 		int nr = 0;
 		for (int x = 0; x < cw; x++) {
 			if (!cell_want[y * cw + x]) continue;
-			if (free_at(y * cw + x) > now) {
-				if (!want_at || free_at(y * cw + x) < want_at) want_at = free_at(y * cw + x);
+			if (cell_end[y * cw + x] > now) {
+				if (!want_at || cell_end[y * cw + x] < want_at) want_at = cell_end[y * cw + x];
 				continue;
 			}
 			int e = x, last = x;   /* a run: done cells from x, to the last wanted one */
-			while (e + 1 < cw && (kind > K_DU ? cell_pic : cell_end)[y * cw + e + 1] <= now) {
+			while (e + 1 < cw && cell_end[y * cw + e + 1] <= now) {
 				e++;
 				if (cell_want[y * cw + e]) last = e;
 			}
@@ -332,8 +278,7 @@ static void send_wanted(void) {
 		memcpy(open, still, sizeof(Rect) * (size_t)ns), no = ns;
 	}
 	for (int i = 0; i < no && nout < 64; i++) out[nout++] = open[i];
-	static const int WF_OF[] = {WF_A2, WF_A2, WF_DU, WF_GL16, WF_GC16, WF_GC16};
-	for (int i = 0; i < nout; i++) send_now(rect_clamp(out[i]), WF_OF[kind], kind == K_FLASH);   /* (which clears their want) */
+	for (int i = 0; i < nout; i++) update(out[i], want_wf, 0);   /* (update clears their want) */
 	if (nout == 64) want_at = now;   /* (more than fit: the rest next time round) */
 }
 /* R changed: it goes now where nothing inks, the rest when it's done; 1 if some of it waits */
@@ -343,10 +288,8 @@ int update_free(Rect r, int wf) {
 	if (!track_ink) { update(r, wf, 0); return 0; }
 	int x0, y0, x1, y1;
 	cells_of(r, &x0, &y0, &x1, &y1);
-	int k = wf == WF_A2 ? K_A2 : wf == WF_DU ? K_DU : wf == WF_GC16 || wf == WF_REAGL ? K_GC16 : K_GL16;
-	for (int y = y0; y < y1; y++)
-		for (int x = x0; x < x1; x++)
-			if (cell_want[y * cw + x] < k) cell_want[y * cw + x] = (unsigned char)k;
+	for (int y = y0; y < y1; y++) memset(cell_want + y * cw + x0, 1, (size_t)(x1 - x0));
+	want_wf = wf;
 	send_wanted();
 	return want_at > 0;
 }
@@ -366,15 +309,7 @@ int ink_busy(Rect r) {   /* (ui.h) some of R is still inking, by the cells' esti
  * ~512 updates in a session (dmesg: "Marker Store overflow"), after which marker waits miss and stall for the
  * driver's 5 s timeout ("wait marker[N] update timeout"). */
 int ink_wait_estimated;
-static void wanted_out(void) {   /* what waits for the panel goes to it, each part as it comes free */
-	for (int i = 0; track_ink && want_at > 0 && i < 20; i++) {
-		double w = want_at - now_ms();
-		if (w > 0) usleep((useconds_t)(w * 1000) + 500);
-		send_wanted();
-	}
-}
 void wait_ink_rect(Rect r) {
-	wanted_out();
 	if (ink_wait_estimated) {
 		r = rect_clamp(r);
 		if (!track_ink || rect_empty(r)) return;
@@ -390,7 +325,6 @@ void wait_ink_rect(Rect r) {
 	if (fbink_get_last_marker() != LAST_MARKER) fbink_wait_for_complete(fbfd, LAST_MARKER);
 }
 void wait_ink(void) {
-	wanted_out();
 	if (ink_wait_estimated) {
 		double end = 0, now = now_ms();
 		for (int i = 0; track_ink && i < cw * chh; i++)
@@ -416,8 +350,10 @@ void present(int how) {
 	if (how != RD_FLASH && screen_changed && ++since_flash >= every) how = RD_FLASH;
 	if (how == RD_FLASH) since_flash = 0;
 	update_all(how == RD_FAST ? WF_GL16 : WF_GC16, how == RD_FLASH);
-	/* (from when it goes: now, or once the refresh before it is over) */
-	if (ui_tap_settle && screen_changed) settle_until = fmax(now_ms(), want_at) + fmax(0, ink_ms(how == RD_FAST ? WF_GL16 : WF_GC16, how == RD_FLASH, 0) - INK_SPARE);
+#ifndef __linux__
+	if (!getenv("CYBERSLATE_HOST_PANEL")) return;   /* (the Mac: no panel to wait for, unless a test stands one in) */
+#endif
+	if (ui_tap_settle && screen_changed) settle_until = now_ms() + (how == RD_FLASH ? SETTLE_FLASH_MS : SETTLE_MS);
 }
 /* a finger that comes down while a new screen is still being shown: not taken (its move and its up go with it) */
 static int settling(void) { return ui_tap_settle && now_ms() < settle_until; }
@@ -605,10 +541,8 @@ static void do_redraw(void) {
 		return;
 	}
 	overlay_fresh = 0;
-	double t0 = tlog_on ? now_ms() : 0;
 	draw_stack();
 	if (ui_after_draw) ui_after_draw();
-	if (tlog_on) tlog("draw %s %.1f ms", t->name ? t->name : "?", now_ms() - t0);
 	present(how);
 	press_dirty.w = 0, blur_new = 0;
 	if (ui_on_frame) ui_on_frame();
