@@ -142,6 +142,7 @@ int shell_render_sleepscreen(const char *why) {
 	sleep_form = 1;
 	if (s->enter) s->enter();
 	if (s->draw) s->draw();
+	wait_ink();   /* (the whole of it goes at once: the picture under it is put back right after) */
 	update_all(WF_GC16, 1);
 	sleepscreen_save(fb, W, H, stride);
 	if (s->leave) s->leave();
@@ -201,6 +202,7 @@ static int sleepscreen_render(int argc, char **argv) {
 		free(was), ui_close();
 		return 3;
 	}
+	wait_ink();
 	update_all(WF_GC16, 1);
 	logm("sleepscreen: %s drawn", mode);
 	free(was);
