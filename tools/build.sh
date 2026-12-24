@@ -124,13 +124,13 @@ RB=$(echo $RB)
 CYBERSLATE_FILES="
 	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c blur.c
 	shell.c power_state.c watchers.c media_session.c os.c cyberslate.c stubs.c evdev_input.c daemon_cli.c app_apps.c app_icons.c app_wordmark.c app_info.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
-	startup.c cover.c lockscreen.c sleepscreen.c powermenu.c standby.c buttons.c screenshot.c markup.c datepick.c field.c app_tickets.c
+	startup.c cover.c voicepick.c lockscreen.c sleepscreen.c powermenu.c standby.c buttons.c screenshot.c markup.c datepick.c field.c app_tickets.c
 	app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c
 	app_battery.c app_keyboard.c app_webconfig.c webconfig.c app_providers.c app_nightshift.c app_hidden.c app_about.c
-	pyapp.c pyapp_catalog.c pyapp_render.c pyapp_rpc.c pyapp_zygote.c pyapp_vault_bridge.c pyapp_books.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c cab_web.c localsend_serve.c localsend.c ownnet.c transcript.c
+	pyapp.c pyapp_catalog.c pyapp_render.c pyapp_rpc.c pyapp_zygote.c pyapp_vault_bridge.c pyapp_books.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c cab_web.c localsend_serve.c localsend.c ownnet.c transcript.c voices.c bookdirs.c tickets.c
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
 	agent_home.c agentopts.c chatdoor.c chatpick.c models.c readaloud.c
-	app_reader.c reader_store.c reader_tts.c reader_player.c studio_voices.c app_books.c booktools.c bookctx.c speak.c
+	app_reader.c reader_store.c reader_tts.c reader_player.c app_books.c booktools.c bookctx.c speak.c
 	app_audio.c app_audiobooks.c ab_engine.c ab_ai.c ab_cards.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c app_pinknoise.c noise_synth.c
 	calsync.c ical.c
 	app_messages.c app_whitenoise.c app_bitchat.c chat_ui.c

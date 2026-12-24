@@ -158,6 +158,11 @@ int media_is_playing(void) {
 	return 0;
 }
 
+int media_program_running(unsigned but) {
+	for (int i = 0; i < g_nengines; i++)
+		if (!(g_engines[i].mask & but) && g_engines[i].legacy_busy && g_engines[i].legacy_busy()) return 1;
+	return 0;
+}
 int media_any_paused(void) {
 	for (int i = 0; i < g_nengines; i++)
 		if (g_engines[i].paused && g_engines[i].paused()) return 1;
@@ -249,8 +254,7 @@ void media_avrcp(int b) {
 	if (btd_active()) {
 		if (media_route_button(b)) return;
 	} else {
-		for (int i = 0; i < g_nengines; i++)
-			if (g_engines[i].legacy_busy && g_engines[i].legacy_busy()) return;
+		if (media_program_running(0)) return;
 		if ((b == 0 || b == 1) && pyapp_speak_button(b)) return;
 	}
 	if (b != 0) return;

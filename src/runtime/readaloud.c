@@ -11,6 +11,7 @@
 #include "cyberslate.h"
 #include "speak.h"
 #include "ui.h"
+#include "voices.h"
 
 /* the speed: the Reader's steps, kept in CYBERSLATE_HOME/config/bot-voice.conf ("rate=INDEX") */
 static const double TTS_RATES[] = {0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.2, 3.4};
@@ -75,6 +76,7 @@ static void (*ra_after)(void);
 static void ra_chosen(const char *id) { tts_voice_chosen(id); if (ra_after) ra_after(); }
 void readaloud_pick(void (*after)(void)) {
 	tts_rate_load(), ra_after = after;
-	if (call_busy()) voice_pick_studio("Voice", strncmp(tts_voice, "kindle:", 7) ? tts_voice : "bm_george", ra_chosen);
-	else voice_pick("Read-aloud voice", tts_voice, ra_chosen);
+	int call = call_busy();   /* (a call speaks in the Studio's only) */
+	voice_pick(&(VoicePick){.title = call ? "Voice" : "Read-aloud voice", .cur = call && !strncmp(tts_voice, "kindle:", 7) ? "bm_george" : tts_voice,
+				.studio = call, .chose = ra_chosen});
 }

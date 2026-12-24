@@ -32,19 +32,9 @@ void rd_tts_send(const char *fmt, ...) {
 	b[n++] = '\n';
 	helper_send(&rd_tts_h, b, (size_t)n);
 }
-/* Studio speech endpoint and key (voice.env, falling back to llm.env only when it points at ABVStudio) */
-char rd_st_url[300], rd_st_key[200];
 int rd_st_up = -1;      /* cloud status: -1 unknown, 0 unreachable, 1 ok */
-int rd_studio_here(void) {
-	if (rd_st_known >= 0) return rd_st_known && reader_tts_cmd;
-	rd_st_url[0] = rd_st_key[0] = 0;
-	abv_studio_key(rd_st_key, sizeof(rd_st_key));
-	if (!secret_get("voice.env", "VOICE_URL", rd_st_url, sizeof(rd_st_url))) snprintf(rd_st_url, sizeof(rd_st_url), "https://api.abvstudio.net/v1/audio/speech");
-	rd_st_known = rd_st_key[0] != 0;
-	if (getenv("CYBERSLATE_READER_STUDIO")) rd_st_known = atoi(getenv("CYBERSLATE_READER_STUDIO"));
-	return rd_st_known && reader_tts_cmd;
-}
-int rd_studio_on(void) { return rd_stv.on && rd_studio_here(); }
+RdStv rd_stv = {1, "bm_george", "bf_emma"};   /* books/reader-voice.conf */
+int rd_studio_on(void) { return rd_stv.on && studio_here(); }
 static void ofl_voice_gone(void);
 void rd_tts_kill(void) {
 	ofl_voice_gone();   /* (the book's saver: its queue went with the program) */
@@ -55,12 +45,11 @@ void rd_tts_kill(void) {
 /* the built-in voices: on the Basic, Joanna is Amazon's own and Salli is copied to CYBERSLATE_DIR/voices/english/ (her
  * .mpa, json and lex load in the Basic's engine); on the Oasis 3 it is the other way round (speak.c's voice_files
  * finds either). Selected by rs.voice (reader.conf's `voice` key). */
-const char *const RD_VOICE_NAME[2] = {"Joanna", "Salli"};
 int rd_salli_here(void) {   /* both voices, so a choice */
 	char j[700], m[700];
 	return voice_files(1, j, sizeof(j), m, sizeof(m)) && voice_files(0, j, sizeof(j), m, sizeof(m));
 }
-const char *rd_voice_name(void) { return rd_studio_on() ? rd_st_name(rd_stv.nar) : RD_VOICE_NAME[rd_rs.voice == 1 && rd_salli_here()]; }
+const char *rd_voice_name(void) { return rd_studio_on() ? studio_voice_name(rd_stv.nar) : VOICE_OWN_NAME[rd_rs.voice == 1 && rd_salli_here()]; }
 int rd_narrator(void) { return rd_rs.voice == 1 && rd_salli_here(); }   /* 0 Joanna, 1 Salli */
 /* the characters' voice (rs.chr: 0 Joanna, 1 Salli), and whether cyberslate-tts needs it loaded as its voice 1 (not the
  * narrator's). Either can be Deep (rs.ndeep, rs.cdeep): lowered by resampling to sound male, with Salli lowered
@@ -84,7 +73,8 @@ int rd_tts_spawn(void) {   /* the voice program, with a pipe each way (its stder
 	const char *env[16];   /* (the voice program's settings: its environment) */
 	env[k++] = "TTS_VOICE", env[k++] = n ? sv : jv, env[k++] = "TTS_ADDON", env[k++] = n ? sa : ja;
 	if (rd_dialog_voice2()) env[k++] = "TTS_VOICE2", env[k++] = n ? jv : sv, env[k++] = "TTS_ADDON2", env[k++] = n ? ja : sa;
-	if (vd[0]) env[k++] = "TTS_CLOUD_URL", env[k++] = rd_st_url, env[k++] = "TTS_CLOUD_KEY", env[k++] = rd_st_key, env[k++] = "TTS_CLOUD_DIR", env[k++] = vd;
+	const char *url, *key;
+	if (vd[0] && studio_voice_key(&url, &key)) env[k++] = "TTS_CLOUD_URL", env[k++] = url, env[k++] = "TTS_CLOUD_KEY", env[k++] = key, env[k++] = "TTS_CLOUD_DIR", env[k++] = vd;
 	env[k] = NULL;
 	char *const av[] = {(char *)reader_tts_cmd, NULL};
 	if (!helper_start(&rd_tts_h, av, env)) return 0;
@@ -236,7 +226,7 @@ static void unit_drop(int i) {
 }
 /* a piece in the Studio's voices: the characters' inside quotation marks (Expressive), else the narrator's; headings a
  * little slower. The rest of the Expr is the Kindle's own voice's, should the Studio not answer */
-static const char *studio_voice(const Expr *e) { return rd_rs.expr && e->speech ? rd_stv.chr : rd_stv.nar; }
+static const char *stv_of(const Expr *e) { return rd_rs.expr && e->speech ? rd_stv.chr : rd_stv.nar; }
 static void studio_expr(int a, int b, Expr *e) {
 	expr_of(a, b, e);
 	if (!rd_rs.expr) e->voice = 0, e->rate = e->vol = e->pitch = 1;   /* (as the engine reads; the pauses stay) */
@@ -258,7 +248,7 @@ static void fetch_ahead(void) {
 		if (text[0]) {
 			Expr e;
 			studio_expr(fa_word, b, &e);
-			rd_tts_send("fetch %s %s", studio_voice(&e), text);
+			rd_tts_send("fetch %s %s", stv_of(&e), text);
 		}
 		fa_word = b, fa_n++;
 	}
@@ -281,7 +271,7 @@ static void listen_fill(void) {   /* keep MAXSENT sentences with the voice */
 		Expr e;
 		if (rd_studio_on()) {
 			studio_expr(u->a, u->b, &e);
-			rd_tts_send("sayc %d %d %.3f %.2f %.3f %d %s %.2f %s", u->id, e.voice, e.rate, e.vol, e.pitch, e.pause, studio_voice(&e),
+			rd_tts_send("sayc %d %d %.3f %.2f %.3f %d %s %.2f %s", u->id, e.voice, e.rate, e.vol, e.pitch, e.pause, stv_of(&e),
 				 rd_rs.expr && e.head ? 0.88 : 1.0, text);
 		} else if (rd_rs.expr) {
 			expr_of(u->a, u->b, &e);
@@ -387,7 +377,7 @@ void rd_listen_rate(int d) {   /* a step slower or faster; re-read from the word
 void rd_voice_changed(void) {   /* the voices changed (narrator, dialogue): a new voice program, from the sentence heard */
 	rd_save_settings();
 	logm("listen: expressive %d, narrator %s%s, characters %s%s", rd_rs.expr, rd_voice_name(), rd_rs.ndeep ? " deep" : "",
-	     RD_VOICE_NAME[rd_chr_base()], rd_rs.cdeep ? " deep" : "");
+	     VOICE_OWN_NAME[rd_chr_base()], rd_rs.cdeep ? " deep" : "");
 	int was = rd_listening, w = rd_cur_a >= 0 ? rd_cur_a : rd_page_first_word(rd_rpage + 1);
 	if (rd_listening) rd_listen_stop();
 	rd_tts_kill();
@@ -546,7 +536,7 @@ static void ofl_step(void) {   /* what's next: a chapter finished, the next laid
 		if (text[0]) {
 			Expr e;
 			studio_expr(rd_ofl.word, b, &e);
-			rd_tts_send("save %s %s", studio_voice(&e), text);
+			rd_tts_send("save %s %s", stv_of(&e), text);
 			n++;
 		}
 		rd_ofl.word = b;

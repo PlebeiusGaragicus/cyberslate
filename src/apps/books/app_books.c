@@ -232,7 +232,7 @@ static void load(int force) {
 	struct stat s;
 	char st[256], dirs[1024];
 	int off = snprintf(st, sizeof(st), "%s", sort_mode);
-	snprintf(dirs, sizeof(dirs), "%s", reader_books_dirs());
+	snprintf(dirs, sizeof(dirs), "%s", books_dirs());
 	for (char *sv, *d = strtok_r(dirs, " \t", &sv); d && off < (int)sizeof(st) - 24; d = strtok_r(NULL, " \t", &sv))
 		off += snprintf(st + off, sizeof(st) - (size_t)off, " %ld", stat(d, &s) == 0 ? (long)s.st_mtime : 0L);
 	if (!force && loaded_once && !strcmp(st, stamp)) return;

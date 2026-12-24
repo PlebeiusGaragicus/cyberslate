@@ -60,7 +60,6 @@
 #include <sys/prctl.h>
 #endif
 
-#include "abook.h"
 #include "bearssl_hash.h"
 #include "httpd.h"
 #include "json.h"

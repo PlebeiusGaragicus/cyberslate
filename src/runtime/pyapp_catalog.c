@@ -605,9 +605,10 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 	}
 	if (o->kind == 'v') {   /* voice picker (kit.VoicePick): "No voice", then Studio voices (user voices first) as in
 				 * Books' picker, plus the app's default if absent from the current list */
-		const char *vid, *vnm;
-		int mine, have_def = !def[0] || !strcmp(def, "none");
-		for (int k = 0; !have_def && studio_voice_at(k, &vid, &vnm, &mine); k++) have_def = !strcmp(vid, def);
+		int nv;
+		const StudioVoice *sv = studio_voices(&nv);
+		int have_def = !def[0] || !strcmp(def, "none");
+		for (int k = 0; !have_def && k < nv; k++) have_def = !strcmp(sv[k].id, def);
 		snprintf(vals[0], sizeof(vals[0]), "none"), snprintf(o->names[0], sizeof(o->names[0]), "No voice"), o->n = 1;
 		if (!have_def) {   /* (next, with the app's name for it: "names"[0], else its id) */
 			int e = kn >= 0 && t[kn].type == J_ARR ? json_at(t, kn, 0) : -1;
@@ -615,9 +616,9 @@ static int setting_load(const char *id, int i, PySetting *o, char vals[PYSET_MAX
 			if (e >= 0 && t[e].type == J_STR) json_str(b, t, e, o->names[1], sizeof(o->names[0]));
 			o->n = 2;
 		}
-		for (int k = 0; o->n < PYSET_MAX && studio_voice_at(k, &vid, &vnm, &mine); k++) {
-			snprintf(vals[o->n], sizeof(vals[0]), "%s", vid);
-			snprintf(o->names[o->n], sizeof(o->names[0]), "%s%s", vnm, mine ? " (yours)" : "");
+		for (int k = 0; o->n < PYSET_MAX && k < nv; k++) {
+			snprintf(vals[o->n], sizeof(vals[0]), "%s", sv[k].id);
+			snprintf(o->names[o->n], sizeof(o->names[0]), "%s%s", sv[k].name, sv[k].group == VG_MINE ? " (yours)" : "");
 			o->n++;
 		}
 		if (!def[0]) snprintf(def, sizeof(def), "none");

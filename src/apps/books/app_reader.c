@@ -70,9 +70,6 @@ int rd_out_card_due;  /* the card waits for a panel over the page or the player 
 double rd_out_asked;  /* when the card's Connect was tapped (0: not) */
 int reader_listen_next;                    /* set by Books' Listen: the Reader opens with the player over it, playing */
 char reader_cover[600], reader_author[256];   /* Books' cover thumbnail and author for the player ("" = none) */
-int rd_st_known = -1;   /* the Studio's endpoint and key: -1 not looked at yet (reader_enter), 0 none, 1 there */
-int rd_pick_who;        /* the Studio's voice being picked: 0 the narrator's, 1 the characters' */
-int rd_pk_auto;
 int rd_player_dirty;                   /* its progress moved (the tick repaints that part) */
 int rd_pl_from_books_next;             /* (reader_enter → player_enter: opened by Books' Listen) */
 static void scrub_preview(double f, int held);   /* (previews: the menu's slider) */
@@ -148,7 +145,7 @@ static void reader_enter(void) {
 	rd_load_meta();
 	rd_load_toc();
 	rd_load_settings();
-	rd_st_known = -1;   /* (the Studio's endpoint and key: read again for each book opened) */
+	studio_look();   /* (the Studio's endpoint and key: read again for each book opened) */
 	rd_ofl_load();
 	if (rd_nchapters < 1) { snprintf(rd_rmsg, sizeof(rd_rmsg), "This book has no readable chapters."); return; }
 	rd_rchapter = 0, rd_rpage = 0, rd_rblock = -1;
@@ -184,13 +181,11 @@ static void reader_enter(void) {
 		reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
 		if (!had_tts && rd_rlay) rd_relayout();
 		push(&rd_voice_screen);
-		if (v > 1) rd_pick_who = v == 3, push(&rd_pick_screen);
+		if (v > 1) rd_voice_pick(v == 3);
 	}
 	const char *au = getenv("CYBERSLATE_READER_AUTO");   /* (tests, with CYBERSLATE_READER_TTS: "listen", "save" or both, as if tapped) */
 	if (au && rd_rlay && strstr(au, "listen")) rd_listen_start();
 	if (au && rd_rlay && strstr(au, "save")) rd_ofl_start();
-	if (au && rd_rlay && strstr(au, "pick")) push(&rd_pick_screen), rd_pk_auto = 1;   /* (the picker opened, and after 2 s one voice
-						after another tapped: pk_auto_tick) */
 }
 
 

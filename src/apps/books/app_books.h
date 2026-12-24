@@ -13,7 +13,6 @@ double reader_settings(double y);
 int reader_settings_tap(const Ev *e);
 
 /* ---- The books on the slate (reader_store.c) ---- */
-const char *reader_books_dirs(void);           /* space-separated book folders to scan (/mnt/us/books /mnt/us/documents) */
 void reader_find_cmd(char *cmd, size_t n);
 int reader_cached(const char *path, char sha[65]);
 void reader_remember(const char *path, const char *sha);

@@ -316,7 +316,7 @@ void icon_unlock(double cx, double cy, double s, int g);
 /* app_nightshift.c: Settings › Night Shift, dark mode by itself (sunset to sunrise, or set times) */
 extern Screen nightshift_screen;
 void nightshift_tick(void), nightshift_tick_now(void), icon_nightshift(double cx, double cy, double s, int g);
-/* app_tickets.c: Tickets, notes for the agent that builds the CyberSlate (tools/vibecode.sh) */
+/* app_tickets.c: Tickets, notes for the agent that builds the CyberSlate (tools/vibecode.sh); kept by tickets.h */
 extern Screen tickets_screen, ticket_screen, ticket_more_screen, tickets_new_screen, tickets_filed_screen;
 /* status.c's control center, as the program wants it; its Sync row: statusrow.c's (srow_status_sync, cyberslate.c),
  * NULL none */
@@ -399,13 +399,7 @@ int markup_png(const char *path, const unsigned char *gray, int w, int h, int st
 void markup_gray(unsigned char *dst, const unsigned char *gray, int w, int h, int stride, const float *pts, int np);
 int markup_save(const char *path, const float *pts, int np);
 int markup_load(const char *path, float *pts, int max);
-/* an app's crash, filed as a ticket by itself (the screen with it if SHOT): its number; 0 when the same crash's ticket
- * is still open, -1 when it couldn't be written */
-int tickets_crash(const char *app, const char *err, const char *where, const char *ev, const char *tb, int shot);
-/* plain-text ticket created by a granted app (never edits/overwrites existing tickets): number, or -1 on error */
-int tickets_create_text(const char *from, const char *text, char *id_out, size_t id_n);
-/* read-only JSON array of tickets appended to *O; status_filter: ""/"all"/"open"/"done"/"ignored", limit <= 0 for all */
-void tickets_json(char **o, size_t *ol, size_t *oc, const char *status_filter, int limit);
+void tickets_changed(void);   /* one was filed by itself (tickets.c): the list shows it, if it is up */
 /* app_apps.c: one line typed in (field_screen), DONE called with it on Save */
 void apps_field(const char *title, const char *hint, const char *text, void (*done)(const char *));
 void apps_note_field(const char *title, const char *hint, const char *text, void (*done)(const char *));   /* (the same, for words: suggestions) */

@@ -4,19 +4,12 @@
  */
 #include "reader_int.h"
 
-const char *reader_books_dirs(void) { return env_or("CYBERSLATE_BOOKS", "/mnt/us/books /mnt/us/documents"); }
-void reader_books_write_dir(char *o, size_t n) {
-	const char *p = reader_books_dirs();
-	while (*p == ' ' || *p == '\t') p++;
-	size_t l = strcspn(p, " \t");
-	snprintf(o, n, "%.*s", (int)l, p);
-}
 void reader_find_cmd(char *cmd, size_t n) {
 	/* .azw: Send to Kindle's old MOBI, .kfx its new format (both DRM-free; store books are DRM'd and refused on
 	 * open). Not the dictionaries, nor the .kfx sidecars Amazon keeps in <book>.sdr/assets/. */
 	snprintf(cmd, n, "find %s -maxdepth 4 -type f \\( -iname '*.epub' -o -iname '*.azw3' -o -iname '*.mobi' -o -iname '*.azw'"
 		 " -o -iname '*.kfx' \\) ! -name '.*' ! -path '*/dictionaries/*' ! -path '*.sdr/*' ! -path '*/.kobo/*' ! -path '*/.Spotlight-V100/*' 2>/dev/null | sort",
-		 reader_books_dirs());
+		 books_dirs());
 }
 
 void rd_layout_opts(LayoutOpts *o) {
@@ -67,8 +60,8 @@ void rd_load_stv(void) {   /* KEY=value; also reads the legacy "ON NARRATOR CHAR
 	if (cfg_has_keys(p)) on = (int)cfg_int(p, "on", 1), cfg_get(p, "narrator", n, sizeof(n)), cfg_get(p, "character", c, sizeof(c));
 	else if (read_file(p, b, sizeof(b)) <= 0 || sscanf(b, "%d %63s %63s", &on, n, c) < 1) return;
 	rd_stv.on = !!on;
-	if (rd_st_id_ok(n)) snprintf(rd_stv.nar, sizeof(rd_stv.nar), "%s", n);
-	if (rd_st_id_ok(c)) snprintf(rd_stv.chr, sizeof(rd_stv.chr), "%s", c);
+	if (studio_voice_id_ok(n)) snprintf(rd_stv.nar, sizeof(rd_stv.nar), "%s", n);
+	if (studio_voice_id_ok(c)) snprintf(rd_stv.chr, sizeof(rd_stv.chr), "%s", c);
 }
 void rd_load_settings(void) {
 	char p[1400], b[96];

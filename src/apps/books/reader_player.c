@@ -614,7 +614,7 @@ void rd_voice_icon_button(int id, double x, double y, double s) {
 #define VP_ROW (DH < 900 ? 86.0 : 100.0)
 /* when Studio voices are available, the panel keeps a fixed taller height regardless of the Studio/Kindle selection
  * (overlays keep a constant area): Voices Studio | Kindle on top, and under Characters the Offline row and status */
-#define VP_H (88 + (rd_studio_here() ? 4 * VP_ROW + 156 : 3 * VP_ROW) + 8)
+#define VP_H (88 + (studio_here() ? 4 * VP_ROW + 156 : 3 * VP_ROW) + 8)
 #define VP_Y ((DH - VP_H) / 2)
 enum { HOT_VP_EXPR = 1, HOT_VP_NAR0, HOT_VP_NAR1, HOT_VP_NDEEP, HOT_VP_CHR0, HOT_VP_CHR1, HOT_VP_CDEEP, HOT_VP_SHEET,
        HOT_VP_SRC0, HOT_VP_SRC1, HOT_VP_NPICK, HOT_VP_CPICK, HOT_VP_SAVE, HOT_VP_DEL };
@@ -642,7 +642,7 @@ static void vp_voices(int hot0, double x, double y, double w, double h, int sel,
 static void vp_pick(int id, double x, double y, double w, double h, const char *voice, int live) {   /* George › */
 	int g = live ? BLACK : LIGHT;
 	round_frame(x, y, w, h, h / 2, 2.5, g);
-	text_box(SEMI, 10.5, x + 30, y, w - 90, h, LEFT, live ? BLACK : GRAY, rd_st_name(voice));
+	text_box(SEMI, 10.5, x + 30, y, w - 90, h, LEFT, live ? BLACK : GRAY, studio_voice_name(voice));
 	line(x + w - 40, y + h / 2 - 11, x + w - 29, y + h / 2, 4, g), line(x + w - 29, y + h / 2, x + w - 40, y + h / 2 + 11, 4, g);
 	if (live) hot(id, x, y, w, h, h / 2);
 }
@@ -654,7 +654,7 @@ static int vp_pct(void) { return (int)(rd_ofl_frac() * 100); }
 static long vp_shown = -1;   /* what the Offline row last showed (vp_key): the tick redraws on a change */
 static long vp_key(void) { return rd_ofl.on + 2 * (rd_ofl.note[0] != 0) + 4 * (rd_st_up == 0) + 8 * rd_ofl_all() + 16 * (long)vp_pct() + 4096 * (rd_ofl.kb / 1024 + 1); }
 static void voice_draw(void) {
-	int here = rd_studio_here(), st = rd_studio_on(), on = rd_rs.expr;
+	int here = studio_here(), st = rd_studio_on(), on = rd_rs.expr;
 	round_rect(VP_X + 4, VP_Y + 6, VP_W, VP_H, 24, 0x44);
 	round_rect(VP_X, VP_Y, VP_W, VP_H, 24, WHITE);
 	round_frame(VP_X, VP_Y, VP_W, VP_H, 24, 3, BLACK);
@@ -708,7 +708,7 @@ static void voice_draw(void) {
 	else if (rd_ofl.note[0] && strcmp(rd_ofl.note, "Saved")) snprintf(t, sizeof(t), "Saving stopped: %s.", rd_ofl.note);
 	else if (rd_ofl_frac() > 0) snprintf(t, sizeof(t), "%d%% saved%s%s. The rest is read over Wi-Fi.", vp_pct(), mb[0] ? ", " : "", mb);
 	else if (rd_st_up == 0) snprintf(t, sizeof(t), "The Studio isn't answering: the Kindle's voice reads for now.");
-	else if (!rd_st_kokoro(rd_stv.nar) || (on && !rd_st_kokoro(rd_stv.chr)))
+	else if (!studio_voice_kokoro(rd_stv.nar) || (on && !studio_voice_kokoro(rd_stv.chr)))
 		snprintf(t, sizeof(t), "A cloned voice takes the Studio longer to make: save the book to listen without waits.");
 	else snprintf(t, sizeof(t), "Read over Wi-Fi%s%s%s. A saved book plays without it.", mb[0] ? " (" : "", mb, mb[0] ? " kept)" : "");
 	text_wrap(SANS, 9.5, lx, y + h + 22, rx - lx, 2, 0, LEFT, GRAY, t);
@@ -719,14 +719,69 @@ static void vp_du(int status, const char *out, void *ctx) {   /* the saved audio
 	if (top() == &rd_voice_screen && !redraw_pending() && vp_key() != vp_shown) redraw(RD_FAST);
 }
 static void voice_enter(void) {
-	if (!rd_studio_here() || !rd_rsha[0]) return;
+	if (!studio_here() || !rd_rsha[0]) return;
 	char c[1500];
 	snprintf(c, sizeof(c), "du -sk '%s/voice/%s' 2>/dev/null | cut -f1", cs_home, rd_rsha);
 	spawn(c, vp_du, NULL);
 }
 static void voice_tick(void) {
 	rd_listen_bg_tick();
-	if (top() == &rd_voice_screen && rd_studio_here() && vp_key() != vp_shown && !redraw_pending()) redraw(RD_FAST);
+	if (top() == &rd_voice_screen && studio_here() && vp_key() != vp_shown && !redraw_pending()) redraw(RD_FAST);
+}
+/* the narrator's voice or the characters', chosen on the system's picker (voices.h). Each one tapped speaks PK_SAMPLE at the
+ * current rate via `sayc` with no fallback (VOICE -1, emitting `nosay` on failure). The book waits while the picker is up
+ * and goes on in the voice chosen (paused stays paused). */
+#define PK_SAMPLE "It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness."
+#define PK_ID0 990000000   /* the samples' ids (the book's pieces are far below) */
+static int pk_chars, pk_was, pk_n;   /* the characters' (0: the narrator's); Listen's state as it opened; samples sent */
+static char pk_due[64];              /* a voice to sample at `ready` */
+static void pk_sample(const char *id) {
+	const StudioVoice *v = studio_voice(id);
+	if (!v) return;
+	char note[120] = "";
+	pk_due[0] = 0;
+	if (!rd_tts_spawn()) { voice_pick_say("The voice program didn't start: no sample."); return; }
+	voice_pick_say("");
+	if (!rd_tts_ready) { snprintf(pk_due, sizeof(pk_due), "%s", id); return; }   /* (its speed and volume are set at `ready`: then) */
+	if (rd_out_state == 0) snprintf(note, sizeof(note), "No headphones connected: nothing to hear %s with.", v->name);
+	else if (v->group == VG_MINE) snprintf(note, sizeof(note), "%s: a cloned voice's first words take a few seconds.", v->name);
+	voice_pick_say(note);
+	rd_tts_send("stop");
+	rd_tts_send("sayc %d -1 1 1 1 0 %s 1.00 %s", PK_ID0 + pk_n++ % 1000000, v->id, PK_SAMPLE);
+	logm("listen: a sample of %s (%s)", v->name, v->id);
+}
+void rd_pk_ready(void) {   /* (the voice program said `ready`) */
+	char id[64];
+	snprintf(id, sizeof(id), "%s", pk_due);
+	pk_due[0] = 0;
+	if (id[0] && voice_pick_up()) pk_sample(id);
+}
+void rd_pk_nosay(void) {   /* (`nosay`: the Studio didn't give the sample) */
+	if (!voice_pick_up()) return;
+	voice_pick_say(rd_st_up == 0 ? "No sample: the Studio isn't answering." : "No sample: the Studio didn't give one.");
+	redraw(RD_FAST);
+}
+static void pk_chose(const char *id) {
+	char *v = pk_chars ? rd_stv.chr : rd_stv.nar;
+	if (strcmp(v, id)) snprintf(v, sizeof(rd_stv.nar), "%s", id), rd_stv_changed();
+	pk_sample(id);
+}
+static void pk_left(void) {
+	pk_due[0] = 0;
+	if (pk_n) rd_tts_send("stop");   /* (a sample still being said) */
+	int was = pk_was;
+	pk_was = 0;
+	if (!was || !rd_rlay) return;
+	rd_listen_start();   /* (where it stopped, in the voice chosen) */
+	if (was == 2) rd_listen_pause(1);
+}
+void rd_voice_pick(int chars) {
+	pk_chars = chars, pk_due[0] = 0;
+	voice_pick(&(VoicePick){.title = chars ? "The characters' voice" : "The narrator's voice", .cur = chars ? rd_stv.chr : rd_stv.nar,
+				.studio = 1, .chose = pk_chose, .left = pk_left, .tick = rd_listen_bg_tick});
+	if (!voice_pick_up()) return;
+	pk_was = rd_listening;
+	if (rd_listening) rd_listen_stop();   /* (the book waits: its place is the sentence it was at) */
 }
 static void ofl_del_yes(void *ctx) { (void)ctx; rd_ofl_delete(); redraw(RD_FAST); }
 static void voice_event(const Ev *e) {
@@ -738,7 +793,7 @@ static void voice_event(const Ev *e) {
 	else if (h == HOT_VP_NDEEP) rd_rs.ndeep = !rd_rs.ndeep;
 	else if (h == HOT_VP_CDEEP) rd_rs.cdeep = !rd_rs.cdeep;
 	else if (h == HOT_VP_SRC0 || h == HOT_VP_SRC1) rd_stv.on = h == HOT_VP_SRC0, rd_save_stv();
-	else if (h == HOT_VP_NPICK || h == HOT_VP_CPICK) { rd_pick_who = h == HOT_VP_CPICK; push(&rd_pick_screen); return; }
+	else if (h == HOT_VP_NPICK || h == HOT_VP_CPICK) { rd_voice_pick(h == HOT_VP_CPICK); return; }
 	else if (h == HOT_VP_SAVE) {
 		if (rd_ofl.on) rd_ofl_stop(1);
 		else rd_ofl_start();

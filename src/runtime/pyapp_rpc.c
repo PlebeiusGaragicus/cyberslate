@@ -3,6 +3,7 @@
  */
 #include "os.h"
 #include "pyapp_internal.h"
+#include "tickets.h"
 
 static int pa_tickets_allowed(const PyApp *a) {
 	char g[800], v[16] = "";

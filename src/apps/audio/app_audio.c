@@ -253,7 +253,7 @@ static void music_scan(void) {
 	snprintf(d1, sizeof(d1), "%s/music/library", cs_home);
 	scan_music_dir(d1, "library", 0);
 	scan_music_dir("/mnt/onboard/music", "music", 0);
-	snprintf(d2, sizeof(d2), "%s/Music", abook_root());
+	snprintf(d2, sizeof(d2), "%s/Music", audiobooks_dir());
 	scan_music_dir(d2, "Music", 0);
 	if (au_nsongs > 1) qsort(au_songs, (size_t)au_nsongs, sizeof(*au_songs), cmp_songs);
 }

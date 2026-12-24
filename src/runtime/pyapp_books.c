@@ -25,7 +25,7 @@ int pa_add_audiobook(PyApp *a, const char *file, const char *name, char *dst, si
 	char dd[700], src[1000], folder[120], dir[1200], bn[120];
 	const char *ext = strrchr(file, '.');
 	dst[0] = 0;
-	if (!file[0] || file[0] == '.' || strchr(file, '/') || !ext || !abook_ext_ok(file)) {
+	if (!file[0] || file[0] == '.' || strchr(file, '/') || !ext || !audiobook_ext_ok(file)) {
 		pa_log(a, "add_audiobook: %s isn't an audio file at the top of its folder", file);
 		return 0;
 	}
@@ -35,11 +35,11 @@ int pa_add_audiobook(PyApp *a, const char *file, const char *name, char *dst, si
 	if (lstat(src, &st) || !S_ISREG(st.st_mode)) { pa_log(a, "add_audiobook: %s isn't a file", file); return 0; }
 	book_name(a->name[0] ? a->name : a->id, folder, sizeof(folder));
 	book_name(name, bn, sizeof(bn));
-	snprintf(dir, sizeof(dir), "%s/%s", abook_root(), folder);
-	mkdir(abook_root(), 0755), mkdir(dir, 0755);
+	snprintf(dir, sizeof(dir), "%s/%s", audiobooks_dir(), folder);
+	mkdir(audiobooks_dir(), 0755), mkdir(dir, 0755);
 	for (int k = 1; k < 100; k++) {   /* (the same name again: "Name (2)") */
-		if (k == 1) snprintf(dir, sizeof(dir), "%s/%s/%s", abook_root(), folder, bn);
-		else snprintf(dir, sizeof(dir), "%s/%s/%s (%d)", abook_root(), folder, bn, k);
+		if (k == 1) snprintf(dir, sizeof(dir), "%s/%s/%s", audiobooks_dir(), folder, bn);
+		else snprintf(dir, sizeof(dir), "%s/%s/%s (%d)", audiobooks_dir(), folder, bn, k);
 		if (!mkdir(dir, 0755)) break;
 		if (k == 99) { pa_log(a, "add_audiobook: no folder for %s", bn); return 0; }
 	}
@@ -84,7 +84,7 @@ int pa_book_scan_roots(char roots[][700], int max) {
 	struct stat st;
 	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) {
 		char buf[1024];
-		snprintf(buf, sizeof(buf), "%s", reader_books_dirs());
+		snprintf(buf, sizeof(buf), "%s", books_dirs());
 		for (char *sv, *d = strtok_r(buf, " \t", &sv); d && nr < max; d = strtok_r(NULL, " \t", &sv))
 			snprintf(roots[nr++], 700, "%s", d);
 	} else {
@@ -96,7 +96,7 @@ int pa_book_scan_roots(char roots[][700], int max) {
 void pa_book_write_dir(char *out, size_t n) {
 	const char *env = getenv("CYBERSLATE_BOOKS");
 	struct stat st;
-	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) reader_books_write_dir(out, n);
+	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) books_write_dir(out, n);
 	else snprintf(out, n, "%s/books", cs_home);
 }
 int pa_dev_book_cmp(const void *a, const void *b) {

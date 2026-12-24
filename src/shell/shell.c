@@ -18,14 +18,12 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "abook.h"
 #include "cfg.h"
 #include "dict.h"
 #include "editor.h"
 #include "keyboard.h"
 #include "plat.h"
 #include "player_ui.h"
-#include "pod.h"
 #include "qrcodegen.h"
 #include "reader/reader.h"
 #include "cyberslate.h"

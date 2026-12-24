@@ -24,12 +24,6 @@ void speak_watch(void (*fn)(void));      /* FN after the voice program's lines a
  * and a folder for its audio (cleared each time the program starts); without them a Studio id is said by the slate's
  * own. A change stops what's being said: the next sentence starts the program again */
 void speak_voice(const char *id, const char *url, const char *key, const char *dir);
-/* app_reader.c's: Books' voice picker for another app (TITLE, CUR chosen; built-in voices first,
- * the Studio's if its key is here; a tap calls CHOSE(id)), the Studio's URL and key (0: none here), a voice's name */
-void voice_pick(const char *title, const char *cur, void (*chose)(const char *id));
-void voice_pick_studio(const char *title, const char *cur, void (*chose)(const char *id));   /* the Studio's voices only */
-int studio_voice_key(const char **url, const char **key);
-const char *voice_label(const char *id);
 void speak_rate(double r);               /* the speaking rate (1 = the voice's own), from the next sentence on */
 void speak_route(const char *to);        /* dual-headset route ("both", "1", "2", or ""/"default" for system route) */
 /* Markdown (a model's answer) as what to say: no markers, code blocks left out, links as their text, a list item

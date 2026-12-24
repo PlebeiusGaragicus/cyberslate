@@ -2,6 +2,7 @@
  * pyapp.c — Python app runtime core: fingerprints, data jails, framing, lifecycle, fallback, and tick.
  */
 #include "pyapp_internal.h"
+#include "tickets.h"
 
 /* ---- the folders, the fingerprint -------------------------------------------------------------------------------- */
 void pa_cur_dir(const PyApp *a, char *p, size_t n) { snprintf(p, n, "%s/%s/%s", cs_dir, PA_ROOT(a->vibe), a->id); }

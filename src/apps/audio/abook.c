@@ -36,18 +36,14 @@
 #include <unistd.h>
 
 #include "abook.h"
+#include "os.h"
 #include "ui.h"
 #include "mp4.h"
 #define MINIMP3_IMPLEMENTATION
 #include "third_party/minimp3_ex.h"
 
-const char *abook_root(void) { return env_or("AUDIOBOOKS_DIR", "/mnt/us/audiobooks"); }
 static void index_path(char *p, size_t n) { snprintf(p, n, "%s/cache/audiobooks/index.tsv", cs_home); }
 
-int abook_ext_ok(const char *path) {
-	const char *e = strrchr(path, '.');
-	return e && (!strcasecmp(e, ".mp3") || !strcasecmp(e, ".m4b") || !strcasecmp(e, ".m4a") || !strcasecmp(e, ".mp4"));
-}
 static int is_m4(const char *path) {
 	const char *e = strrchr(path, '.');
 	return e && strcasecmp(e, ".mp3");
@@ -150,7 +146,7 @@ static void sig_add(const Ent *e) {
 static int has_audio(const char *dir) {
 	Ent *e;
 	int n = list_dir(dir, &e), k = 0;
-	for (int i = 0; i < n; i++) k += !e[i].dir && abook_ext_ok(e[i].path);
+	for (int i = 0; i < n; i++) k += !e[i].dir && audiobook_ext_ok(e[i].path);
 	free_ents(e, n);
 	return k;
 }
@@ -158,10 +154,10 @@ static void walk(const char *dir, int depth, const char *hint) {
 	Ent *e;
 	int n = list_dir(dir, &e);
 	for (int i = 0; i < n; i++)
-		if (!e[i].dir && (abook_ext_ok(e[i].path) || pic_ext(e[i].path))) sig_add(&e[i]);
+		if (!e[i].dir && (audiobook_ext_ok(e[i].path) || pic_ext(e[i].path))) sig_add(&e[i]);
 	Found *b = NULL;
 	for (int i = 0; i < n; i++) {
-		if (e[i].dir || !abook_ext_ok(e[i].path)) continue;
+		if (e[i].dir || !audiobook_ext_ok(e[i].path)) continue;
 		if (depth == 0) found_add(new_found(e[i].path, ""), &e[i]);   /* (loose in the root: a book of one file) */
 		else {
 			if (!b) b = new_found(dir, hint);
@@ -175,7 +171,7 @@ static void walk(const char *dir, int depth, const char *hint) {
 			int m = list_dir(e[i].path, &d);
 			if (!b) b = new_found(dir, hint);
 			for (int k = 0; k < m; k++) {
-				if (d[k].dir || !abook_ext_ok(d[k].path)) continue;
+				if (d[k].dir || !audiobook_ext_ok(d[k].path)) continue;
 				sig_add(&d[k]);
 				found_add(b, &d[k]);
 			}
@@ -192,7 +188,7 @@ static void walk_root(void) {
 	free(found), found = NULL, nfound = capfound = 0;
 	static const char IDX_VER[] = "v2";
 	sig = fnv(FNV0, IDX_VER, sizeof(IDX_VER) - 1);
-	walk(abook_root(), 0, "");
+	walk(audiobooks_dir(), 0, "");
 }
 static void read_sig(char *out, size_t n) {
 	char p[1200], b[64] = "";

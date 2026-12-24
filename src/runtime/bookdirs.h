@@ -1,0 +1,13 @@
+/*
+ * bookdirs.h — where the slate's books and audiobooks are kept (bookdirs.c): one answer for the apps that show them and
+ * for whatever files a new one (LocalSend, a Python app).
+ */
+#ifndef CYBERSLATE_BOOKDIRS_H
+#define CYBERSLATE_BOOKDIRS_H
+#include <stddef.h>
+
+const char *books_dirs(void);                  /* the folders books are looked for in, space-separated (CYBERSLATE_BOOKS, else /mnt/us/books /mnt/us/documents) */
+void books_write_dir(char *o, size_t n);       /* the first of them: where a new book is saved */
+const char *audiobooks_dir(void);              /* AUDIOBOOKS_DIR, else /mnt/us/audiobooks: a folder a book */
+int audiobook_ext_ok(const char *path);        /* a file Audiobooks plays, by its name */
+#endif

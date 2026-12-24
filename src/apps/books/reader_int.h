@@ -1,6 +1,6 @@
 /*
  * reader_int.h — private shared state and declarations across app_reader.c,
- * reader_store.c, reader_tts.c, reader_player.c, and studio_voices.c.
+ * reader_store.c, reader_tts.c and reader_player.c.
  */
 #ifndef CYBERSLATE_READER_INT_H
 #define CYBERSLATE_READER_INT_H
@@ -33,8 +33,6 @@ typedef struct { int on, ch, page, blk, pct, keep; } RdBack;
 typedef struct { int on, ch, blk, wi; } RdOpenMark;
 typedef struct { double pt; int serif, spacing, margin, justify, bold, rate, expr, voice, chr, ndeep, cdeep, vol; } RdConf;
 typedef struct { int on; char nar[64], chr[64]; } RdStv;
-typedef struct { const char *id, *name; } StVoice;
-typedef struct { char id[64], name[48]; int group, rank; } PVoice;
 typedef struct { int down, up, slower, faster, voice; double rx; int play; } RowHots;
 typedef struct {
 	int on, want;
@@ -68,7 +66,6 @@ typedef struct {
 extern const double RD_PT_STEPS[NPT];
 extern const double RD_SPACINGS[3];
 extern const double RD_MARGINS[3];
-extern const char *const RD_VOICE_NAME[2];
 
 /* Shared reader state (app_reader.c) */
 extern char rd_rdir[1200], rd_rsha[65], rd_rtitle[256], rd_rmsg[160];
@@ -86,12 +83,11 @@ extern int rd_foot_tall, rd_menu, rd_toc_resume, rd_scrubbing;
 extern int rd_listening, rd_play_drawn;
 extern int rd_out_state, rd_out_want, rd_out_lost, rd_out_card_due;
 extern double rd_out_asked;
-extern int rd_st_known, rd_pick_who, rd_pk_auto;
 extern int rd_player_dirty, rd_pl_from_books_next;
 
 /* Screens */
 extern Screen reader_screen, reader_toc_screen;
-extern Screen rd_player_screen, rd_marks_screen, rd_voice_screen, rd_pick_screen, rd_light_screen, rd_audio_screen;
+extern Screen rd_player_screen, rd_marks_screen, rd_voice_screen, rd_light_screen, rd_audio_screen;
 
 /* Core reader page & UI helpers (app_reader.c) */
 float rd_vol_gain(void);
@@ -148,8 +144,8 @@ extern Helper rd_tts_h;
 extern int rd_tts_ready;
 extern char rd_tts_err[160];
 extern int rd_cur_a, rd_cur_b;
-extern char rd_st_url[300], rd_st_key[200];
 extern int rd_st_up;
+extern RdStv rd_stv;
 extern RdOfl rd_ofl;
 
 void rd_tts_send(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -157,7 +153,6 @@ int rd_lw(int i, LayoutWord *w);
 int rd_said(const LayoutWord *w);
 int rd_ends_sentence(const char *s, const char *next);
 int rd_dialog_voice2(void);
-int rd_studio_here(void);
 int rd_studio_on(void);
 void rd_tts_kill(void);
 int rd_salli_here(void);
@@ -195,13 +190,7 @@ void rd_listen_bg_tick(void);
 void rd_listen_button(int code);
 void rd_voice_icon_button(int id, double x, double y, double s);
 void rd_out_card(int lost);
-
-/* Studio voice catalog & picker (studio_voices.c) */
-extern RdStv rd_stv;
-int rd_st_id_ok(const char *v);
-int rd_st_kokoro(const char *v);
-const char *rd_st_name(const char *id);
-void rd_pv_load(void);
+void rd_voice_pick(int chars);   /* the picker for the narrator's Studio voice, or the characters' */
 void rd_pk_ready(void);
 void rd_pk_nosay(void);
 

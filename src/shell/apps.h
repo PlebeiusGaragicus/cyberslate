@@ -20,10 +20,6 @@ extern const char *ssh_wake_file;   /* "Back on after sleep" flag file */
 extern const char *ssh_name;        /* mDNS hostname shown in SSH command */
 
 /* Reader & Library, as the shell uses them (src/apps/books/app_books.h is theirs) */
-const char *reader_books_dirs(void);           /* space-separated book folders to scan (/mnt/us/books /mnt/us/documents) */
-void reader_books_write_dir(char *o, size_t n);   /* first book folder (/mnt/us/books): where CyberSlate saves new books */
-int studio_voice_at(int i, const char **id, const char **name, int *mine);   /* the Studio's voice I (yours: MINE); 0: none */
-void studio_voices_fetch(void);              /* its list asked for again (once a minute at most) */
 void reader_open_find(const char *path, const char *title, const char *quote, const char *chapter_title,
 		      void (*failed)(const char *why));
 void reader_open_dir(const char *dir);
@@ -55,6 +51,7 @@ extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, 
 extern Screen ab_src_screen;
 int audiobooks_bookmark_now(int dry);
 const char *audiobooks_open_at(const char *id, int file, double ms);
+void audiobooks_added(void);   /* a book came into audiobooks_dir: the library looks again */
 
 extern Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
 int podcasts_net_busy(void);

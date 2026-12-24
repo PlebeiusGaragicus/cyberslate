@@ -32,7 +32,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "abook.h"
 #include "cfg.h"
 #include "helper.h"
 #include "jail.h"
@@ -78,7 +77,7 @@ static int book_already_exists(const char *name) {
 	const char *dot = strrchr(name, '.');
 	if (!dot || strcasecmp(dot, ".epub")) return 0;
 	char dirs[1024], want[200], have[200];
-	snprintf(dirs, sizeof(dirs), "%s", reader_books_dirs());
+	snprintf(dirs, sizeof(dirs), "%s", books_dirs());
 	book_norm_stem(name, want, sizeof(want));
 	for (char *sv, *bdir = strtok_r(dirs, " \t", &sv); bdir; bdir = strtok_r(NULL, " \t", &sv)) {
 		DIR *dir = opendir(bdir);
@@ -542,7 +541,7 @@ static void folder_name(const char *s, char *o, size_t n) {   /* a folder's name
 	if (!o[0]) snprintf(o, n, "Received");
 }
 static void books_dir(char *o, size_t n) {   /* CyberSlate's own books folder (/mnt/us/books, separate from Amazon's documents/) */
-	reader_books_write_dir(o, n);
+	books_write_dir(o, n);
 }
 /* (cyberslate.h) each thing to where it belongs, and into the LocalSend app's list: a book to the Reader's folder, audio
  * to Audiobooks (a folder of its own a send), a text kept for Journal, anything else to `received` */
@@ -583,9 +582,9 @@ void localsend_route(const LsItem *it, int n) {
 					if (dot) *dot = 0;
 				} else snprintf(dst, sizeof(dst), "%s %s", it[i].from, day);
 				folder_name(dst, folder, sizeof(folder));
-				mkdir(abook_root(), 0755);
-				snprintf(adir, sizeof(adir), "%s/%s", abook_root(), folder);
-				for (int k = 2; k < 100 && !lstat(adir, &st); k++) snprintf(adir, sizeof(adir), "%s/%s (%d)", abook_root(), folder, k);   /* (never into a book that is there) */
+				mkdir(audiobooks_dir(), 0755);
+				snprintf(adir, sizeof(adir), "%s/%s", audiobooks_dir(), folder);
+				for (int k = 2; k < 100 && !lstat(adir, &st); k++) snprintf(adir, sizeof(adir), "%s/%s (%d)", audiobooks_dir(), folder, k);   /* (never into a book that is there) */
 			}
 			snprintf(dir, sizeof(dir), "%s", adir), where = "Audiobooks";
 		} else if (it[i].kind == LS_IMAGE && !pyapp_inbox_path("photos", "localsend", dir, sizeof(dir))) where = "Images";   /* (its inbox: it files them) */

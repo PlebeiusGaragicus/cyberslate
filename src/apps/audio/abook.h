@@ -23,7 +23,6 @@ typedef struct {
 	int nch;
 } AbBook;
 
-const char *abook_root(void);          /* AUDIOBOOKS_DIR, else /mnt/us/audiobooks */
 int abook_load(AbBook **out);          /* the indexed books, most recently played first (-1: no index yet) */
 int abook_stale(void);                 /* the folder doesn't match the index: run abook-index */
 void abook_free(AbBook *b, int n);
@@ -31,7 +30,6 @@ int id3_chapters(const char *path, AbChap **out);   /* an MP3's ID3v2 CHAP frame
 void abook_chaps_free(AbChap *c, int n);
 void abook_save_place(const AbBook *b);
 double abook_elapsed(const AbBook *b); /* the place, in ms from the book's start */
-int abook_ext_ok(const char *path);    /* a file Audiobooks plays */
 int abook_index_main(int argc, char **argv);   /* `abook-index`: (re)build the index */
 int abook_serve_main(int argc, char **argv);   /* `abook-serve ROOT CODE [PORT]`: Add audiobooks' uploads (abook_serve.c) */
 

@@ -286,7 +286,7 @@ static void ba_draw(void) {
 	text_box(SANS, 9, BA_X + 30, y + 3 * (bh + 16), bw, 40, CENTRE, GRAY, "A tap outside closes this");
 }
 static void ba_remove(AbBook *b) {   /* the book's files (only under AUDIOBOOKS_DIR), its place, its marks, its cover */
-	const char *root = abook_root();
+	const char *root = audiobooks_dir();
 	size_t rl = strlen(root);
 	if (strncmp(b->dir, root, rl) || b->dir[rl] != '/' || strstr(b->dir, "/../")) { logm("audiobooks: not removing %s", b->dir); return; }
 	if (ab_is_playing_book(b)) ab_stop(), ab_free_pb();
@@ -598,7 +598,7 @@ static void add_enter(void) {
 	sv_files = 0, sv_bytes = 0, sv_cur[0] = sv_err[0] = 0, sv_dirty = 0, sv_opened = now_ms();
 	memset(sv_last, 0, sizeof(sv_last));
 	if (ab_host && ab_host->add_dir) ab_host->add_dir(sv_root, sizeof(sv_root));
-	else snprintf(sv_root, sizeof(sv_root), "%s", abook_root());
+	else snprintf(sv_root, sizeof(sv_root), "%s", audiobooks_dir());
 	mkdir(sv_root, 0755);
 	ab_add_screen.tick_ms = 500;
 	if (getenv("CYBERSLATE_AB_ADD_OWN")) add_own = 1;   /* (previews: on the slate's own network) */

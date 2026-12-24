@@ -2,6 +2,7 @@
  * pyapp_media.c — Python app audio recording/playback/transcription, tone instrument, voice calls, and handoffs.
  */
 #include "os.h"
+#include "media_session.h"
 #include "pyapp_internal.h"
 
 /* ---- sound: headset microphone recording, file playback, and transcription for Python apps ---------------------------
@@ -1061,7 +1062,7 @@ void pa_media_tick(void) {
 }
 int pa_mic_is(const PyApp *a) { return mic_app == a; }
 static int spk_first, spk_at;   /* (parts: the first one's speak.c id; the one last said to have started) */
-static int other_audio(void) { return ab_ticking() || reader_hears_buttons() || pinknoise_hears_buttons(); }   /* (another player has the headphones) */
+static int other_audio(void) { return media_program_running(AUDIO_PYAPP); }   /* (another player has the headphones) */
 PyApp *pa_spk_owner;        /* the app that spoke last (till another sound takes the headphones): its next text goes on				 * in the same voice program, with no stop between; with spk_btn the headphones' Play is its */
 int pa_spk_btn;
 #define SPK_MARKS 64

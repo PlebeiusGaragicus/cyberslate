@@ -30,6 +30,8 @@ const char *media_sounding(void);       /* NULL if nothing playing/recording/in-
 int media_is_playing(void);             /* 1 if any media player (not mic/call) is playing */
 int media_any_paused(void);             /* 1 if any registered player is loaded & paused */
 
+int media_program_running(unsigned but);   /* 1 if a player's program runs (playing or not), but for BUT's: it has the headphones */
+
 /* Centralized AVRCP & page-button media dispatch (0=Play, 1=Pause, 2=Stop, 3=Next, 4=Prev) */
 void media_avrcp(int btn);
 int media_route_button(int btn);

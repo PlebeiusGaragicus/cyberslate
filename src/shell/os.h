@@ -220,6 +220,11 @@ void standby_dock(const char *turn, const char *act);
 void os_chat_recording(const char *dir, const char *title, const char *chat);
 void os_listen_at(const char *dir, double s);
 
+/* ---- Where books and audiobooks are kept, and the voices they are read in (src/runtime/bookdirs.c, voices.c;
+ *      src/shell/voicepick.c): each service's own header ---- */
+#include "bookdirs.h"
+#include "voices.h"
+
 /* ---- Files from a phone (src/runtime/localsend.c) ---- */
 enum { LS_BOOK = 1, LS_AUDIO = 2, LS_IMAGE = 4, LS_TEXT = 8, LS_ANY = 16 };   /* the kinds a receive asks for, or'ed */
 typedef struct {
