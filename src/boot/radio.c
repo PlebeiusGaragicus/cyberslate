@@ -18,6 +18,7 @@
 #include "cfg.h"
 #include "cyberslate.h"
 #include "plat.h"
+#include "ssh.h"
 
 static const char *const WORD[] = {NULL, "Boondocking", "No emissions"};
 static const char *const ID[] = {"", "boondocking", "no-emissions"};

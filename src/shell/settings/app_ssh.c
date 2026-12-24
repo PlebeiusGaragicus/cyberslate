@@ -4,16 +4,11 @@
  * This screen shows the address, the host key and time left. Without a Wi-Fi address it offers "Turn Wi-Fi on" or
  * "Reconnect Wi-Fi", so SSH can be brought up without leaving for the Wi-Fi screen.
  *
- * ssh_script, ssh_keys_file: set by shell.c (the Kobo's script, /.ssh/authorized_keys). ssh_dropbear, MAX_SECS's
- * 2 h auto-stop and /var/run/kssh.idle are a Kindle's sshd.sh (dropbear): Kindle-only.
- * ssh_wake_file: enables the "Back on after sleep" switch above the button; when the file exists, sleepscreen.c starts
- * the SSH script on every wake with KSSH_IDLE=600 so SSH stops after 10 minutes with no login (/var/run/kssh.idle
- * holds the timeout while running).
+ * Where its script and files are, and the two switches above the button ("Stay on", "Back on after sleep"), are ssh.c's.
+ * MAX_SECS's 2 h auto-stop and /var/run/kssh.idle (the timeout of an SSH a wake started) are a Kindle's sshd.sh
+ * (dropbear): Kindle-only.
  */
-#include <signal.h>
 #include <stdio.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -21,15 +16,10 @@
 #include "apps.h"
 #include "os.h"
 #include "cyberslate.h"
+#include "ssh.h"
 #include "sshshare.h"
 
 #define MAX_SECS 7200   /* a Kindle's sshd.sh auto-stop */
-const char *ssh_script, *ssh_keys_file, *ssh_dropbear;
-const char *ssh_wake_file;
-const char *ssh_stay_file;   /* (apps.h) */
-int ssh_switching;            /* (apps.h) guards against starting/stopping SSH concurrently from two switches */
-int ssh_stay_on(void) { return ssh_stay_file && access(ssh_stay_file, F_OK) == 0; }
-const char *ssh_name;   /* set: the Mac finds it by this name too (NAME.local, kmdns) */
 static void cs_path(char *p, size_t n, const char *set, const char *base, const char *rel) {
 	if (set) snprintf(p, n, "%s", set);
 	else snprintf(p, n, "%s/%s", base, rel);
@@ -43,19 +33,12 @@ enum { HOT_TOGGLE = 1, HOT_WIFI, HOT_WAKE, HOT_SHARE, HOT_STAY };
 #define STAY_Y 636.0   /* "Stay on" row above WAKE_Y (replaces the explanatory note when ssh_stay_file is set) */
 
 static int ssh_port(void) { return 22; }
-static void ensure_parent(const char *path) {
-	char dir[600];
-	snprintf(dir, sizeof(dir), "%s", path);
-	char *sl = strrchr(dir, '/');
-	if (sl && sl > dir) { *sl = 0; mkdir(dir, 0755); }
-}
-static int wake_on(void) { return ssh_wake_file && access(ssh_wake_file, F_OK) == 0; }
 static int idle_secs(void) {   /* > 0: this SSH was started by a wake and stops after that long with no login */
 	char b[32];
 	return read_file("/var/run/kssh.idle", b, sizeof(b)) > 0 ? atoi(b) : 0;
 }
 static void wake_row(double y) {
-	int on = wake_on();
+	int on = ssh_wake_on();
 	text_box(SEMI, 11.5, MARGIN, y, DW - 2 * MARGIN - 130, 40, LEFT, BLACK, "Back on after sleep");
 	text_box(SANS, 9, MARGIN, y + 38, DW - 2 * MARGIN - 130, 32, LEFT, DARK,
 		 ssh_stay_on() ? "Stay on: every wake starts SSH" : on ? "Each wake starts SSH; off again after 10 min with no login"
@@ -225,7 +208,7 @@ static void draw(void) {
 
 static void done(int st, const char *out, void *ctx) {
 	(void)ctx;
-	busy = 0, ssh_switching = 0;
+	busy = 0;
 	/* ssh.sh prints what happened; show its last line if it failed */
 	msg[0] = 0;
 	if (st != 0) {
@@ -258,27 +241,21 @@ static void event(const Ev *e) {
 	}
 	if (e->type == EV_TAP && e->hot == HOT_SHARE) { ssh_share_push(); return; }   /* (a key for a laptop, by QR: sshshare.c) */
 	if (e->type == EV_TAP && e->hot == HOT_STAY && ssh_stay_file) {
-		int on = !ssh_stay_on();
-		if (on) { ensure_parent(ssh_stay_file); FILE *f = fopen(ssh_stay_file, "w"); if (f) fputs("SSH stays on (the SSH app's Stay on: development)\n", f), fclose(f); }
-		else unlink(ssh_stay_file);
-		logm("ssh: stay on: %s%s", on ? "on" : "off", ssh_stay_on() == on ? "" : " (failed)");
+		ssh_stay_set(!ssh_stay_on());
 		redraw(RD_FAST);
 		return;
 	}
 	if (e->type == EV_TAP && e->hot == HOT_WAKE && ssh_stay_on()) return;   /* (Stay on has it: the switch is grey) */
 	if (e->type == EV_TAP && e->hot == HOT_WAKE && ssh_wake_file) {
-		int on = !wake_on();
-		if (on) { ensure_parent(ssh_wake_file); FILE *f = fopen(ssh_wake_file, "w"); if (f) fputs("SSH starts at every wake (the SSH app)\n", f), fclose(f); }
-		else unlink(ssh_wake_file);
-		logm("ssh: back on after sleep: %s%s", on ? "on" : "off", wake_on() == on ? "" : " (failed)");
+		ssh_wake_set(!ssh_wake_on());
 		redraw(RD_FAST);
 		return;
 	}
-	if (e->type != EV_TAP || e->hot != HOT_TOGGLE || busy || ssh_switching) return;
+	if (e->type != EV_TAP || e->hot != HOT_TOGGLE || busy) return;
 	char cmd[800], sp[512];
 	cs_path(sp, sizeof(sp), ssh_script, cs_dir, "apps/ssh.sh");
 	snprintf(cmd, sizeof(cmd), "sh '%s' %s 2>&1", sp, ssh_running() ? "stop" : "start");
-	busy = 1, ssh_switching = 1;
+	busy = 1;
 	msg[0] = 0;
 	spawn(cmd, done, NULL);
 	redraw(RD_FAST);

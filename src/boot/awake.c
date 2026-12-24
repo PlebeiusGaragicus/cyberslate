@@ -69,6 +69,7 @@
 #include "media_session.h"
 #include "cyberslate.h"
 #include "shell.h"
+#include "ssh.h"
 
 #define PUB env_or("CYBERSLATE_AWAKE_FILE", run_path("awake"))
 #define PUB_MS 5000.0
@@ -143,8 +144,8 @@ static int pid_file_alive(const char *path) {
 	int pid = atoi(b);
 	return pid > 0 && kill(pid, 0) == 0;
 }
-int ssh_is_running(void) { return pid_file_alive(awake_ssh_pidfile()); }   /* (apps.h) */
-const char *ssh_ctl_script(void) { return ssh_script ? ssh_script : "/opt/cyberslate/kobo-ssh.sh"; }   /* (apps.h) */
+int ssh_is_running(void) { return pid_file_alive(awake_ssh_pidfile()); }   /* (ssh.h) */
+const char *ssh_ctl_script(void) { return ssh_script ? ssh_script : "/opt/cyberslate/kobo-ssh.sh"; }   /* (ssh.h) */
 static void dur(char *o, size_t n, long s) {
 	if (s < 0) s = 0;
 	if (s < 90) snprintf(o, n, "%ld s", s);

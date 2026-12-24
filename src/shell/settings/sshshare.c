@@ -22,6 +22,7 @@
 #include "cfg.h"
 #include "qrcodegen.h"
 #include "cyberslate.h"
+#include "ssh.h"
 #include "sshshare.h"
 
 #include "apps.h"

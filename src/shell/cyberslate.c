@@ -33,6 +33,7 @@
 #include "screensaver.h"
 #include "apps_int.h"
 #include "shell.h"
+#include "ssh.h"
 #include "editor.h"
 #include "bookctx.h"
 #include "speak.h"

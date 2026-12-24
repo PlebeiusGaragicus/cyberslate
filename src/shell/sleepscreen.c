@@ -26,6 +26,7 @@
 #include "apps.h"
 #include "plat.h"
 #include "screensaver.h"
+#include "ssh.h"
 
 void logm(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 const char *env_or(const char *name, const char *def);

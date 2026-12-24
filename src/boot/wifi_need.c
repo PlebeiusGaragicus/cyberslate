@@ -21,6 +21,7 @@
 #include "cfg.h"
 #include "cyberslate.h"
 #include "shell.h"
+#include "ssh.h"
 
 static int held = -1;
 

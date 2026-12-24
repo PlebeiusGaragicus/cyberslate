@@ -29,6 +29,7 @@
 #include "cyberslate.h"
 #include "screensaver.h"
 #include "shell_int.h"
+#include "ssh.h"
 
 int needs_net(const char *app) {
 	const RApp *a = rapp(app);

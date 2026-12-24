@@ -9,16 +9,6 @@
 extern Screen ssh_screen, book_sheet_screen, book_info_screen, reader_screen, reader_toc_screen, app_info_screen;
 extern char self_exe[];   /* path to this binary for spawning subcommands */
 
-/* SSH paths and hooks (app_ssh.c, awake.c) */
-extern const char *ssh_script, *ssh_keys_file, *ssh_dropbear;
-extern const char *ssh_stay_file;   /* "Stay on" flag file (NULL disables switch) */
-extern int ssh_switching;           /* the SSH script's start/stop in flight */
-int ssh_stay_on(void);
-int ssh_is_running(void);           /* 1 if sshd PID file holds a live pid > 0 */
-const char *ssh_ctl_script(void);   /* ssh_script, or /opt/cyberslate/kobo-ssh.sh */
-extern const char *ssh_wake_file;   /* "Back on after sleep" flag file */
-extern const char *ssh_name;        /* mDNS hostname shown in SSH command */
-
 /* Reader & Library, as the shell uses them (src/apps/books/app_books.h is theirs) */
 void reader_open_find(const char *path, const char *title, const char *quote, const char *chapter_title,
 		      void (*failed)(const char *why));
