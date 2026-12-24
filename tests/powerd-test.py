@@ -845,6 +845,11 @@ try:
     time.sleep(0.15)
     mid = raw()
     check("13c. the wake fades it back to the level", 0 < mid < 2047 and wait_for(lambda: raw() == 2047, 1.5), f"mid={mid} end={raw()}")
+    r_f0 = dl.cmd("light fade 6 0")
+    time.sleep(0.15)
+    mid = raw()
+    check("13c2. `light fade LEVEL 0` is no snap: it goes by the daemon's own time",
+          r_f0 == "ok fading 6 400" and 37 < mid < 2047 and wait_for(lambda: raw() == 37, 1.5), f"r={r_f0!r} mid={mid} end={raw()}")
 
     wraw = lambda: rfile(os.path.join(wtmp, "color"))
     dl.cmd("warmth set 6")
@@ -934,6 +939,33 @@ try:
 finally:
     dl.close()
     shutil.rmtree(wtmp, ignore_errors=True)
+
+# ---- 15. the daemon's start: the light fades from what the panel has to the kept level ----
+def start_fade(env, to_raw):
+    """A daemon started over a dark panel with a fade time: (the level it tells at once, the light seen partway, the
+    light there at the end)"""
+    dn = MockPowerd(extra_env=dict(env, CYBERSLATE_POWERD_FADE_MS="1500"), init_fl="0\n")
+    try:
+        def raw():
+            v = rfile(dn.fl_file)
+            return int(v) if v else -1   # (caught between the daemon's truncate and its write)
+        get = dn.cmd("light get")
+        part = wait_for(lambda: 0 < raw() < to_raw, 1.0)
+        return get, part, wait_for(lambda: raw() == to_raw, 3.0)
+    finally:
+        dn.close()
+
+ltmp = tempfile.mkdtemp(prefix="powerd-start-")
+try:
+    wfile(os.path.join(ltmp, "light.conf"), "light=20\n")
+    get, part, there = start_fade({"CYBERSLATE_POWERD_LIGHT_CONF": os.path.join(ltmp, "light.conf")}, 840)
+    check("15a. started over a dark panel: the kept level is told at once and the light fades up to it",
+          get.startswith("ok 20 24") and part and there, f"get={get!r} part={part} there={there}")
+    get, part, there = start_fade({"CYBERSLATE_POWERD_INIT_LIGHT": "15"}, 302)
+    check("15b. … and so does the first start's level, with none kept", get.startswith("ok 15 24") and part and there,
+          f"get={get!r} part={part} there={there}")
+finally:
+    shutil.rmtree(ltmp, ignore_errors=True)
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

@@ -2,7 +2,8 @@
  * cyberslate_powerd.c — the power daemon: the slate's own, in place of the stock one.
  *
  *   - The light is this daemon's alone: the level the user set (kept in light.conf), every change of it faded and
- *     never snapped (a set, a sleep, a wake), a set made while the slate sleeps held for the wake; the warmth
+ *     never snapped (the daemon's start, a set, a sleep, a wake; a critical battery alone cuts it, the slate about
+ *     to power off), a set made while the slate sleeps held for the wake; the warmth
  *     beside it, and none of it lit while an app shows colour (`warmth ref on|off`, the shell's to ask and dropped
  *     when the shell goes). In the night's hours (`night on [WARMTH]` | `night off`, the shell's clock) the light is
  *     never under 1, awake and in standby, and the warmth is the night's. It is off only in a sleep. In standby
@@ -153,7 +154,7 @@ static int cfg_stir_ms = 30000;        /* in standby, moved or touched: the ligh
 static int cfg_warm_inv = -1;          /* 1 if raw 0 is warmest (Kobo lm3630a_led/color); -1 = auto */
 static int cfg_battlog_s = 60;
 static int cfg_standby_sleep_ms = 120000;   /* standby with nothing staying it this long: the slate sleeps */
-static int cfg_fade_ms = 400;               /* every other change of the light: a set, a sleep, a wake (it never snaps) */
+static int cfg_fade_ms = 400;               /* every change of the light: the start, a set, a sleep, a wake (it never snaps) */
 
 /* ---- Runtime state ----------------------------------------------------------------------------------------------- */
 static volatile sig_atomic_t g_stop = 0;
@@ -534,6 +535,8 @@ static void fl_discover_sysfs(void) {
 	closedir(d);
 }
 
+static void fl_fade_raw(int target_raw, int ms);
+
 static void fl_init(void) {
 	g_fl_max_raw = 2047;
 	g_fl_raw = 0;
@@ -583,17 +586,18 @@ static void fl_init(void) {
 	}
 	int saved_light = -1, saved_warmth = -1;
 	int have_conf = light_conf_load(&saved_light, &saved_warmth);
+	/* the kept level, faded to from what the panel has (the loop's first turns: fl_tick_fade) */
 	if (have_conf && saved_light >= 0) {
 		g_fl_level = saved_light;
-		fl_write_raw(fl_level_to_raw(saved_light));
-		logf("restored persisted light=%d (raw=%d) from %s", g_fl_level, g_fl_raw, cfg_light_conf);
+		logf("restored persisted light=%d (raw=%d, from %d) from %s", g_fl_level, fl_level_to_raw(saved_light), g_fl_raw, cfg_light_conf);
+		fl_fade_raw(fl_level_to_raw(saved_light), cfg_fade_ms);
 	} else {
 		const char *init_env = getenv("CYBERSLATE_POWERD_INIT_LIGHT");
 		if (init_env && *init_env && g_fl_raw == 0) {
 			int lv = atoi(init_env);
 			if (lv > 0 && lv <= FL_MAX_LEVEL) {
 				g_fl_level = lv;
-				fl_write_raw(fl_level_to_raw(lv));
+				fl_fade_raw(fl_level_to_raw(lv), cfg_fade_ms);
 			}
 		}
 	}
@@ -1286,7 +1290,7 @@ static void poll_battery(void) {
 			logf("CRITICAL BATTERY confirmed (%d%%, %d mV): shutting down", g_bat_pct, g_bat_uv / 1000);
 			broadcast("critbatt %d %d", g_bat_pct, g_bat_uv / 1000);
 			g_fade_active = 0;
-			fl_write_raw(0);
+			fl_write_raw(0);   /* (the one change of the light that is no fade: the slate is about to power off) */
 			if (cfg_crit_hook[0]) run_hook(cfg_crit_hook, 1);
 			sync();
 			if (cfg_poweroff_cmd[0]) run_hook(cfg_poweroff_cmd, 1);
@@ -1544,11 +1548,12 @@ static void handle_cmd(Client *c, char *line) {
 	} else if (!strncmp(line, "light fade ", 11)) {
 		int lv = 0, ms = 1000;
 		if (sscanf(line + 11, "%d %d", &lv, &ms) >= 1) {
+			if (ms <= 0) ms = cfg_fade_ms;   /* (no time of its own: the daemon's, never a snap) */
 			fl_start_fade(lv, ms);
 			snprintf(out, sizeof(out), "ok fading %d %d\n", g_fl_level, ms);
 			send_all(c->fd, out);
 		} else {
-			send_all(c->fd, "err usage: light fade LEVEL MS\n");
+			send_all(c->fd, "err usage: light fade LEVEL [MS]\n");
 		}
 	} else if (!strncmp(line, "light pulse ", 12)) {
 		const char *arg = line + 12;

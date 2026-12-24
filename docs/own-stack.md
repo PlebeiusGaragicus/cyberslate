@@ -78,8 +78,9 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
   If a wake cancels `preparing`, `powerd` broadcasts `wake` so Shell releases its refresh hold.
 - **The light is `powerd`'s alone.** Brightness (`0..24` → Kobo perceptual `0..100` LUT) and warmth (`0..10` →
   inverted `lm3630a_led/color`) persist atomically in `light.conf`; user `light=0` is preserved across reboots. Every
-  change fades (`light set`, a sleep, a wake: 400 ms) and a set made while it is dark waits for
-  the wake. In standby the shell says when the slate is handled (`stir`, at most once a second: `standby_handled` in
+  change fades (the daemon's start, from what the panel has to the kept level; `light set`; `light fade LEVEL MS`,
+  by the daemon's time when MS is 0; a sleep; a wake: 400 ms) and a set made while it is dark waits for
+  the wake. A critical battery's shutdown alone cuts it: the slate is about to power off. In standby the shell says when the slate is handled (`stir`, at most once a second: `standby_handled` in
   `src/shell/standby.c`, from a finger or the pen put down on the closed screen (`ui_closed_touch`), a front button's
   press, the accelerometer's tilt event, and the pull on the accelerometer read every 250 ms and found 0.05 g
   from where it was), and the daemon lights a light that is at 0 at 1 for 30 s from the last `stir`. A tap on the
