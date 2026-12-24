@@ -37,6 +37,10 @@
  *   - A battery watch: every suspend on the battery arms the RTC (6 h, 2 h at 20% or less, 30 min at 10% or less;
  *     sooner if a client asked) so the critical-battery check also runs in a long sleep. Such a wake tells nobody,
  *     lights nothing and suspends again once the gauge has been read twice.
+ *   - Turning the slate off and restarting it (`poweroff`, `reboot`: the shell's power pop-up asks): whoever listens
+ *     is told, the light fades out, what is written is synced, and the slate's own way down is run: the script the
+ *     shell runs itself when no daemon answers it (kobo-startup.sh poweroff|reboot; with no script, the kernel's
+ *     command), in a session of its own, since it stops this daemon too.
  *   - Line-oriented UNIX control & event socket (/var/run/cyberslate/powerd.sock).
  *
  * Built as a zero-dependency static musl ARM binary (bin/cyberslate-powerd) and as a macOS host binary
@@ -131,7 +135,9 @@ static char cfg_wake_irq[256];     /* the interrupt that ended the last suspend;
 static char cfg_interrupts[256];   /* … and the table that names it */
 static char cfg_sleep_hook[512];
 static char cfg_crit_hook[512];
-static char cfg_poweroff_cmd[512];
+static char cfg_poweroff_cmd[512];   /* the kernel's poweroff: a critical battery's, and `poweroff`'s with no script */
+static char cfg_reboot_cmd[512];     /* … and its reboot: `reboot`'s with no script */
+static char cfg_startup_sh[512];     /* the slate's own way down: `sh THIS poweroff|reboot` (kobo-startup.sh) */
 static char cfg_cover_conf[256];
 static char cfg_light_conf[256];
 static char cfg_gpio_wake_dir[256];
@@ -242,6 +248,11 @@ static char g_prep_reason[32] = "";
 static double g_last_battlog_ms = -1e9;
 static int g_bat_charge_uah = 0;
 
+/* Turned off, restarted */
+static int g_down = 0;                 /* `poweroff` (1) or `reboot` (2) was asked: since, nothing lights the slate or suspends it */
+static double g_down_at = 0;           /* … its command is run then, the light out (0: it was) */
+static pid_t g_down_pid = 0;           /* … and runs still (0: not started, or ended) */
+
 /* ---- Time & file helpers ----------------------------------------------------------------------------------------- */
 static double now_ms(void) {
 	struct timespec ts;
@@ -330,6 +341,20 @@ static void run_hook(const char *cmd, int sync_wait) {
 		int st = 0;
 		waitpid(p, &st, 0);
 	}
+}
+
+/* CMD in a session of its own, with none of the daemon's files: what it stops, this daemon among them, does not
+ * stop it. Its pid (the loop reaps it, should the daemon outlive it). */
+static pid_t run_detached(const char *cmd) {
+	pid_t p = fork();
+	if (p == 0) {
+		setsid();
+		signal(SIGPIPE, SIG_DFL);
+		for (int fd = 3; fd < 256; fd++) close(fd);
+		execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
+		_exit(127);
+	}
+	return p;
 }
 
 /* ---- Client & event broadcast ------------------------------------------------------------------------------------ */
@@ -682,9 +707,9 @@ static int warm_set_level(int level) {
 }
 
 /* what is lit for LEVEL while the light is on: never under 1 at night, nor in a standby the slate was just moved or
- * touched in */
+ * touched in; nothing once the slate is being turned off or restarted */
 static int stirred(void) { return g_state == ST_STANDBY && g_stir_until > 0; }
-static int fl_lit_raw(int level) { return fl_level_to_raw((g_night || stirred()) && level < 1 ? 1 : level); }
+static int fl_lit_raw(int level) { return g_down ? 0 : fl_level_to_raw((g_night || stirred()) && level < 1 ? 1 : level); }
 
 /* the light answers a set: awake and in standby (in a sleep it waits for the wake) */
 static int light_live(void) { return g_state == ST_ACTIVE || g_state == ST_STANDBY; }
@@ -1302,6 +1327,53 @@ static void poll_battery(void) {
 	}
 }
 
+/* ---- Turned off, restarted --------------------------------------------------------------------------------------- */
+static const char *down_name(void) { return g_down == 1 ? "poweroff" : "reboot"; }
+
+/* `poweroff`, `reboot`: whoever listens is told, and the light fades out; its command is tick_down's, after that.
+ * Asked again meanwhile, it is the one already under way. */
+static void power_down(int off) {
+	if (g_down) return;
+	g_down = off ? 1 : 2;
+	g_down_at = now_ms() + (double)(g_fl_raw > 0 && cfg_fade_ms > 0 ? cfg_fade_ms : 0);
+	logf("%s asked (state=%s): told, the light out", down_name(), STATE_NAMES[g_state]);
+	broadcast("%s", down_name());
+	fl_fade_raw(0, cfg_fade_ms);
+}
+
+/* The light is out: what is written is synced and the slate's own way down is run, the script the shell runs when
+ * there is no daemon to ask (src/boot/startup.c: it stops the shell and the daemons, this one too, and then powers
+ * off or restarts); with no script, the kernel's command. */
+static void tick_down(void) {
+	if (!g_down || g_down_at <= 0 || now_ms() < g_down_at) return;
+	g_down_at = 0;
+	g_fade_active = 0;
+	if (g_fl_raw != 0) fl_write_raw(0);
+	sync();
+	char cmd[640];
+	if (access(cfg_startup_sh, R_OK) == 0) snprintf(cmd, sizeof(cmd), "sh '%s' %s", cfg_startup_sh, down_name());
+	else snprintf(cmd, sizeof(cmd), "%s", g_down == 1 ? cfg_poweroff_cmd : cfg_reboot_cmd);
+	g_down_pid = run_detached(cmd);
+	if (g_down_pid > 0) {
+		logf("%s: %s (pid %d)", down_name(), cmd, (int)g_down_pid);
+		return;
+	}
+	logf("%s: can't run %s: %s", down_name(), cmd, strerror(errno));
+	g_down_pid = 0, g_down = 0;
+	if (light_live()) fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);
+}
+
+/* Its command ended and this daemon still runs. Ended well, the kernel is taking the slate down: nothing more. Failed,
+ * the slate is up: lit again, and it can be asked again. */
+static void down_ended(int st) {
+	g_down_pid = 0;
+	if (WIFEXITED(st) && WEXITSTATUS(st) == 0) return;
+	logf("%s: its command failed (%s %d): the slate is still up", down_name(),
+	     WIFEXITED(st) ? "exit" : "signal", WIFEXITED(st) ? WEXITSTATUS(st) : WTERMSIG(st));
+	g_down = 0;
+	if (light_live()) fl_fade_raw(fl_lit_raw(g_fl_level), cfg_fade_ms);
+}
+
 /* ---- Power button & cover event handlers ------------------------------------------------------------------------- */
 static void handle_powerkey_short(const char *src) {
 	if (g_state == ST_ACTIVE && (g_key_eaten || now_ms() < g_wake_press_until)) {   /* (one press, told by more than one of its sources) */
@@ -1655,6 +1727,10 @@ static void handle_cmd(Client *c, char *line) {
 		const char *why = line[4] == ' ' && line[5] ? line + 5 : "cmd";
 		enter_wake(why);
 		send_all(c->fd, "ok awake\n");
+	} else if (!strcmp(line, "poweroff") || !strcmp(line, "reboot")) {   /* the shell's Power off, Restart */
+		power_down(line[0] == 'p');
+		snprintf(out, sizeof(out), "ok %s\n", down_name());
+		send_all(c->fd, out);
 	} else if (!strcmp(line, "poll")) {
 		poll_battery();
 		send_all(c->fd, "ok polled\n");
@@ -1805,6 +1881,10 @@ static void load_config(void) {
 	snprintf(cfg_sleep_hook, sizeof(cfg_sleep_hook), "%s", env_or("CYBERSLATE_POWERD_SLEEP_HOOK", ""));
 	snprintf(cfg_crit_hook, sizeof(cfg_crit_hook), "%s", env_or("CYBERSLATE_POWERD_CRIT_HOOK", ""));
 	snprintf(cfg_poweroff_cmd, sizeof(cfg_poweroff_cmd), "%s", env_or("CYBERSLATE_POWERD_POWEROFF_CMD", "/sbin/poweroff"));
+	snprintf(cfg_reboot_cmd, sizeof(cfg_reboot_cmd), "%s", env_or("CYBERSLATE_POWERD_REBOOT_CMD", "/sbin/reboot"));
+	const char *sh = env_or("CYBERSLATE_STARTUP_SH", "");   /* (the script as the shell finds it: startup_script, src/boot/startup.c) */
+	if (*sh) snprintf(cfg_startup_sh, sizeof(cfg_startup_sh), "%s", sh);
+	else snprintf(cfg_startup_sh, sizeof(cfg_startup_sh), "%s/kobo-startup.sh", env_or("CYBERSLATE_DIR", "/opt/cyberslate"));
 	snprintf(cfg_cover_conf, sizeof(cfg_cover_conf), "%s", env_or("CYBERSLATE_POWERD_COVER_CONF", "/mnt/onboard/cyberslate/config/startup.conf"));
 #ifdef __linux__
 	snprintf(cfg_state_ext, sizeof(cfg_state_ext), "%s", env_or("CYBERSLATE_POWERD_STATE_EXT", "/sys/power/state-extended"));
@@ -1970,7 +2050,9 @@ int main(int argc, char **argv) {
 
 	while (!g_stop) {
 		/* Reap any background hooks */
-		while (waitpid(-1, NULL, WNOHANG) > 0) {}
+		int cst = 0;
+		for (pid_t r; (r = waitpid(-1, &cst, WNOHANG)) > 0;)
+			if (r == g_down_pid) down_ended(cst);
 
 		fd_set rfds;
 		FD_ZERO(&rfds);
@@ -2001,7 +2083,7 @@ int main(int argc, char **argv) {
 			double pl = g_prep_deadline - t;
 			if (pl < (double)wait_ms) wait_ms = (int)pl;
 		}
-		if ((g_state == ST_SCREENSAVER || g_state == ST_READY_TO_SUSPEND) && suspend_holds_count() == 0 && g_suspend_at > 0) {
+		if (!g_down && (g_state == ST_SCREENSAVER || g_state == ST_READY_TO_SUSPEND) && suspend_holds_count() == 0 && g_suspend_at > 0) {
 			double sl = g_suspend_at - t;
 			if (sl < (double)wait_ms) wait_ms = (int)sl;
 		}
@@ -2012,6 +2094,8 @@ int main(int argc, char **argv) {
 			}
 			if (g_stir_until > 0 && g_stir_until - t < (double)wait_ms) wait_ms = (int)(g_stir_until - t);
 		}
+		if (g_down_at > 0 && g_down_at - t < (double)wait_ms) wait_ms = (int)(g_down_at - t);
+		if (g_down_pid > 0 && wait_ms > 200) wait_ms = 200;   /* (its command's end is looked for) */
 		if (wait_ms < 10) wait_ms = 10;
 
 		struct timeval tv = {wait_ms / 1000, (wait_ms % 1000) * 1000};
@@ -2058,10 +2142,12 @@ int main(int argc, char **argv) {
 		tick_key_hold();
 		tick_standby();
 		tick_stir();
+		tick_down();
 		if (now_ms() - g_last_bat_ms >= (double)cfg_poll_ms) poll_battery();
 		if (cfg_battlog_path[0] && now_ms() - g_last_battlog_ms >= (double)cfg_battlog_s * 1000.0) write_battlog();
 		if (g_state == ST_PREPARING && (now_ms() >= g_prep_deadline || !has_shell_subscriber()))
 			finish_enter_sleep(g_prep_reason);
+		if (g_down) continue;   /* (being turned off or restarted: no suspend in its way) */
 		if (g_state == ST_SCREENSAVER && suspend_holds_count() == 0 && g_suspend_at > 0 && now_ms() >= g_suspend_at)
 			begin_ready_to_suspend();
 		else if (g_state == ST_READY_TO_SUSPEND && g_suspend_at > 0 && now_ms() >= g_suspend_at)

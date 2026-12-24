@@ -967,5 +967,70 @@ try:
 finally:
     shutil.rmtree(ltmp, ignore_errors=True)
 
+# ---- 16. `poweroff` and `reboot`: told, the light faded out, then the slate's own way down, once ----
+def lines(d, word): return [l for l in rfile(d.hooks_log).splitlines() if l.split()[:1] == [word]]
+
+dp = MockPowerd(extra_env={"CYBERSLATE_POWERD_FADE_MS": "600", "CYBERSLATE_POWERD_SLEEP_PREP_MS": "0"})
+try:
+    def raw():
+        v = rfile(dp.fl_file)
+        return int(v) if v else -1   # (caught between the daemon's truncate and its write)
+    e0 = len(dp.events)
+    r_po = dp.cmd("poweroff")
+    ev_po = dp.wait_event("poweroff", start=e0)
+    early = lines(dp, "poweroff")
+    part = wait_for(lambda: 0 < raw() < 170, 0.5)
+    check("16a. `poweroff`: answered and told at once, the light fading out, and its command not run before that",
+          r_po == "ok poweroff" and ev_po == "poweroff" and early == [] and part, f"r={r_po!r} ev={ev_po!r} early={early} raw={raw()}")
+    r_again = (dp.cmd("poweroff"), dp.cmd("reboot"))   # (asked again while it fades: the one under way)
+    ran = wait_for(lambda: lines(dp, "poweroff") == ["poweroff"], 3.0)
+    out = raw()
+    dp.cmd("light set 9")
+    dp.cmd("sleep")
+    time.sleep(0.7)   # (well past the stand-in's suspend delay and its grace)
+    check("16b. the light out, then the stand-in poweroff: once, however often it is asked, and no reboot",
+          ran and out == 0 and r_again == ("ok poweroff", "ok poweroff") and lines(dp, "poweroff") == ["poweroff"]
+          and lines(dp, "reboot") == [], f"ran={ran} out={out} again={r_again} hooks={rfile(dp.hooks_log)!r}")
+    check("16c. being turned off, nothing lights the slate and it does not suspend; the owner's level is kept",
+          raw() == 0 and dp.cmd("light get").startswith("ok 9 24") and not os.path.exists(dp.state_file),
+          f"raw={raw()} get={dp.cmd('light get')} st={dp.cmd('status')}")
+finally:
+    dp.close()
+
+dp = MockPowerd()
+try:
+    # the script the shell runs with no daemon, where the daemon looks for it: failing once, then stopping the daemon
+    wfile(dp.startup_sh, f"""#!/bin/sh
+echo "script $1 pgid=$(ps -o pgid= -p $$ | tr -d ' ')" >> {dp.hooks_log}
+[ -f {dp.tmp}/fail ] && exit 3
+kill {dp.p.pid}
+sleep 0.4
+echo "after $1" >> {dp.hooks_log}
+""")
+    wfile(f"{dp.tmp}/fail", "")
+    dp.cmd("light set 12")
+    e0 = len(dp.events)
+    r_rb = dp.cmd("reboot")
+    ev_rb = dp.wait_event("reboot", start=e0)
+    ran = wait_for(lambda: len(lines(dp, "script")) == 1, 3.0)
+    lit = wait_for(lambda: rfile(dp.fl_file) == "170", 3.0)
+    check("16d. `reboot`: told, and the script is what runs (`sh SCRIPT reboot`), not the kernel's command",
+          r_rb == "ok reboot" and ev_rb == "reboot" and ran and lines(dp, "script")[0].startswith("script reboot ")
+          and lines(dp, "reboot") == [], f"r={r_rb!r} ev={ev_rb!r} hooks={rfile(dp.hooks_log)!r}")
+    check("16e. its command failed: the slate is up, lit at the owner's level again, and can be asked again",
+          lit and "state=active" in dp.cmd("status"), f"fl={rfile(dp.fl_file)} st={dp.cmd('status')}")
+    os.unlink(f"{dp.tmp}/fail")
+    r_po = dp.cmd("poweroff")
+    wait_for(lambda: lines(dp, "after") != [], 4.0)
+    sc = lines(dp, "script")
+    try: gone = dp.p.wait(timeout=3.0) is not None
+    except subprocess.TimeoutExpired: gone = False
+    check("16f. asked again: the script runs in a session of its own, stops the daemon, and goes on after it",
+          r_po == "ok poweroff" and len(sc) == 2 and sc[1].startswith("script poweroff pgid=")
+          and sc[1].split("pgid=")[1] != str(os.getpgid(os.getpid())) and gone and lines(dp, "after") == ["after poweroff"]
+          and rfile(dp.fl_file) == "0" and lines(dp, "poweroff") == [], f"r={r_po!r} gone={gone} hooks={rfile(dp.hooks_log)!r}")
+finally:
+    dp.close()
+
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

@@ -4,11 +4,12 @@ tests/startup-test.py — Kobo CyberSlate-only boot, boot-once failsafe, heartbe
 Settings › Start up toggle, escape hatches, and poweroff/reboot tests on the Mac (zero device dependency).
 
 Exercises the real cyberslate-host binary and real device/kobo-startup.sh against a sandboxed mock
-/etc/init.d/rcS environment.
+/etc/init.d/rcS environment; the power pop-up's Power off and Restart against the real cyberslate-powerd-host.
 Usage: python3 -I tests/startup-test.py [BUILD_DIR/cyberslate-host]
 """
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -362,6 +363,79 @@ with tempfile.TemporaryDirectory(prefix="startup-test.") as td:
     r_rb = run_sh(sb_act, "reboot")
     check("6d. `reboot` stops CyberSlate cleanly and calls reboot",
           r_rb.returncode == 0 and "mock-reboot" in events(sb_act))
+
+    # ---- 7. Power off and Restart in the power pop-up: the power daemon's to do while it answers; with none
+    #         answering, the shell runs the script itself ---------------------------------------------------------------
+    def popup(name, wait_ms="60000"):
+        """The shell on the real power daemon, each with a stand-in for the script of its own (what it ran is in
+        .by_shell(), .by_daemon()), and the power button held: the power pop-up is up. (evdev: the shell listens to
+        its daemons only with its own devices for input.)"""
+        d = f"{td}/{name}"
+        os.makedirs(d)
+        for who in ("shell", "daemon"):
+            write_exec(f"{d}/{who}.sh", f'#!/bin/sh\necho "$1" >> "{d}/{who}.ran"\n')
+        s = drive.Slate("apps", host=host, powerd="real", evdev=True, wait=0.5, files={"config/startup.conf": "start=apps\n"},
+                        powerd_env={"CYBERSLATE_STARTUP_SH": f"{d}/daemon.sh", "CYBERSLATE_POWERD_FADE_MS": "300"},
+                        env={"CYBERSLATE_STARTUP_SH": f"{d}/shell.sh", "CYBERSLATE_SSH_PID": "/nonexistent/no-sshd.pid",
+                             "CYBERSLATE_DOWN_WAIT_MS": wait_ms})
+        ran = lambda who: open(f"{d}/{who}.ran").read().split() if os.path.exists(f"{d}/{who}.ran") else []
+        s.by_shell, s.by_daemon = (lambda: ran("shell")), (lambda: ran("daemon"))
+        s.wait_log("loaded ", 6.0)
+        s.wait_log("standby: stayed by", 3.0)   # (the shell's first word to the daemon: it listens to it by then)
+        s.d.cmd("light set 12")
+        s.mark(); s.power(secs=0.6, wait=0)   # (held: the stand-in daemon's hold is 280 ms)
+        s.up = s.wait_log("open power_opts", since=True)
+        return s
+
+    def ended(s, secs=5.0):
+        try: return s.p.wait(secs) is not None
+        except subprocess.TimeoutExpired: return False
+
+    s7 = popup("off-daemon", wait_ms="5000")
+    try:
+        e0 = len(s7.d.events)
+        s7.press("Power off", wait=0.3)
+        s7.press("Tap again", wait=0)
+        asked = s7.wait_log("power: asked of the power daemon (poweroff)", 6.0, since=True)
+        told = s7.d.wait_event("poweroff", start=e0)
+        ran = wait_for(lambda: s7.by_daemon() == ["poweroff"], 4.0)
+        check("7a. Power off, the daemon up: asked of it; it tells, puts the light out and runs the script, once",
+              s7.up and asked and told == "poweroff" and ran and open(s7.d.fl_file).read().strip() == "0",
+              f"up={s7.up} asked={asked} told={told!r} daemon={s7.by_daemon()} log={s7.since()[-300:]}")
+        check("7b. … and the shell runs nothing itself: it stays up, saying so, for the script to stop it",
+              s7.by_shell() == [] and s7.p.poll() is None and s7.sees("Turning off"), f"shell={s7.by_shell()} poll={s7.p.poll()}")
+        went = wait_for(lambda: s7.by_shell() == ["poweroff"], 12.0) and ended(s7)
+        check("7c. the daemon said it would and the shell still runs seconds later: the shell runs the script itself, and ends",
+              went and s7.logged("after the power daemon was asked: the shell does it") and s7.by_daemon() == ["poweroff"],
+              f"shell={s7.by_shell()} daemon={s7.by_daemon()} log={s7.logtext()[-300:]}")
+    finally:
+        s7.close()
+
+    s7 = popup("restart-silent")
+    try:
+        os.kill(s7.d.p.pid, signal.SIGSTOP)   # (the daemon is there and takes the question, and never answers)
+        s7.press("Restart", wait=0.3)
+        s7.press("Tap again", wait=0)
+        went = wait_for(lambda: s7.by_shell() == ["reboot"], 8.0) and ended(s7)
+        check("7d. Restart, the daemon not answering: the shell runs the script itself, and ends",
+              s7.up and went and s7.logged("no power daemon answers: the shell does it") and s7.by_daemon() == [],
+              f"up={s7.up} shell={s7.by_shell()} daemon={s7.by_daemon()} log={s7.logtext()[-300:]}")
+    finally:
+        s7.d.p.kill()
+        s7.close()
+
+    s7 = popup("off-none")
+    try:
+        s7.d.p.kill(); s7.d.p.wait()
+        os.unlink(s7.d.sock_path)             # (no daemon at all)
+        s7.press("Power off", wait=0.3)
+        s7.press("Tap again", wait=0)
+        went = wait_for(lambda: s7.by_shell() == ["poweroff"], 8.0) and ended(s7)
+        check("7e. Power off with no daemon: the shell runs the script itself, and ends",
+              s7.up and went and s7.logged("no power daemon answers: the shell does it") and s7.by_daemon() == [],
+              f"up={s7.up} shell={s7.by_shell()} daemon={s7.by_daemon()} log={s7.logtext()[-300:]}")
+    finally:
+        s7.close()
 
 print("all as expected" if all(ok) else f"{ok.count(False)} FAILED")
 sys.exit(0 if all(ok) else 1)

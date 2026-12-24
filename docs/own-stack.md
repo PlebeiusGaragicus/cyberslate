@@ -49,7 +49,8 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
   one-time udev rule and `device/hook-once.sh`; that runs `kobo-startup.sh on`, deletes itself and its rule, and
   restarts into CyberSlate. `--startup` sends a mended `kobo-startup.sh` the same way.
 - **Settings › Kobo** runs `kobo-startup.sh kobo` after a `ui_confirm()` popup, tearing down CyberSlate daemons and
-  starting stock Nickel. **Power menu › Turn off / Restart** runs `kobo-startup.sh poweroff|reboot`.
+  starting stock Nickel. **Power menu › Turn off / Restart** runs `kobo-startup.sh poweroff|reboot`: through
+  `powerd` while it answers, by the shell itself with none (below).
 - **Untouched recovery:** `mmcblk0p11` factory recovery partition is never modified.
 
 ## Power, sleep & screensaver (`cyberslate-powerd` + `shell.c` + `power_state.c`)
@@ -89,6 +90,14 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
 - **The power button held** (1.2 s): `powerhold`, and `powerup` when it is let go; asleep, a hold is the wake. The
   shell's power pop-up (`src/shell/powermenu.c`: Sleep, Restart, Power off, Return to Kobo) says the button is still
   down and counts, since kept down the hardware restarts the slate by force.
+- **Turning off, restarting:** the pop-up's Power off and Restart ask `powerd` (`poweroff`, `reboot`;
+  `startup_power`, `src/boot/startup.c`). It tells who listens (`poweroff` | `reboot`), fades the light out, syncs,
+  and runs `sh kobo-startup.sh poweroff|reboot` (with no script there, `CYBERSLATE_POWERD_POWEROFF_CMD` |
+  `CYBERSLATE_POWERD_REBOOT_CMD`: `/sbin/poweroff`, `/sbin/reboot`) in a session of its own, since the script stops
+  the shell and the daemons, `powerd` among them. Asked, it runs its command once, lights nothing and suspends
+  nothing; a command that fails leaves the slate up, lit, to be asked again. The shell stays on its "Turning off…"
+  screen for the script to stop it. Turning the slate off never waits on a daemon: with no `powerd`, one that does
+  not answer, or the shell still running 10 s after one said it would, the shell runs the script itself and ends.
 - **The night's hours** are the shell's clock (`src/apps/settings/app_nightshift.c`: Off, sunset to sunrise, or two
   times; 21:00 to 06:00 unless set) and the daemon's doing: `night on [WARMTH]` | `night off`. In them the light is
   never under 1, awake and in standby (the level told stays the user's), and the warmth is the night's if one is set.

@@ -66,6 +66,7 @@ class Powerd:
         self.state_file = os.path.join(self.tmp, "power_state")
         self.cover_conf = os.path.join(self.tmp, "startup.conf")
         self.hooks_log = os.path.join(self.tmp, "hooks.log")
+        self.startup_sh = os.path.join(self.tmp, "kobo-startup.sh")
         self.stderr_log = os.path.join(self.tmp, "stderr.log")
 
         wfile(self.fl_file, init_fl)  # default level 12
@@ -94,6 +95,8 @@ class Powerd:
             CYBERSLATE_POWERD_SLEEP_HOOK=f"echo sleep-hook >> {self.hooks_log}",
             CYBERSLATE_POWERD_CRIT_HOOK=f"echo crit-hook >> {self.hooks_log}",
             CYBERSLATE_POWERD_POWEROFF_CMD=f"echo poweroff >> {self.hooks_log}",
+            CYBERSLATE_POWERD_REBOOT_CMD=f"echo reboot >> {self.hooks_log}",
+            CYBERSLATE_STARTUP_SH=self.startup_sh,   # (no script there: `poweroff` and `reboot` run the two above)
             CYBERSLATE_POWERD_POLL_MS="120",
             CYBERSLATE_POWERD_HOLD_MS="280",
             CYBERSLATE_POWERD_SUSPEND_DELAY_MS="220",

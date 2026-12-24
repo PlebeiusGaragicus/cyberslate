@@ -243,7 +243,8 @@ extern int startup_stay;        /* always 1: CyberSlate stays alive through slee
 void startup_leave(void);
 void startup_entered(void);
 void startup_open_kobo(void);   /* Settings › Kobo: exit to stock Kobo Nickel UI */
-void startup_power(int off);    /* Power menu Restart / Turn off (runs kobo-startup.sh) */
+int startup_power(int off);        /* the power pop-up's Restart / Power off, asked of the power daemon (1), or done here with none (0) */
+void startup_power_self(int off);  /* … done here: runs kobo-startup.sh reboot|poweroff, and the shell ends */
 void startup_note_frame(void);  /* boot-once failsafe: first live frame presented */
 void startup_note_input(void);  /* boot-once failsafe: first real user touch/key/button handled */
 void startup_heartbeat(unsigned beat); /* runtime watchdog: update /tmp/cyberslate/heartbeat while awake */

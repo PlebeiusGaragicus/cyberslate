@@ -110,12 +110,28 @@ void startup_open_kobo(void) {
 	after_exit(cmd);
 }
 
-void startup_power(int off) {
+/* Turn off, Restart, by the shell itself: the script, which stops the shell and the daemons and powers off or
+ * restarts, and the shell ends */
+void startup_power_self(int off) {
 	char sh[600], cmd[700];
 	startup_script(sh, sizeof(sh));
 	if (access(sh, R_OK) == 0) snprintf(cmd, sizeof(cmd), "sh '%s' %s", sh, off ? "poweroff" : "reboot");
 	else snprintf(cmd, sizeof(cmd), "sync; %s", off ? "poweroff" : "reboot");
 	after_exit(cmd);
+}
+
+/* Turn off, Restart. The power daemon's to do while it answers (`poweroff`, `reboot`: it tells who listens, fades
+ * the light out, syncs and runs that script): 1, and the shell goes on, showing what it shows, until the script
+ * stops it. With no daemon, or one that does not answer, the shell does it itself: 0. Turning the slate off never
+ * waits on a daemon. */
+int startup_power(int off) {
+	if (powerd_active() && powerd_cmd(off ? "poweroff" : "reboot", NULL, 0) == 0) {
+		logm("power: asked of the power daemon (%s)", off ? "poweroff" : "reboot");
+		return 1;
+	}
+	logm("power: no power daemon answers: the shell does it");
+	startup_power_self(off);
+	return 0;
 }
 
 static void save_mode(int mode) {

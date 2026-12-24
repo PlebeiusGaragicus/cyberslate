@@ -8,7 +8,8 @@
  * A hold opens the power pop-up, a card in the middle of the screen: Sleep, Restart, Power off, Return to Kobo
  * (each but Sleep asks for a second tap). While the button is still down the card says so and counts the seconds:
  * kept down, the hardware restarts the slate by force (some 20 s; nothing here decides that). The control center's
- * ⏻ opens the same card.
+ * ⏻ opens the same card. Restart and Power off are asked of the power daemon (startup_power); with none answering,
+ * or with the shell still running DOWN_WAIT_MS after one said it would, the shell does it itself.
  *
  * The daemon tells every press (`powerkey` → power_tap), every hold (`powerhold` → power_held) and its end
  * (`powerup`), and decides nothing itself while a shell is listening to it, except asleep, where the press is the
@@ -26,7 +27,9 @@
 #define WOKE_MS 800.0   /* (the wake's own press comes before power 0: asleep; this is a margin) */
 #define MENU_IDLE_MS 30000.0
 static double woke_at = -1e9, menu_at;
+#define DOWN_WAIT_MS 10000.0   /* the daemon stops the shell within a second or two of being asked (CYBERSLATE_DOWN_WAIT_MS) */
 static int going, going_off;   /* 1 once Restart or Turn off is confirmed; full-screen shutdown screen stays up */
+static double asked_at;        /* the power daemon said it would do it, then (0: not asked, or the shell did it) */
 Screen power_opts_screen, power_going_screen;
 
 static int menu_up(void) {   /* Control Center, Power options, or Screenshot is up (a press closes them) */
@@ -133,7 +136,14 @@ static void pg_draw(void) {
 			  "Hold the power button to start it again.");
 }
 static void pg_event(const Ev *e) { (void)e; }
-Screen power_going_screen = {.name = "power_going", .enter = pg_enter, .draw = pg_draw, .event = pg_event};
+static void pg_tick(void) {   /* the daemon was asked and the shell still runs: the way off never waits on a daemon */
+	const char *ev = getenv("CYBERSLATE_DOWN_WAIT_MS");
+	if (asked_at <= 0 || now_ms() - asked_at < (ev && *ev ? atof(ev) : DOWN_WAIT_MS)) return;
+	logm("power: still running %.0f s after the power daemon was asked: the shell does it", (now_ms() - asked_at) / 1000);
+	asked_at = 0;
+	startup_power_self(going_off);
+}
+Screen power_going_screen = {.name = "power_going", .enter = pg_enter, .draw = pg_draw, .event = pg_event, .tick = pg_tick};
 
 /* ---- the power pop-up: Sleep, Restart, Power off, Return to Kobo ---------------------------------------------------- */
 enum { HOT_SLEEP = 100, HOT_RESTART, HOT_OFF, HOT_KOBO };
@@ -193,7 +203,7 @@ static void po_event(const Ev *e) {
 			run_bg(ov);
 			return;
 		}
-		startup_power(off);
+		if (startup_power(off)) asked_at = now_ms();   /* (the daemon's to do: pg_tick sees that it is done) */
 		return;
 	}
 	armed = 0;   /* (a tap outside the card) */
