@@ -12,7 +12,7 @@
  *             one pauses and the right one plays, and pressed twice they skip back and forward. Anywhere else the
  *             screen in front is sent the key "pageup" or "pagedown": a page, a place in a list, or nothing.
  *             A hold is the system's, the same over every app: left a voice memo (as in standby, where the left one
- *             held records), right the control center (open or shut).
+ *             held records), right a quick note (as on a standby face), held again to put it away.
  *             A screen that draws the dock at its foot (os.h: its pages, its player) shows these same things there,
  *             in the places standby has them, and may give a place a key of its own (an app's Share on the right
  *             one held); a finger on a place does what the button does.
@@ -75,8 +75,8 @@ static void act(int w, int how) {
 	if (slate_standby()) { standby_button(w, how); return; }
 	if (dock_awake_key(w, how)) return;   /* (the place is the screen's own) */
 	if (how == BTN_HOLD) {
-		logm("front buttons: the %s one held: %s", side(w), w ? "the control center" : "a voice memo");
-		if (w) power_menu_toggle();
+		logm("front buttons: the %s one held: %s", side(w), w ? "a quick note" : "a voice memo");
+		if (w) quick_note_press();
 		else if (headset_voice) headset_voice();
 		else journal_voice_press();
 	} else if (on_player()) {   /* (media_session.c's, as the headset's buttons are) */

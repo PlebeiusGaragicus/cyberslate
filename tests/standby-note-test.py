@@ -9,6 +9,8 @@ the pen as input lines.
   page. A note left alone is put away, and a sleep closes it. The power button on a note: awake, on that page, a
   finger answered again. Over a Scratch that was open the note leaves it on its own page. The left button held over
   a note records, and the note is back after.
+  Awake the right button held opens the same note over any app, a memo that records included, and held again puts it
+  away; ✕ closes it too.
   A player's face keeps Pause and Play after a recording was made over what it played or had paused.
 Usage: python3 -I tests/standby-note-test.py [BUILD_DIR/cyberslate-host]
 """
@@ -262,6 +264,44 @@ echo "done 2.0"
         s.close(); d.close(); md.close()
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
+
+# ---- the same note awake: the right button held, over any app ----
+d, s = slate("demo", CYBERSLATE_HEADSET="60 100 1 6", CYBERSLATE_MIC_CMD=f"{ROOT}/tests/fake-mic.sh")
+try:
+    n = len(s.logtext())
+    s.press_id(9003, wait=1.0)               # (the control center is up)
+    menu = s.seen().screen == "status"
+    button("right", secs=1.4, wait=3.0)
+    check("19. awake, the right button held: a quick note over the app, a control center that was up closed first",
+          menu and "status closed" in since() and s.seen().screen == "scratch" and "state=active " in d.cmd("status"), since()[-300:])
+    stroke(300)
+    nb, pages = books()
+    check("20. … the pen draws on it", len(pages) == 1 and len(pages[0] or []) == 1, pages)
+    button("right", secs=1.4)
+    check("21. held again: put away, the app in front again", "a quick note: put away" in since() and s.seen().screen == "demo", since()[-300:])
+    button("right", secs=1.4, wait=3.0)
+    nb, pages = books()
+    fresh = len(pages) == 2 and s.seen().screen == "scratch"
+    s.back(); time.sleep(1.2)
+    closed = s.seen().screen == "demo"
+    button("right", secs=1.4, wait=3.0)
+    again = s.seen().screen == "scratch"
+    button("right", secs=1.4)
+    check("22. the next is a fresh page; closed by its ✕ the hold opens one again, and does not close what is not there",
+          fresh and closed and again and s.seen().screen == "demo", (fresh, closed, again, s.seen().screen))
+    n = len(s.logtext())
+    button("left", secs=1.4, wait=3.5)
+    rec = "the microphone is hot" in since() or "journal" == s.seen().screen
+    m = len(s.logtext())
+    button("right", secs=1.4, wait=3.0)
+    over = s.seen().screen == "scratch"
+    time.sleep(1.5)
+    quiet = "led: off" not in s.logtext()[m:] and "ended" not in s.logtext()[m:]
+    button("right", secs=1.4, wait=1.5)
+    check("23. a note taken while a memo records: the memo goes on under it and is there again after",
+          rec and over and quiet and s.seen().screen == "journal", (rec, over, quiet, s.seen().screen, s.logtext()[m:][-500:]))
+finally:
+    s.close(); d.close()
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

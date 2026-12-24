@@ -2,8 +2,8 @@
 """
 tests/pagebtn-test.py — the two front buttons awake, and from a player's standby dock (docs/device-contract.md, "The
 front buttons"; src/shell/buttons.c). cyberslate-host with the buttons as input lines and a stand-in player.
-  On Apps a press turns the page, swapped by Settings › Buttons' one switch; the right one held opens the control
-  center and held again shuts it; the left one held starts a voice memo.
+  On Apps a press turns the page, swapped by Settings › Buttons' one switch; the right one held opens a quick
+  note and held again puts it away; the left one held starts a voice memo.
   On a player's own screen left pauses and right plays, and pressed twice they skip without pausing; each is heard
   (the player's click); on its list a press is a page again, playing or not.
   In standby with that player the dock does the same, and its pressed-twice places are the skips.
@@ -86,9 +86,10 @@ try:
           "the right one: pagedown" in since() and "held" not in since() and "open status" not in since(), since()[-300:])
     n = len(s.logtext())
     button("right", secs=1.4)
-    opened = "the right one held: the control center" in since() and "open status" in since() and "apps: page " not in since()
+    opened = "the right one held: a quick note" in since() and s.wait_log("open scratch") and "open status" not in since() and "apps: page " not in since()
     button("right", secs=1.4)
-    check("2. the right one held: the control center, and held again it shuts", opened and "closed" in since(), since()[-300:])
+    check("2. the right one held: a quick note, and held again it is put away",
+          opened and "a quick note: put away" in since() and s.seen().screen == "apps", since()[-300:])
     n = len(s.logtext())
     button("left", secs=1.4, wait=3.0)
     check("3. the left one held: a voice memo", "the left one held: a voice memo" in since() and "open journal" in since(), since()[-300:])
@@ -98,7 +99,7 @@ finally:
 
 s = drive.Slate("journal", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1", "CYBERSLATE_HEADSET": "60 100 1 6"}, wait=2.5)   # (a headset: a microphone)
 try:
-    button("right", secs=1.4)            # the control center, over Journal's list …
+    s.press_id(9003, wait=1.0)           # (the header's slot) the control center, over Journal's list …
     s.tap(788, 58, wait=1.0)             # … its Wi-Fi ›: a Settings page over Journal
     n = len(s.logtext())
     button("left", secs=1.4, wait=3.0)

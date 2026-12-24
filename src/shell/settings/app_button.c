@@ -31,7 +31,7 @@ static void bt_draw(void) {
 		{"Pages and lists", sw ? "Next" : "Previous", sw ? "Previous" : "Next"},
 		{"A player", "Pause", "Play"},
 		{"A player, pressed twice", "Skip back", "Skip forward"},
-		{"Held, in any app", "Voice memo", "Control center"},
+		{"Held, in any app", "Voice memo", "Quick note"},
 	};
 	double x1 = MARGIN + (DW - 2 * MARGIN) * 0.44, x2 = MARGIN + (DW - 2 * MARGIN) * 0.72, rh = 58;
 	y = setting_section(y, "AWAKE");

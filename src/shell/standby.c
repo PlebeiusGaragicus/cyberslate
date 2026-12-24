@@ -191,6 +191,7 @@ static double new_at;         /* a new recording asked for over a session: begun
 #define NOTE_IDLE_MS 300000.0      /* a note not touched this long is put away, saved (CYBERSLATE_NOTE_IDLE_MS: a test's) */
 static int note_on;           /* a quick note is open over what was in front … */
 static int note_was;          /* … in an app that was open already (under the face): it is left open when the note is put away */
+static int note_awake;        /* … or one is open awake, by the same hold (quick_note_press): the hold again puts it away */
 static double note_at;        /* … last touched: opened, a button, the pen */
 static char note_can[4];      /* … and which of its presses has a page to turn to, as its last draw said: '<' one before, '>' one after */
 static int said_over;         /* a line is said in the dock's place over a note: its page is drawn again when the line has gone */
@@ -228,12 +229,36 @@ static void k_new(void) {
 /* The right button held on a face: a quick note. A fresh page of the app for drawing is laid over what is in front and
  * shown in place of the face. The slate stays in standby: the pen draws on it and picks its tools, and nothing else on
  * the screen is answered. */
-static void note_close(void) {   /* (the page is kept as it was drawn: each stroke was written as it was made) */
+static void note_off(void) {   /* the note's page closes, kept as it was drawn: each stroke was written as it was made */
 	Screen *s = pyapp_screen(NOTE_APP);
-	for (int i = 0; note_on && !note_was && s && i < 4 && depth() > 1 && stack_has(s); i++) pop();
+	for (int i = 0; !note_was && s && i < 4 && depth() > 1 && stack_has(s); i++) pop();
 	/* (its app was open before the note: left open, on the page it was on) */
-	if (note_on && note_was && s && top_base() == s) pyapp_open_at(s, "note_done");
+	if (note_was && s && top_base() == s) pyapp_open_at(s, "note_done");
+}
+static void note_close(void) {
+	if (note_on) note_off();
 	note_on = 0, ui_pen_standby = 0, said_over = 0;
+}
+/* Awake, the right button held, over any app: the same quick note, opened over what is in front, and held again put
+ * away, with what was in front there again. Awake its page is Scratch's own: a finger works its tools, and ✕ closes it. */
+void quick_note_press(void) {
+	Screen *s = pyapp_screen(NOTE_APP);
+	if (on || !power_cards_away("a quick note")) return;
+	if (note_awake && s && top_base() == s) {
+		logm("a quick note: put away");
+		note_awake = 0;
+		note_off();
+		return;
+	}
+	if (!s) {
+		logm("a quick note: no app to draw in (%s)", NOTE_APP);
+		toast_note("No app to draw in", "A quick note is a page of Scratch");
+		return;
+	}
+	note_was = stack_has(s);
+	logm("a quick note%s", note_was ? " (its app is open already: a fresh page of it)" : "");
+	pyapp_push_at(s, "note");
+	note_awake = 1;
 }
 static void k_saved(void) {
 	note_close();
@@ -247,6 +272,7 @@ static void k_note(void) {
 		return;
 	}
 	standby_lower();
+	note_awake = 0;
 	note_was = stack_has(s);
 	logm("standby: a quick note%s", note_was ? " (its app is open already: a fresh page of it)" : "");
 	pyapp_push_at(s, "note");
@@ -625,6 +651,7 @@ void standby_raise(void) {   /* (not over a voice session or a quick note: those
 	relaying = 0;
 }
 void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again … */
+	if (note_awake && !stack_has(pyapp_screen(NOTE_APP))) note_awake = 0;   /* (closed by its ✕) */
 	if (!on) return;
 	if (note_on && !stack_has(pyapp_screen(NOTE_APP))) note_on = 0, ui_pen_standby = 0;   /* (its app closed by itself) */
 	if (!stack_has(&standby_screen) && !shown_kind()) push(&standby_screen);

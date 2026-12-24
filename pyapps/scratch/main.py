@@ -415,7 +415,7 @@ class ScratchScreen(Screen):
         self._sync_paper()
 
     def quick_note(self):
-        """A quick note (standby's right button held): a fresh page at the end of the notebook they are kept in.
+        """A quick note (the right button held, awake or on a standby face): a fresh page at the end of the notebook they are kept in.
         Its last page is the one, if nothing was drawn on it. The page that was open is remembered, to go back to
         when the note is put away (note_done)."""
         if self._back is None and self.nb:
@@ -916,7 +916,7 @@ class ScratchScreen(Screen):
 app = App("scratch", ScratchScreen, stylus_ui=True)
 
 
-def goto_note(a):   # a quick note (standby's right button held: docs/device-contract.md, "Quick entry")
+def goto_note(a):   # a quick note (the right button held: docs/device-contract.md, "Quick entry")
     while len(a.stack) > 1:   # (a sheet or a list of notebooks open over the page)
         a.pop()
     s = a.top()

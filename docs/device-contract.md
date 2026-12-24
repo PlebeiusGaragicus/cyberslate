@@ -161,6 +161,7 @@ which side turns to the next page (Settings › Buttons, which otherwise only sh
 | Awake: pages or a list | previous | next |
 | Awake: a player's own screen (not its list) | pause; twice: skip back | play; twice: skip forward |
 | Awake: nothing marked | nothing | nothing |
+| Awake, over any app: held | a recording starts | a quick note; held again: put away |
 | Awake or standby: both held 2 seconds | a screenshot; in standby, where no card can be answered, it is kept in Images at once | |
 | Standby: something in a player | pause; twice: skip back; held: a recording starts | play; twice: skip forward; held: a quick note |
 | Standby: nothing in a player | held: a recording starts | held: a quick note |
@@ -183,7 +184,8 @@ A call ends when its headset goes: it has no voice and no microphone without it.
 headset, is a screen like any other: standby puts its face over it.
 
 Awake, two holds are the system's, the same over every app: the left button held starts a voice memo (the dock's
-Record, where a screen draws the dock), the right button held opens the control center, which has no mark.
+Record, where a screen draws the dock), the right button held opens a quick note, which has no mark, and held again
+puts it away. An app that gives the right one's hold a use of its own (Journal's Share) keeps it.
 
 ### The headset's button
 
@@ -226,7 +228,9 @@ sleeps because the headset has gone: it ends with that standby, and the wake fin
 playing and the audio goes on after it. Awake, a recording's Send asks which agent: the Assistant, which is
 personal and whose settings stay as they are, or a one-off question that is thrown away when it is answered.
 
-A quick note is a fresh page for the pen. On a standby face the right button held opens one (the dock's Note): a
+A quick note is a fresh page for the pen. The right button held opens one. Awake it is laid over the app in front:
+the pen draws, a finger works its tools, and the button held again, or ✕, puts it away with the app in front as it
+was; a control center or a card that was up closes first. On a standby face (the dock's Note) it is the same: a
 page of Scratch, in the notebook it keeps for them, laid over what is in front and shown in place of the face. The
 slate stays in standby: the pen draws and picks the page's tools, and a finger does nothing. A press of a button
 turns its pages: after the last, a new one, once something is drawn on that one; a press with no page to turn to

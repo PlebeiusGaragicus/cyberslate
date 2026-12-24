@@ -43,12 +43,11 @@ static void menu_close(void) {
 void power_menu_close(void) {
 	while (top() == &power_opts_screen || top() == &screenshot_screen || top() == &markup_screen) pop();
 }
-void power_menu_toggle(void) {   /* the control center, opened or shut (the right front button held: buttons.c) */
-	if (going || !cyberslate_awake() || lock_showing()) return;
-	dictate_cancel("the page button");
-	if (menu_up()) { logm("page button: %s closed", top()->name); menu_close(); return; }
-	logm("page button: control center");
-	status_open();
+int power_cards_away(const char *who) {   /* WHO opens a screen: the control center, the pop-up and a screenshot's card go first (0: not now) */
+	if (going || !cyberslate_awake() || lock_showing()) return 0;
+	dictate_cancel(who);
+	if (menu_up()) logm("%s: %s closed", who, top()->name), menu_close();
+	return 1;
 }
 void power_go_home(void) {   /* straight to Apps Home (the control center's Home) */
 	if (going || !cyberslate_awake() || lock_showing()) return;
