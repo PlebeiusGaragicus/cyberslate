@@ -15,8 +15,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "app_papers.h"
 #include "cfg.h"
-#include "cyberslate.h"
+#include "os.h"
 
 typedef struct { const char *id, *name; int grp; } Cat;
 static const char *const GROUPS[] = {"Computer science", "Economics", "Electrical engineering and systems science",

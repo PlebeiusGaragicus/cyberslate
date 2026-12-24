@@ -2,7 +2,8 @@
  * os.c — Typed OS service boundary implementation (src/shell/os.h).
  *
  * Wraps display orientation, the mic light, sleep, MediaSession, the volume, the daemons' clients, wifi/radio,
- * LocalSend, transcripts, the models, Python apps and navigation so application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
+ * LocalSend, transcripts, the models, Python apps, the shell's subcommands and navigation, so that application code
+ * under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
  */
 #include <math.h>
 #include <stdint.h>
@@ -15,6 +16,7 @@
 
 #include "call.h"
 #include "cyberslate.h"
+#include "ical.h"
 #include "llm_core.h"
 #include "media_session.h"
 #include "models.h"
@@ -360,7 +362,35 @@ int os_app_open(const char *id, const char *at) {
 	return s != NULL;
 }
 
+/* ---- The shell's own subcommands -------------------------------------------------------------------------------- */
+pid_t os_sub(const char *pre, const char *const av[], job_fn fn, void *ctx) {
+	size_t k, n = (pre ? strlen(pre) : 0) + 4 * strlen(self_exe) + 16;   /* (a quoted letter is four at the most) */
+	for (int i = 0; av[i]; i++) n += 4 * strlen(av[i]) + 8;
+	char *c = malloc(n);
+	if (!c) return spawn("exit 1", fn, ctx);
+	k = (size_t)snprintf(c, n, "%s%s", pre ? pre : "", pre ? " && " : "exec ");
+	sh_quote(c + k, n - k, self_exe), k += strlen(c + k);
+	for (int i = 0; av[i]; i++) c[k++] = ' ', sh_quote(c + k, n - k, av[i]), k += strlen(c + k);
+	pid_t p = spawn(c, fn, ctx);
+	free(c);
+	return p;
+}
+int os_sub_start(Helper *h, const char *const av[]) {
+	char *v[16] = {self_exe};
+	int n = 1;
+	for (int i = 0; av[i]; i++) {
+		if (n == 15) return 0;
+		v[n++] = (char *)av[i];
+	}
+	return helper_start(h, v, NULL);
+}
+
+/* ---- The clock -------------------------------------------------------------------------------------------------- */
+long long os_day_start(long long t, int ndays) { return ical_day_start(t, ndays); }
+
 /* ---- Navigation ------------------------------------------------------------------------------------------------- */
 void os_open(const char *target) {
 	if (target && *target) cyberslate_open(target);
 }
+void os_front(const char *id) { cyberslate_front(id); }
+int os_settings_page_up(void) { return top() == &app_info_screen; }

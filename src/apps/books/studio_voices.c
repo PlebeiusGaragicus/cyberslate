@@ -224,7 +224,6 @@ static int pk_layout(int draw, int *sel_page) {
 	}
 	return page + 1;
 }
-/* app_info_screen declared in cyberslate.h */
 static void pv_got(int status, const char *out, void *ctx) {   /* the Studio's list is here (or isn't) */
 	(void)out, (void)ctx;
 	unsigned was = pv_sig;
@@ -233,7 +232,7 @@ static void pv_got(int status, const char *out, void *ctx) {   /* the Studio's l
 	int mine = 0;
 	for (int i = 0; i < npv; i++) mine += pv[i].group == PG_MINE;
 	if (pv_sig != was) logm("listen: the Studio's voices: %d, %d of them cloned", npv, mine);
-	if (pv_sig != was && top() == &app_info_screen) redraw(RD_FAST);   /* (an app's voice setting shows them) */
+	if (pv_sig != was && os_settings_page_up()) redraw(RD_FAST);   /* (an app's voice setting shows them) */
 	if (pv_sig == was || top() != &rd_pick_screen) return;
 	pk_pages = pk_layout(0, NULL);
 	if (pk_page >= pk_pages) pk_page = pk_pages - 1;

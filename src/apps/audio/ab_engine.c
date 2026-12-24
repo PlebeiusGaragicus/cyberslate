@@ -158,7 +158,7 @@ int ab_want_try(void) {
 		}
 	return 0;
 }
-/* (apps.h) the last played, again (the control center's play row, the headphones' Play): book ID from its place, PLAY
+/* (abook.h) the last played, again (the control center's play row, the headphones' Play): book ID from its place, PLAY
  * or just in the player; the player shown. NULL: done (or waiting for the index); else why not */
 const char *audiobooks_resume(const char *id, int play) {
 	if (ab_pb_open && !strcmp(ab_pb.id, id)) {   /* (in the player already) */
@@ -200,11 +200,8 @@ static void indexed(int st, const char *out, void *ctx) {
 }
 void ab_index_start(void) {   /* abook-index in a child */
 	if (ab_indexing) { ab_index_again = 1; return; }
-	char exe[700], cmd[800];
-	sh_quote(exe, sizeof(exe), self_exe);
-	snprintf(cmd, sizeof(cmd), "%s abook-index", exe);
 	ab_indexing = 1;
-	spawn(cmd, indexed, NULL);
+	os_sub(NULL, (const char *const[]){"abook-index", NULL}, indexed, NULL);
 }
 void ab_fmt_long(double ms, char *o, size_t n) {   /* 3 h 12 min, 45 min, 30 s */
 	long m = (long)(ms / 60000 + 0.5);

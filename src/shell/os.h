@@ -2,13 +2,14 @@
  * os.h — Narrow OS service boundary exposed to C applications (src/apps/).
  *
  * Applications talk to hardware, orientation, the mic light, the audio and its volume, media buttons, sleep, Wi-Fi,
- * Bluetooth, a phone's files, transcripts, the models and other apps strictly through these typed OS services — never
- * raw daemon command strings or /sys/.
+ * Bluetooth, a phone's files, transcripts, the models, slow work in a child and other apps strictly through these typed
+ * OS services — never raw daemon command strings or /sys/.
  */
 #ifndef CYBERSLATE_OS_H
 #define CYBERSLATE_OS_H
 #include <stddef.h>
 
+#include "helper.h"
 #include "ui.h"
 
 /* ---- Display & Orientation (src/toolkit/ui.c) ---- */
@@ -260,7 +261,22 @@ const char *os_app_name(const char *id);         /* its name; NULL: not installe
  * os_open goes to an app by itself). 0: not installed */
 int os_app_open(const char *id, const char *at);
 
-/* ---- Navigation (src/shell/cyberslate.c) ---- */
+/* ---- The shell's own subcommands (src/shell/cyberslate.c: `cyberslate NAME …`) ----
+ * Work too slow for the loop that this program does itself, in a child: a book read in, a feed parsed, an index built.
+ * AV: the subcommand's name and its arguments, up to a NULL, as they are (they are quoted here).
+ *   os_sub        its end told to FN, as spawn's (ui.h). PRE: shell words run before it in the same child, quoted by the
+ *                 caller (NULL: none); where they fail it doesn't run, and FN gets their status
+ *   os_sub_start  one that is spoken with, line by line, as helper_start's (helper.h): 1 = started */
+pid_t os_sub(const char *pre, const char *const av[], job_fn fn, void *ctx);
+int os_sub_start(Helper *h, const char *const av[]);
+
+/* ---- The clock (src/runtime/ical.c) ---- */
+long long os_day_start(long long t, int ndays);   /* the midnight, here, T's day began at (an epoch), NDAYS later */
+
+/* ---- Navigation (src/shell/cyberslate.c, app_info.c) ---- */
 void os_open(const char *target);
+/* The app in front goes by the name ID in the battery's log: for an app of several (Messages' protocols) */
+void os_front(const char *id);
+int os_settings_page_up(void);   /* an app's page of settings (the header's ✦) is the screen in front */
 
 #endif

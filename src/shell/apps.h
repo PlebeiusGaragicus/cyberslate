@@ -6,7 +6,7 @@
 #include "ui.h"
 
 /* Screens shared between the shell and app modules */
-extern Screen ssh_screen, books_screen, book_sheet_screen, book_info_screen, reader_screen, reader_toc_screen, app_info_screen;
+extern Screen ssh_screen, book_sheet_screen, book_info_screen, reader_screen, reader_toc_screen, app_info_screen;
 extern char self_exe[];   /* path to this binary for spawning subcommands */
 
 /* SSH paths and hooks (app_ssh.c, awake.c) */
@@ -19,30 +19,20 @@ const char *ssh_ctl_script(void);   /* ssh_script, or /opt/cyberslate/kobo-ssh.s
 extern const char *ssh_wake_file;   /* "Back on after sleep" flag file */
 extern const char *ssh_name;        /* mDNS hostname shown in SSH command */
 
-/* Reader & Library (app_reader.c, app_books.c) */
+/* Reader & Library, as the shell uses them (src/apps/books/app_books.h is theirs) */
 const char *reader_books_dirs(void);           /* space-separated book folders to scan (/mnt/us/books /mnt/us/documents) */
 void reader_books_write_dir(char *o, size_t n);   /* first book folder (/mnt/us/books): where CyberSlate saves new books */
-void reader_find_cmd(char *cmd, size_t n);
 int studio_voice_at(int i, const char **id, const char **name, int *mine);   /* the Studio's voice I (yours: MINE); 0: none */
 void studio_voices_fetch(void);              /* its list asked for again (once a minute at most) */
-int reader_cached(const char *path, char sha[65]);
-void reader_remember(const char *path, const char *sha);
-void reader_open(const char *path, const char *title, void (*failed)(const char *why));
 void reader_open_find(const char *path, const char *title, const char *quote, const char *chapter_title,
 		      void (*failed)(const char *why));
-const char *reader_preparing(void);
-void reader_prepare(const char *path, const char *title, void (*ready)(const char *dir, const char *title),
-		    void (*failed)(const char *why));
 void reader_open_dir(const char *dir);
 int reader_open_at(const char *sha, int ch, int blk, int wi);
 extern int reader_from_chat;   /* set before reader_open_dir by Agent's Read › */
-int reader_progress(const char *sha, long *when);
 extern const char *reader_tts_cmd;
 extern void (*reader_bt_open)(void);
 extern const char *(*reader_bt_last)(void);
 extern void (*reader_bt_connect)(void);
-extern int reader_listen_next;   /* 1: audiobook-style player; 2: page read-aloud */
-extern char reader_cover[600], reader_author[256];
 int reader_listen_state(void);   /* 0 idle, 1 speaking, 2 paused */
 int reader_hears_buttons(void);
 int reader_media_button(int b);   /* route centralized AVRCP button 0..4 when active; 1 if handled */
@@ -66,34 +56,20 @@ void audio_open_tab(int tab);
 void papers_open_tab(int tab);
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
 extern Screen ab_src_screen;
-extern const char *audiobooks_play_cmd;
-extern void (*audiobooks_wifi_on)(void);
 int audiobooks_bookmark_now(int dry);
 const char *audiobooks_open_at(const char *id, int file, double ms);
-const char *audiobooks_resume(const char *id, int play);
 
 extern Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
-extern void (*podcasts_wifi_on)(void);
-extern void (*podcasts_wifi_user)(void);
 int podcasts_net_busy(void);
 int podcasts_sync(void);
 void podcasts_bg_tick(void);
 void podcasts_quit(void);
 const char *podcasts_open_at(const char *id, double ms);
-const char *podcasts_resume(const char *id, int play);
 
 /* Bitchat (app_bitchat.c) */
-extern Screen bitchat_screen, bitchat_dm_screen, bitchat_name_screen;
+extern Screen bitchat_dm_screen, bitchat_name_screen;
 extern const char *bitchat_cmd;
 extern int (*bitchat_allowed)(void);
 extern void (*bitchat_switch)(void);
-
-/* Amazon catalog filter (/var/local/cc.db): sideloaded docs (PDOC) or Calibre EBOK (UUID key) */
-#define LIBRARY_WHERE                                                                                       \
-	"p_type = 'Entry:Item' AND (p_cdeType = 'PDOC' OR (p_cdeType = 'EBOK' AND p_cdeKey LIKE "             \
-	"'________-____-____-____-____________')) AND p_location LIKE '/mnt/us/%' AND p_isVisibleInHome = 1 " \
-	"AND p_location NOT LIKE '%/My Clippings.txt' AND p_mimeType IN ('application/x-mobipocket-ebook', "     \
-	"'application/x-mobi8-ebook', 'application/x-topaz-ebook', 'application/x-kfx-ebook', 'application/pdf', " \
-	"'text/plain')"
 
 #endif

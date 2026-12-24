@@ -26,9 +26,10 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "app_messages.h"
 #include "cfg.h"
 #include "icons.h"
-#include "cyberslate.h"
+#include "os.h"
 #include "settings.h"
 
 typedef struct {
@@ -51,7 +52,7 @@ static const Proto *proto_by_id(const char *id) {
 		if (!strcmp(PROTOS[i].id, id)) return &PROTOS[i];
 	return NULL;
 }
-int messages_bitchat_on(void) {   /* (cyberslate.h) Bitchat turned on in Messages' settings; off by default */
+int messages_bitchat_on(void) {   /* Bitchat turned on in Messages' settings; off by default */
 	char path[600], v[8] = "";
 	cfg_path(path, sizeof(path), "messages.conf");
 	return cfg_get(path, "bitchat", v, sizeof(v)) && !strcmp(v, "1");
@@ -70,7 +71,7 @@ const char *messages_proto(void) {   /* the chosen protocol's ID, "" before one 
 	if (cfg_get(path, "proto", p, sizeof(p)) && proto_by_id(p) && shown(proto_by_id(p))) snprintf(id, sizeof(id), "%s", p);
 	return id;
 }
-void messages_set_bitchat(int on) {   /* (cyberslate.h: Messages' settings page) */
+void messages_set_bitchat(int on) {   /* (Messages' settings page) */
 	char path[600];
 	cfg_path(path, sizeof(path), "messages.conf");
 	cfg_set(path, "bitchat", on ? "1" : "0");
@@ -85,7 +86,7 @@ static const Proto *cur;   /* the protocol whose screen the popover opened over 
 static void go(const Proto *p) {   /* P's screen in the top screen's place (the old one's leave stops its radio) */
 	logm("messages: %s", p->id);
 	choose(p);
-	cyberslate_front(p->id);
+	os_front(p->id);
 	if (!strcmp(p->id, "whitenoise")) os_net_auto_on();   /* (the relays; Bitchat needs no Wi-Fi) */
 	replace_top(p->screen);
 	redraw(RD_FULL);
@@ -123,7 +124,7 @@ static void pick_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot >= HOT_PROTO0 && e->hot < HOT_PROTO0 + NPROTO && shown(&PROTOS[e->hot - HOT_PROTO0])) go(&PROTOS[e->hot - HOT_PROTO0]);
 }
-static void pick_enter(void) { cyberslate_front("messages"); }
+static void pick_enter(void) { os_front("messages"); }
 Screen messages_pick_screen = {.name = "messages", .enter = pick_enter, .draw = pick_draw, .event = pick_event};
 
 /* ---- the popover under the title's pill ------------------------------------------------------------------------------ */

@@ -19,7 +19,6 @@
 #include "cfg.h"
 #include "abook.h"
 #include "os.h"
-#include "apps.h"
 #include "helper.h"
 #include "icons.h"
 #include "pod.h"
@@ -40,6 +39,7 @@ enum { HOT_MINI = AB_HOT_MINI, HOT_MINI_PLAY = AB_HOT_MINI_PLAY };
 extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_src_screen;
 extern Screen ab_ai_screen;
+extern Screen podcast_search_screen;   /* (app_podcasts.c) */
 extern Screen pinknoise_screen;   /* (app_pinknoise.c) */
 int pinknoise_playing(void);
 

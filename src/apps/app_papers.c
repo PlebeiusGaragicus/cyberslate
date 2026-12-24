@@ -30,13 +30,15 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "app_books.h"
+#include "app_papers.h"
 #include "icons.h"
 #include "json.h"
 #include "papers_files.h"
 #include "reader/reader.h"
 #include "reader/xml.h"
 #include "rich.h"
-#include "cyberslate.h"
+#include "os.h"
 #include "settings.h"
 
 #define PER_FETCH 40
@@ -98,7 +100,7 @@ static char **saved_ids;
 static int nsaved;
 
 enum { HOT_REFRESH = 1, HOT_BAR, HOT_SAVE, HOT_READ, HOT_NEWCHAT, HOT_HISTORY, HOT_ROW0 = 100, HOT_TOPIC0 = 200, HOT_CHAT0 = 300 };
-extern Screen papers_topics_screen, paper_screen, paper_chats_screen;
+extern Screen paper_chats_screen;
 
 static int p_tab;             /* 0 ArXiv, 1 Files (OCR) */
 static int p_want_tab = -1;   /* deep-link target tab (papers_open_tab) */
@@ -1046,7 +1048,7 @@ static void act(int what) {
 		redraw(RD_FAST);
 		return;
 	}
-	char d[700], info[760], q1[760], q2[800], q3[200], q4[600], cmd[3000];
+	char d[700], info[760], q1[760], q3[200], q4[600], get[2400];
 	paper_dir(p, d, sizeof(d));
 	for (char *c = d + strlen(cs_home) + 1; *c; c++)   /* (cache/, cache/books/, then its own) */
 		if (*c == '/') *c = 0, mkdir(d, 0755), *c = '/';
@@ -1066,19 +1068,18 @@ static void act(int what) {
 	char url[200];
 	snprintf(url, sizeof(url), "https://arxiv.org/html/%s", p->id);
 	sh_quote(q1, sizeof(q1), d);
-	sh_quote(q2, sizeof(q2), self_exe);
 	sh_quote(q3, sizeof(q3), url);
 	snprintf(q4, sizeof(q4), "%s", UA);
-	snprintf(cmd, sizeof(cmd),
+	snprintf(get, sizeof(get),
 		 "d=%s; code=$(curl -sS -L --compressed -m 90 -A '%s' -o \"$d/source.tmp\" -w '%%{http_code}' %s 2>/dev/null); "
 		 "case \"$code\" in 200) mv -f \"$d/source.tmp\" \"$d/source.html\" ;; 404) rm -f \"$d/source.tmp\" \"$d/source.html\" ;; "
-		 "*) rm -f \"$d/source.tmp\"; echo \"NET $code\"; exit 3 ;; esac; exec %s paper-ingest \"$d\"",
-		 q1, q4, q3, q2);
+		 "*) rm -f \"$d/source.tmp\"; echo \"NET $code\"; exit 3 ;; esac",
+		 q1, q4, q3);
 	busy = what;
 	snprintf(busy_id, sizeof(busy_id), "%s", p->id);
 	snprintf(pmsg, sizeof(pmsg), "Downloading the paper from arXiv…");
 	logm("papers: downloading %s", p->id);
-	spawn(cmd, prepared, NULL);
+	os_sub(get, (const char *const[]){"paper-ingest", d, NULL}, prepared, NULL);
 	redraw(RD_FAST);
 }
 static void paper_event(const Ev *e) {

@@ -39,9 +39,11 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "app_books.h"
+#include "app_storytime.h"
 #include "cfg.h"
 #include "icons.h"
-#include "cyberslate.h"
+#include "os.h"
 #include "settings.h"
 
 /* ---- the files -------------------------------------------------------------------------------------------------- */
@@ -1082,13 +1084,13 @@ static void go_button(double y, const char *label, int ready) {
 static void style_path(const char *name, char *o, size_t n) { snprintf(o, n, "%s/storytime/styles/%s.jpg", cs_home, name); }
 static const int LENS[3] = {30, 60, 90};
 /* Default story length in minutes (config/storytime.conf minutes=, set on its page of settings: the header's ✦) */
-int storytime_minutes(void) {
+static int storytime_minutes(void) {
 	char p[700];
 	cfg_path(p, sizeof(p), "storytime.conf");
 	long n = cfg_int(p, "minutes", 30);
 	return n == 60 || n == 90 ? (int)n : 30;
 }
-void storytime_set_minutes(int n) {
+static void storytime_set_minutes(int n) {
 	char p[700];
 	snprintf(p, sizeof(p), "%s/config", cs_home);
 	mkdir(p, 0755);

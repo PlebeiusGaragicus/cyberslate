@@ -246,35 +246,35 @@ static void rf_done(int st, const char *out, void *ctx);
 static void art_done(int st, const char *out, void *ctx);
 static void dl_done(int st, const char *out, void *ctx);
 static void rf_start(PodShow *s) {
-	char tmp[1200], name[40], q1[1300], q2[2100], q3[700], cmd[4600];
-	podcasts_dir();
+	char tmp[1200], name[40], q1[1300], q2[2100], get[4000];
+	podcasts_dir();   /* (the download is gone when the child ends, however it ends: the trap) */
 	snprintf(name, sizeof(name), "%s.rss", s->id);
 	pod_path(tmp, sizeof(tmp), name);
-	sh_quote(q1, sizeof(q1), tmp), sh_quote(q2, sizeof(q2), s->feed), sh_quote(q3, sizeof(q3), self_exe);
-	snprintf(cmd, sizeof(cmd), "curl -sS -f -L --compressed -m 90 -A '%s' -o %s %s 2>&1 && %s pod-feed %s %s; s=$?; rm -f %s; exit $s",
-		 UA, q1, q2, q3, s->id, q1, q1);
+	sh_quote(q1, sizeof(q1), tmp), sh_quote(q2, sizeof(q2), s->feed);
+	snprintf(get, sizeof(get), "f=%s; trap 'rm -f \"$f\"' EXIT; "
+		 "curl -sS -f -L --compressed -m 90 -A '%s' -o \"$f\" %s 2>&1", q1, UA, q2);
 	s->checked = (long)time(NULL);   /* (tried: not again this hour, however it goes) */
 	snprintf(rf_sid, sizeof(rf_sid), "%s", s->id);
 	rf_busy = 1;
 	logm("podcasts: checking %s", show_name(s));
-	if (spawn(cmd, rf_done, (void *)(intptr_t)pod_gen) <= 0) rf_busy = 0;
+	if (os_sub(get, (const char *const[]){"pod-feed", s->id, tmp, NULL}, rf_done, (void *)(intptr_t)pod_gen) <= 0) rf_busy = 0;
 }
 static void art_start(PodShow *s) {
-	char dst[1200], big[1200], dl[1300], q1[1400], q2[2100], q3[700], q4[1300], q5[1300], cmd[7200];
+	char dst[1200], big[1200], dl[1300], q1[1400], q2[2100], get[4000], w[16], wbig[16];
 	podcasts_dir();
 	pod_art(s, dst, sizeof(dst));
 	pod_art_big(s, big, sizeof(big));
 	snprintf(dl, sizeof(dl), "%s.dl", dst);
-	sh_quote(q1, sizeof(q1), dl), sh_quote(q2, sizeof(q2), s->art), sh_quote(q3, sizeof(q3), self_exe);
-	sh_quote(q4, sizeof(q4), dst), sh_quote(q5, sizeof(q5), big);
+	sh_quote(q1, sizeof(q1), dl), sh_quote(q2, sizeof(q2), s->art);
+	snprintf(w, sizeof(w), "%d", px(360)), snprintf(wbig, sizeof(wbig), "%d", px(DW));
 	/* (fetched, then decoded and saved at both sizes by `pod-art`, all in the child: the rows' 360 DU one and the
 	 * sleep screen's, as wide as the panel) */
-	snprintf(cmd, sizeof(cmd), "curl -sS -f -L -m 60 -A '%s' -o %s %s 2>&1 && %s pod-art %s %s %s %d %d%s; s=$?; rm -f %s; exit $s", UA, q1,
-		 q2, q3, q1, q4, q5, px(360), px(DW), fb_color ? " color" : "", q1);
+	snprintf(get, sizeof(get), "f=%s; trap 'rm -f \"$f\"' EXIT; curl -sS -f -L -m 60 -A '%s' -o \"$f\" %s 2>&1", q1, UA, q2);
 	if (nart_tried < 64) snprintf(art_tried[nart_tried++], 17, "%s", s->id);
 	snprintf(art_sid, sizeof(art_sid), "%s", s->id);
 	art_busy = 1;
-	if (spawn(cmd, art_done, (void *)(intptr_t)pod_gen) <= 0) art_busy = 0;
+	if (os_sub(get, (const char *const[]){"pod-art", dl, dst, big, w, wbig, fb_color ? "color" : NULL, NULL}, art_done,
+		   (void *)(intptr_t)pod_gen) <= 0) art_busy = 0;
 }
 static void dl_start(PodShow *s, PodEp *e) {
 	char f[1200], part[1300], dir[1100], q1[1400], q2[2100], q3[1300], cmd[5200];
@@ -521,7 +521,7 @@ const char *podcasts_open_at(const char *id, double ms) {
 	abook_chaps_free(b.ch, b.nch);
 	return NULL;
 }
-/* (apps.h) the last played, again (the control center's play row, the headphones' Play): episode ID from its place,
+/* (pod.h) the last played, again (the control center's play row, the headphones' Play): episode ID from its place,
  * PLAY or just in the player; the player shown. NULL done; else why not */
 static int playing_this(const PodEp *e);
 const char *podcasts_resume(const char *id, int play) {

@@ -19,8 +19,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "app_books.h"
 #include "cfg.h"
-#include "apps.h"
 #include "os.h"
 #include "helper.h"
 #include "icons.h"

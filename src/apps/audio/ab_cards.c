@@ -426,8 +426,8 @@ static void sv_poll(void);
 static void sv_spawn(void) {
 	char port[8];
 	snprintf(port, sizeof(port), "%d", SV_PORT);
-	char *const av[] = {self_exe, "abook-serve", sv_root, sv_code, port, ab_host ? "podcasts" : NULL, NULL};
-	if (!helper_start(&sv, av, NULL)) return;
+	const char *const av[] = {"abook-serve", sv_root, sv_code, port, ab_host ? "podcasts" : NULL, NULL};
+	if (!os_sub_start(&sv, av)) return;
 	helper_watch(&sv, sv_poll);
 	logm("audiobooks: add: abook-serve started (pid %d)", (int)sv.pid);   /* (not the code: the log is on USB storage) */
 }

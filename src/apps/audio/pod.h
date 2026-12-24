@@ -62,4 +62,9 @@ int pod_info(PodShow *s);                              /* SHOWID.info → an emp
 int pod_art_main(int argc, char **argv);               /* `pod-art DL DST BIG SMALL_PX BIG_PX`: artwork → the two grey JPEGs */
 int pod_feed_main(int argc, char **argv);              /* `pod-feed SHOWID FILE`: FILE (RSS) → SHOWID.eps, .notes, .info */
 
+/* Podcasts itself (app_podcasts.c), as the shell and Audio use it */
+extern void (*podcasts_wifi_on)(void);                 /* Wi-Fi on, if it's off (set by the shell); NULL: never from here */
+extern void (*podcasts_wifi_user)(void);               /* … for what the owner asks for; NULL: podcasts_wifi_on */
+const char *podcasts_resume(const char *id, int play); /* episode ID in the player at its place; NULL ok, else why not */
+
 #endif

@@ -1,16 +1,5 @@
-src/apps/agent/chatpick.c src/shell/apps.h
-src/apps/app_papers.c src/shell/cyberslate.h
-src/apps/app_storytime.c src/shell/cyberslate.h
-src/apps/audio/ab_int.h src/shell/apps.h
 src/apps/audio/abook.c src/audio/mp4.h
 src/apps/audio/app_pinknoise.c src/audio/noise_synth.h
-src/apps/books/app_books.c src/shell/apps.h
-src/apps/books/reader_int.h src/shell/apps.h
-src/apps/messages/app_bitchat.c src/shell/apps.h
-src/apps/messages/app_messages.c src/shell/cyberslate.h
-src/apps/messages/app_whitenoise.c src/shell/cyberslate.h
-src/apps/papers_files.c src/shell/apps.h
-src/apps/papers_topics.c src/shell/cyberslate.h
 src/boot/wifi_need.c src/apps/agent/agent.h
 src/runtime/localsend.c src/apps/audio/abook.h
 src/runtime/localsend_serve.c src/apps/audio/abook.h

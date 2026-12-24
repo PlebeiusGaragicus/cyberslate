@@ -461,13 +461,11 @@ void reader_prepare(const char *path, const char *title, void (*ready)(const cha
 	snprintf(ingest_title, sizeof(ingest_title), "%s", title ? title : "");
 	snprintf(preparing, sizeof(preparing), "Preparing %s…", title && *title ? title : "the book");
 	ingest_size = (long)st.st_size, ingest_mtime = (long)st.st_mtime, ingest_failed = failed, ingest_ready = ready;
-	char cache[1200], exe[700], ep[1400], ca[1300], cmd[3600];
+	char cache[1200], ca[1300], mk[1400];
 	snprintf(cache, sizeof(cache), "%s/cache/books", cs_home);
-	sh_quote(exe, sizeof(exe), self_exe);
-	sh_quote(ep, sizeof(ep), path);
 	sh_quote(ca, sizeof(ca), cache);
-	snprintf(cmd, sizeof(cmd), "mkdir -p %s; %s reader-ingest %s %s", ca, exe, ep, ca);
-	spawn(cmd, ingest_done, top());
+	snprintf(mk, sizeof(mk), "mkdir -p %s", ca);
+	os_sub(mk, (const char *const[]){"reader-ingest", path, cache, NULL}, ingest_done, top());
 	redraw(RD_FAST);
 }
 /* open PATH in the Reader: at once if it's in the cache, else ingest it in a child first */

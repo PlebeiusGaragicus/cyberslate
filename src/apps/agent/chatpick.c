@@ -12,7 +12,7 @@
 #include <time.h>
 
 #include "abook.h"
-#include "apps.h"
+#include "app_books.h"
 #include "cfg.h"
 #include "helper.h"
 #include "icons.h"
@@ -349,14 +349,12 @@ static void pick(int i) {
 	char sha[65];
 	if (reader_cached(picks[i].path, sha)) { choose_sha(sha); return; }
 	snprintf(pending, sizeof(pending), "%s", picks[i].path);
-	char cache[1200], exe[700], ep[1400], ca[1300], cmd[3600];
+	char cache[1200], ca[1300], mk[1400];
 	snprintf(cache, sizeof(cache), "%s/cache/books", cs_home);
-	sh_quote(exe, sizeof(exe), self_exe);
-	sh_quote(ep, sizeof(ep), picks[i].path);
 	sh_quote(ca, sizeof(ca), cache);
-	snprintf(cmd, sizeof(cmd), "mkdir -p %s; %s reader-ingest %s %s", ca, exe, ep, ca);
+	snprintf(mk, sizeof(mk), "mkdir -p %s", ca);
 	bstate = 2, bmsg[0] = 0;
-	spawn(cmd, prepared, NULL);
+	os_sub(mk, (const char *const[]){"reader-ingest", picks[i].path, cache, NULL}, prepared, NULL);
 	redraw(RD_FAST);
 }
 static void books_draw(void) {

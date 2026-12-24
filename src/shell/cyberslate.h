@@ -33,30 +33,15 @@ void icon_wifi_tile(double cx, double cy, double s, int g);
 void icon_battery_tile(double cx, double cy, double s, int g);
 extern int sleep_form;               /* C screen drawn as sleep screen, not opened interactively */
 
-/* app_whitenoise.c: White Noise, one of Messages' protocols (through wnkit: device/whitenoise/wnkit.sh): the key from
- * a scribble, its QR, the chats, a chat */
-extern Screen whitenoise_screen, whitenoise_chat_screen;
-/* app_messages.c: Messages, one tile for White Noise and Bitchat: the first open's cards (nothing connects
- * until one is chosen), then the chosen one's screen, whose title (a pill) opens messages_menu, the popover to switch */
-extern Screen messages_pick_screen, messages_menu_screen;
+/* What the shell itself uses of three C apps, whose own headers (src/apps/, app_NAME.h) declare the whole of each; the
+ * app table (app_apps.c) includes both, so that a difference between them doesn't compile.
+ * Messages (app_messages.h) */
+extern Screen messages_pick_screen;
 int messages_bitchat_on(void);   /* Bitchat turned on (the header's ✦ in Messages); off by default */
-void messages_set_bitchat(int on);
 const char *messages_proto(void);   /* the chosen protocol ("whitenoise", "bitchat"), "" before one is chosen */
 void messages_menu(void);           /* the popover under the protocol's title */
-void wn_bech32(const char *hrp, const unsigned char *data, size_t len, char *out);   /* (exposed for tests) */
-
-/* app_papers.c: Papers (arXiv: the newest papers in the user's topics, read in the Reader, summarized and discussed
- * with the Agent), from Apps */
-extern Screen papers_screen, papers_topics_screen, paper_screen;
-/* papers_topics.c: the arXiv topics Papers follows (config/papers-topics.txt) */
-#define FOLLOW_MAX 24   /* the topic menu's rows; past 12 it lays them two across */
-int papers_followed(char out[][24], int max);   /* the ids followed, in the order chosen (the default eight if none set) */
-const char *papers_cat_name(const char *id);    /* its name ("Machine learning"); NULL: not an arXiv category */
-extern int papers_topics_rev;                   /* +1 at each change */
-extern Screen papers_choose_screen;
-/* the defaults set on Apps' app pages (hold an app) */
-int storytime_minutes(void);
-void storytime_set_minutes(int n);
+/* Papers (app_papers.h) */
+extern Screen papers_topics_screen, papers_choose_screen;
 void icon_quizme(double cx, double cy, double s, int g);
 
 /* app_apps.c: Apps, what the swipe up opens (`cyberslate apps`): top bar (clock, wordmark, status slot),
@@ -99,12 +84,8 @@ typedef struct {
 	int unmade;                /* … with no code yet: a tap opens the Vibe code app on it */
 } RApp;
 void rapp_icon(const RApp *a, double cx, double cy, double s, int g);   /* its glyph, S across at (CX, CY), in G */
-double messages_settings(double y), papers_settings(double y);
 double audio_settings(double y), audiobooks_settings(double y), podcasts_settings(double y);
-double reader_settings(double y), storytime_settings(double y);
-int messages_settings_tap(const Ev *e), papers_settings_tap(const Ev *e);
 int audio_settings_tap(const Ev *e), audiobooks_settings_tap(const Ev *e), podcasts_settings_tap(const Ev *e);
-int reader_settings_tap(const Ev *e), storytime_settings_tap(const Ev *e);
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */
 void rapps_tick(void);               /* every row's tick (shell.c's, each second) */
 void rapps_online(void);             /* every row's online (Wi-Fi connected or dropped) */
@@ -567,10 +548,8 @@ double battlog_hours_left(void);            /* screen-on hours at the recent scr
 void front_set(const char *app);            /* shell.c: our app in front, for the log (/tmp/cyberslate/front) */
 void wifi_check_soon(void);          /* an app couldn't reach what it needs: check the internet now */
 extern int (*wifi_icon_visible)(void);   /* the internet is checked only while this says the icon shows */
-/* app_storytime.c: Storytime: new stories after a book on this slate, written on ABVStudio
- * (storytime-sync.sh in a child), read or heard in the Reader */
-extern Screen storytime_screen, storytime_new_screen, storytime_pick_screen, storytime_story_screen;
-extern Screen storytime_style_screen, storytime_view_screen;   /* Illustrated: Choose a style, the booklet viewer */
+/* Storytime (app_storytime.h) */
+extern Screen storytime_new_screen, storytime_pick_screen, storytime_story_screen;
 void storytime_show(const char *id, int read);   /* the story page's story, before storytime_story_screen is pushed (a
 						 * deep link); READ: then Read it */
 /* Photos: ABVStudio's canvases as albums, their pictures full screen, 👍/👎 sent back (pyapps/photos:

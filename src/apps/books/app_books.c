@@ -2,7 +2,7 @@
  * app_books.c — every book on this Kindle in one place.
  *
  * The list: Amazon's catalog (/var/local/cc.db, with the sqlite3 tool) of *documents*, what you
- * put on the Kindle yourself over USB or with Send to Kindle (LIBRARY_WHERE in apps.h), plus the
+ * put on the Kindle yourself over USB or with Send to Kindle (LIBRARY_WHERE in app_books.h), plus the
  * book files our Reader can read that the catalog doesn't list (EPUBs in books/, reader_find_cmd).
  * A 4x4 grid of covers (the catalog's thumbnail; without one, the title on a plain card) with a thin
  * progress bar (our Reader's, if you read it there, else Amazon's). Recent (last opened, by either
@@ -28,7 +28,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "apps.h"
+#include "app_books.h"
 #include "os.h"
 #include "reader/bookcache.h"
 #include "icons.h"
@@ -46,7 +46,6 @@ static char sort_mode[8] = "recent";
 static char stamp[256], note[300];
 static int page;
 static Book *sel;
-extern Screen book_sheet_screen;
 
 #define COLS (DW > 900 ? 5 : 4)
 #define ROWS (DH < 900 ? 2 : 4)
@@ -402,7 +401,6 @@ static double cl_hmax(void) { return DH - BAR_H - 16 - CL_Y - CL_T; }
 enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_LISTEN = 55, HOT_BOOK_MORE = 57, HOT_BOOKFACE = 58, HOT_TRAY = 59 };
 static Gray small;   /* the cover, fitted to CL_W × CL_H */
 static int pop_sheet;   /* 1 when returning from Reader or deleting the book should also dismiss book_sheet_screen */
-extern Screen book_info_screen;
 static int sh_ours(void) { return sel->ours && !note[0]; }
 static int sh_voice(void) { return sh_ours() && reader_tts_cmd; }
 static Rect sheet_area(void) { return drect(0, 0, DW, DH); }

@@ -21,11 +21,11 @@ Nothing else names an app. `cyberslate ID`, the tile, Hidden apps and the Settin
 **What an app includes**: the toolkit (`ui.h`, `cfg.h`, `settings.h`, … in `src/toolkit/`), its own header, and
 `src/shell/os.h` for anything of the system's: the network, Bluetooth, the players' buttons, the audio and its volume,
 the Light card, the end of a sleep timer, its standby face, the dock, a job that goes on untouched, files from a phone,
-a recording's transcript, the models, opening another app. No other header of `src/shell/`, `src/runtime/`, `src/boot/`
-or the daemons is an app's to include, and the system includes no app's header but in the app table: `tools/layers.py`,
-run by `tools/check.sh`, fails on a new one.
-The older apps still include `cyberslate.h`; `tools/layers.txt` lists every such include, and only shrinks. What an
-app needs and `os.h` lacks is added to `os.h`.
+a recording's transcript, the models, the shell's own subcommands run in a child, opening another app. No other header
+of `src/shell/`, `src/runtime/`, `src/boot/` or the daemons is an app's to include, and the system includes no app's
+header but in the app table: `tools/layers.py`, run by `tools/check.sh`, fails on a new one.
+`tools/layers.txt` lists every include that still crosses, and only shrinks. What an app needs and `os.h` lacks is added
+to `os.h`; what it needs of another app is in that app's own header (`app_books.h`: a book opened in the Reader).
 
 The row's fields: `util` 0 = a tile in Apps, 1 = in Utilities, -1 = no tile · `net` 1 = opening it turns Wi-Fi on ·
 `tick` = called each second whatever is in front (work that outlives its screens: a download, a timer) · `online` =
@@ -75,8 +75,8 @@ Bigger data: a folder of its own under `CYBERSLATE_HOME` (lists as JSONL, writte
 - A command: `spawn(cmd, done, ctx)`; `done(status, out, ctx)` is called on the loop when it ends. Then `redraw`.
 - A long-lived program (a player, a voice): `helper.h`. `helper_watch` makes the loop read its lines as they come; a
   screen needn't tick to poll it.
-- The network: in a child (`spawn` of `curl`, or a `cyberslate SUBCOMMAND` child using `net.h`). Wi-Fi may be off: say so,
-  don't wait.
+- The network: in a child (`spawn` of `curl`, or a `cyberslate SUBCOMMAND` child using `net.h`: `os_sub`). Wi-Fi may be off:
+  say so, don't wait.
 
 ## Its Settings page (the header's ✦)
 

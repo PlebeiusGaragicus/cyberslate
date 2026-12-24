@@ -76,6 +76,9 @@ int ab_tick_ms(void);                 /* a player screen's tick_ms now: 0 (1 s),
 void ab_draw_now(const char *title);   /* after the header TITLE: the book in the player, centred in the header (clear of TITLE) */
 void ab_cover_refresh(void);          /* drop cached player/pill/doze covers (e.g. after show artwork arrives) */
 
+extern const char *audiobooks_play_cmd;             /* cyberslate-play (set by the shell); NULL: nothing plays */
+extern void (*audiobooks_wifi_on)(void);            /* Wi-Fi on, if it's off (set by the shell); NULL: no Add audiobooks */
+const char *audiobooks_resume(const char *id, int play);   /* book ID in the player at its place; NULL ok, else why not */
 /* Audiobooks › +: where books come from besides Wi-Fi, by hooks the system sets (NULL: not offered). The slate's own
  * network (ownnet.c): state -1 failed (why), 0 off, 1 starting, 2 up */
 typedef struct AbNet { int state; char ssid[64], psk[32], ip[64], why[200]; } AbNet;

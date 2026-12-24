@@ -22,13 +22,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "app_messages.h"
 #include "cfg.h"
-#include "apps.h"
 #include "chat_ui.h"
 #include "editor.h"
 #include "helper.h"
 #include "keyboard.h"
 #include "icons.h"
+#include "os.h"
 
 const char *bitchat_cmd;   /* cyberslate-bitchat (set by cyberslate); NULL: the screens draw, nothing is heard */
 /* Messages protocol switcher: when set, the title is a pill ("Bitchat" with a chevron) that invokes this callback,

@@ -53,12 +53,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "app_messages.h"
 #include "bearssl.h"
 #include "chat_ui.h"
 #include "editor.h"
 #include "keyboard.h"
 #include "rich.h"
-#include "cyberslate.h"
+#include "os.h"
 #include "icons.h"
 
 #define TARGET 300               /* touch samples (each ≥ 3 px from the last) to fill the bar */
@@ -73,7 +74,6 @@
 enum { HOT_RETRY = 1, HOT_CODE, HOT_SEND, HOT_SWITCH, HOT_CHAT = 100 };   /* HOT_CHAT + row */
 enum { V_STARTING, V_SCRIBBLE, V_MAKING, V_FAILED, V_READY };
 
-extern Screen whitenoise_code_screen, whitenoise_chat_screen;
 static const char *kit_sh(void) { return env_or("WNKIT_SH", "/mnt/us/whitenoise/wnkit.sh"); }
 static const char *kit_run(void) { return env_or("WNKIT_RUN", "/var/run/wnkit"); }
 
@@ -190,7 +190,7 @@ static double retried_at;   /* a tap on a stuck one: "Retrying…" for a few sec
 #define FRESH_H 48.0   /* "New messages" */
 #define NAME_GAP 600   /* the name again after this many seconds, even from the same sender */
 static double text_w_max(void) { return DW - 2 * MARGIN - 10; }
-static long day_of(long t) { return t > 0 ? (long)ical_day_start((time_t)t, 0) : 0; }
+static long day_of(long t) { return t > 0 ? (long)os_day_start((time_t)t, 0) : 0; }
 static void decorate(void) {   /* what goes above each one: a day line, "New messages", the sender's name */
 	for (int i = 0; i < nmsgs; i++) {
 		Msg *m = &msgs[i], *p = i ? &msgs[i - 1] : NULL;
@@ -553,7 +553,7 @@ static void when(long t, char *o, size_t n) {   /* "2:41 PM" today, "Yesterday",
 	if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) {
 		strftime(o, n, "%I:%M %p", &a);
 		if (o[0] == '0') memmove(o, o + 1, strlen(o));
-	} else if (ical_day_start(now, 0) - ical_day_start(tt, 0) <= 86400) snprintf(o, n, "Yesterday");
+	} else if (os_day_start(now, 0) - os_day_start(tt, 0) <= 86400) snprintf(o, n, "Yesterday");
 	else strftime(o, n, "%b %e", &a);
 }
 static void glyph_clock(double cx, double cy, int g), glyph_sent(double cx, double cy), glyph_failed(double cx, double cy);
@@ -742,7 +742,7 @@ static void day_str(long t, char *o, size_t n) {   /* "Today", "Yesterday", "Thu
 	time_t tt = t, now = time(NULL);
 	struct tm a, b;
 	localtime_r(&tt, &a), localtime_r(&now, &b);
-	long d = (long)((ical_day_start(now, 0) - ical_day_start(tt, 0) + 43200) / 86400);   /* (rounded: 23/25 h DST days) */
+	long d = (long)((os_day_start(now, 0) - os_day_start(tt, 0) + 43200) / 86400);   /* (rounded: 23/25 h DST days) */
 	if (d <= 0) snprintf(o, n, "Today");
 	else if (d == 1) snprintf(o, n, "Yesterday");
 	else if (d < 7) strftime(o, n, "%A", &a);

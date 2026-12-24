@@ -19,7 +19,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "apps.h"
 #include "cfg.h"
 #include "icons.h"
 #include "json.h"
@@ -504,12 +503,9 @@ static void pf_refresh_docs(void) {
 	ocr_ensure_dirs();
 	pf_syncing = 1;
 	pf_last_poll_ms = now_ms();
-	char qe[800], qo[900], outp[800], cmd[2200];
+	char outp[800];
 	snprintf(outp, sizeof(outp), "%s/ocr/.list.tmp", cs_home);
-	sh_quote(qe, sizeof(qe), self_exe);
-	sh_quote(qo, sizeof(qo), outp);
-	snprintf(cmd, sizeof(cmd), "exec %s ocr-req GET /docs %s", qe, qo);
-	pf_list_pid = spawn(cmd, pf_list_done, NULL);
+	pf_list_pid = os_sub(NULL, (const char *const[]){"ocr-req", "GET", "/docs", outp, NULL}, pf_list_done, NULL);
 }
 
 static void pf_upload_done(int st, const char *out, void *ctx) {
@@ -568,13 +564,9 @@ static void pf_pump_outbox(void) {
 	ocr_ensure_dirs();
 	os_net_need("Papers", 120000, 1);
 
-	char qe[800], qf[1000], qo[900], outp[800], cmd[3000];
+	char outp[800];
 	snprintf(outp, sizeof(outp), "%s/ocr/.upload.tmp", cs_home);
-	sh_quote(qe, sizeof(qe), self_exe);
-	sh_quote(qf, sizeof(qf), pf_up_path);
-	sh_quote(qo, sizeof(qo), outp);
-	snprintf(cmd, sizeof(cmd), "exec %s ocr-req UPLOAD %s %s", qe, qf, qo);
-	pf_up_pid = spawn(cmd, pf_upload_done, NULL);
+	pf_up_pid = os_sub(NULL, (const char *const[]){"ocr-req", "UPLOAD", pf_up_path, outp, NULL}, pf_upload_done, NULL);
 	if (top() == &papers_screen) redraw(RD_FAST);
 }
 
@@ -850,14 +842,11 @@ static void pf_fetch_md(void) {
 	ocr_ensure_dirs();
 	pf_cur_loading = 1;
 	pf_cur_err[0] = 0;
-	char mdp[800], qid[240], path[320], qe[800], qo[900], cmd[2200];
+	char mdp[800], qid[240], path[320];
 	ocr_md_path(pf_cur.id, mdp, sizeof(mdp));
 	url_encode(pf_cur.id, qid, sizeof(qid));
 	snprintf(path, sizeof(path), "/docs/%s/markdown", qid);
-	sh_quote(qe, sizeof(qe), self_exe);
-	sh_quote(qo, sizeof(qo), mdp);
-	snprintf(cmd, sizeof(cmd), "exec %s ocr-req GET %s %s", qe, path, qo);
-	pf_doc_pid = spawn(cmd, pf_md_fetched, NULL);
+	pf_doc_pid = os_sub(NULL, (const char *const[]){"ocr-req", "GET", path, mdp, NULL}, pf_md_fetched, NULL);
 }
 
 static void pf_doc_polled(int st, const char *out, void *ctx) {
@@ -894,14 +883,11 @@ static void pf_doc_polled(int st, const char *out, void *ctx) {
 static void pf_poll_cur_doc(void) {
 	if (pf_preview || pf_doc_pid > 0 || !safe_doc_id(pf_cur.id)) return;
 	pf_cur_poll_ms = now_ms();
-	char tmp[800], qid[240], path[320], qe[800], qo[900], cmd[2200];
+	char tmp[800], qid[240], path[320];
 	snprintf(tmp, sizeof(tmp), "%s/ocr/.doc.tmp", cs_home);
 	url_encode(pf_cur.id, qid, sizeof(qid));
 	snprintf(path, sizeof(path), "/docs/%s", qid);
-	sh_quote(qe, sizeof(qe), self_exe);
-	sh_quote(qo, sizeof(qo), tmp);
-	snprintf(cmd, sizeof(cmd), "exec %s ocr-req GET %s %s", qe, path, qo);
-	pf_doc_pid = spawn(cmd, pf_doc_polled, NULL);
+	pf_doc_pid = os_sub(NULL, (const char *const[]){"ocr-req", "GET", path, tmp, NULL}, pf_doc_polled, NULL);
 }
 
 static void pf_retry_done(int st, const char *out, void *ctx) {
@@ -967,14 +953,11 @@ static void pf_confirm_delete(void *ctx) {
 		return;
 	}
 	if (pf_del_pid > 0 || !safe_doc_id(pf_cur.id)) return;
-	char tmp[800], qid[240], path[320], qe[800], qo[900], cmd[2200];
+	char tmp[800], qid[240], path[320];
 	snprintf(tmp, sizeof(tmp), "%s/ocr/.del.tmp", cs_home);
 	url_encode(pf_cur.id, qid, sizeof(qid));
 	snprintf(path, sizeof(path), "/docs/%s", qid);
-	sh_quote(qe, sizeof(qe), self_exe);
-	sh_quote(qo, sizeof(qo), tmp);
-	snprintf(cmd, sizeof(cmd), "exec %s ocr-req DELETE %s %s", qe, path, qo);
-	pf_del_pid = spawn(cmd, pf_delete_done, NULL);
+	pf_del_pid = os_sub(NULL, (const char *const[]){"ocr-req", "DELETE", path, tmp, NULL}, pf_delete_done, NULL);
 }
 
 static int pf_md_has_text(const char *s) {
@@ -1115,16 +1098,12 @@ static void pf_file_event(const Ev *e) {
 		if (!strcmp(pf_cur.state, "failed")) {
 			if (pf_doc_pid > 0 || !safe_doc_id(pf_cur.id)) return;
 			drop_local_cache(pf_cur.id);
-			char tmp[800], qid[240], path[320], body[80], qe[800], qb[140], qo[900], cmd[2400];
+			char tmp[800], qid[240], path[320], body[80];
 			snprintf(tmp, sizeof(tmp), "%s/ocr/.retry.tmp", cs_home);
 			url_encode(pf_cur.id, qid, sizeof(qid));
 			snprintf(path, sizeof(path), "/docs/%s/retry", qid);
 			snprintf(body, sizeof(body), "{\"mode\":\"%s\"}", pf_cur.mode[0] ? pf_cur.mode : "two_stage");
-			sh_quote(qe, sizeof(qe), self_exe);
-			sh_quote(qb, sizeof(qb), body);
-			sh_quote(qo, sizeof(qo), tmp);
-			snprintf(cmd, sizeof(cmd), "exec %s ocr-req POST-JSON %s %s %s", qe, path, qb, qo);
-			pf_doc_pid = spawn(cmd, pf_retry_done, NULL);
+			pf_doc_pid = os_sub(NULL, (const char *const[]){"ocr-req", "POST-JSON", path, body, tmp, NULL}, pf_retry_done, NULL);
 		} else {
 			pf_fetch_md();
 			redraw(RD_FAST);
@@ -1191,15 +1170,11 @@ static void pf_load_scan_page(void) {
 		if (pf_img_gray.px) return;
 	}
 	pf_img_loading = 1;
-	char qid[240], path[360], qe[800], qp[420], qo[900], cmd[2400];
+	char qid[240], path[360];
 	url_encode(pf_cur.id, qid, sizeof(qid));
 	snprintf(path, sizeof(path), "/docs/%s/pages/%d.jpg?w=960&tone=%s&q=86",
 		 qid, pnum, fb_color ? "color" : "eink");
-	sh_quote(qe, sizeof(qe), self_exe);
-	sh_quote(qp, sizeof(qp), path);
-	sh_quote(qo, sizeof(qo), dst);
-	snprintf(cmd, sizeof(cmd), "exec %s ocr-req GET %s %s", qe, qp, qo);
-	pf_pg_pid = spawn(cmd, pf_page_fetched, (void *)(intptr_t)pnum);
+	pf_pg_pid = os_sub(NULL, (const char *const[]){"ocr-req", "GET", path, dst, NULL}, pf_page_fetched, (void *)(intptr_t)pnum);
 }
 
 static void pf_pages_enter(void) {
