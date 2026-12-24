@@ -1,45 +1,40 @@
 /*
  * app_hotspot.c — Hotspot Hunt (Apps, a tile of its own): finds the direction to nearby Wi-Fi base stations by
  * body-shadowing during a timed spin.
- *   Finding: runs a full scan through wpa_supplicant's control socket (/var/run/wpa_supplicant/wlan0), then 2 s later
- *     walks its BSS table (BSS FIRST / NEXT-id, age ≤ 20 s). Does not wait for scan events: Amazon's wpa_supplicant
- *     runs ap_scan=2, where the driver scans and emits CTRL-EVENT-SCAN-STARTED but never CTRL-EVENT-SCAN-RESULTS.
+ *   Finding: the radio is the Wi-Fi daemon's, asked through os.h: a scan of every channel (os_net_scan), then 2 s
+ *     later what the radio hears (os_net_heard: the access points heard in the last 20 s).
  *     Units are the connected network's BSSIDs and their hidden twins, grouped into physical units by MAC (bytes 1–4
  *     + the last byte's high nibble, pairing 2.4 and 5 GHz radios); if disconnected, the 3 strongest. Up to 4 units,
  *     strongest first, named A B C D.
  *   Ready: lists the units, instructions, and Go.
  *   Spin: 3-2-1, then an arrow (pointing at the spot faced at the start) turns counter-clockwise at one turn per
  *     SPIN_S s for TURNS turns; turn right to keep it pointed at the spot. Only the units' channels are scanned
- *     meanwhile (requested every SCAN_GAP ms; FAIL-BUSY retries next tick). Every tick (100 ms) each radio's BSS
- *     entry is polled; a reading counts when its beacon TSF changed (wpa_supplicant retains stale BSS entries),
- *     stamped with the heading 50 ms earlier.
+ *     meanwhile (asked for every SCAN_GAP ms; while one runs, asked again the next tick). Every tick (100 ms) each
+ *     radio is read again; a reading counts when its beacon's TSF changed (an access point no beacon came from keeps
+ *     its last level), stamped with the heading 50 ms earlier.
  *   Result: per unit, a rose of mean dBm per 22.5° (each BSSID's own mean subtracted, both turns combined, 1-2-1
  *     smoothed): the body attenuates signals from behind, so readings peak facing the unit. Shows the arrow, clock
  *     hour (12 = starting spot), spread (≥ 6 dB clear, 4–6 faint, < 4 can't tell), and per-band spread. Each turn
  *     also gets its own rose; > 60° apart reports "Turns disagree" (no arrow). Radios averaging below WEAK_DBM are
  *     excluded when the unit has a stronger radio.
  * Every reading is appended to logs/hotspot.tsv ("# spin" header, then ms since Go, heading°, bssid, freq, dBm).
- * HOTSPOT_CTRL overrides the control socket path for tests.
  */
-#include <fcntl.h>
 #include <math.h>
-#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 #include <time.h>
-#include <unistd.h>
 
-#include "cyberslate.h"
+#include "app_hotspot.h"
+#include "os.h"
+#include "ui.h"
 
-#define CTRL "/var/run/wpa_supplicant/wlan0"
 #define SPIN_S 24.0   /* seconds a turn */
 #define TURNS 2
 #define COUNT_MS 3000.0
 #define NSEC 16
 #define MAXB 24
+#define MAXH 200   /* the access points the radio keeps, at the most */
 #define MAXU 4
 #define MAXS 4000
 #define PI_ 3.14159265358979323846
@@ -62,59 +57,16 @@ enum { S_WAIT, S_FIND, S_READY, S_COUNT, S_SPIN, S_RESULT };
 enum { HOT_GO = 1, HOT_FIND, HOT_AGAIN };
 static int st;
 static double t_enter, t_find, t0, scan_sent;   /* t0: Go (the spin starts COUNT_MS later); scan_sent 0: none out */
-static int csock = -1, last_count;
-static char cpath[64];
+static int last_count;
 static FILE *lg;
 
-/* ---- wpa_supplicant's control socket ------------------------------------------------------------------------- */
-static int ctrl_open(char *path, size_t n, const char *tag) {
-	int s = socket(AF_UNIX, SOCK_DGRAM, 0);
-	if (s < 0) return -1;
-	fcntl(s, F_SETFD, FD_CLOEXEC);   /* (not into spawn()'s children) */
-	struct sockaddr_un a = {.sun_family = AF_UNIX}, d = {.sun_family = AF_UNIX};
-	snprintf(path, n, "/var/run/hotspot-%d-%s", (int)getpid(), tag);
-	unlink(path);
-	snprintf(a.sun_path, sizeof(a.sun_path), "%s", path);
-	snprintf(d.sun_path, sizeof(d.sun_path), "%s", env_or("HOTSPOT_CTRL", CTRL));
-	if (bind(s, (struct sockaddr *)&a, sizeof(a)) < 0 || connect(s, (struct sockaddr *)&d, sizeof(d)) < 0) {
-		close(s), unlink(path), path[0] = 0;
-		return -1;
-	}
-	return s;
-}
-static int req_on(int s, const char *cmd, char *out, size_t n) {   /* 1: a reply (within 1 s) */
-	char junk[512];
-	if (s < 0) return 0;
-	while (recv(s, junk, sizeof(junk), MSG_DONTWAIT) > 0) {}   /* (a reply that came too late) */
-	if (send(s, cmd, strlen(cmd), 0) < 0) return 0;
-	struct pollfd p = {.fd = s, .events = POLLIN};
-	if (poll(&p, 1, 1000) <= 0) return 0;
-	ssize_t k = recv(s, out, n - 1, 0);
-	if (k <= 0) return 0;
-	out[k] = 0;
-	return 1;
-}
-static int req(const char *cmd, char *out, size_t n) { return req_on(csock, cmd, out, n); }
-static void ctrl_close(void) {
-	if (csock >= 0) close(csock);
-	csock = -1;
-	if (cpath[0]) unlink(cpath), cpath[0] = 0;
-}
-static int ctrl_ready(void) {
-	char b[64];
-	if (csock >= 0) return 1;
-	csock = ctrl_open(cpath, sizeof(cpath), "c");
-	if (csock < 0 || !req("PING", b, sizeof(b)) || strncmp(b, "PONG", 4)) { ctrl_close(); return 0; }
-	return 1;
-}
+/* ---- the radio (the Wi-Fi daemon's: os.h) ----------------------------------------------------------------------- */
 static int scans_ok, scans_busy;
-static int scan(const char *freq) {   /* 1: asked; 0: not (FAIL-BUSY: one is running) */
-	char c[96], b[64];
-	snprintf(c, sizeof(c), freq ? "SCAN freq=%s" : "SCAN", freq ? freq : "");
-	if (!req(c, b, sizeof(b))) return 0;
-	if (!strncmp(b, "OK", 2)) { scans_ok++; return 1; }
-	scans_busy++;
-	return 0;
+static int scan(const char *freq) {   /* 1: asked; 0: not (one is running) */
+	int r = os_net_scan(freq);
+	if (r == 0) scans_ok++;
+	else if (r == 1) scans_busy++;
+	return r == 0;
 }
 
 /* ---- finding the units ---------------------------------------------------------------------------------------- */
@@ -123,32 +75,22 @@ static void key_of(const char *mac, char *k) {   /* bytes 1–4 + the last byte'
 }
 typedef struct { char mac[18], ssid[33], key[16]; int freq, level; } Seen;
 static void find_units(void) {
-	static char b[16384];
 	Seen *s = calloc(129, sizeof(Seen));
+	OsNetBss *h = calloc(MAXH, sizeof(OsNetBss));
 	int n = 0;
 	nb = nu = nf = 0, conn_ssid[0] = 0;
-	if (!s) return;
-	if (req("STATUS", b, sizeof(b))) {
-		char *p = strstr(b, "\nssid=");
-		if (p) sscanf(p + 6, "%32[^\n]", conn_ssid);
+	if (!s || !h) { free(s), free(h); return; }
+	os_net_ssid(conn_ssid, sizeof(conn_ssid));
+	int heard = os_net_heard(h, 0, MAXH);
+	for (int i = 0; i < heard && n < 128; i++) {   /* (in the last 20 s: the radio keeps the ones it lost for minutes) */
+		if (strlen(h[i].bssid) != 17 || h[i].age > 20) continue;
+		Seen *e = &s[n++];
+		snprintf(e->mac, sizeof(e->mac), "%s", h[i].bssid);
+		snprintf(e->ssid, sizeof(e->ssid), "%s", h[i].ssid);
+		e->freq = h[i].freq, e->level = h[i].level;
+		key_of(e->mac, e->key);
 	}
-	/* Walk wpa_supplicant's BSS table one entry per request (BSS FIRST, then NEXT-id): SCAN_RESULTS is cleared when
-	 * a scan starts and only refilled when it finishes, and BSS RANGE=ALL truncates at the 4 KB reply cap. Entries
-	 * seen in the last 20 s count. MASK selects id, bssid, freq, level, age, and ssid. */
-	char c[48] = "BSS FIRST MASK=0x1287";
-	for (int guard = 0; guard < 400 && n < 128 && req(c, b, sizeof(b)) && !strncmp(b, "id=", 3); guard++) {
-		Seen *e = &s[n];
-		int id = atoi(b + 3), age = 999;
-		memset(e, 0, sizeof(*e));
-		for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n"))
-			if (!strncmp(l, "bssid=", 6)) snprintf(e->mac, sizeof(e->mac), "%s", l + 6);
-			else if (!strncmp(l, "freq=", 5)) e->freq = atoi(l + 5);
-			else if (!strncmp(l, "level=", 6)) e->level = atoi(l + 6);
-			else if (!strncmp(l, "age=", 4)) age = atoi(l + 4);
-			else if (!strncmp(l, "ssid=", 5)) snprintf(e->ssid, sizeof(e->ssid), "%s", l + 5);
-		if (strlen(e->mac) == 17 && age <= 20) key_of(e->mac, e->key), n++;
-		snprintf(c, sizeof(c), "BSS NEXT-%d MASK=0x1287", id);
-	}
+	free(h);
 	for (int pass = 0; pass < 2 && !nu; pass++)   /* the connected network's units, else the strongest of all */
 		for (;;) {
 			int bi = -1;
@@ -189,17 +131,13 @@ static void freq_list(char *o, size_t n) {
 static double spin_ms(void) { return now_ms() - t0 - COUNT_MS; }
 static double heading_at(double ms) { return fmod(360.0 * ms / (SPIN_S * 1000.0), 360.0); }
 static void read_bss(double t_mid) {   /* after a scan: each radio's level, if its beacon is new */
-	char c[64], b[512];
+	OsNetBss h[MAXB];
+	for (int i = 0; i < nb; i++) snprintf(h[i].bssid, sizeof(h[i].bssid), "%s", bss[i].mac), h[i].tsf[0] = 0;
+	if (!nb || os_net_heard(h, nb, nb) <= 0) return;
 	for (int i = 0; i < nb; i++) {
-		snprintf(c, sizeof(c), "BSS %s MASK=0x380", bss[i].mac);   /* (level, tsf, age) */
-		if (!req(c, b, sizeof(b))) continue;
-		char *lv = strstr(b, "level="), *ts = strstr(b, "tsf=");
-		if (!lv || !ts) continue;
-		char tsf[24] = "";
-		sscanf(ts + 4, "%23s", tsf);
-		if (!strcmp(tsf, bss[i].tsf)) continue;
-		snprintf(bss[i].tsf, sizeof(bss[i].tsf), "%s", tsf);
-		int level = atoi(lv + 6);
+		if (!h[i].tsf[0] || !strcmp(h[i].tsf, bss[i].tsf)) continue;   /* (not heard of, or the reading it has) */
+		snprintf(bss[i].tsf, sizeof(bss[i].tsf), "%s", h[i].tsf);
+		int level = h[i].level;
 		bss[i].live = level;
 		if (st != S_SPIN || t_mid < 0 || ns >= MAXS) continue;
 		samp[ns++] = (Sample){.t = (float)t_mid, .b = (unsigned char)i, .level = (signed char)level};
@@ -454,15 +392,15 @@ static void start_find(void) {
 }
 static void h_tick(void) {
 	double t = now_ms();
-	if (st == S_WAIT) {   /* the control socket (Wi-Fi may be coming on), then a full scan */
-		if (!ctrl_ready()) {
+	if (st == S_WAIT) {   /* a scan of every channel, once there is a radio to ask (Wi-Fi may be coming on) */
+		int r = os_net_scan(NULL);
+		if (r < 0) {
 			if (t - t_enter > 30000) snprintf(msg, sizeof(msg), "Wi-Fi isn't on. Turn it on in the control center (top right), then Back and open this again.");
 			else snprintf(msg, sizeof(msg), "Waiting for Wi-Fi\xe2\x80\xa6");
 			redraw(RD_FAST);
 			return;
 		}
-		if (scan(NULL)) st = S_FIND, scan_sent = t;
-		else if (t - t_enter > 6000) st = S_FIND, scan_sent = t;   /* (busy all along: wifid's scan, use what it finds) */
+		if (r == 0 || t - t_enter > 6000) st = S_FIND, scan_sent = t;   /* (one running all along: what it finds is used) */
 		return;
 	}
 	if (st == S_FIND) {
@@ -510,7 +448,6 @@ static void h_enter(void) {
 }
 static void h_leave(void) {
 	if (spun) spun = 0, redraw(RD_FLASH);
-	ctrl_close();
 	free(samp), samp = NULL;
 	if (lg) fclose(lg), lg = NULL;
 	hotspot_screen.tick_ms = 0;

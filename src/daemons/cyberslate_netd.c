@@ -12,6 +12,8 @@
  *   - The slate's own network (hostnet.sh: Piggyback, Web Config, a hotspot of an app's): the station side paused and
  *     resumed (ap-pause / ap-resume), and between the two the radio's mode, an access point and a station again
  *     (ap-start / ap-stop: "A" and "S" to /dev/wmtWifi). hostnet.sh runs hostapd and the addresses on ap0.
+ *   - What the radio hears, for an app that measures it (Hotspot Hunt): `scan FREQ,…` (those channels only) and
+ *     `heard [BSSID…]` (each access point's level): an app has no socket to wpa_supplicant of its own.
  *   - Exposes a line-based UNIX stream control socket (/var/run/cyberslate/netd.sock) plus `--cmd` CLI client mode.
  *
  * Environment overrides (all optional; used by tools/netd-test.py on host):
@@ -939,6 +941,56 @@ static void parse_key_mgmt(const char *flags, char *km, size_t kmn, int *secured
 	else if (strstr(flags, "WEP")) { *secured = 1; snprintf(km, kmn, "WEP"); }
 }
 
+/* One access point of wpa_supplicant's table: WHICH is FIRST, NEXT-id (the one after), or its BSSID. 1: there is one.
+ * The table is read an entry a request: SCAN_RESULTS is empty while a scan runs, and BSS RANGE=ALL stops at the
+ * reply's 4 KB. MASK 0x1b87: id, bssid, freq, level, tsf, age, flags, ssid. */
+typedef struct { int id, freq, level, age; char bssid[18], tsf[24], flags[160], ssid[72]; } Bss;
+static int wpa_bss(const char *which, Bss *b) {
+	static char bb[2048];
+	char cmd[64];
+	snprintf(cmd, sizeof(cmd), "BSS %s MASK=0x1b87", which);
+	if (wpa_req(cmd, bb, sizeof(bb)) != 0 || strncmp(bb, "id=", 3)) return 0;
+	memset(b, 0, sizeof(*b));
+	b->level = -90;
+	for (char *l = bb; l && *l;) {
+		char *nl = strchr(l, '\n');
+		if (nl) *nl = 0;
+		if (!strncmp(l, "id=", 3)) b->id = atoi(l + 3);
+		else if (!strncmp(l, "bssid=", 6)) snprintf(b->bssid, sizeof(b->bssid), "%s", l + 6);
+		else if (!strncmp(l, "freq=", 5)) b->freq = atoi(l + 5);
+		else if (!strncmp(l, "level=", 6)) b->level = atoi(l + 6);
+		else if (!strncmp(l, "tsf=", 4)) snprintf(b->tsf, sizeof(b->tsf), "%s", l + 4);
+		else if (!strncmp(l, "age=", 4)) b->age = atoi(l + 4);
+		else if (!strncmp(l, "flags=", 6)) snprintf(b->flags, sizeof(b->flags), "%s", l + 6);
+		else if (!strncmp(l, "ssid=", 5)) unescape_ssid(l + 5, b->ssid, sizeof(b->ssid));
+		l = nl ? nl + 1 : NULL;
+	}
+	return 1;
+}
+
+/* What the radio hears, for an app that measures it (Hotspot Hunt): a line an access point, "B BSSID FREQ LEVEL AGE
+ * TSF SSID", up to END. MHz, dBm, the seconds since it was heard, the access point's clock at the beacon the level
+ * was read from (the same TSF: the same reading), and its name last (none: hidden). WHICH: the BSSIDs asked after, a
+ * request each; none: the whole table. */
+static void heard_line(int fd, const Bss *b) {
+	char line[200];
+	snprintf(line, sizeof(line), "B %s %d %d %d %s %s\n", b->bssid, b->freq, b->level, b->age,
+	         b->tsf[0] ? b->tsf : "0", b->ssid);
+	send_all(fd, line);
+}
+static void handle_heard(int fd, char *which) {
+	Bss b;
+	char next[24] = "FIRST";
+	int named = 0;
+	for (char *sv, *m = strtok_r(which, " ", &sv); m; m = strtok_r(NULL, " ", &sv), named = 1)
+		if (strlen(m) == 17 && strspn(m, "0123456789abcdefABCDEF:") == 17 && wpa_bss(m, &b)) heard_line(fd, &b);
+	for (int guard = 0; !named && guard < 400 && wpa_bss(next, &b); guard++) {
+		heard_line(fd, &b);
+		snprintf(next, sizeof(next), "NEXT-%d", b.id);
+	}
+	send_all(fd, "END\n");
+}
+
 static void handle_dump(int fd) {
 	char line[256];
 	snprintf(line, sizeof(line), "R %d\nC %s\nQ %d/5\n", g_radio == RADIO_ON ? 1 : 0, g_state, g_sig);
@@ -1013,37 +1065,26 @@ static void handle_dump(int fd) {
 			}
 		}
 
-		/* Nearby scan results via BSS FIRST / NEXT-id (MASK 0x1a87 = ID|BSSID|FREQ|LEVEL|AGE|FLAGS|SSID) */
-		char cmd[48] = "BSS FIRST MASK=0x1a87";
-		static char bb[2048];
-		for (int guard = 0; guard < MAX_BSS && wpa_req(cmd, bb, sizeof(bb)) == 0 && !strncmp(bb, "id=", 3); guard++) {
-			int id = atoi(bb + 3), level = -90, age = 0;
-			char essid[72] = "", flags[160] = "";
-			for (char *l = bb; l && *l;) {
-				char *nl = strchr(l, '\n');
-				if (nl) *nl = 0;
-				if (!strncmp(l, "level=", 6)) level = atoi(l + 6);
-				else if (!strncmp(l, "age=", 4)) age = atoi(l + 4);
-				else if (!strncmp(l, "flags=", 6)) snprintf(flags, sizeof(flags), "%s", l + 6);
-				else if (!strncmp(l, "ssid=", 5)) unescape_ssid(l + 5, essid, sizeof(essid));
-				l = nl ? nl + 1 : NULL;
-			}
-			if (essid[0] && age <= 120) {
+		/* Nearby: the access points with a name, heard in the last two minutes */
+		Bss b;
+		char next[24] = "FIRST";
+		for (int guard = 0; guard < MAX_BSS && wpa_bss(next, &b); guard++) {
+			if (b.ssid[0] && b.age <= 120) {
 				int known = 0;
 				for (int j = 0; j < nsaved; j++)
-					if (!strcmp(saved_names[j], essid)) { known = 1; break; }
+					if (!strcmp(saved_names[j], b.ssid)) { known = 1; break; }
 				int secured = 0;
 				char km[32] = "";
-				parse_key_mgmt(flags, km, sizeof(km), &secured);
+				parse_key_mgmt(b.flags, km, sizeof(km), &secured);
 				snprintf(line, sizeof(line), "S\nE %s\nG %d\nK %s\nL %s\n",
-				         essid, rssi_to_bars(level), known ? "yes" : "no", secured ? "yes" : "no");
+				         b.ssid, rssi_to_bars(b.level), known ? "yes" : "no", secured ? "yes" : "no");
 				send_all(fd, line);
 				if (km[0]) {
 					snprintf(line, sizeof(line), "M %s\n", km);
 					send_all(fd, line);
 				}
 			}
-			snprintf(cmd, sizeof(cmd), "BSS NEXT-%d MASK=0x1a87", id);
+			snprintf(next, sizeof(next), "NEXT-%d", b.id);
 		}
 	}
 	send_all(fd, "END\n");
@@ -1326,13 +1367,23 @@ static void handle_cmd(Client *c, char *line) {
 		} else {
 			send_all(c->fd, "err wpa unavailable\n");
 		}
-	} else if (!strcmp(line, "scan")) {
-		if (g_radio == RADIO_ON && g_wpa_cmd_fd >= 0) {
-			wpa_req("SCAN", rep, sizeof(rep));
-			send_all(c->fd, "ok scanning\n");
-		} else {
+	} else if (!strcmp(line, "scan") || !strncmp(line, "scan ", 5)) {
+		/* every channel, or "scan FREQ,FREQ…": those only (MHz). One at a time: wpa_supplicant refuses a second while
+		 * one runs, and so it is said */
+		const char *freqs = line[4] ? line + 5 : "";
+		if (g_radio != RADIO_ON || g_wpa_cmd_fd < 0) {
 			send_all(c->fd, "err radio off\n");
+		} else if (strspn(freqs, "0123456789,") != strlen(freqs) || strlen(freqs) > 120) {
+			send_all(c->fd, "err channels\n");
+		} else {
+			char cmd[160] = "SCAN";
+			if (freqs[0]) snprintf(cmd, sizeof(cmd), "SCAN freq=%s", freqs);
+			rep[0] = 0;
+			if (wpa_req(cmd, rep, sizeof(rep)) == 0 && !strncmp(rep, "OK", 2)) send_all(c->fd, "ok scanning\n");
+			else send_all(c->fd, !strncmp(rep, "FAIL-BUSY", 9) ? "err busy\n" : "err scan failed\n");
 		}
+	} else if (!strcmp(line, "heard") || !strncmp(line, "heard ", 6)) {
+		handle_heard(c->fd, line + 5);
 	} else if (!strcmp(line, "dump")) {
 		handle_dump(c->fd);
 	} else if (!strncmp(line, "add-file ", 9)) {
@@ -1496,7 +1547,7 @@ static int run_client_cmd(int argc, char **argv) {
 		off += (size_t)snprintf(cmd + off, sizeof(cmd) - off, "%s%s", i ? " " : "", argv[i]);
 	if (!cmd[0]) return 2;
 
-	int is_dump = !strcmp(cmd, "dump");
+	int is_dump = !strcmp(cmd, "dump") || !strcmp(cmd, "heard") || !strncmp(cmd, "heard ", 6);   /* (lines up to END) */
 	int bare = (!strcmp(cmd, "state") || !strcmp(cmd, "radio"));
 
 	int fd = socket(AF_UNIX, SOCK_STREAM, 0);

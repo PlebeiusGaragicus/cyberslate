@@ -326,6 +326,7 @@ int netd_active(void);
 int netd_cmd(const char *cmd, char *reply, size_t n);
 int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t ssidn, char *ip, size_t ipn);
 int netd_dump(char *out, size_t n);
+int netd_heard(const char *bssids, char *out, size_t n);   /* "heard"'s lines: every access point, or those ("MAC MAC …") */
 int netd_subscribe_fd(void);
 
 /* … cyberslate-btd */
@@ -574,7 +575,6 @@ void status_open_soon(void);         /* the panel, once the screen in front has 
 int battery_now(int *cap, int *charging);   /* the gauge: 1 = read (charging: 1 charging, 2 full) */
 void draw_battery_icon(double cx, double cy, double w, double h, int level, int charging);
 extern Screen status_screen, battery_screen;
-extern Screen hotspot_screen;    /* app_hotspot.c: Hotspot Hunt, the Spin (Wi-Fi direction) */
 #define STATUS_W 154.0   /* status.c: single-row header pill (Light · BLE · Wi-Fi · Battery) */
 extern Screen keyboard_screen;   /* app_keyboard.c: the on-screen keyboard's style and swipe typing; Apps › Settings */
 void icon_keyboard_tile(double cx, double cy, double s, int g);

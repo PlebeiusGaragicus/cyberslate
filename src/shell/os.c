@@ -163,7 +163,13 @@ void os_net_user_switch(int on) { if (wifi_user_switch) wifi_user_switch(on); }
 
 int os_net_on(void) { return netd_active() ? netd_cmd("on", NULL, 0) : -1; }
 int os_net_ensure(void) { return netd_active() ? netd_cmd("ensure", NULL, 0) : -1; }
-int os_net_scan(void) { return netd_active() ? netd_cmd("scan", NULL, 0) : -1; }
+int os_net_scan(const char *freqs) {
+	if (!netd_active()) return -1;
+	char c[160] = "scan", r[64];
+	if (freqs && *freqs) snprintf(c, sizeof(c), "scan %s", freqs);
+	if (netd_cmd(c, r, sizeof(r)) == 0) return 0;
+	return !strcmp(r, "err busy") ? 1 : -1;
+}
 
 int os_net_join(int netid) {
 	if (!netd_active()) return -1;
@@ -194,6 +200,31 @@ int os_net_add_file(const char *path, char *reply, size_t n) {
 }
 
 int os_net_dump(char *out, size_t n) { return netd_active() ? netd_dump(out, n) : -1; }
+int os_net_heard(OsNetBss *b, int n, int max) {
+	static char buf[24000];   /* (wpa_supplicant keeps 200 access points at the most, a line of under 100 bytes each) */
+	char which[600] = "";
+	if (!netd_active()) return -1;
+	if (n > 32) n = 32;   /* (what a line to the daemon holds) */
+	for (int i = 0, k = 0; i < n; i++) k += snprintf(which + k, sizeof(which) - k, "%s%s", i ? " " : "", b[i].bssid);
+	if (netd_heard(which, buf, sizeof(buf)) != 0) return -1;
+	int got = 0;
+	for (char *sv, *l = strtok_r(buf, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv)) {   /* B MAC FREQ LEVEL AGE TSF SSID */
+		OsNetBss x = {0};
+		int at = 0;
+		if (sscanf(l, "B %17s %d %d %d %23s%n", x.bssid, &x.freq, &x.level, &x.age, x.tsf, &at) < 5) continue;
+		snprintf(x.ssid, sizeof(x.ssid), "%s", l[at] ? l + at + 1 : "");
+		int i = n > 0 ? 0 : got;
+		while (n > 0 && i < n && strcmp(b[i].bssid, x.bssid)) i++;
+		if (i < (n > 0 ? n : max)) b[i] = x, got++;
+	}
+	return got;
+}
+int os_net_ssid(char *out, size_t n) {
+	if (!out || !n) return 0;
+	out[0] = 0;
+	if (netd_active()) netd_status(NULL, NULL, 0, NULL, out, n, NULL, 0);
+	return out[0] != 0;
+}
 
 int os_radio_mode(void) { return radio_mode(); }
 long os_radio_mode_since(void) { return radio_mode_since(); }

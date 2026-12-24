@@ -1,9 +1,9 @@
 /*
  * daemon_cli.c — the clients of our daemons' UNIX sockets: cyberslate-powerd, cyberslate-netd, cyberslate-btd.
  *
- * Each daemon takes a line and answers a line ("ok …" or an error); "dump" answers lines up to "END"; "subscribe"
- * keeps the connection for its events. A daemon is there when its socket is (X_active: one stat); without it every
- * call returns -1 and its callers do without.
+ * Each daemon takes a line and answers a line ("ok …" or an error); "dump" (and the Wi-Fi daemon's "heard") answers
+ * lines up to "END"; "subscribe" keeps the connection for its events. A daemon is there when its socket is (X_active:
+ * one stat); without it every call returns -1 and its callers do without.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -50,7 +50,7 @@ static int connect_sock(const Daemon *d, int timeout_ms) {
 }
 
 static int write_line(int fd, const char *cmd) {
-	char b[320];
+	char b[640];   /* (the longest: "heard" and two dozen BSSIDs) */
 	int n = snprintf(b, sizeof(b), "%s\n", cmd);
 	if (n <= 0 || n >= (int)sizeof(b)) return -1;
 	ssize_t w = write(fd, b, (size_t)n);
@@ -86,13 +86,13 @@ static int cmd(const Daemon *d, const char *c, char *reply, size_t n) {
 	return rc;
 }
 
-/* "dump"'s lines up to END into OUT (what fits) */
-static int dump(const Daemon *d, char *out, size_t n) {
+/* C's lines up to END into OUT (what fits): "dump", "heard …"; -1 without END (an "err …" in answer: C is refused) */
+static int lines(const Daemon *d, const char *c, char *out, size_t n) {
 	if (!out || n == 0) return -1;
 	out[0] = 0;
 	int fd = connect_sock(d, d->dump_ms);
 	if (fd < 0) return -1;
-	if (write_line(fd, "dump") != 0) {
+	if (write_line(fd, c) != 0) {
 		close(fd);
 		return -1;
 	}
@@ -106,6 +106,7 @@ static int dump(const Daemon *d, char *out, size_t n) {
 	int ok = 0;
 	while (fgets(line, sizeof(line), in)) {
 		if (!strcmp(line, "END\n") || !strcmp(line, "END\r\n")) { ok = 1; break; }
+		if (!strncmp(line, "err", 3)) break;
 		size_t l = strlen(line);
 		if (off + l + 1 < n) memcpy(out + off, line, l), off += l, out[off] = 0;
 	}
@@ -169,7 +170,12 @@ int powerd_subscribe_shell_fd(void) {
 /* ---- cyberslate-netd --------------------------------------------------------------------------------------------- */
 int netd_active(void) { return active(&NETD); }
 int netd_cmd(const char *c, char *reply, size_t n) { return cmd(&NETD, c, reply, n); }
-int netd_dump(char *out, size_t n) { return dump(&NETD, out, n); }
+int netd_dump(char *out, size_t n) { return lines(&NETD, "dump", out, n); }
+int netd_heard(const char *bssids, char *out, size_t n) {
+	char c[600];
+	snprintf(c, sizeof(c), "heard%s%s", bssids && *bssids ? " " : "", bssids ? bssids : "");
+	return lines(&NETD, c, out, n);
+}
 int netd_subscribe_fd(void) { return subscribe(&NETD, "subscribe"); }
 int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t ssidn, char *ip, size_t ipn) {
 	char b[512];
@@ -192,7 +198,7 @@ int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t
 /* ---- cyberslate-btd ---------------------------------------------------------------------------------------------- */
 int btd_active(void) { return active(&BTD); }
 int btd_cmd(const char *c, char *reply, size_t n) { return cmd(&BTD, c, reply, n); }
-int btd_dump(char *out, size_t n) { return dump(&BTD, out, n); }
+int btd_dump(char *out, size_t n) { return lines(&BTD, "dump", out, n); }
 int btd_subscribe_fd(void) { return subscribe(&BTD, "subscribe"); }
 int btd_status(int *radio, int *btstate, int *nconn, char *route, size_t rn, int *sco_slot) {
 	char b[512];

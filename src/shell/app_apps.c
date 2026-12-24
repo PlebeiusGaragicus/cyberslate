@@ -16,6 +16,7 @@
 #include "apps_int.h"
 #include "agent.h"
 #include "app_example.h"   /* (an app's own header says what its row names: docs/writing-an-app.md) */
+#include "app_hotspot.h"
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and
  * tileless routes (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in

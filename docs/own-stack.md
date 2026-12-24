@@ -177,6 +177,12 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
   `add-file`, automatically downgrades WPA3-SAE → WPA2-PSK (`ieee80211w=0`) on hotspot `ASSOC-REJECT`/`AUTH-REJECT`/
   `TEMP-DISABLED` before retrying, and emits `event auth_fail <reason>` on persistent failure.
 - Radio modes (`config/radio.conf`: `boondocking`, `no-emissions`) are enforced inside the daemon.
+- **What the radio hears** is asked of the daemon: no app has a socket to wpa_supplicant of its own. `scan` scans
+  every channel and `scan FREQ,FREQ` those only (`err busy` while one runs); `heard` answers a line an access point up
+  to `END`, `B BSSID FREQ LEVEL AGE TSF SSID` (MHz, dBm, seconds since it was heard, its clock at that beacon, its
+  name), and `heard BSSID…` those only, one request each. Settings › Wi-Fi lists by `dump`; Hotspot Hunt measures by
+  `os_net_scan` and `os_net_heard` (`src/shell/os.h`): a scan of its units' channels every 350 ms, their levels every
+  100 ms.
 - **A phone's hotspot** stops serving a quiet client: on a network marked as one (`config/wifi-hotspots`, `SSID\t1|0`
   a line, the switch on the network's page in Settings › Wi-Fi; unmarked, by a phone's address range) one byte goes to
   the gateway's discard port every 25 s while connected, in standby as awake. The gateway is the kernel's default

@@ -75,12 +75,22 @@ void os_net_joining(int active);
 void os_net_user_switch(int on);
 int os_net_on(void);
 int os_net_ensure(void);
-int os_net_scan(void);
+/* A scan asked of the radio: of every channel, or of FREQS only ("2437,5180", MHz). 0: asked; 1: one is running, so
+ * not; -1: there is no radio to ask (off, or coming on) */
+int os_net_scan(const char *freqs);
 int os_net_join(int netid);
 int os_net_reconnect(int netid);
 int os_net_forget(int netid);
 int os_net_add_file(const char *path, char *reply, size_t n);
 int os_net_dump(char *out, size_t n);
+/* What the radio hears, for an app that measures it (Hotspot Hunt). An access point: its address, its name (none:
+ * hidden), its channel (MHz), its level (dBm), the seconds since it was heard, and TSF, its own clock at the beacon
+ * the level was read from: the same TSF is the same reading. os_net_heard: every one the radio has, up to MAX of them
+ * (how many; -1: nothing answers); with N > 0 (32 at the most), the first N of B read again, each by its bssid (how
+ * many answered). os_net_ssid: the network joined, by name (0: none). */
+typedef struct { char bssid[18], ssid[33], tsf[24]; int freq, level, age; } OsNetBss;
+int os_net_heard(OsNetBss *b, int n, int max);
+int os_net_ssid(char *out, size_t n);
 
 int os_radio_mode(void);
 long os_radio_mode_since(void);

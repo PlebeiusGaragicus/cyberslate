@@ -112,7 +112,7 @@ static void ask(void) {
 static void scan(void) {
 	scanned_at = now_ms();
 	if (joining[0] || !strcmp(cm, "CONNECTING") || !strcmp(cm, "PENDING")) return;
-	if ((radio || !have) && os_net_available()) os_net_scan();
+	if ((radio || !have) && os_net_available()) os_net_scan(NULL);
 	working_until = now_ms() + 10000;
 }
 

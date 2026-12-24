@@ -3,7 +3,6 @@ src/apps/agent/agent_home.c src/shell/apps.h
 src/apps/agent/agent_home.c src/shell/cyberslate.h
 src/apps/agent/chatpick.c src/shell/apps.h
 src/apps/agent/chatpick.c src/shell/cyberslate.h
-src/apps/app_hotspot.c src/shell/cyberslate.h
 src/apps/app_papers.c src/shell/cyberslate.h
 src/apps/app_storytime.c src/runtime/llm_core.h
 src/apps/app_storytime.c src/shell/cyberslate.h

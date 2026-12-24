@@ -8,7 +8,7 @@ the cyberslate-host a test was given (tools/check.sh passes BUILD_DIR/cyberslate
 
     from netd_fixture import MockNetd, check, ok
     d = MockNetd(extra_env={"CYBERSLATE_NETD_GIVEUP_MS": "900"})
-    d.cmd("status"); d.wait_event("state CONNECTED"); d.wpa.auto_connect = False; d.close()
+    d.cmd("status"); d.dump(); d.dump("heard"); d.wait_event("state CONNECTED"); d.wpa.auto_connect = False; d.close()
 A shell is pointed at it with CYBERSLATE_NETD_SOCK=d.sock_path.
 
 MockNetd(wpa_process=True): the daemon starts the fake wpa_supplicant itself, as it starts the real one on the slate
@@ -62,6 +62,7 @@ class MockWpaSupplicant:
         self.saved_count = 0
         self.auto_connect = True
         self.scans = 0
+        self.scan_busy = False   # (a scan is running: another is refused, FAIL-BUSY)
         self.commands = []
 
         self.wpa_state = "DISCONNECTED"
@@ -153,20 +154,27 @@ class MockWpaSupplicant:
                     prev = int(tok[5:])
                     nxt = [x for x in self.bss if x["id"] > prev]
                     b = nxt[0] if nxt else None
-                else:
-                    b = None
+                else:   # (one access point, by its address)
+                    b = next((x for x in self.bss if x["bssid"] == tok), None)
                 if not b:
                     return "\n"
-                out = [f"id={b['id']}"]
+                out = [f"id={b['id']}"] if mask & 0x0001 else []
                 if mask & 0x0002: out.append(f"bssid={b['bssid']}")
                 if mask & 0x0004: out.append(f"freq={b['freq']}")
                 if mask & 0x0080: out.append(f"level={b['level']}")
+                if mask & 0x0100: out.append(f"tsf={b.get('tsf', 0):016d}")
                 if mask & 0x0200: out.append(f"age={b['age']}")
                 if mask & 0x0800: out.append(f"flags={b['flags']}")
                 if mask & 0x1000: out.append(f"ssid={b['ssid']}")
                 return "\n".join(out) + "\n"
-            if cmd == "SCAN":
+            if cmd == "SCAN" or cmd.startswith("SCAN freq="):   # (every channel, or those: a beacon of each heard anew)
+                if self.scan_busy:
+                    return "FAIL-BUSY\n"
                 self.scans += 1
+                freqs = [int(f) for f in cmd[10:].split(",")] if cmd != "SCAN" else None
+                for x in self.bss:
+                    if freqs is None or x["freq"] in freqs:
+                        x["tsf"] = x.get("tsf", 0) + 102400
                 threading.Timer(0.05, lambda: self.push_event("CTRL-EVENT-SCAN-RESULTS")).start()
                 return "OK\n"
             if cmd == "ADD_NETWORK":
@@ -360,9 +368,10 @@ sleep 60
         with self._connect() as s:
             return self.cmd_on(s, line)
 
-    def dump(self):
+    def dump(self, line="dump"):
+        """An answer of several lines, up to END: dump, heard …"""
         with self._connect() as s:
-            s.sendall(b"dump\n")
+            s.sendall((line + "\n").encode())
             buf = b""
             while b"END\n" not in buf:
                 ch = s.recv(4096)

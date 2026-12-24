@@ -2,7 +2,7 @@
 """
 tests/netd-test.py — comprehensive unit & integration tests for cyberslate-netd:
   - Mock wpa_supplicant UNIX datagram ctrl_iface server (real protocol: PING, ATTACH, STATUS,
-    SIGNAL_POLL, LIST_NETWORKS, SCAN, BSS FIRST/NEXT, ADD_NETWORK, SET_NETWORK, ENABLE_NETWORK,
+    SIGNAL_POLL, LIST_NETWORKS, SCAN [freq=], BSS FIRST/NEXT/bssid, ADD_NETWORK, SET_NETWORK, ENABLE_NETWORK,
     SELECT_NETWORK, REMOVE_NETWORK, SAVE_CONFIG, DISCONNECT, RECONNECT + unsolicited CTRL-EVENTs)
   - Mock /dev/wmtWifi, mock udhcpc calling real device/dhcp.sh (atomic resolv.conf + NTP + hwclock)
   - Boondocking / No emissions enforcement via config/radio.conf
@@ -66,6 +66,38 @@ try:
     e4 = len(d.events)
     check("4a. scan triggers wpa_supplicant SCAN and broadcasts scan_done",
           d.cmd("scan") == "ok scanning" and d.wait_event("scan_done", secs=2.0, start=e4) == "scan_done")
+
+    # What the radio hears, for an app that measures it (Hotspot Hunt): some channels scanned, each access point's level
+    n_cmd = len(d.wpa.commands)
+    rep_ch = d.cmd("scan 2437,5180")
+    d.wpa.scan_busy = True
+    rep_busy = d.cmd("scan 2437")
+    d.wpa.scan_busy = False
+    rep_bad = d.cmd("scan 2437 TERMINATE")
+    asked = [c for c in d.wpa.commands[n_cmd:] if c.startswith("SCAN")]
+    check("4a2. scan FREQ,FREQ scans those channels only; while one runs: err busy; what is no list of channels is not passed on",
+          rep_ch == "ok scanning" and rep_busy == "err busy" and rep_bad == "err channels"
+          and asked == ["SCAN freq=2437,5180", "SCAN freq=2437"], f"{rep_ch!r} {rep_busy!r} {rep_bad!r} {asked}")
+    d.wpa.bss.append({"id": 3, "bssid": "aa:bb:cc:dd:ee:04", "freq": 5180, "level": -60, "age": 1, "flags": "[ESS]", "ssid": ""})
+    heard = [l.split(" ", 6) for l in d.dump("heard").splitlines() if l.startswith("B ")]   # B BSSID FREQ LEVEL AGE TSF SSID
+    tsf = [int(h[5]) for h in heard]
+    check("4a3. heard: every access point's address, channel, level in dBm, age and name (a hidden one's is empty)",
+          [h[1:5] + h[6:] for h in heard] == [["aa:bb:cc:dd:ee:01", "5180", "-54", "2", "HomeFiber"],
+                                              ["aa:bb:cc:dd:ee:02", "2437", "-68", "3", "Neighbor5G"],
+                                              ["aa:bb:cc:dd:ee:03", "2412", "-79", "5", "AirportFree"],
+                                              ["aa:bb:cc:dd:ee:04", "5180", "-60", "1", ""]], heard)
+    check("4a4. … and its beacon's stamp, which is another where a scan has been since", tsf[0] == tsf[1] > tsf[2] > tsf[3], tsf)
+    n_cmd = len(d.wpa.commands)
+    d.wpa.bss[1]["level"] = -71
+    some = d.dump("heard aa:bb:cc:dd:ee:02 aa:bb:cc:dd:ee:99 FIRST")
+    asked = [c.split(" MASK")[0] for c in d.wpa.commands[n_cmd:] if c.startswith("BSS")]
+    cli = subprocess.run([NETD, "--cmd", "heard", "aa:bb:cc:dd:ee:04"], env=d.env, capture_output=True, text=True)
+    check("4a5. heard BSSID…: those only, a request each of wpa_supplicant and no walk of its table; the level is the radio's at that moment",
+          some == f"B aa:bb:cc:dd:ee:02 2437 -71 3 {tsf[1]:016d} Neighbor5G\nEND\n"
+          and asked == ["BSS aa:bb:cc:dd:ee:02", "BSS aa:bb:cc:dd:ee:99"]
+          and cli.stdout == f"B aa:bb:cc:dd:ee:04 5180 -60 1 {tsf[3]:016d} \n", f"{some!r} {asked} {cli.stdout!r}")
+    d.wpa.bss.pop()
+    d.wpa.bss[1]["level"] = -68
 
     add_path = os.path.join(d.tmp, "new-net")
     wfile(add_path, 'Café "Guest" Wi-Fi\n1\nmy-passphrase-99\n')
