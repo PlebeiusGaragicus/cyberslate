@@ -117,14 +117,16 @@ const char *wf_name(int wf) {
 	static const char *n[] = {"AUTO", "DU", "GC16", "GL16", "A2", "REAGL", "DU4"};
 	return wf >= 0 && wf <= WF_DU4 ? n[wf] : "?";
 }
-/* When the touch recorder is enabled, a background thread waits on each update's marker and logs its
- * completion time ("ink" lines) so the main loop never blocks. */
+/* When the touch recorder is enabled, a background thread waits on each update's marker and logs its completion time
+ * ("ink" lines). Asking the kernel for a refresh's end holds the framebuffer's lock until it comes, and the next
+ * refresh waits for that lock, the main loop with it (measured: 250 ms after a grey one, 540 after a coloured one).
+ * So nothing but the recorder asks, and it sleeps through most of the refresh first; tap settling goes by the clock. */
 #define INKQ 256
-static struct { uint32_t marker; int wf; double t; Rect r; int settle; } inkq[INKQ];
+static struct { uint32_t marker; int wf; double t, takes; Rect r; } inkq[INKQ];
 int ui_tap_settle, ui_flash_every;   /* (ui.h) */
-static volatile int settle_busy;      /* new screens sent to the panel and not yet shown (ui_tap_settle) */
-static volatile double settle_at;     /* … the last of them, sent then */
-#define SETTLE_MAX_MS 2500.0          /* a panel that never says it is done doesn't stop the taps for good */
+static double settle_until;           /* a new screen is still being shown until then (ui_tap_settle) */
+#define SETTLE_MS 330.0               /* a grey refresh of the whole panel, measured; … */
+#define SETTLE_FLASH_MS 420.0         /* … and one with the flash */
 static int inkq_head, inkq_tail, ink_thread;
 static pthread_mutex_t inkq_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t inkq_cv = PTHREAD_COND_INITIALIZER;
@@ -135,19 +137,20 @@ static void *ink_waiter(void *arg) {
 		while (inkq_head == inkq_tail) pthread_cond_wait(&inkq_cv, &inkq_mu);
 		int i = inkq_tail;
 		pthread_mutex_unlock(&inkq_mu);
+		double rest = inkq[i].t + inkq[i].takes - now_ms();
+		if (rest > 0) usleep((useconds_t)(rest * 1000));
 		fbink_wait_for_complete(fbfd, inkq[i].marker);
 		double done = now_ms();
 		if (tlog_on)
 			tlog("ink #%u %s %d,%d %dx%d done %.0f ms after it was sent", inkq[i].marker, wf_name(inkq[i].wf), inkq[i].r.x,
 			     inkq[i].r.y, inkq[i].r.w, inkq[i].r.h, done - inkq[i].t);
 		pthread_mutex_lock(&inkq_mu);
-		if (inkq[i].settle && settle_busy > 0) settle_busy--;
 		inkq_tail = (inkq_tail + 1) % INKQ;
 		pthread_mutex_unlock(&inkq_mu);
 	}
 	return NULL;
 }
-static void ink_track(int wf, double t, Rect r, int settle) {
+static void ink_track(int wf, double t, Rect r) {
 	if (!ink_thread) {
 		pthread_t th;
 		if (pthread_create(&th, NULL, ink_waiter, NULL) != 0) return;
@@ -158,8 +161,7 @@ static void ink_track(int wf, double t, Rect r, int settle) {
 	int next = (inkq_head + 1) % INKQ;
 	if (next != inkq_tail) {   /* (full: this one isn't timed) */
 		inkq[inkq_head].marker = fbink_get_last_marker(), inkq[inkq_head].wf = wf, inkq[inkq_head].t = t, inkq[inkq_head].r = r;
-		inkq[inkq_head].settle = settle;
-		if (settle) settle_busy++, settle_at = t;
+		inkq[inkq_head].takes = wf == WF_A2 ? 90 : wf == WF_DU ? 180 : 300;
 		inkq_head = next;
 		pthread_cond_signal(&inkq_cv);
 	}
@@ -226,7 +228,7 @@ void update(Rect r, int wf, int flash) {
 	fbink_refresh(fbfd, (uint32_t)r.y, (uint32_t)r.x, (uint32_t)r.w, (uint32_t)r.h, &cfg);
 	if (tlog_on && ui_actual_nrects != 0) {
 		tlog("upd #%u %s%s %d,%d %dx%d %.1f ms", fbink_get_last_marker(), wf_name(wf), flash ? " flash" : "", r.x, r.y, r.w, r.h, now_ms() - t0);
-		ink_track(wf, t0, r, 0);
+		ink_track(wf, t0, r);
 	}
 	if (ink_wait_estimated && !track_ink) ui_track_ink();   /* (wait_ink's estimates: from the first update on) */
 	if (track_ink) {
@@ -348,10 +350,13 @@ void present(int how) {
 	if (how != RD_FLASH && screen_changed && ++since_flash >= every) how = RD_FLASH;
 	if (how == RD_FLASH) since_flash = 0;
 	update_all(how == RD_FAST ? WF_GL16 : WF_GC16, how == RD_FLASH);
-	if (ui_tap_settle && screen_changed) ink_track(how == RD_FAST ? WF_GL16 : WF_GC16, now_ms(), full_screen(), 1);
+#ifndef __linux__
+	if (!getenv("CYBERSLATE_HOST_PANEL")) return;   /* (the Mac: no panel to wait for, unless a test stands one in) */
+#endif
+	if (ui_tap_settle && screen_changed) settle_until = now_ms() + (how == RD_FLASH ? SETTLE_FLASH_MS : SETTLE_MS);
 }
 /* a finger that comes down while a new screen is still being shown: not taken (its move and its up go with it) */
-static int settling(void) { return ui_tap_settle && settle_busy > 0 && now_ms() - settle_at < SETTLE_MAX_MS; }
+static int settling(void) { return ui_tap_settle && now_ms() < settle_until; }
 
 /* ---- hotspots ------------------------------------------------------------------------ */
 typedef struct { int id; Rect r; double radius; int feedback; Screen *owner; Rect fx; } Hot;   /* (fx: what a press
