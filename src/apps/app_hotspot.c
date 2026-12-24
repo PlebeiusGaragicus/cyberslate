@@ -1,6 +1,6 @@
 /*
- * app_hotspot.c — Hotspot Hunt (Apps › Settings): finds the direction to nearby Wi-Fi base stations by body-shadowing
- * during a timed spin.
+ * app_hotspot.c — Hotspot Hunt (Apps, a tile of its own): finds the direction to nearby Wi-Fi base stations by
+ * body-shadowing during a timed spin.
  *   Finding: runs a full scan through wpa_supplicant's control socket (/var/run/wpa_supplicant/wlan0), then 2 s later
  *     walks its BSS table (BSS FIRST / NEXT-id, age ≤ 20 s). Does not wait for scan events: Amazon's wpa_supplicant
  *     runs ap_scan=2, where the driver scans and emits CTRL-EVENT-SCAN-STARTED but never CTRL-EVENT-SCAN-RESULTS.

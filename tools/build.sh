@@ -2,9 +2,10 @@
 # build.sh BUILD_DIR — CyberSlate for Kobo Libra Colour (`monza`) → BUILD_DIR/bin/cyberslate + helpers
 #
 # Compiled from src/toolkit/ (ui, drawing, text, keyboard, editor, helper processes, JSON, TLS), src/boot/ &
-# src/shell/ (direct FBInk/32-bpp framebuffer, shell, Apps, sleep screen, lock screen, power/radio/light),
-# src/runtime/ (Python host, voice/LocalSend, vault bridge), src/apps/ (Agent, Reader, Books, Audiobooks, Podcasts,
-# Pink Noise, Messages, White Noise, Bitchat, Papers, Storytime, Settings), and src/reader/ (ingest, layout, papers).
+# src/shell/ (direct FBInk/32-bpp framebuffer, shell, Apps, sleep screen, lock screen, power/radio/light, Tickets, and
+# Settings' pages in src/shell/settings/), src/runtime/ (Python host, voice/LocalSend, vault bridge), src/apps/ (Agent,
+# Reader, Books, Audiobooks, Podcasts, Pink Noise, Messages, White Noise, Bitchat, Papers, Storytime, Hotspot Hunt),
+# and src/reader/ (ingest, layout, papers).
 # Static musl binaries (cyberslate, cyberslate-powerd, cyberslate-netd, cyberslate-btd, kmdns) + dynamic glibc 2.19
 # helpers (cyberslate-tts, cyberslate-play, cyberslate-noise, cyberslate-tone, cyberslate-bitchat, cyberslate-mic,
 # cyberslate-call, cyberslate-duplex).
@@ -22,7 +23,7 @@ T=$R/toolkit
 D=$R/daemons
 A=$R/audio
 S=$R/sidecars
-SRC_DIRS="$T $R/boot $R/shell $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/messages $R/apps/settings $R/apps/example $D $A $S"
+SRC_DIRS="$T $R/boot $R/shell $R/shell/settings $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/messages $R/apps/example $D $A $S"
 w() {
 	for d in $SRC_DIRS; do [ -f "$d/$1" ] && { echo "$d/$1"; return 0; }; done
 	echo "build.sh: no source named $1" >&2; echo "/nonexistent/$1"
@@ -123,7 +124,9 @@ RB=$(echo $RB)
 CYBERSLATE_FILES="
 	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c
 	shell.c power_state.c watchers.c media_session.c os.c cyberslate.c stubs.c evdev_input.c daemon_cli.c app_apps.c app_icons.c app_wordmark.c app_info.c tiles.c status.c statusrow.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
-	startup.c cover.c lockscreen.c sleepscreen.c powermenu.c standby.c buttons.c screenshot.c markup.c datepick.c field.c
+	startup.c cover.c lockscreen.c sleepscreen.c powermenu.c standby.c buttons.c screenshot.c markup.c datepick.c field.c app_tickets.c
+	app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c
+	app_battery.c app_keyboard.c app_webconfig.c webconfig.c app_providers.c app_nightshift.c app_hidden.c app_about.c
 	pyapp.c pyapp_catalog.c pyapp_render.c pyapp_rpc.c pyapp_zygote.c pyapp_vault_bridge.c pyapp_books.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c cab_web.c localsend_serve.c localsend.c ownnet.c transcript.c
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
 	agent_home.c agentopts.c chatdoor.c chatpick.c models.c readaloud.c
@@ -131,9 +134,7 @@ CYBERSLATE_FILES="
 	app_audio.c app_audiobooks.c ab_engine.c ab_ai.c ab_cards.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c app_pinknoise.c noise_synth.c
 	calsync.c ical.c
 	app_messages.c app_whitenoise.c app_bitchat.c chat_ui.c
-	app_papers.c papers_topics.c papers_files.c app_storytime.c app_tickets.c app_example.c
-	app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c
-	app_battery.c app_keyboard.c app_hotspot.c app_webconfig.c webconfig.c app_providers.c app_nightshift.c app_hidden.c app_about.c"
+	app_papers.c papers_topics.c papers_files.c app_storytime.c app_hotspot.c app_example.c"
 LINUX_ONLY="xfbink.c hwkbd.c"
 SRCS=
 for f in $CYBERSLATE_FILES; do SRCS="$SRCS $(w "$f")"; done

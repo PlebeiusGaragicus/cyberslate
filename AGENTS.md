@@ -45,7 +45,8 @@ at run time by what the kernel calls things, never a model check.
   file leaves it rewritten small or deleted, and nothing is added to it to get a commit through.
 - The layers are checked (`tools/layers.py`, in `tools/check.sh`): an app includes the toolkit and `src/shell/os.h`,
   and the system includes no app's header but in the app table. `tools/layers.txt` lists the includes that still
-  cross, and only shrinks.
+  cross, and only shrinks. What has a tile of its own in Apps is an app; Settings' pages (`src/shell/settings/`) and
+  Tickets are the system's own screens and are filed with it.
 - Screens are 1024×758 design units, drawn in `draw()`; slow work goes through `spawn()`, never on the loop. A new
   app: `docs/writing-an-app.md` (C), `docs/writing-a-python-app.md` (Python).
 - The Vibe app's model learns from the SDK's docstrings, then `pyapps/vibecoder/skills/`, then its `prompt.md`; after

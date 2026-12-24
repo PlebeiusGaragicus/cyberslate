@@ -108,7 +108,7 @@ states, the chat view, the row list and title + notes form, and JSONL stores.
 - A framebuffer grab shows what was drawn, not what the panel shows: ghosting and refreshes that didn't land are
   invisible in it. A change to waveforms or flashes is checked by eye on the device.
 - A dense area (a graph, pictures) that ghosts on opening is drawn a beat later, alone, without a flash
-  (`graph_later` in `src/apps/settings/app_battery.c`). Never wait on `fbink_wait_for_complete` in the tap path.
+  (`graph_later` in `src/shell/settings/app_battery.c`). Never wait on `fbink_wait_for_complete` in the tap path.
 - A press highlight stays off pictures: an inverted image ghosts onto the next screen (`art_row_hot` in
   `src/apps/audio/app_podcasts.c`).
 - Gestures act on release; nothing animates while the finger moves. No live meters or running clocks unless asked;

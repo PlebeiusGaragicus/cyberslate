@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-tests/hidden-apps-test.py — Settings › System & Kobo › Hidden apps (src/apps/settings/app_hidden.c) and Tickets' tabs
-(src/apps/app_tickets.c) on the Mac, by presses of words and controls: Cashu starts hidden, with no tile in Beta, and
+tests/hidden-apps-test.py — Settings › System & Kobo › Hidden apps (src/shell/settings/app_hidden.c) and Tickets' tabs
+(src/shell/app_tickets.c) on the Mac, by presses of words and controls: Cashu starts hidden, with no tile in Beta, and
 its switch brings the tile; Calendar's switch hides it and shows it again (config/hidden.conf); hidden, it still opens
 by its name and has no tile in Apps. In Tickets the Done tab lists the done ticket alone; a ticket's … deletes it once
 its card has asked, and marks one as ignored. Usage: python3 -I tests/hidden-apps-test.py [BUILD_DIR/cyberslate-host]

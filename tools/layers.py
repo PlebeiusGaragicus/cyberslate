@@ -3,11 +3,12 @@
 
 An app (src/apps/) reaches the system through src/shell/os.h and draws with the toolkit; the system (src/shell/,
 src/runtime/, src/boot/), the toolkit, the services and the libraries name no app, but for the app table
-(src/shell/app_apps.c), whose rows name each C app's screen through that app's own header. An `#include "x.h"` that
-crosses either way is allowed only while it is a line of tools/layers.txt, the list of the ones that were there when the
-check was made. The list only shrinks: a crossing not on it fails, and so does a line whose crossing is gone (delete
-the line with the include, or --prune, which drops the lines that are gone and adds none). --write makes the list
-from the tree as it is: for the first day, not for a new include.
+(src/shell/app_apps.c), whose rows name each C app's screen through that app's own header. Settings' pages
+(src/shell/settings/) and Tickets are screens of the system's, not apps. An `#include "x.h"` that crosses either way
+is allowed only while it is a line of tools/layers.txt, the list of the ones that were there when the check was made.
+The list only shrinks: a crossing not on it fails, and so does a line whose crossing is gone (delete the line with the
+include, or --prune, which drops the lines that are gone and adds none). --write makes the list from the tree as it
+is: for the first day, or when a file with a crossing is moved, not for a new include.
 """
 import os
 import re

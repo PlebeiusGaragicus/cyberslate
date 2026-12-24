@@ -1,5 +1,5 @@
 #!/bin/sh
-# vibecode.sh — the agent's side of Tickets (src/apps/app_tickets.c): notes filed on the slate about what should
+# vibecode.sh — the agent's side of Tickets (src/shell/app_tickets.c): notes filed on the slate about what should
 # change. A ticket is referenced by #N or its file's T-ID.
 #
 # `sync` copies every ticket into vibecode/ (not in git) and writes `seen: DATE` into new tickets on the slate
