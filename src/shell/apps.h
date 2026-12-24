@@ -59,7 +59,6 @@ const char *wifi_mode_held(void);
 const char *bt_mode_held(void);
 const char *wifi_off_say(const char *otherwise);
 extern int sleep_ssh_on_wake_file;
-void awake_sleep(const char *who, const char *why);
 
 /* Audiobooks, Podcasts & unified Audio (app_audio.c, app_audiobooks.c, app_podcasts.c) */
 extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen;
@@ -82,16 +81,6 @@ void podcasts_bg_tick(void);
 void podcasts_quit(void);
 const char *podcasts_open_at(const char *id, double ms);
 const char *podcasts_resume(const char *id, int play);
-
-/* Exclusive audio playback claim (cyberslate.c): stops every other C and Python player before starting/resuming */
-enum {
-	AUDIO_ABOOK     = 1u << 0,   /* Audiobooks / Podcasts (app_audiobooks.c) */
-	AUDIO_READER    = 1u << 1,   /* Books Listen (app_reader.c) */
-	AUDIO_SPEAK     = 1u << 2,   /* Agent / shared read-aloud (speak.c) */
-	AUDIO_PINKNOISE = 1u << 3,   /* Pink Noise (app_pinknoise.c) */
-	AUDIO_PYAPP     = 1u << 4,   /* Python apps (pyapp_media.c) */
-};
-void audio_claim(const char *who, unsigned keep);
 
 /* Bitchat (app_bitchat.c) */
 extern Screen bitchat_screen, bitchat_dm_screen, bitchat_name_screen;

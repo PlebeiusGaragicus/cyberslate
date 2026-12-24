@@ -9,13 +9,9 @@ src/apps/app_storytime.c src/shell/cyberslate.h
 src/apps/audio/ab_int.h src/runtime/transcript.h
 src/apps/audio/ab_int.h src/shell/apps.h
 src/apps/audio/abook.c src/audio/mp4.h
-src/apps/audio/abook.c src/shell/apps.h
-src/apps/audio/abook_serve.c src/shell/apps.h
 src/apps/audio/app_audio.c src/runtime/pyapp.h
 src/apps/audio/app_audio.c src/shell/cyberslate.h
 src/apps/audio/app_pinknoise.c src/audio/noise_synth.h
-src/apps/audio/app_pinknoise.c src/shell/cyberslate.h
-src/apps/audio/app_podcasts.c src/shell/apps.h
 src/apps/books/app_books.c src/shell/apps.h
 src/apps/books/app_books.c src/shell/cyberslate.h
 src/apps/books/reader_int.h src/shell/apps.h

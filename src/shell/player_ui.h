@@ -1,7 +1,7 @@
 /* player_ui.h — shared UI and controls for Audiobooks' player (app_audiobooks.c: files played by cyberslate-play;
  * Podcasts uses it too) and the Reader's Listen (app_reader.c: sentences fed to cyberslate-tts). Each keeps its engine,
- * its screens and its settings; they share the controls' glyphs, the bottom row's pills, the Light card, the No
- * headphones card, the sleep screen, and bookmark helpers. */
+ * its screens and its settings; they share the controls' glyphs, the bottom row's pills, the Light card (os.h:
+ * os_light_card_…), the No headphones card, the sleep screen, and bookmark helpers. */
 #ifndef PLAYER_UI_H
 #define PLAYER_UI_H
 #include "ui.h"
@@ -35,34 +35,9 @@ void player_bookmark_icon(double mx, double my, int hot);
 void player_volume(double ry, double w, int vol, int hot_down, int hot_up);   /* from PLAYER_VOL_X, W wide: − ▁▂▃▅ + (VOL 0–100) */
 void player_volume_at(double x, double ry, double w, int vol, int hot_down, int hot_up);   /* … from X (the control center's) */
 Rect player_volume_area(double ry, double w);                                /* … what a repaint of it refreshes */
-/* What a player's volume pill shows and steps: the headset's own volume when it reports one (headset.c, the same
- * level its buttons change), leaving the player's own gain at full; when the headset doesn't report volume, fall back
- * to the player's own gain (OWN, 0–100, squared). */
-int headset_volume(void);                 /* (headset.c, as cyberslate.h says them) */
-void headset_volume_step(int dir);
-int headset_calls(void);
-int bt_state(void);
-int player_vol_now(int own);              /* the level to draw */
-float player_vol_gain(int own);           /* the gain the player's program gets */
-int player_vol_step(int *own, int dir);   /* a tap on − or +: 1 *OWN changed (the caller sends its gain and saves it); 0 the headset's was stepped */
-int player_vol_top(int own, int up);      /* at the end: nothing more that way */
+/* (the level the pill shows and what a tap on it steps: os.h, os_vol_…) */
 void player_vol_told(void);               /* the headset told of a change: the pill on screen, if it shows another level, drawn again */
 void player_speed(double sx, double ry, int rate, int hot_slower, int hot_faster);   /* − 1.2× + */
-
-/* the light (cyberslate-powerd's level) */
-int player_light_get(void);
-void player_light_set(int v);
-int cyberslate_awake(void);   /* (shell.c; as cyberslate.h) 0 while the slate sleeps: the players ignore headphone buttons then */
-void light_sleeping(void);   /* (power 1) the daemon has put the bezel LED out */
-
-/* the Light card: − level +, Dark mode. The owner's Screen is an overlay with .area; it calls _open in enter */
-typedef struct {
-	double y;               /* the card's top */
-} LightCard;
-void light_card_open(void);
-Rect light_card_area(const LightCard *c);
-void light_card_draw(const LightCard *c);
-int light_card_event(const LightCard *c, const Ev *e);   /* 0: a tap outside it (the owner pops); 1: its own, or nothing */
 
 /* No headphones (the Kindle Basic has no speaker): Connect NAME (the headphones last used), Bluetooth ›, Not now.
  * The owner keeps the state (it also changes with the player's lines) and pushes its own overlay Screen */
@@ -80,9 +55,6 @@ void out_card_draw(const OutCard *c);
 void out_card_event(const OutCard *c, const Ev *e);   /* (Not now, or a tap outside: pops) */
 void out_card_auto(const OutCard *c);                 /* auto-connect if HFP is alive while A2DP dropped */
 
-/* the slate put to sleep as by its power button (lockscreen.c; SSH's hold on the screen saver let go first, back at the
- * wake). The CyberSlate's code asks awake.c (awake_sleep), which calls this: when it sleeps by itself is awake.c's */
-void player_sleep_slate(void);
 #define PLAYER_SKIPS_N 5
 extern const int PLAYER_SKIPS[PLAYER_SKIPS_N];   /* the skips' choices in seconds (Apps › Podcasts/Audiobooks' page) */
 void player_skips(const char *conf, int *back, int *fwd);   /* app_audiobooks.c: CONF's (podcasts, audiobooks) skips, s */

@@ -31,7 +31,7 @@
 #include "helper.h"
 #include "icons.h"
 #include "noise_synth.h"
-#include "cyberslate.h"
+#include "os.h"
 
 const char *pinknoise_cmd;            /* cyberslate-noise (set by cyberslate); NULL: the screens draw, nothing plays */
 Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_out_screen;
@@ -296,7 +296,7 @@ static double out_asked;
 static char note[120];
 static double note_until;
 static PlayerTimer pn_timer = {.fade_ms = 30000.0};   /* countdown timer + 30 s fade-out */
-static float vol_gain(void) { return player_vol_gain(vol); }   /* (squared, as the players'; full when the pill sets the headset's own) */
+static float vol_gain(void) { return os_vol_gain(vol); }   /* (squared, as the players'; full when the pill sets the headset's own) */
 static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void say(const char *fmt, ...) {
 	if (!helper_running(&hp)) return;
@@ -339,7 +339,7 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	if (on && !mx.n) { set_note("Tap a sound to start"); return; }
 	if (on && out_state == 0) { out_want = 1, out_card(0); return; }   /* (nothing to hear it with) */
 	if (on) {
-		audio_claim("pinknoise", AUDIO_PINKNOISE);
+		os_audio_claim("pinknoise", AUDIO_PINKNOISE);
 		if (!hp_spawn()) { set_note(pinknoise_cmd ? "The sound didn't start" : "No sound on this slate"); playing = 0; return; }
 		if (pn_timer.fading) pn_timer.fading = 0;
 		say("gain %.4f", vol_gain());
@@ -373,7 +373,7 @@ static void mix_changed(void) {   /* (by hand) */
 	if (!mx.n && playing) pn_play(0);
 }
 static void vol_step(int d) {
-	if (!player_vol_step(&vol, d)) return;   /* (the headset's own was stepped: player_ui.h) */
+	if (!os_vol_step(&vol, d)) return;   /* (the headset's own was stepped: os.h) */
 	save_conf();
 	if (!pn_timer.fading) say("gain %.4f", vol_gain());
 	logm("pinknoise: volume %d", vol);
@@ -386,9 +386,8 @@ static void mix_apply(const Mix *m, const char *name) {   /* a built-in or saved
 	logm("pinknoise: the mix %s", name ? name : "");
 	pn_play(1);
 }
-static void sleep_slate(const char *why) { awake_sleep("pinknoise", why); }   /* (the timer's end, a press paused) */
 static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause and Stop pause */
-	if (!cyberslate_awake()) { logm("pinknoise: headphone button %d: the slate sleeps: nothing", c); return; }
+	if (!os_awake()) { logm("pinknoise: headphone button %d: the slate sleeps: nothing", c); return; }
 	logm("pinknoise: headphone button %d", c);
 	int was = playing;
 	if (c == 0) pn_toggle();
@@ -397,6 +396,7 @@ static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause a
 	if (os_media_by_hand && playing != was && helper_running(&hp)) say("click %s", playing ? "play" : "pause");
 	pn_redraw();
 }
+int pinknoise_hears_buttons(void) { return helper_running(&hp); }
 int pinknoise_media_button(int b) {
 	/* (a front button's Play with a mix on the screen and nothing sounding yet, or stopped for a recording: standby's
 	 * face shows Play for it, and it starts the mix) */
@@ -454,13 +454,12 @@ void pinknoise_tick(void) {
 		logm("pinknoise: sleep timer: over");
 		pn_play(0);
 		say("gain %.4f", vol_gain());   /* (the fade undone, for the next Play) */
-		sleep_slate("the sleep timer");
+		os_sleep_timer_over("pinknoise", "the sleep timer");
 		return;
 	} else if (r == 1) {
 		say("gain %.4f", vol_gain() * scale);
 	}
 }
-int pinknoise_hears_buttons(void) { return helper_running(&hp); }
 int pinknoise_playing(void) { return playing; }   /* (cyberslate.h: awake.c's "playing") */
 
 /* ---- the screen ------------------------------------------------------------------------------------------------- */
@@ -541,7 +540,7 @@ static void pn_draw(void) {
 	}
 	/* the volume, ⏯, the sleep timer */
 	double pw = 230, ry = CTRL_Y;
-	player_volume(ry, pw, player_vol_now(vol), HOT_VDOWN, HOT_VUP);
+	player_volume(ry, pw, os_vol_now(vol), HOT_VDOWN, HOT_VUP);
 	disc(DW / 2, ry, 44, mx.n ? BLACK : LIGHT);
 	if (playing) round_rect(DW / 2 - 15, ry - 17, 11, 34, 2, WHITE), round_rect(DW / 2 + 4, ry - 17, 11, 34, 2, WHITE);
 	else player_tri(DW / 2 - 12, ry, 36, 1, WHITE);
@@ -591,7 +590,7 @@ static void pn_event(const Ev *e) {
 	else if (h == HOT_VDOWN || h == HOT_VUP) {
 		vol_step(h == HOT_VUP ? 1 : -1);
 		if (!redraw_pending()) {
-			player_volume(CTRL_Y, 230, player_vol_now(vol), HOT_VDOWN, HOT_VUP);
+			player_volume(CTRL_Y, 230, os_vol_now(vol), HOT_VDOWN, HOT_VUP);
 			update(player_volume_area(CTRL_Y, 230), WF_GL16, 0);
 		}
 		return;

@@ -210,6 +210,8 @@ void awake_set_sleep_min(int m);
 int awake_limit_s(void);           /* … in seconds (CYBERSLATE_IDLE_SLEEP_S in tests) */
 int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a line each (Settings › Display) */
 double awake_idle_left(void);      /* seconds until it sleeps by the setting alone, whatever holds it; ≤ 0: due */
+void awake_sleep(const char *who, const char *why);   /* the slate sleeps: every sleep the shell asks for (WHO: WHY, for the log) */
+void player_sleep_slate(void);   /* (lockscreen.c) … done, as the power button does it: awake_sleep's own, the lock's and the cover's */
 void awake_init(void);       /* (prog_init, every process: battlog's columns, the wake's hooks) */
 extern void (*awake_charger_hook)(int plugged);   /* the charger came (1) or went (0), seen awake (awake.c) */
 void awake_charger(int on);   /* (watchers.c) the power daemon's word: on the charger (1), off it (0); -1: it is not heard */
@@ -607,6 +609,7 @@ int transcribe_endpoint(char *url, size_t un, char *key, size_t kn);   /* ABVStu
 /* (dictate.c, the CyberSlate's) dictation into whatever text is being typed: the keyboard's microphone key */
 int dictate_state(void);   /* -1 no headset mic; -2 disabled offline; 0 idle; 1 listening; 2 fetching */
 void light_mic_pulse(int hot);
+void light_sleeping(void);   /* (power 1) the daemon has put the bezel LED out */
 void light_said_again(void);  /* the power daemon is back after going: the LED and the warmth's reference are said to it again */
 void light_night(int on, int warmth);   /* (os.h: os_light_night) */
 void dictate_tap(void);    /* the key: start listening; again: stop, and the words go in where the cursor is */
@@ -617,8 +620,9 @@ int headset_stack(void);                     /* (headset.c) our Bluetooth stack 
 void audiobooks_release(void);               /* (app_audiobooks.c) pause player and close audio stream */
 void reader_release(void);                   /* (app_reader.c) stop Books Listen and close TTS helper */
 void pinknoise_release(void);                /* (app_pinknoise.c) stop Pink Noise and close helper */
-void audio_quiet(const char *who);           /* (cyberslate.c) stop all audio players before call/recording */
-void audio_back(const char *who);            /* (cyberslate.c) resume player stopped by audio_quiet */
+void audio_claim(const char *who, unsigned keep);   /* (media_session.c) every player but KEEP's (AUDIO_…: os.h) stops */
+void audio_quiet(const char *who);           /* (media_session.c) stop all audio players before call/recording */
+void audio_back(const char *who);            /* (media_session.c) resume player stopped by audio_quiet */
 /* radio.c: Boondocking (Wi-Fi off no matter what) and No emissions (no radio at all), the CyberSlate's */
 enum { RADIO_NORMAL, RADIO_BOONDOCKING, RADIO_NO_EMISSIONS };
 int radio_mode(void);                         /* config/radio.conf's, read again when it changes */

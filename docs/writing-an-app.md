@@ -19,11 +19,12 @@ and a few functions the loop calls. That is the SDK; the pieces below are all of
 Nothing else names an app. `cyberslate ID`, the tile, Hidden apps and the Settings page all come from the row.
 
 **What an app includes**: the toolkit (`ui.h`, `cfg.h`, `settings.h`, … in `src/toolkit/`), its own header, and
-`src/shell/os.h` for anything of the system's: the network, Bluetooth, the players' buttons, its standby face, the
-dock, a job that goes on untouched, opening another app. No other header of `src/shell/`, `src/runtime/`,
-`src/boot/` or the daemons is an app's to include, and the system includes no app's header but in the app table:
-`tools/layers.py`, run by `tools/check.sh`, fails on a new one. The older apps still include `cyberslate.h`;
-`tools/layers.txt` lists every such include, and only shrinks. What an app needs and `os.h` lacks is added to `os.h`.
+`src/shell/os.h` for anything of the system's: the network, Bluetooth, the players' buttons, the audio and its volume,
+the Light card, the end of a sleep timer, its standby face, the dock, a job that goes on untouched, opening another
+app. No other header of `src/shell/`, `src/runtime/`, `src/boot/` or the daemons is an app's to include, and the
+system includes no app's header but in the app table: `tools/layers.py`, run by `tools/check.sh`, fails on a new one.
+The older apps still include `cyberslate.h`; `tools/layers.txt` lists every such include, and only shrinks. What an
+app needs and `os.h` lacks is added to `os.h`.
 
 The row's fields: `util` 0 = a tile in Apps, 1 = in Utilities, -1 = no tile · `net` 1 = opening it turns Wi-Fi on ·
 `tick` = called each second whatever is in front (work that outlives its screens: a download, a timer) · `online` =
@@ -99,7 +100,7 @@ Rows: `setting_section`, `setting_row` (name … value ›), `setting_switch`, `
 ## Shared helpers vs. per-app code
 
 Shared: screens, hots, the pager and `Scroller`, the keyboard and editor, `apps_field` (one typed line), the date
-picker, the players' transport and sleep screen (`src/apps/audio/player_ui.h`), Settings rows (`src/toolkit/settings.h`).
+picker, the players' transport and sleep screen (`src/shell/player_ui.h`), Settings rows (`src/toolkit/settings.h`).
 Not yet factored into shared helpers (currently duplicated across apps): the confirm card, back handling, empty
 states, the chat view, the row list and title + notes form, and JSONL stores.
 

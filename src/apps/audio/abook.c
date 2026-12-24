@@ -36,7 +36,7 @@
 #include <unistd.h>
 
 #include "abook.h"
-#include "apps.h"
+#include "ui.h"
 #include "mp4.h"
 #define MINIMP3_IMPLEMENTATION
 #include "third_party/minimp3_ex.h"

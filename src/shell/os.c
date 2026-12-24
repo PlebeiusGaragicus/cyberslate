@@ -1,8 +1,8 @@
 /*
  * os.c — Typed OS service boundary implementation (src/shell/os.h).
  *
- * Wraps display orientation, the mic light, MediaSession, the daemons' clients, wifi/radio and navigation so
- * application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
+ * Wraps display orientation, the mic light, sleep, MediaSession, the volume, the daemons' clients, wifi/radio and
+ * navigation so application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
  */
 #include <math.h>
 #include <stdint.h>
@@ -38,6 +38,10 @@ static int mic_hot(void) {
 
 void os_mic_sync(void) { light_mic_pulse(mic_hot()); }
 void os_light_night(int on, int warmth) { light_night(on, warmth); }
+
+/* ---- Sleep ------------------------------------------------------------------------------------------------------ */
+int os_awake(void) { return cyberslate_awake(); }
+void os_sleep_timer_over(const char *who, const char *why) { awake_sleep(who, why); }
 
 /* ---- A sound of the slate's own (os.h: os_click) -----------------------------------------------------------------
  * The Bluetooth daemon mixes a client's click over whatever it is playing, and plays it by itself when nothing is
@@ -134,6 +138,15 @@ int os_accel_read(double *gx, double *gy, double *gz) {
 
 /* ---- Media Session ---------------------------------------------------------------------------------------------- */
 int os_media_is_playing(void) { return media_is_playing(); }
+void os_audio_claim(const char *who, unsigned player) { media_claim(who, player); }
+int os_vol_now(int own) { int h = headset_volume(); return h >= 0 ? h : own; }
+float os_vol_gain(int own) { return headset_volume() >= 0 ? 1.0f : (float)(own * own) / 10000.0f; }
+int os_vol_step(int *own, int dir) {
+	if (headset_volume() >= 0) { headset_volume_step(dir); return 0; }
+	int v = ((*own + 5) / 10 + (dir > 0 ? 1 : -1)) * 10;
+	*own = v < 0 ? 0 : v > 100 ? 100 : v;
+	return 1;
+}
 int os_media_by_hand;
 int os_media_press(int avrcp_code) {
 	os_media_by_hand = 1;

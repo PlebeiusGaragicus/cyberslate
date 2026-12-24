@@ -1,12 +1,15 @@
 /*
  * os.h — Narrow OS service boundary exposed to C applications (src/apps/).
  *
- * Applications talk to hardware, orientation, the mic light, media buttons, Wi-Fi, Bluetooth and cross-app
- * navigation strictly through these typed OS services — never raw daemon command strings or /sys/.
+ * Applications talk to hardware, orientation, the mic light, the audio and its volume, media buttons, sleep, Wi-Fi,
+ * Bluetooth and cross-app navigation strictly through these typed OS services — never raw daemon command strings or
+ * /sys/.
  */
 #ifndef CYBERSLATE_OS_H
 #define CYBERSLATE_OS_H
 #include <stddef.h>
+
+#include "ui.h"
 
 /* ---- Display & Orientation (src/toolkit/ui.c) ---- */
 enum {
@@ -22,6 +25,24 @@ void os_mic_sync(void);
 /* The night's hours have begun or ended, as Night Shift decides them. What the light does in them (never under 1,
  * the night's own warmth: WARMTH 0…, or < 0 for the day's) is the power daemon's. */
 void os_light_night(int on, int warmth);
+
+/* ---- The Light card (src/shell/player_ui.c) ---- */
+/* No app sets the light: its level is the owner's. An app with a Light button (Books) shows the system's card, − level +
+ * and Dark mode, in an overlay Screen of its own, its top at Y; what a finger on it does is the system's. _open in the
+ * Screen's enter; _event: 0 a tap outside it (the app pops), 1 its own, or nothing. */
+void os_light_card_open(void);
+Rect os_light_card_area(double y);
+void os_light_card_draw(double y);
+int os_light_card_event(const Ev *e);
+
+/* ---- Sleep (src/shell/power_state.c, src/boot/awake.c) ---- */
+/* 0 from a sleep's beginning to its wake. Bluetooth is up for a while yet as a sleep begins: a player does nothing with a
+ * button it hears then */
+int os_awake(void);
+/* The owner's sleep timer has run out in the player WHO, and what it played has stopped: the slate sleeps. The owner
+ * asked for this sleep, on the player's Sleep timer card; it is the only one an app brings about. WHY: what ran out,
+ * for the log ("the sleep timer") */
+void os_sleep_timer_over(const char *who, const char *why);
 
 /* ---- Accelerometer (KX122 / Linux input sysfs, screen frame) ---- */
 /* Reads 3-axis acceleration in g:
@@ -43,6 +64,25 @@ enum {
 	OS_MEDIA_SEEK_BACK = 7,   /* << time skip back (never changes tracks) */
 };
 int os_media_is_playing(void);
+/* One player sounds at a time. A player asks for the audio before it starts or plays on, as PLAYER, itself (AUDIO_…):
+ * every other one, a C app's or a Python app's, stops. WHO: its name, for the log. There is nothing to give back: a
+ * player that has stopped has let go. */
+enum {
+	AUDIO_ABOOK     = 1u << 0,   /* Audiobooks / Podcasts (ab_engine.c) */
+	AUDIO_READER    = 1u << 1,   /* Books' Listen (reader_tts.c) */
+	AUDIO_SPEAK     = 1u << 2,   /* Agent / shared read-aloud (speak.c) */
+	AUDIO_PINKNOISE = 1u << 3,   /* Pink Noise (app_pinknoise.c) */
+	AUDIO_PYAPP     = 1u << 4,   /* Python apps (pyapp_media.c) */
+};
+void os_audio_claim(const char *who, unsigned player);
+/* The volume of what a player plays, 0–100. It is the headset's own when it reports one (the level its buttons change;
+ * src/shell/headset.c), with the player's gain at full; else OWN, the player's own level, squared.
+ *   os_vol_now    the level its pill shows
+ *   os_vol_gain   the gain its program gets
+ *   os_vol_step   a tap on − or + (DIR): 1 *OWN changed (the player sends its gain and saves it); 0 the headset's did */
+int os_vol_now(int own);
+float os_vol_gain(int own);
+int os_vol_step(int *own, int dir);
 /* A sound of the slate's own in the headset, over whatever plays or by itself: a page turned by a front button, a
  * screenshot taken. Nothing without a headset, and nothing while a microphone session has its link (that has cues of
  * its own). */

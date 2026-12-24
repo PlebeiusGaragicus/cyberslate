@@ -326,7 +326,7 @@ void rd_listen_restart(int word) {   /* forget what the voice has and read from 
 void rd_listen_from_page(void) { rd_listen_restart(rd_page_first_word(rd_rpage + 1)); }
 void rd_listen_start(void) {
 	if (!reader_tts_cmd || !rd_rlay) return;
-	audio_claim("reader", AUDIO_READER);
+	os_audio_claim("reader", AUDIO_READER);
 	rd_set_foot(1);   /* (before listening: the same paragraph on a page with room for the footer's controls) */
 	rd_tts_err[0] = 0;
 	if (!rd_tts_spawn()) { snprintf(rd_tts_err, sizeof(rd_tts_err), "The voice didn't start"); return; }
@@ -371,7 +371,7 @@ void reader_release(void) {
 void rd_listen_pause(int on) {
 	if (!rd_listening || (rd_listening == 2) == on) return;
 	if (!on && rd_out_state == 0) { rd_out_want = 1; rd_out_card(0); return; }   /* (nothing to hear it with: the card) */
-	if (!on) audio_claim("reader", AUDIO_READER);
+	if (!on) os_audio_claim("reader", AUDIO_READER);
 	rd_tts_send(on ? "pause" : "resume");
 	rd_listening = on ? 2 : 1;
 }

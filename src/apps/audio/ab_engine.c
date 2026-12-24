@@ -60,7 +60,7 @@ void player_set_skip(const char *conf, int fwd, int secs) {
 	if (!strcmp(conf, ab_host ? ab_host->conf : "audiobooks")) *(fwd ? &ab_as.fwd : &ab_as.back) = secs;   /* (its player open: now) */
 	logm("%s: skip %s %d s", conf, fwd ? "forward" : "back", secs);
 }
-float ab_vol_gain(void) { return player_vol_gain(ab_as.vol); }   /* (the level squared, as in Books; full when the pill sets the headset's own) */
+float ab_vol_gain(void) { return os_vol_gain(ab_as.vol); }   /* (the level squared, as in Books; full when the pill sets the headset's own) */
 
 /* ---- the books ---------------------------------------------------------------------------------------------------- */
 AbBook *ab_bk;
@@ -279,7 +279,7 @@ void ab_save_place(int now) {
 }
 /* the book playing: from its place (or the start, if it was finished) */
 void ab_play_book(const AbBook *b) {
-	audio_claim(ab_host ? ab_host->dir : "audiobooks", AUDIO_ABOOK);
+	os_audio_claim(ab_host ? ab_host->dir : "audiobooks", AUDIO_ABOOK);
 	ab_save_place(1);
 	ab_pl_kill();
 	if (b != &ab_pb) {   /* (another book; Play on a stopped one is pb itself) */
@@ -322,7 +322,7 @@ void ab_pause(int on) {
 		if (ab_timer.fading) ab_timer.fading = 0, ab_pl_send("gain %.4f", ab_vol_gain());
 		ab_save_place(1);
 	} else if (!on && ab_playing == 2) {
-		audio_claim(ab_host ? ab_host->dir : "audiobooks", AUDIO_ABOOK);
+		os_audio_claim(ab_host ? ab_host->dir : "audiobooks", AUDIO_ABOOK);
 		if (paused_at > 0 && now_ms() - paused_at > 5 * 60000.0) {   /* (a long pause: back 5 s, to pick up the thread) */
 			double e = abook_elapsed(&ab_pb) - 5000;
 			int f;
@@ -402,7 +402,7 @@ void ab_redraw(int full) {   /* (the player, or a list with its pill: Audiobooks
 static void ab_handle_button(int c) {   /* (headphone buttons: Play toggles, Pause/Stop pause, Next/Previous skip) */
 	/* (ignore while sleeping: during the ~90 s before powerd suspends, CPU and Bluetooth are still up and a
 	 * stray Play press would otherwise start audio under the sleep screen) */
-	if (!cyberslate_awake()) { logm("audiobooks: headphone button %d: the slate sleeps: nothing", c); return; }
+	if (!os_awake()) { logm("audiobooks: headphone button %d: the slate sleeps: nothing", c); return; }
 	logm("audiobooks: headphone button %d", c);
 	int was = ab_playing;
 	if (c == 0) ab_toggle();
@@ -535,7 +535,7 @@ void ab_pl_poll(void) {
  * case normal idle sleep in awake.c takes over) */
 static void timer_slept(const char *why) {
 	if (now_ms() - ui_last_input() < 60000) { logm("audiobooks: %s: touched a moment ago: no sleep now", why); return; }
-	ab_sleep_slate(why);
+	os_sleep_timer_over("audiobooks", why);
 }
 void ab_sleep_tick(void) {
 	double scale = 1.0;
@@ -550,7 +550,6 @@ void ab_sleep_tick(void) {
 		ab_pl_send("gain %.4f", ab_vol_gain() * scale);
 	}
 }
-void ab_sleep_slate(const char *why) { awake_sleep("audiobooks", why); }   /* (abook.h) */
 void ab_tick_all(void) {
 	ab_pl_poll();
 	if (ab_playing == 1 && ab_is_live_pb()) {

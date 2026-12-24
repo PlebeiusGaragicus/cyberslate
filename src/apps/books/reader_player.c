@@ -152,7 +152,7 @@ static void player_draw_landscape(void) {
 
 	double ry = PL_ROW2_Y, sx = DW - MARGIN - 72.0 - PLAYER_ROW_GAP - PLAYER_SPEED_W;
 	double vw = sx - PLAYER_ROW_GAP - rx;
-	player_volume_at(rx, ry, vw, player_vol_now(rd_rs.vol), HOT_PL_VOLDOWN, HOT_PL_VOLUP);
+	player_volume_at(rx, ry, vw, os_vol_now(rd_rs.vol), HOT_PL_VOLDOWN, HOT_PL_VOLUP);
 	player_speed(sx, ry, rd_rs.rate, HOT_PL_SLOWER, HOT_PL_FASTER);
 	rd_voice_icon_button(HOT_PL_EXPR, DW - MARGIN - 72.0, ry - 36.0, 72.0);
 
@@ -294,10 +294,10 @@ static void player_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
 	if (DW > 900 && (e->hot == HOT_PL_VOLDOWN || e->hot == HOT_PL_VOLUP)) {
 		int v = rd_rs.vol;
-		if (player_vol_step(&v, e->hot == HOT_PL_VOLUP ? 1 : -1)) rd_vol_set(v);
+		if (os_vol_step(&v, e->hot == HOT_PL_VOLUP ? 1 : -1)) rd_vol_set(v);
 		if (!redraw_pending()) {
 			double sx = DW - MARGIN - 72.0 - PLAYER_ROW_GAP - PLAYER_SPEED_W, vw = sx - PLAYER_ROW_GAP - PL_PROG_X0;
-			player_volume_at(PL_PROG_X0, PL_ROW2_Y, vw, player_vol_now(rd_rs.vol), HOT_PL_VOLDOWN, HOT_PL_VOLUP);
+			player_volume_at(PL_PROG_X0, PL_ROW2_Y, vw, os_vol_now(rd_rs.vol), HOT_PL_VOLDOWN, HOT_PL_VOLUP);
 			update(drect(PL_PROG_X0 - 8, PL_ROW2_Y - 36, vw + 16, 72), WF_GL16, 0);
 		}
 		return;
@@ -561,7 +561,7 @@ Screen rd_marks_screen = {.name = "contents", .enter = marks_enter, .draw = mark
  * play/pause, or starts at Listen's place; Pause (1) pauses, Stop (2) pauses (never loses the place); Next (3) and
  * Previous (4) skip 30 s, as the player's buttons do. On the page or in the player alike */
 void rd_listen_button(int code) {
-	if (!cyberslate_awake()) { logm("listen: headphone button %d: the slate sleeps: nothing", code); return; }   /* (as Audiobooks') */
+	if (!os_awake()) { logm("listen: headphone button %d: the slate sleeps: nothing", code); return; }   /* (as Audiobooks') */
 	logm("listen: headphone button %d", code);
 	int was = rd_listening;
 	if (code == 0) {
@@ -591,15 +591,12 @@ int reader_media_button(int b) {
 }
 
 /* ---- Light: a panel by the player's light icon: − level + ----------------------------------------------------------- */
-static LightCard light_card(void) { return (LightCard){.y = LIGHT_Y + 46}; }
-static Rect light_area(void) { LightCard c = light_card(); return light_card_area(&c); }
-static void light_draw(void) { LightCard c = light_card(); light_card_draw(&c); }
+static Rect light_area(void) { return os_light_card_area(LIGHT_Y + 46); }
+static void light_draw(void) { os_light_card_draw(LIGHT_Y + 46); }
 static void light_event(const Ev *e) {
-	LightCard c = light_card();
-	if (!light_card_event(&c, e)) pop();   /* (outside: closed) */
+	if (!os_light_card_event(e)) pop();   /* (outside: closed) */
 }
-static void light_enter(void) { light_card_open(); }
-Screen rd_light_screen = {.name = "light", .enter = light_enter, .draw = light_draw,
+Screen rd_light_screen = {.name = "light", .enter = os_light_card_open, .draw = light_draw,
 			      .event = light_event, .overlay = 1, .area = light_area, .tick = rd_listen_bg_tick, .tick_ms = 200};
 
 /* ---- the Voice panel ---------------------------------------------------------------------------------------------

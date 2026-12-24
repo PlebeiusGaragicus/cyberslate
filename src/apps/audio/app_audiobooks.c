@@ -35,7 +35,7 @@ enum {
 	HOT_PREVCH, HOT_NEXTCH, HOT_VOLDOWN, HOT_VOLUP, HOT_SLOWER, HOT_FASTER, HOT_SLEEP, HOT_MARKS, HOT_MARK,
 	HOT_SCRUB, HOT_NOTES, HOT_FX, HOT_RET, HOT_RETPILL, HOT_MARKS_NONE, HOT_CPOP, HOT_AI,
 };
-static void draw_volume(double ry) { player_volume_at(DW > 900 ? P_LAND_X0 : PLAYER_VOL_X, ry, vol_w(), player_vol_now(ab_as.vol), HOT_VOLDOWN, HOT_VOLUP); }
+static void draw_volume(double ry) { player_volume_at(DW > 900 ? P_LAND_X0 : PLAYER_VOL_X, ry, vol_w(), os_vol_now(ab_as.vol), HOT_VOLDOWN, HOT_VOLUP); }
 static void sleep_btn(double ry);
 static void bottom_row(double ry) {   /* volume · speed · the sleep timer */
 	draw_volume(ry);
@@ -700,7 +700,7 @@ static void p_draw(void) {
 	}
 }
 static void vol_step(int d) {
-	if (!player_vol_step(&ab_as.vol, d)) return;   /* (the headset's own was stepped: player_ui.h) */
+	if (!os_vol_step(&ab_as.vol, d)) return;   /* (the headset's own was stepped: os.h) */
 	ab_save_conf();
 	ab_pl_send("gain %.4f", ab_vol_gain());
 	logm("audiobooks: volume %d", ab_as.vol);

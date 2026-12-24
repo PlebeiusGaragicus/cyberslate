@@ -64,7 +64,6 @@ void ab_use(const AbHost *h);         /* the app opening: its host (NULL: Audiob
 void ab_play(const AbBook *b);        /* B (copied) playing from its place */
 void ab_cue(const AbBook *b);         /* B (copied) in the player, not playing: its pill offers ▶ */
 void ab_play_at(const AbBook *b, int file, double ms);   /* jump to FILE at MS in B (e.g. bookmark/transcript), keeping return target */
-void ab_sleep_slate(const char *why);   /* the slate sleeps (awake_sleep: "audiobooks: WHY: the slate sleeps") */
 const AbBook *ab_now(void);           /* the book in the player (NULL: none) */
 int ab_state(void);                   /* 0 stopped, 1 playing, 2 paused */
 void ab_toggle_play(void);

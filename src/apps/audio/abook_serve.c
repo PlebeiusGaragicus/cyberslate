@@ -34,7 +34,6 @@
 #include <sys/prctl.h>
 #endif
 
-#include "apps.h"
 #include "httpd.h"
 
 static const char PAGE[] =

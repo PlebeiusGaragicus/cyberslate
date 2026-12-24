@@ -36,7 +36,7 @@ const double RD_SPACINGS[3] = {1.05, 1.18, 1.4};
 const double RD_MARGINS[3] = {18.0, 34.0, 60.0};
 RdConf rd_rs = {
 	10.5, 1, 1, 1, 1, 0, 2, 1, 0, 0, 0, 1, 100};
-float rd_vol_gain(void) { return player_vol_gain(rd_rs.vol); }   /* (the player's volume: vol_set; full when the headset's own is what the pill sets) */
+float rd_vol_gain(void) { return os_vol_gain(rd_rs.vol); }   /* (the player's volume: vol_set; full when the headset's own is what the pill sets) */
 
 
 int rd_foot_tall;      /* the page laid out above it (set_foot) */
@@ -224,7 +224,7 @@ void rd_vol_set(int v) {
 static double row_rx(const RowHots *h) { return h->rx > 0 ? h->rx : DW - MARGIN; }
 static double speed_x(const RowHots *h) { return h->play ? PLAYER_VOL_X + VOL_PW + PLAYER_ROW_GAP : row_rx(h) - 72 - PLAYER_ROW_GAP - PLAYER_SPEED_W; }
 static double vol_w(const RowHots *h) { return speed_x(h) - PLAYER_ROW_GAP - PLAYER_VOL_X; }
-static void draw_volume(double ry, const RowHots *h) { player_volume(ry, vol_w(h), player_vol_now(rd_rs.vol), h->down, h->up); }
+static void draw_volume(double ry, const RowHots *h) { player_volume(ry, vol_w(h), os_vol_now(rd_rs.vol), h->down, h->up); }
 static void draw_playpause(double ry, const RowHots *h) {   /* stateless [ ⏸ Pause | ▶ Play ] split pill */
 	double x = speed_x(h) + PLAYER_SPEED_W + PLAYER_ROW_GAP, w = row_rx(h) - x, hh = PLAYER_ROW_H, r = hh / 2.0;
 	double hw = w / 2.0;
@@ -268,7 +268,7 @@ int rd_volume_tap(const Ev *e, double ry, const RowHots *h) {
 						highlight, and the tap goes nowhere: not a page turn, not the menu closing) */
 	if (e->hot != h->down && e->hot != h->up) return 0;
 	int v = rd_rs.vol;
-	if (player_vol_step(&v, e->hot == h->up ? 1 : -1)) rd_vol_set(v);   /* (else the headset's own was stepped: player_ui.h) */
+	if (os_vol_step(&v, e->hot == h->up ? 1 : -1)) rd_vol_set(v);   /* (else the headset's own was stepped: os.h) */
 	if (!redraw_pending()) {
 		draw_volume(ry, h);
 		update(player_volume_area(ry, vol_w(h)), WF_GL16, 0);

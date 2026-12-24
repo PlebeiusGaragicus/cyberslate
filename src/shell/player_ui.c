@@ -106,15 +106,6 @@ static void pill_ends(double x, double w, double ry, int down_g, int up_g) {
 	line(fx - 29, ry - 11, fx - 29, ry + 11, 4, up_g);
 }
 Rect player_volume_area(double ry, double w) { return drect(PLAYER_VOL_X - 8, ry - 36, w + 16, 72); }
-int player_vol_now(int own) { int h = headset_volume(); return h >= 0 ? h : own; }
-float player_vol_gain(int own) { return headset_volume() >= 0 ? 1.0f : (float)(own * own) / 10000.0f; }
-int player_vol_top(int own, int up) { int v = player_vol_now(own); return up ? v >= 100 : v <= 0; }
-int player_vol_step(int *own, int dir) {
-	if (headset_volume() >= 0) { headset_volume_step(dir); return 0; }
-	int v = ((*own + 5) / 10 + (dir > 0 ? 1 : -1)) * 10;
-	*own = v < 0 ? 0 : v > 100 ? 100 : v;
-	return 1;
-}
 /* Keep the volume pill in sync with the headset's own buttons: remember the screen that last drew a player's pill and
  * the level it showed; when headset_changed fires (headset.c, wired in cyberslate.c), redraw only if that screen is
  * still on top and the level changed (so other screens, like a book page, aren't redrawn). */
@@ -159,15 +150,7 @@ void player_speed(double sx, double ry, int rate, int hot_slower, int hot_faster
 }
 
 /* ---- the light -------------------------------------------------------------------------------------------------------- */
-int player_light_get(void) {
-	light_read();
-	return light_level();
-}
-void player_light_set(int v) {
-	if (v < 0) v = 0;
-	light_set(v);
-}
-/* the Light card */
+/* the Light card (os.h) */
 #define LP_W 440.0
 #define LP_ROW 80.0
 #define LP_X (DW - MARGIN - LP_W + 10)
@@ -175,15 +158,19 @@ enum { HOT_LP_DOWN = 1, HOT_LP_UP, HOT_LP_NIGHT, HOT_LP_CARD };
 static int lp_night = -1;   /* dark mode as the card opened: 1 on, 0 off, -1 none on this device */
 static int lp_lv = -1;      /* optimistic light level for 300 ms after a tap so we never block on powerd */
 static double lp_lv_until;
-static double lp_h(const LightCard *c) { (void)c; return 170.0 + (lp_night >= 0) * LP_ROW; }
-void light_card_open(void) { lp_night = ui_dark_get(); lp_lv = -1; lp_lv_until = 0; }
-Rect light_card_area(const LightCard *c) { return drect(LP_X - 8, c->y - 8, LP_W + 16, lp_h(c) + 16); }
-void light_card_draw(const LightCard *c) {
-	int lv = (lp_lv >= 0 && now_ms() < lp_lv_until) ? lp_lv : player_light_get();
+static double lp_h(void) { return 170.0 + (lp_night >= 0) * LP_ROW; }
+void os_light_card_open(void) { lp_night = ui_dark_get(); lp_lv = -1; lp_lv_until = 0; }
+Rect os_light_card_area(double y) { return drect(LP_X - 8, y - 8, LP_W + 16, lp_h() + 16); }
+static int lp_level(void) {
+	if (lp_lv >= 0 && now_ms() < lp_lv_until) return lp_lv;
+	light_read();
+	return light_level();
+}
+void os_light_card_draw(double y0) {
+	int lv = lp_level();
 	int mx = light_max();
-	double y0 = c->y;
-	card_frame(LP_X, y0, LP_W, lp_h(c));
-	hot_plain(HOT_LP_CARD, LP_X, y0, LP_W, lp_h(c));
+	card_frame(LP_X, y0, LP_W, lp_h());
+	hot_plain(HOT_LP_CARD, LP_X, y0, LP_W, lp_h());
 	text_box(SEMI, 12, LP_X + 26, y0 + 12, 200, 50, LEFT, BLACK, "Light");
 	char v[16];
 	snprintf(v, sizeof(v), lv > 0 ? "%d" : "Off", lv);
@@ -208,15 +195,14 @@ void light_card_draw(const LightCard *c) {
 		hot_shape(HOT_LP_NIGHT, tx - 8, ty - 6, SWITCH_W + 16, SWITCH_H + 12, tx, ty, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 	}
 }
-int light_card_event(const LightCard *c, const Ev *e) {
-	(void)c;
+int os_light_card_event(const Ev *e) {
 	if (e->type != EV_TAP) return 1;
 	if (e->hot == HOT_LP_DOWN || e->hot == HOT_LP_UP) {
 		int mx = light_max();
-		int cur = (lp_lv >= 0 && now_ms() < lp_lv_until) ? lp_lv : player_light_get();
+		int cur = lp_level();
 		int n = cur + (e->hot == HOT_LP_UP ? 2 : -2);
 		n = n < 0 ? 0 : n > mx ? mx : n;
-		player_light_set(n);
+		light_set(n);
 		lp_lv = n;
 		lp_lv_until = now_ms() + 300.0;
 		redraw(RD_FAST);

@@ -19,7 +19,6 @@
 
 #include "ab_int.h"
 #include "abook.h"
-#include "apps.h"
 #include "editor.h"
 #include "icons.h"
 #include "json.h"
