@@ -4,7 +4,7 @@
  *
  * Watches:
  *   - cyberslate-powerd UNIX subscriber socket (standby, awake, sleep_prepare, sleep, wake, readyToSuspend, powerkey,
- *     powerhold, powerup, resumed)
+ *     powerhold, powerup, resumed, charger)
  *   - cyberslate-netd UNIX subscriber socket (radio, signal, state, auth_fail)
  *   - cyberslate-btd UNIX subscriber socket (state, slot, headset, sco, button, media AVRCP)
  *   - Direct evdev touchscreen (evdev_input.c)
@@ -63,6 +63,8 @@ static void powerd_line(const char *l) {
 		on_power("rtc_wake", 1);
 	} else if (!strncmp(l, "event charger_wake", 18)) {
 		on_power("charger_wake", 1);
+	} else if (!strncmp(l, "event charger ", 14)) {
+		awake_charger(atoi(l + 14) != 0);   /* (plugged in or pulled out: awake.c's hold, and Wi-Fi's join from it) */
 	} else if (!strncmp(l, "event sleep", 11)) {
 		on_power("power", 1);
 	} else if (!strncmp(l, "event wake", 10)) {
@@ -123,6 +125,7 @@ static void sock_close(LineSock *ls) {
 	close(ls->fd);
 	ls->fd = -1;
 	ls->len = 0;
+	if (ls == &g_pd) awake_charger(-1);   /* (the power daemon gone: its word on the charger with it) */
 }
 
 static void sock_read(LineSock *ls, void (*handle)(const char *)) {
@@ -169,6 +172,7 @@ static void connect_daemons(int reconnect) {
 			g_pd.fd = fd;
 			g_pd.len = 0;
 			ui_poll_watch(fd, on_powerd_fd, NULL);
+			awake_charger(powerd_charger());   /* (asked once its events are coming: a change after this is one of them) */
 			if (reconnect) {   /* (it started again and knows nothing it was told: said anew; its state is taken) */
 				logm("power daemon: back: told again what the shell says to it");
 				light_said_again(), nightshift_tick_now(), power_daemon_back();

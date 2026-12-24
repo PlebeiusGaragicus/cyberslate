@@ -57,6 +57,9 @@ prints it, and a deploy keeps it in the Mac's `ssh/kobo_host` once it reaches th
 
 - States `active → preparing → screenSaver → readyToSuspend → suspended`, broadcast as `sleep_prepare`, `sleep`,
   `readyToSuspend`, `suspending mem`, `resumed N`, `wake WHY`, `rtc_wake`, `charger_wake`.
+- **The charger** is the daemon's to read (`bd71827_ac/online`): `charger 0|1` to its subscribers, `chg=` in its
+  status. The shell takes "plugged in" from those (`awake_charger`, `src/boot/awake.c`: the hold in the log, Wi-Fi's
+  join and the sync at the plug) and reads the gauge's status itself only where no power daemon is heard.
 - **Standby** (`docs/device-contract.md`): `standby WHY` from `active` (told as `standby WHY`), left by `wake WHY`
   (told as `awake WHY`, never a sleep's `wake`). Nothing suspends in it, and the light stays at the owner's level (from 0 it is lit at 1 while the slate is handled: `stir`, below). `stay NAME` / `unstay NAME` (`stays` lists them) name what keeps it: once
   none has for 2 minutes, `powerd` sleeps the slate (`sleep standby`). The stays are the shell's to report and are

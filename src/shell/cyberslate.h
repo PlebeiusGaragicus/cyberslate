@@ -215,6 +215,7 @@ int awake_holds_text(char (*o)[120], int max);   /* what keeps it awake now, a l
 double awake_idle_left(void);      /* seconds until it sleeps by the setting alone, whatever holds it; ≤ 0: due */
 void awake_init(void);       /* (prog_init, every process: battlog's columns, the wake's hooks) */
 extern void (*awake_charger_hook)(int plugged);   /* the charger came (1) or went (0), seen awake (awake.c) */
+void awake_charger(int on);   /* (watchers.c) the power daemon's word: on the charger (1), off it (0); -1: it is not heard */
 void srow_sync_charger(void);   /* a sync of everything now, not the user's (statusrow.c: the charger's) */
 void awake_tick(void);       /* (prog_tick, once a second) */
 void awake_sleeping(void);   /* (prog_sleeping, `power 1`) */
@@ -317,6 +318,7 @@ int rb_dark_set(int on);
 int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
+int powerd_charger(void);   /* its status's word: on the charger (1), off it (0); -1: it says none */
 int powerd_subscribe_shell_fd(void);
 
 /* … cyberslate-netd */

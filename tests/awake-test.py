@@ -83,7 +83,7 @@ check("the watch: nothing holds it: sleeps in 10 min", s.logged("nothing playing
 check("… HOLD -", pubf()[2] == "-")
 put(f"{tmp}/batt/status", "Charging\n")
 s.wait(6)
-check("the charger: on", s.logged("hold: charger on (Charging at 72%)"))
+check("the charger: on", s.logged("hold: charger on (plugged in at 72%)"))
 put(f"{tmp}/batt/status", "Discharging\n")
 s.wait(6)
 check("the charger: off, after how long", lines(s, "hold: charger off (unplugged at 72%, after "))

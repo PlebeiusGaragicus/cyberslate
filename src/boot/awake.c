@@ -26,7 +26,8 @@
  *   D Stay on      config/ssh-stay-on is present (prevents sshd from stopping by itself)
  *   L lock         the lock screen is up (its own 10 s; armed from the sleep to the unlock)
  *     Bluetooth    the radio is on (connected or not)
- *     charger      on the charger (the gauge's status: Charging, Full, Not charging)
+ *     charger      on the charger: the power daemon's word (its `charger 0|1`, its status as the shell begins to
+ *                  hear it); where no power daemon is heard, the gauge's status (Charging, Full, Not charging)
  *
  * WHAT IT WRITES
  *   logs/apps.txt (logm: the log of whatever of ours is in front):
@@ -166,10 +167,10 @@ static void hold(int h, int on, const char *why, time_t since) {
 
 /* ---- what is looked at -------------------------------------------------------------------------------------------- */
 static const char *sounding(void) { return media_sounding(); }
-static int ssh_on, ssh_alive, ssh_counts, stay_on, plugged, batt_pct;   /* the files' answers, every FILES_EVERY ticks */
+static int ssh_on, ssh_alive, ssh_counts, stay_on;   /* the files' answers, every FILES_EVERY ticks */
 static time_t ssh_since, stay_since, login_at;
 static int stay_expired;   /* Stay on went by itself: the SSH still running holds nothing (it is being stopped) */
-static char plug_word[16], ssh_why[120];
+static char ssh_why[120];
 /* A login is live, or one came and went since the last look. Live: a process whose parent is sshd's listener (one a
  * connection; nothing on this device keeps a record of logins). Came and went (a deploy, a command: gone in a second,
  * between two looks): the listener's count of what its ended children used (their page faults and CPU time, in its own
@@ -221,7 +222,7 @@ static time_t last_login(void) {
 }
 #define FILES_EVERY 5
 static void look_files(void) {
-	char b[64] = "", p[240];
+	char b[64] = "";
 	struct stat st;
 	const char *pf = awake_ssh_pidfile();
 	ssh_on = exists(pf);
@@ -267,13 +268,16 @@ static void look_files(void) {
 		else if (idle > 0) snprintf(ssh_why, sizeof(ssh_why), "it stops after %d min with no login, and after 2 h", idle / 60);
 		else snprintf(ssh_why, sizeof(ssh_why), "it stops by itself after 2 h");
 	}
-	snprintf(p, sizeof(p), "%s/status", batt_dir());
-	if (read_file(p, b, sizeof(b)) <= 0) b[0] = 0;
-	plugged = !strncmp(b, "Charging", 8) || !strncmp(b, "Full", 4) || !strncmp(b, "Not charging", 12);
-	b[strcspn(b, "\r\n")] = 0;
-	if (plugged) snprintf(plug_word, sizeof(plug_word), "%s", b);
-	int was = plugged != hd[H_CHARGER].on;
-	if (was) batt_pct = (int)batt_read("capacity");   /* (only when it changes: for the line) */
+}
+/* On the charger. The power daemon reads the charger and says it (watchers.c: its `charger 0|1`, and its status as the
+ * shell begins to hear it): that word is taken, at the next tick. Only where no power daemon is heard (the Mac, a
+ * shell whose input is a file, the moments a daemon is gone) is the gauge's status read, with the other files. */
+static int charger_said = -1;   /* 1 on it, 0 off it; -1: nothing heard */
+static int plugged, batt_pct;   /* on the charger; the battery when that last changed */
+void awake_charger(int on) { charger_said = on < 0 ? -1 : on != 0; }   /* (cyberslate.h) */
+static void look_charger(void) {
+	plugged = charger_said >= 0 ? charger_said : batt_charging();
+	if (plugged != hd[H_CHARGER].on) batt_pct = (int)batt_read("capacity");   /* (only when it changes: for the line) */
 }
 static int bt_now(void) {   /* 0 off, 1 on with nothing connected, 2 connected; -1 not known yet */
 	int s = bt_state();
@@ -434,7 +438,9 @@ int awake_stays_text(char (*o)[120], int max) {   /* (cyberslate.h) for standby'
 void awake_tick(void) {
 	static int n;
 	double now = now_ms();
-	if (!(n++ % FILES_EVERY)) look_files();
+	int files = !(n++ % FILES_EVERY);
+	if (files) look_files();
+	if (files || charger_said >= 0) look_charger();
 	const char *snd = sounding();
 	if (snd) played_at = now;
 	double touch = last_touch();
@@ -475,7 +481,7 @@ void awake_tick(void) {
 			else charger_due = 0, awake_charger_hook(plugged);
 		}
 		char why[64];
-		if (plugged) snprintf(why, sizeof(why), "%s at %d%%", plug_word, batt_pct);
+		if (plugged) snprintf(why, sizeof(why), "plugged in at %d%%", batt_pct);
 		else snprintf(why, sizeof(why), "unplugged at %d%%", batt_pct);
 		hold(H_CHARGER, plugged, why, 0);
 	}

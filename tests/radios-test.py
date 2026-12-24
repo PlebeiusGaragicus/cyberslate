@@ -5,9 +5,11 @@ states"): cyberslate-host against the real cyberslate-powerd-host and the real c
 fake wpa_supplicant and DHCP (tests/netd_fixture.py). Bluetooth's daemon is a stand-in that keeps what the shell asks
 of it (tests/mock_daemons.py). Checked: both on awake and in standby, off in a sleep, on again at the wake;
 Boondocking by its switch, and nothing turning Wi-Fi on; Wi-Fi off when no network is found for the time (15 minutes
-on the slate, 2 s here) and on again back in awake, when asked, and plugged in, where it joins and syncs; a network
-marked as a phone's hotspot by its switch, and the Wi-Fi daemon alone, beside a wpa_supplicant it starts itself (the
-fake one, as a process), keeping that link busy; in Boondocking Bluetooth still switched by the control center, and
+on the slate, 2 s here) and on again back in awake, when asked, and plugged in, where it joins and syncs (the charger
+as the power daemon reads it: its word is the shell's, the gauge saying Discharging throughout; a shell started on the
+charger finds it so by the daemon's status, and begins nothing for it); a network marked as a phone's hotspot by its
+switch, and the Wi-Fi daemon alone, beside a wpa_supplicant it starts itself (the fake one, as a process), keeping
+that link busy; in Boondocking Bluetooth still switched by the control center, and
 no sync of the sleep screen's; No emissions by its switch, Wi-Fi and Bluetooth off whatever asks, until it is switched
 off; a tap on the network Settings › Wi-Fi is joined to joining it again; Wi-Fi switched off by the owner (the control
 center) kept off until the owner switches it on, Bluetooth as it was; the shell asking the daemon to look again while
@@ -16,7 +18,7 @@ says "online" syncing when Wi-Fi has its address, and those that say "core" in t
 
 Usage: python3 -I tests/radios-test.py [BUILD_DIR/cyberslate-host]
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HOST = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, ".build/cyberslate/cyberslate-host")
@@ -30,10 +32,11 @@ if not os.path.exists(HOST):
     sys.exit(0)
 
 
-def slate(app="apps", giveup_ms=900000, env=None):
+def slate(app="apps", giveup_ms=900000, env=None, powerd_env=None):
     """The shell on the real power and Wi-Fi daemons (s.d, s.n) and a stand-in for Bluetooth's (s.md); the daemon reads
-    the shell's own config/radio.conf; the charger is a file (plug); curl and wget answer nothing: no network is used.
-    ENV: more of the shell's environment"""
+    the shell's own config/radio.conf; the charger is the power daemon's file (plug), and the gauge the shell could read
+    by itself says Discharging throughout; curl and wget answer nothing: no network is used.
+    ENV, POWERD_ENV: more of the shell's environment, of the power daemon's"""
     n = MockNetd(extra_env={"CYBERSLATE_NETD_GIVEUP_MS": str(giveup_ms), "CYBERSLATE_NETD_REENABLE_MS": "60000"})
     wfile(f"{n.tmp}/batt/status", "Discharging\n"); wfile(f"{n.tmp}/batt/capacity", "80\n")
     for t in ("curl", "wget"):
@@ -41,7 +44,7 @@ def slate(app="apps", giveup_ms=900000, env=None):
     try:
         s = Slate(app, host=HOST, powerd="real", daemons={"bt_state": 1}, evdev=True, wait=0.5,
                   files={"config/startup.conf": "start=apps\n", "cache/today-synced": f"{int(time.time())} ok"},
-                  powerd_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_RTS_GRACE_MS": "60000"},
+                  powerd_env={"CYBERSLATE_POWERD_STANDBY_SLEEP_MS": "60000", "CYBERSLATE_POWERD_RTS_GRACE_MS": "60000", **(powerd_env or {})},
                   env={"CYBERSLATE_NETD_SOCK": n.sock_path, "CYBERSLATE_BATT": f"{n.tmp}/batt",
                        "PATH": f"{n.tmp}/bin:{os.environ['PATH']}", "CYBERSLATE_SSH_PID": "/nonexistent/no-sshd.pid", **(env or {})})
     except BaseException:
@@ -53,7 +56,7 @@ def slate(app="apps", giveup_ms=900000, env=None):
 
 
 def end(s): s.close(); s.n.close()
-def plug(s): wfile(f"{s.n.tmp}/batt/status", "Charging\n")
+def plug(s, on=1): wfile(s.d.ac_file, f"{on}\n")   # (the charger, where the power daemon reads it)
 def bt_asked(s): return [c for c in s.md.btd_cmds if c in ("on", "off")]   # (what the shell asked of Bluetooth's daemon)
 
 
@@ -115,6 +118,10 @@ try:
           s.wait_log("power 0: awake", 4.0, since=True) and s.wait_state("active") and wifi_is(s, "joined")
           and s.wait_for(lambda: s.md.bt_state == 1) and s.wait_log("charger: plugged in: Wi-Fi on while it charges, a sync", 8.0, since=True),
           wifi(s) + str(bt_asked(s)) + s.since()[-300:])
+    check("1d2. … on the power daemon's word alone: the gauge the shell could read says Discharging",
+          "hold: charger on (plugged in at 80%)" in s.logtext() and rfile(f"{s.n.tmp}/batt/status") == "Discharging", s.logtext()[-300:])
+    s.mark(); plug(s, 0)
+    check("1e. pulled out: the daemon says so, and the hold ends", s.wait_log("hold: charger off (unplugged at 80%", 8.0, since=True), s.since()[-300:])
 finally:
     end(s)
 
@@ -315,6 +322,17 @@ try:
           f"core: {sorted(CORE)}, asked: {sorted(asked(s.since()))}, had run: {kept(CORE - ONLINE)} " + s.since()[-300:])
 finally:
     end(s)
+
+# ---- 9. A shell that starts on the charger: the power daemon's status says so, and that is no plugging in ----
+ac = tempfile.mkdtemp(prefix="radios-ac-") + "/ac_online"
+wfile(ac, "1\n")
+s = slate(powerd_env={"CYBERSLATE_POWERD_AC_ONLINE": ac})
+try:
+    check("9. started on the charger: the hold is found on by the daemon's status, and no join or sync is begun for it",
+          s.up and "chg=1 " in s.d.cmd("status") and s.wait_log("hold: charger on (plugged in at 80%; already as the app starts)", 6.0)
+          and not s.wait_log("charger: plugged in", 3.0), s.logtext()[-400:])
+finally:
+    end(s); os.unlink(ac); os.rmdir(os.path.dirname(ac))
 
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)

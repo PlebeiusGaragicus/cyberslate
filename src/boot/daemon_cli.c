@@ -155,6 +155,12 @@ int powerd_state(char *out, size_t n) {
 	out[i] = 0;
 	return i > 0 ? 0 : -1;
 }
+int powerd_charger(void) {
+	char b[256], v[8];
+	if (powerd_cmd("status", b, sizeof(b)) != 0) return -1;
+	kv(b, "chg=", v, sizeof(v), 0);
+	return v[0] ? atoi(v) != 0 : -1;
+}
 int powerd_subscribe_shell_fd(void) {
 	int fd = subscribe(&POWERD, "subscribe shell");
 	return fd >= 0 ? fd : subscribe(&POWERD, "subscribe");
