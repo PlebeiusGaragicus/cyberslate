@@ -267,7 +267,7 @@ static void bookmark_add(int ask) {   /* ASK: the player's + (a card: a note?), 
 		player_mark_card(sec, reader_listen_state, reader_listen_toggle, mark_undo, mark_note);
 	}
 }
-int reader_bookmark_now(int dry) {   /* (apps.h) Listen's place now (the power button's screenshot): 1 there is one */
+static int bookmark_now(int dry) {   /* (its row's: a screenshot's Bookmark) Listen's place now: 1 there is one */
 	if (!rd_rdir[0] || rd_tts_h.rfd < 0 || !rd_rsha[0] || pl_word() < 0) return 0;
 	if (!dry) bookmark_add(0);
 	return 1;
@@ -412,7 +412,7 @@ static void rz_draw(void) {
 		text_wrap(SEMI, 18, bx + 28, by + bh * 0.2, bw - 56, 5, 0, CENTRE, BLACK, rd_rtitle);
 	}
 }
-const StandbyFace reader_standby_face = {rz_on, rz_draw, rz_key, NULL};
+static const StandbyFace rz_face = {rz_on, rz_draw, rz_key, NULL};
 
 /* ---- Contents | Bookmarks ----------------------------------------------------------------------------------------
  * Two tabs: Contents lists the book's sections (current marked; tap plays from its heading); Bookmarks lists saved
@@ -582,7 +582,7 @@ void rd_listen_button(int code) {
 		rd_tts_send("click %s", code == 3 ? "fwd" : code == 4 ? "back" : rd_listening == 1 ? "play" : "pause");
 	if (top() == &rd_player_screen || top() == &reader_screen) redraw(RD_FAST);
 }
-int reader_media_button(int b) {
+static int media_button(int b) {
 	if (!reader_hears_buttons()) return 0;
 	if (b == 6) b = 3;
 	else if (b == 7) b = 4;
@@ -847,3 +847,20 @@ static void ac_tick(void) {
 }
 Screen rd_audio_screen = {.name = "no-headphones", .draw = ac_draw, .event = ac_event, .overlay = 1, .area = ac_area, .blur = 1,
 			      .tick = ac_tick, .tick_ms = 500};
+
+/* ---- Listen's player, to the system (os.h: OsPlayer) ----------------------------------------------------------------- */
+static const char *row_plays(const char *app) { return !strcmp(app, "reader") ? "Books" : NULL; }
+static int row_holds(const char *id) {
+	const char *sha = reader_open_sha();
+	return sha && !strcmp(sha, id);
+}
+static const char *row_open(const PlayerLast *l, int play, double s) {
+	(void)s;   /* (a book's place is its words, not a time: from where it was left) */
+	os_open("reader");
+	return reader_resume_last(l->id, l->sub, l->cover, play) ? NULL : "the book isn't in Books any more";
+}
+const OsPlayer rd_player = {
+	.name = "Books Listen", .state = reader_listen_state, .release = reader_release, .button = media_button, .runs = reader_hears_buttons,
+	.face = &rz_face, .bookmark = bookmark_now, .plays = row_plays, .holds = row_holds, .toggle = reader_listen_toggle, .open = row_open,
+};
+void reader_setup(void) { os_player(&rd_player); }

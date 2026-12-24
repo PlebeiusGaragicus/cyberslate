@@ -18,6 +18,7 @@
 
 #include "cfg.h"
 #include "abook.h"
+#include "app_audio.h"
 #include "os.h"
 #include "helper.h"
 #include "icons.h"
@@ -42,6 +43,8 @@ extern Screen ab_ai_screen;
 extern Screen podcast_search_screen;   /* (app_podcasts.c) */
 extern Screen pinknoise_screen;   /* (app_pinknoise.c) */
 int pinknoise_playing(void);
+extern const OsPlayer ab_player;       /* (app_audio.c) the row of Audio, Podcasts and Audiobooks */
+extern const StandbyFace ab_standby_face;   /* (app_audiobooks.c) */
 
 /* Engine state (ab_engine.c) */
 extern const AbHost *ab_host;
@@ -98,6 +101,15 @@ void ab_stop(void);
 void ab_redraw(int full);
 void ab_tick(void);
 AbBook *ab_act_bk(void);
+
+void audiobooks_release(void);
+int audiobooks_bookmark_now(int dry);
+
+/* Podcasts, for the row (app_podcasts.c) */
+int podcasts_net_busy(void);
+int podcasts_sync(void);
+void podcasts_quit(void);
+const char *podcasts_open_at(const char *id, double ms);
 
 /* AI card and transcript viewer (ab_ai.c) */
 void ab_ai_tap(void);

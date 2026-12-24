@@ -65,17 +65,14 @@ enum {
 	OS_MEDIA_SEEK_BACK = 7,   /* << time skip back (never changes tracks) */
 };
 int os_media_is_playing(void);
-/* One player sounds at a time. A player asks for the audio before it starts or plays on, as PLAYER, itself (AUDIO_…):
- * every other one, a C app's or a Python app's, stops. WHO: its name, for the log. There is nothing to give back: a
- * player that has stopped has let go. */
-enum {
-	AUDIO_ABOOK     = 1u << 0,   /* Audiobooks / Podcasts (ab_engine.c) */
-	AUDIO_READER    = 1u << 1,   /* Books' Listen (reader_tts.c) */
-	AUDIO_SPEAK     = 1u << 2,   /* Agent / shared read-aloud (speak.c) */
-	AUDIO_PINKNOISE = 1u << 3,   /* Pink Noise (app_pinknoise.c) */
-	AUDIO_PYAPP     = 1u << 4,   /* Python apps (pyapp_media.c) */
-};
-void os_audio_claim(const char *who, unsigned player);
+/* One player sounds at a time. A player asks for the audio before it starts or plays on, as PLAYER, its own row
+ * (os_player, below): every other one, a C app's or a Python app's, stops. WHO: its name, for the log. There is nothing
+ * to give back: a player that has stopped has let go. */
+typedef struct OsPlayer OsPlayer;
+void os_audio_claim(const char *who, const OsPlayer *player);
+/* The helper program cyberslate-NAME of the slate's own (NULL: this slate has none); ENV: the variable that names another
+ * in its place, for the tests (NULL: none does) */
+const char *os_program(const char *name, const char *env);
 /* The volume of what a player plays, 0–100. It is the headset's own when it reports one (the level its buttons change;
  * src/shell/headset.c), with the player's gain at full; else OWN, the player's own level, squared.
  *   os_vol_now    the level its pill shows
@@ -213,6 +210,33 @@ void standby_dock(const char *turn, const char *act);
 #include "chatdoor.h"
 #include "player_ui.h"
 #include "speak.h"
+/* ---- A player (src/shell/media_session.c) ----
+ * What an app that plays is to the system: one row, given once as the app is set up. The headset's buttons and the
+ * slate's own, standby, a screenshot's Bookmark, the control center's play row, the sync and what keeps the slate awake
+ * all ask the rows, and none of them knows the app. From FACE on a field may be NULL: it has none. */
+struct OsPlayer {
+	const char *name;                    /* what sounds, as the log says it ("Pink Noise") */
+	int (*state)(void);                  /* 1 it sounds, 2 it is paused, 0 neither */
+	void (*release)(void);               /* another takes the headphones: it stops, its place kept, and its program ends */
+	int (*button)(int b);                /* OS_MEDIA_…, the headset's or a front button: 1 it took it */
+	int (*runs)(void);                   /* its program runs, sounding or not: it has the headphones */
+	const StandbyFace *face;             /* standby's while it is in front (standby_face) */
+	int (*bookmark)(int dry);            /* a bookmark where it is now: 1 made, 0 nothing is in it; DRY: only whether there is */
+	const char *(*fetching)(void);       /* its app fetches from the network, open or closed: said so ("… is fetching"); NULL: not */
+	void (*sync)(void);                  /* the owner's sync of everything: what its app has to fetch too */
+	void (*again)(const char *screen);   /* the shell has started again (a deploy) and SCREEN was in front: shown, if it is its */
+	void (*quit)(void);                  /* the shell ends */
+	/* The last played (player_now_playing), which the headset's Play and the control center's play row go on with. An app
+	 * whose recordings play in it has these five, but for SHOW */
+	const char *(*plays)(const char *app);   /* the name of the app APP, if its recordings play here; NULL: they don't */
+	int (*holds)(const char *id);        /* the recording ID is in it now */
+	void (*toggle)(void);                /* … paused, or played on */
+	void (*show)(void);                  /* … and its screen comes to the front */
+	/* L (its app, its id) put in it, that app opened: at its place, sounding if PLAY, or sounding from S seconds of the
+	 * whole (< 0: its place). NULL: done; else why not */
+	const char *(*open)(const PlayerLast *l, int play, double s);
+};
+void os_player(const OsPlayer *p);
 /* A recording and the Agent (src/shell/cyberslate.c). One app at a time: each closes the one in front.
  *   os_chat_recording  Blank Slate about the recording TITLE, whose transcript's folder is DIR (begun if there is none):
  *                      CHAT NULL a new chat, "" the one in front, else the kept one with that id

@@ -15,20 +15,17 @@
 #include <sys/prctl.h>
 #endif
 
-#include "abook.h"
 #include "cfg.h"
 #include "dict.h"
 #include "keyboard.h"
 #include "player_ui.h"
 #include "sshshare.h"
-#include "pod.h"
 #include "reader/reader.h"
 #include "json.h"
 #include "call.h"
 #include "media_session.h"
 #include "nightshift.h"
 #include "os.h"
-#include "papers_files.h"
 #include "cyberslate.h"
 #include "screensaver.h"
 #include "apps_int.h"
@@ -127,7 +124,6 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	prog_sleeping = on_sleeping;
 	prog_woke = woke;   /* (the power button: held again, the wake's press no tap: powermenu.c; what woke it: awake.c) */
 	logs_keep = 1;   /* (the logs kept for good, by month: sys.c) */
-	media_init();    /* (media_session.c: unified exclusive playback, AVRCP, and Now Playing) */
 	awake_init();    /* (who keeps the slate awake, seen and logged: awake.c; battery.tsv's four columns) */
 	radio_init();    /* (Boondocking, No emissions: radio.c answers every radio-on's question) */
 	sleep_ssh_on_wake_file = 0;   /* (a wake starts SSH only if it was on at the sleep, or Stay on) */
@@ -398,11 +394,9 @@ int prog_start_parse(const char *app, Start *st) {
 void prog_start_push(const Start *st) {
 	push(st->first);
 	if (st->open) cyberslate_open(st->open);
-	/* restore state after a deploy (tools/deploy.sh passes CYBERSLATE_RESUME for the screen on top): reopen the
-	 * player if it still has a loaded book or episode */
-	const char *rs_ = getenv("CYBERSLATE_RESUME");
-	if (rs_ && (!strcmp(rs_, "audiobook") || !strcmp(rs_, "podcast_sleep")) && ab_now() && top() != &audio_screen)
-		push(&audiobook_screen);
+	/* restore state after a deploy (tools/deploy.sh passes CYBERSLATE_RESUME for the screen on top): a player's is
+	 * reopened if something is still in it */
+	if (getenv("CYBERSLATE_RESUME")) media_again(getenv("CYBERSLATE_RESUME"));
 	/* if audio was playing before the deploy closed us, resume it in its player */
 	const char *rp = getenv("CYBERSLATE_RESUME_PLAY");
 	if (rp && *rp == '1') {
@@ -422,47 +416,29 @@ static int runnable(const char *p) {
 	struct stat s;
 	return stat(p, &s) == 0 && S_ISREG(s.st_mode) && (s.st_mode & 0111);
 }
+const char *os_program(const char *name, const char *env) {   /* (os.h) */
+	const char *other = env ? getenv(env) : NULL;
+	if (other) return strdup(other);
+	char p[600];
+	snprintf(p, sizeof(p), "%s/bin/cyberslate-%s", getenv("CYBERSLATE_DIR"), name);
+	return runnable(p) ? strdup(p) : NULL;
+}
 /* the shared screens set for the CyberSlate (the shell's own settings follow) */
 void prog_setup(const Start *st, int shot) {
 	(void)shot;
-	static char tts[600];
-	snprintf(tts, sizeof(tts), "%s/bin/cyberslate-tts", getenv("CYBERSLATE_DIR"));
-	if (runnable(tts)) reader_tts_cmd = tts;
-	static char play[600];
-	snprintf(play, sizeof(play), "%s/bin/cyberslate-play", getenv("CYBERSLATE_DIR"));
-	if (runnable(play)) audiobooks_play_cmd = play;
-	static char noise[600];
-	snprintf(noise, sizeof(noise), "%s/bin/cyberslate-noise", getenv("CYBERSLATE_DIR"));
-	if (runnable(noise)) pinknoise_cmd = noise;
-	static char mic[600];
-	snprintf(mic, sizeof(mic), "%s/bin/cyberslate-mic", getenv("CYBERSLATE_DIR"));
-	if (runnable(mic)) voice_mic_cmd = mic;
-	if (runnable(play)) voice_play_cmd = play;
-	if (getenv("CYBERSLATE_MIC_CMD")) voice_mic_cmd = strdup(getenv("CYBERSLATE_MIC_CMD"));
-	if (getenv("CYBERSLATE_PLAY_CMD")) {
-		char *pc = strdup(getenv("CYBERSLATE_PLAY_CMD"));
-		voice_play_cmd = pc;
-		audiobooks_play_cmd = pc;
-	}
-	static char tone[600];
-	snprintf(tone, sizeof(tone), "%s/bin/cyberslate-tone", getenv("CYBERSLATE_DIR"));
-	if (runnable(tone)) tone_cmd = tone;
-	if (getenv("CYBERSLATE_TONE_CMD")) tone_cmd = strdup(getenv("CYBERSLATE_TONE_CMD"));
-	if (getenv("CYBERSLATE_TTS_CMD")) reader_tts_cmd = strdup(getenv("CYBERSLATE_TTS_CMD"));
+	reader_tts_cmd = os_program("tts", "CYBERSLATE_TTS_CMD");
+	voice_mic_cmd = os_program("mic", "CYBERSLATE_MIC_CMD");
+	voice_play_cmd = os_program("play", "CYBERSLATE_PLAY_CMD");
+	tone_cmd = os_program("tone", "CYBERSLATE_TONE_CMD");
 	static char callbin[600];
 	snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-call", getenv("CYBERSLATE_DIR"));
 	if (!runnable(callbin)) snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-butler", getenv("CYBERSLATE_DIR"));
 	if (runnable(callbin)) call_cmd = callbin;
 	const char *call_env = getenv("CYBERSLATE_CALL_CMD") ? getenv("CYBERSLATE_CALL_CMD") : getenv("CYBERSLATE_BUTLER_CMD");
 	if (call_env) call_cmd = strdup(call_env);
-	static char duplex[600];
-	snprintf(duplex, sizeof(duplex), "%s/bin/cyberslate-duplex", getenv("CYBERSLATE_DIR"));
-	if (runnable(duplex)) talk_cmd = duplex;
-	if (getenv("CYBERSLATE_DUPLEX_CMD")) talk_cmd = strdup(getenv("CYBERSLATE_DUPLEX_CMD"));
-	standby_face(&ab_standby_face), standby_face(&reader_standby_face), standby_face(&pinknoise_standby_face);
-	static char bitchat[600];
-	snprintf(bitchat, sizeof(bitchat), "%s/bin/cyberslate-bitchat", getenv("CYBERSLATE_DIR"));
-	if (runnable(bitchat)) bitchat_cmd = bitchat;
+	talk_cmd = os_program("duplex", "CYBERSLATE_DUPLEX_CMD");
+	bitchat_cmd = os_program("bitchat", NULL);
+	apps_setup();   /* (the C apps' players: os.h) */
 	from_apps = st->first == &apps_screen;
 }
 /* (os.h) a recording and the Agent (transcript.c): the players' AI popup opens a chat about it; a time tapped in its
@@ -478,18 +454,22 @@ void os_chat_recording(const char *dir, const char *title, const char *chat) {
 	}
 	chat_about(dir, title, 1);
 }
+static void meta_get(const char *m, const char *k, char *o, size_t n) {   /* the line K ("\nkey=") of a transcript's meta */
+	const char *v = strstr(m, k);
+	if (v) v += strlen(k), snprintf(o, n, "%.*s", (int)strcspn(v, "\n"), v);
+}
 void os_listen_at(const char *dir, double s) {
 	char p[900], m[2400], key[200] = "";
+	PlayerLast l = {0};
 	snprintf(p, sizeof(p), "%s/meta", dir);
-	if (read_file(p, m, sizeof(m)) > 0 && strstr(m, "\nkey=")) snprintf(key, sizeof(key), "%.*s", (int)strcspn(strstr(m, "\nkey=") + 5, "\n"), strstr(m, "\nkey=") + 5);
-	int pod = !strncmp(key, "podcast:", 8), ab = !strncmp(key, "abook:", 6);
-	if (!pod && !ab) { toast("That recording isn't known here"); return; }
-	const char *id = strchr(key, ':') + 1;
+	if (read_file(p, m, sizeof(m)) > 0) meta_get(m, "\napp=", l.app, sizeof(l.app)), meta_get(m, "\nkey=", key, sizeof(key));
+	const char *id = strchr(key, ':');   /* (its app's word for its recordings, then the recording's id there) */
+	const OsPlayer *pl = media_player_of(l.app);
+	if (!pl || !id) { toast("That recording isn't known here"); return; }
+	snprintf(l.id, sizeof(l.id), "%.71s", id + 1);
 	logm("the Agent: %s from %.0f s", key, s);
 	cyberslate_close_app();
-	const char *all = getenv("CYBERSLATE_ALL_APPS");
-	cyberslate_open((all && *all == '1') ? (pod ? "podcasts" : "audiobooks") : "audio");
-	const char *e = s < 0 ? (pod ? podcasts_resume(id, 0) : audiobooks_resume(id, 0)) : pod ? podcasts_open_at(id, s * 1000) : audiobooks_open_at_s(id, s);
+	const char *e = pl->open(&l, 0, s);
 	if (e) toast(e);
 }
 void prog_setup_late(void) {
@@ -566,16 +546,17 @@ void prog_tick(void) {
 	awake_tick();        /* (after it: who keeps the slate awake, seen and logged; decides nothing: awake.c) */
 }
 void prog_closing(void) { vault_on_sleep(); }
-void prog_closed(void) { podcasts_quit(); vault_shutdown(); }   /* (a background download stopped, its .part kept: it goes on at the next open) */
+void prog_closed(void) { media_quit(); vault_shutdown(); }
 #define NO_CMD (-999)
 static int command(const char *app, int argc, char **argv) {   /* (children with no window) */
 	if (!strcmp(app, "web-config")) return web_config_main(argc, argv);   /* (Web Config's page, a child) */
 	if (!strcmp(app, "piggyback-serve")) return piggyback_serve_main(argc, argv);   /* (Piggyback's page, a child) */
 	if (!strcmp(app, "localsend-serve")) return localsend_serve_main(argc, argv);   /* (LocalSend receiver helper) */
-	if (!strcmp(app, "ocr-req")) {
+	int (*sub)(int, char **) = apps_sub(app);   /* (a C app's own, a child: app_apps.c) */
+	if (sub) {
 		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
 		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
-		return papers_ocr_req_main(argc, argv);
+		return sub(argc, argv);
 	}
 	if (!strcmp(app, "cashu-receive-serve")) {
 		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
@@ -639,18 +620,6 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 	}
 	if (!strcmp(app, "image-fit")) return image_fit_main(argc, argv);   /* (no window: a downloaded picture made ours, a child, as nobody) */
 	if (!strcmp(app, "ws-relay")) return ws_relay_main(argc, argv);    /* (no window: a Python app's WebSocket, a child, as nobody) */
-	if (!strcmp(app, "abook-serve")) return abook_serve_main(argc, argv);
-	if (!strcmp(app, "abook-index")) {   /* (no window: Audiobooks' index of /mnt/us/audiobooks, in a child; abook.c) */
-		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
-		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
-		return abook_index_main(argc, argv);
-	}
-	if (!strcmp(app, "pod-art")) return pod_art_main(argc, argv);   /* (no window: a show's artwork made, in a child; pod.c) */
-	if (!strcmp(app, "pod-feed")) {   /* (no window: a podcast's feed read, in a child; pod.c) */
-		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
-		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
-		return pod_feed_main(argc, argv);
-	}
 	return NO_CMD;
 }
 int prog_command(const char *cmd, int argc, char **argv, int *rc) {

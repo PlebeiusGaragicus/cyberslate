@@ -40,7 +40,7 @@ extern Screen messages_pick_screen;
 int messages_bitchat_on(void);   /* Bitchat turned on (the header's ✦ in Messages); off by default */
 const char *messages_proto(void);   /* the chosen protocol ("whitenoise", "bitchat"), "" before one is chosen */
 /* Papers (app_papers.h) */
-extern Screen papers_topics_screen, papers_choose_screen;
+extern Screen papers_topics_screen, papers_choose_screen, papers_file_screen, papers_file_pages_screen;
 void icon_quizme(double cx, double cy, double s, int g);
 
 /* app_apps.c: Apps, what the swipe up opens (`cyberslate apps`): top bar (clock, wordmark, status slot),
@@ -85,6 +85,8 @@ typedef struct {
 void rapp_icon(const RApp *a, double cx, double cy, double s, int g);   /* its glyph, S across at (CX, CY), in G */
 double audio_settings(double y), audiobooks_settings(double y), podcasts_settings(double y);
 int audio_settings_tap(const Ev *e), audiobooks_settings_tap(const Ev *e), podcasts_settings_tap(const Ev *e);
+void apps_setup(void);              /* what the C apps give the system as it starts (app_apps.c): their players */
+int (*apps_sub(const char *name))(int argc, char **argv);   /* a C app's subcommand (os.h: os_sub); NULL: no app has it */
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */
 void rapps_tick(void);               /* every row's tick (shell.c's, each second) */
 void rapps_online(void);             /* every row's online (Wi-Fi connected or dropped) */
@@ -180,7 +182,6 @@ void standby_daemon_back(const char *st);   /* (power_state.c) the power daemon 
 void power_daemon_back(void);            /* (watchers.c) … its state, asleep, awake or standby, is taken for the shell's */
 void display_conf_apply(void);           /* (app_display.c) config/display.conf's tap and flash settings, to the toolkit */
 extern Screen standby_screen;
-extern const StandbyFace ab_standby_face, reader_standby_face, pinknoise_standby_face;   /* the players' (each its own file) */
 int awake_stays_text(char (*o)[120], int max);   /* (awake.c) what keeps a standby from sleeping, a line each */
 /* awake.c: who keeps the slate awake, and the one owner of its sleeping by itself.
  * apps.txt: "hold: NAME on/off (why)", "awake: N min untouched, nothing playing: held by …/sleeps in M min",
@@ -530,11 +531,6 @@ void icon_aristotle(double cx, double cy, double s, int g);   /* (app_apps.c: Lo
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
 /* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by cyberslate-noise), mixed, a sleep timer */
 extern Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_out_screen;
-extern const char *pinknoise_cmd;            /* cyberslate-noise (set by cyberslate); NULL: nothing plays */
-int pinknoise_hears_buttons(void);           /* its helper runs: the headphones' buttons are its own */
-int pinknoise_media_button(int b);           /* route centralized AVRCP button 0..4 when active; 1 if handled */
-void pinknoise_tick(void);                   /* (Apps' row: each second, whatever is in front) the sleep timer */
-int pinknoise_playing(void);                 /* its sounds play now (awake.c: a hold) */
 /* the headset's microphone (voice.c) */
 extern const char *voice_mic_cmd, *voice_play_cmd;   /* cyberslate-mic, cyberslate-play (set by cyberslate); NULL: none */
 extern const char *tone_cmd;   /* cyberslate-tone: the apps' instrument (pyapp.c's {"c":"tone"}); NULL: none */
@@ -551,10 +547,7 @@ void dictate_cancel(const char *why);   /* dictation, if any, ends now with noth
 double voice_settings(double y);             /* apps:info:bluetooth: headset mic stack switch */
 int voice_settings_tap(const Ev *e);
 int headset_stack(void);                     /* (headset.c) our Bluetooth stack is active */
-void audiobooks_release(void);               /* (app_audiobooks.c) pause player and close audio stream */
-void reader_release(void);                   /* (app_reader.c) stop Books Listen and close TTS helper */
-void pinknoise_release(void);                /* (app_pinknoise.c) stop Pink Noise and close helper */
-void audio_claim(const char *who, unsigned keep);   /* (media_session.c) every player but KEEP's (AUDIO_…: os.h) stops */
+void audio_claim(const char *who, const OsPlayer *keep);   /* (media_session.c) every player but KEEP (NULL: every one) stops */
 void audio_quiet(const char *who);           /* (media_session.c) stop all audio players before call/recording */
 void audio_back(const char *who);            /* (media_session.c) resume player stopped by audio_quiet */
 /* radio.c: Boondocking (Wi-Fi off no matter what) and No emissions (no radio at all), the CyberSlate's */

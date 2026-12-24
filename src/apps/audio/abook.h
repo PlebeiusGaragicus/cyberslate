@@ -74,10 +74,10 @@ int ab_tick_ms(void);                 /* a player screen's tick_ms now: 0 (1 s),
 void ab_draw_now(const char *title);   /* after the header TITLE: the book in the player, centred in the header (clear of TITLE) */
 void ab_cover_refresh(void);          /* drop cached player/pill/doze covers (e.g. after show artwork arrives) */
 
-extern const char *audiobooks_play_cmd;             /* cyberslate-play (set by the shell); NULL: nothing plays */
+extern const char *audiobooks_play_cmd;             /* cyberslate-play (audio_setup); NULL: nothing plays */
 const char *audiobooks_resume(const char *id, int play);   /* book ID in the player at its place; NULL ok, else why not */
 void audiobooks_added(void);          /* (pyapp.c's add_audiobook) a book came in: the library looks again */
-/* (apps.h's open-at, by time) book ID from S seconds of the whole; the player shown. NULL ok, else why not */
+/* book ID from S seconds of the whole; the player shown. NULL ok, else why not */
 const char *audiobooks_open_at_s(const char *id, double s);
 int ab_play_at_s(const AbBook *b, double s);   /* B from S seconds of the whole (its file found), the way back kept */
 /* the Agent's picker, Listening: the recordings on the slate, and one's transcript folder made */

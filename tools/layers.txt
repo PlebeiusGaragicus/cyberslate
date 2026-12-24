@@ -2,9 +2,3 @@ src/apps/audio/abook.c src/audio/mp4.h
 src/apps/audio/app_pinknoise.c src/audio/noise_synth.h
 src/boot/wifi_need.c src/apps/agent/agent.h
 src/shell/app_info.c src/apps/agent/agentopts.h
-src/shell/cyberslate.c src/apps/audio/abook.h
-src/shell/cyberslate.c src/apps/audio/pod.h
-src/shell/cyberslate.c src/apps/papers_files.h
-src/shell/headset.c src/apps/audio/abook.h
-src/shell/media_session.c src/apps/audio/abook.h
-src/shell/media_session.c src/apps/audio/pod.h

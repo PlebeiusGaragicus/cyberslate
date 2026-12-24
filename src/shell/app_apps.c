@@ -14,13 +14,17 @@
 #include "icons.h"
 #include "json.h"
 #include "apps_int.h"
+#include "abook.h"
 #include "agent.h"
+#include "app_audio.h"
 #include "app_example.h"   /* (an app's own header says what its row names: docs/writing-an-app.md) */
 #include "app_books.h"
 #include "app_hotspot.h"
 #include "app_messages.h"
 #include "app_papers.h"
 #include "app_storytime.h"
+#include "papers_files.h"
+#include "pod.h"
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and
  * tileless routes (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in
@@ -77,6 +81,20 @@ static const RApp C_APPS[] = {
 };
 #pragma GCC diagnostic pop
 #define NC_APPS (int)(sizeof(C_APPS) / sizeof(C_APPS[0]))
+
+/* What the C apps with a player give the system as it starts (os.h: os_player). In this order a press of the headset's
+ * is offered to them when none has the audio */
+void apps_setup(void) { audio_setup(), reader_setup(), pinknoise_setup(); }
+/* The C apps' subcommands: work done in a child with no window (os.h: os_sub) */
+int (*apps_sub(const char *name))(int argc, char **argv) {
+	static const struct { const char *name; int (*run)(int argc, char **argv); } SUBS[] = {
+		{"abook-index", abook_index_main}, {"abook-serve", abook_serve_main}, {"pod-art", pod_art_main}, {"pod-feed", pod_feed_main},
+		{"ocr-req", papers_ocr_req_main},
+	};
+	for (size_t i = 0; i < sizeof(SUBS) / sizeof(SUBS[0]); i++)
+		if (!strcmp(SUBS[i].name, name)) return SUBS[i].run;
+	return NULL;
+}
 
 /* ---- the table Apps works from: the C rows, and a row for each Python app found (pyapp.c: its folder, its app.json) --
  * A Python app's tile goes after the app its manifest names ("after": a C app or another Python one, of its own kind:

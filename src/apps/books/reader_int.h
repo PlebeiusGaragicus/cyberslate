@@ -155,6 +155,14 @@ int rd_ends_sentence(const char *s, const char *next);
 int rd_dialog_voice2(void);
 int rd_studio_on(void);
 void rd_tts_kill(void);
+/* … for its row (reader_player.c) */
+int reader_listen_state(void);   /* 0 idle, 1 speaking, 2 paused */
+void reader_listen_toggle(void);
+int reader_hears_buttons(void);
+const char *reader_open_sha(void);
+void reader_release(void);
+int reader_resume_last(const char *sha, const char *author, const char *cover, int play);   /* (reader_store.c) */
+extern const OsPlayer rd_player;
 int rd_salli_here(void);
 const char *rd_voice_name(void);
 int rd_narrator(void);

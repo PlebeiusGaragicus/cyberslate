@@ -27,14 +27,16 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "app_audio.h"
 #include "cfg.h"
 #include "helper.h"
 #include "icons.h"
 #include "noise_synth.h"
 #include "os.h"
 
-const char *pinknoise_cmd;            /* cyberslate-noise (set by cyberslate); NULL: the screens draw, nothing plays */
+static const char *pinknoise_cmd;   /* cyberslate-noise (pinknoise_setup); NULL: the screens draw, nothing plays */
 Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_out_screen;
+static const OsPlayer pn_player;
 
 /* ---- the 0–100 grid the icons are drawn on -------------------------------------------------------------------- */
 static double gs_, gx_, gy_;
@@ -339,7 +341,7 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	if (on && !mx.n) { set_note("Tap a sound to start"); return; }
 	if (on && out_state == 0) { out_want = 1, out_card(0); return; }   /* (nothing to hear it with) */
 	if (on) {
-		os_audio_claim("pinknoise", AUDIO_PINKNOISE);
+		os_audio_claim("pinknoise", &pn_player);
 		if (!hp_spawn()) { set_note(pinknoise_cmd ? "The sound didn't start" : "No sound on this slate"); playing = 0; return; }
 		if (pn_timer.fading) pn_timer.fading = 0;
 		say("gain %.4f", vol_gain());
@@ -354,8 +356,8 @@ static void pn_play(int on) {   /* (the mix must have something in it to play) *
 	}
 }
 static void pn_toggle(void) { pn_play(!playing); }
-/* (cyberslate.h) a call or a recording: the sound stops and its program ends (its audio stream with it) */
-void pinknoise_release(void) {
+/* a call or a recording: the sound stops and its program ends (its audio stream with it) */
+static void pn_release(void) {
 	if (!helper_running(&hp)) return;
 	logm("pinknoise: let go of the audio (a call or a recording)");
 	pn_play(0);
@@ -396,11 +398,11 @@ static void pn_handle_button(int c) {   /* the headphones' Play toggles, Pause a
 	if (os_media_by_hand && playing != was && helper_running(&hp)) say("click %s", playing ? "play" : "pause");
 	pn_redraw();
 }
-int pinknoise_hears_buttons(void) { return helper_running(&hp); }
-int pinknoise_media_button(int b) {
+static int pn_runs(void) { return helper_running(&hp); }
+static int pn_media_button(int b) {
 	/* (a front button's Play with a mix on the screen and nothing sounding yet, or stopped for a recording: standby's
 	 * face shows Play for it, and it starts the mix) */
-	if (!pinknoise_hears_buttons() && !(b == OS_MEDIA_PLAY && os_media_by_hand && pn_open && mx.n > 0)) return 0;
+	if (!pn_runs() && !(b == OS_MEDIA_PLAY && os_media_by_hand && pn_open && mx.n > 0)) return 0;
 	pn_handle_button(b);
 	return 1;
 }
@@ -460,7 +462,7 @@ void pinknoise_tick(void) {
 		say("gain %.4f", vol_gain() * scale);
 	}
 }
-int pinknoise_playing(void) { return playing; }   /* (cyberslate.h: awake.c's "playing") */
+int pinknoise_playing(void) { return playing; }   /* (Audio's Radio lists it too) */
 
 /* ---- the screen ------------------------------------------------------------------------------------------------- */
 #define G_Y (HEADER_H + 10)       /* the grid */
@@ -826,4 +828,11 @@ static void dz_draw(void) {
 	if (!playing) snprintf(t + strlen(t), sizeof(t) - strlen(t), "  \xc2\xb7  Paused");
 	text_wrap(BOLD, 11.5, MARGIN, top0 + side + 14, DW - 2 * MARGIN, 2, 0, CENTRE, BLACK, t);
 }
-const StandbyFace pinknoise_standby_face = {dz_on, dz_draw, dz_key, NULL};
+static const StandbyFace pn_face = {dz_on, dz_draw, dz_key, NULL};
+
+static const OsPlayer pn_player = {.name = "Pink Noise", .state = pinknoise_playing, .release = pn_release, .button = pn_media_button,
+				   .runs = pn_runs, .face = &pn_face};
+void pinknoise_setup(void) {
+	pinknoise_cmd = os_program("noise", NULL);
+	os_player(&pn_player);
+}

@@ -18,8 +18,7 @@
 #include "cyberslate.h"
 #include "shell.h"
 #include "player_ui.h"
-#include "abook.h"
-#include "apps.h"
+#include "media_session.h"
 #include "pyapp.h"
 #include "call.h"
 #include "speak.h"
@@ -137,8 +136,7 @@ static void hs_step_slot(int slot_idx, int dir) {
 	int in_call = call_busy();
 	int in_mic = (pyapp_sound_busy() & 1) != 0;
 	int sco_on = hs_sco > 0 || in_call || in_mic;
-	int audio_on = ab_state() == 1 || reader_listen_state() == 1 || pinknoise_playing() ||
-		       (pyapp_sound_busy() & 3) || speak_busy();
+	int audio_on = media_is_playing();
 	snprintf(cmd, sizeof(cmd), "volume %d %d%s", idx + 1, v, (audio_on || sco_on) ? " quiet" : "");
 	if (btd_active()) btd_cmd(cmd, NULL, 0);
 	if (in_call) call_vol_pip(v);

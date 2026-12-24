@@ -9,6 +9,7 @@
 #include "call.h"
 #include "cfg.h"
 #include "cyberslate.h"
+#include "media_session.h"
 #include "speak.h"
 #include "ui.h"
 #include "voices.h"
@@ -51,7 +52,7 @@ static void tts_voice_chosen(const char *id) {   /* (the picker's tap) kept, and
 		if (call_voice(tts_voice)) call_sample(TTS_SAMPLE);
 		return;
 	}
-	audio_claim("agent", AUDIO_SPEAK);
+	audio_claim("agent", &player_speak);
 	speak_stop();
 	speak_say(TTS_SAMPLE, strlen(TTS_SAMPLE));
 }

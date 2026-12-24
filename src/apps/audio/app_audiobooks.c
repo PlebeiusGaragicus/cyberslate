@@ -772,7 +772,7 @@ static void bookmark_add(int ask) {   /* ASK: the player's + (a card: a note?), 
 	if (slate_standby()) player_doze_note(ab_note);   /* (on standby's face, for 3 s) */
 	else if (ask) player_mark_card(l, ab_state, ab_toggle_play, mark_undo, mark_note);
 }
-/* (apps.h) the power button's screenshot's Bookmark (screenshot.c): what the player has open, where it is now. DRY: only
+/* (its row's bookmark: a screenshot's Bookmark) what the player has open, where it is now. DRY: only
  * whether there is one. 1: made (there is one) */
 int audiobooks_bookmark_now(int dry) {
 	if (!ab_pb_open) return 0;

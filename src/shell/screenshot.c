@@ -19,6 +19,7 @@
 #include <math.h>
 
 #include "cyberslate.h"
+#include "media_session.h"
 #include "shell.h"
 
 static unsigned char *shot;   /* the screenshot, W × H (stride W) */
@@ -103,7 +104,7 @@ static Gray shrink(int maxw, int maxh) {   /* the screenshot (its marks on it) f
 enum { HOT_MARKUP = 200, HOT_PHOTOS, HOT_JOURNAL, HOT_VIBE, HOT_BOOKMARK };
 #define BTN_H 92.0
 #define BTN_GAP 16.0
-static int can_bookmark(void) { return reader_bookmark_now(1) || audiobooks_bookmark_now(1); }
+static int can_bookmark(void) { return media_bookmark(1); }
 static int nrows(void) { return can_bookmark() ? 3 : 2; }
 static double btn_top(void) { return DH - 24 - nrows() * BTN_H - (nrows() - 1) * BTN_GAP; }
 static void ss_draw(void) {
@@ -165,7 +166,7 @@ static void ss_event(const Ev *e) {
 		return;
 	case HOT_BOOKMARK:
 		if (done_mark || !can_bookmark()) return;
-		if (!reader_bookmark_now(0) && !audiobooks_bookmark_now(0)) return;
+		if (!media_bookmark(0)) return;
 		done_mark = 1;   /* (in its player's Bookmarks; the picture stays here for the other buttons) */
 		logm("screenshot: what's playing bookmarked");
 		redraw(RD_FAST);

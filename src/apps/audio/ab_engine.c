@@ -6,7 +6,7 @@
 #include "os.h"
 
 
-const char *audiobooks_play_cmd;   /* cyberslate-play (set by cyberslate); NULL: the screens draw, nothing plays */
+const char *audiobooks_play_cmd;   /* cyberslate-play (audio_setup); NULL: the screens draw, nothing plays */
 const AbHost *ab_host;   /* another app's player (Podcasts), NULL: Audiobooks' own */
 
 /* ---- settings (CYBERSLATE_HOME/config/audiobooks.conf, or the host's) -------------------------------------------------- */
@@ -137,18 +137,15 @@ void ab_cue_last(void) {
 	logm("audiobooks: in the player: %s at %.0f s of chapter %d", c->title, c->at / 1000, c->file + 1);
 	ab_cue(c);
 }
-/* pending open/resume waiting for the index (audiobooks_open_at / audiobooks_resume before the index exists) */
-static struct { int on, file, resume; double ms; char id[17]; } want;   /* (RESUME: 1 play, 2 cue: audiobooks_resume) */
+/* a resume waiting for the index (audiobooks_resume before the index exists) */
+static struct { int on, play; char id[17]; } want;
 int ab_want_try(void) {
 	for (int i = 0; want.on && i < ab_nbk; i++)
 		if (!strcmp(ab_bk[i].id, want.id)) {
 			want.on = 0;
-			if (!want.resume) ab_play_at(&ab_bk[i], want.file, want.ms);
-			else {
-				if (want.resume == 1) ab_play_book(&ab_bk[i]);
-				else ab_cue(&ab_bk[i]);
-				if (top() != &audiobook_screen && top() != &audio_screen) push(&audiobook_screen);
-			}
+			if (want.play) ab_play_book(&ab_bk[i]);
+			else ab_cue(&ab_bk[i]);
+			if (top() != &audiobook_screen && top() != &audio_screen) push(&audiobook_screen);
 			return 1;
 		}
 	return 0;
@@ -166,20 +163,10 @@ const char *audiobooks_resume(const char *id, int play) {
 		ab_save_place(1);
 		ab_use(NULL);
 	}
-	want.on = 1, want.resume = play ? 1 : 2;
+	want.on = 1, want.play = play;
 	snprintf(want.id, sizeof(want.id), "%s", id);
 	if (ab_want_try()) return NULL;
 	if (ab_indexing) return NULL;
-	want.on = 0;
-	return "That book isn't on the slate any more";
-}
-/* (apps.h) jump to book ID at FILE and MS (keeping the prior listening position via ab_play_at), immediately or once
- * indexing finishes. Returns NULL on success or while indexing, else an error message */
-const char *audiobooks_open_at(const char *id, int file, double ms) {
-	want.on = 1, want.file = file, want.ms = ms, want.resume = 0;
-	snprintf(want.id, sizeof(want.id), "%s", id);
-	if (ab_want_try()) return NULL;
-	if (ab_indexing) { logm("audiobooks: a bookmark: waiting for the index"); return NULL; }
 	want.on = 0;
 	return "That book isn't on the slate any more";
 }
@@ -271,7 +258,7 @@ void ab_save_place(int now) {
 }
 /* the book playing: from its place (or the start, if it was finished) */
 void ab_play_book(const AbBook *b) {
-	os_audio_claim(ab_host ? ab_host->dir : "audiobooks", AUDIO_ABOOK);
+	os_audio_claim(ab_host ? ab_host->dir : "audiobooks", &ab_player);
 	ab_save_place(1);
 	ab_pl_kill();
 	if (b != &ab_pb) {   /* (another book; Play on a stopped one is pb itself) */
@@ -314,7 +301,7 @@ void ab_pause(int on) {
 		if (ab_timer.fading) ab_timer.fading = 0, ab_pl_send("gain %.4f", ab_vol_gain());
 		ab_save_place(1);
 	} else if (!on && ab_playing == 2) {
-		os_audio_claim(ab_host ? ab_host->dir : "audiobooks", AUDIO_ABOOK);
+		os_audio_claim(ab_host ? ab_host->dir : "audiobooks", &ab_player);
 		if (paused_at > 0 && now_ms() - paused_at > 5 * 60000.0) {   /* (a long pause: back 5 s, to pick up the thread) */
 			double e = abook_elapsed(&ab_pb) - 5000;
 			int f;
@@ -377,7 +364,7 @@ void ab_stop(void) {   /* (leaving the app) */
 	ab_pl_kill();
 	ab_playing = 0;
 }
-/* (cyberslate.h) called by Voice Memo before opening the headset mic: stop and exit the player so its A2DP stream closes
+/* (its row's release) before the headset's mic opens: stop and exit the player so its A2DP stream closes
  * completely (a headset sends nothing on SCO while an A2DP stream is open, even a paused one). Playing again restarts
  * from the saved place */
 void audiobooks_release(void) {

@@ -11,6 +11,7 @@
 extern Screen books_screen, book_sheet_screen, book_info_screen;
 double reader_settings(double y);
 int reader_settings_tap(const Ev *e);
+void reader_setup(void);   /* Listen's player, to the system (os.h: os_player) */
 
 /* ---- The books on the slate (reader_store.c) ---- */
 void reader_find_cmd(char *cmd, size_t n);
@@ -37,8 +38,5 @@ extern int reader_from_chat;     /* set before reader_open_dir by Agent's Read â
 
 /* ---- Listen (reader_player.c, reader_tts.c) ---- */
 extern const char *reader_tts_cmd;
-int reader_listen_state(void);   /* 0 idle, 1 speaking, 2 paused */
-void reader_listen_toggle(void);
-int reader_hears_buttons(void);
 
 #endif

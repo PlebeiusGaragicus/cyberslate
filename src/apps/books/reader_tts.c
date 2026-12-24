@@ -316,7 +316,7 @@ void rd_listen_restart(int word) {   /* forget what the voice has and read from 
 void rd_listen_from_page(void) { rd_listen_restart(rd_page_first_word(rd_rpage + 1)); }
 void rd_listen_start(void) {
 	if (!reader_tts_cmd || !rd_rlay) return;
-	os_audio_claim("reader", AUDIO_READER);
+	os_audio_claim("reader", &rd_player);
 	rd_set_foot(1);   /* (before listening: the same paragraph on a page with room for the footer's controls) */
 	rd_tts_err[0] = 0;
 	if (!rd_tts_spawn()) { snprintf(rd_tts_err, sizeof(rd_tts_err), "The voice didn't start"); return; }
@@ -350,7 +350,7 @@ void rd_listen_stop(void) {
 	rd_lp_view = rd_rpage + 1;
 	logm("listen: stopped");
 }
-/* (cyberslate.h) a call or a recording is about to use the headset: Listen stops (its place kept so Listen can resume
+/* a call or a recording is about to use the headset: Listen stops (its place kept so Listen can resume
  * from it) and the voice program ends to close its audio stream (an open stream keeps A2DP active, blocking SCO) */
 void reader_release(void) {
 	if (!helper_running(&rd_tts_h)) return;
@@ -361,7 +361,7 @@ void reader_release(void) {
 void rd_listen_pause(int on) {
 	if (!rd_listening || (rd_listening == 2) == on) return;
 	if (!on && rd_out_state == 0) { rd_out_want = 1; rd_out_card(0); return; }   /* (nothing to hear it with: the card) */
-	if (!on) os_audio_claim("reader", AUDIO_READER);
+	if (!on) os_audio_claim("reader", &rd_player);
 	rd_tts_send(on ? "pause" : "resume");
 	rd_listening = on ? 2 : 1;
 }
@@ -779,8 +779,7 @@ void rd_out_card_check(void) {   /* (the page's or the player's tick: a card hel
  * (ofl_step feeds on the tick) or text for the voice waits in our buffer (helper_poll sends it on). */
 int rd_listen_tick_ms(void) { return rd_scrubbing || rd_ofl.on || rd_tts_h.nout > 0 ? 100 : 0; }
 
-/* (apps.h) Books Listen hooks for the control center's play row and headphone Play; reader_open_at below opens
- * a cached book SHA at chapter CH, paragraph BLK, word WI (returning 0 if not in cache) */
+/* Listen, for its row (rd_player): the control center's play row, the headset's Play */
 int reader_listen_state(void) { return rd_rdir[0] ? rd_listening : 0; }
 int reader_hears_buttons(void) { return rd_rdir[0] && rd_tts_h.rfd >= 0; }   /* (its voice program runs: it hears the headphones) */
 const char *reader_open_sha(void) { return rd_rdir[0] && rd_rsha[0] ? rd_rsha : NULL; }

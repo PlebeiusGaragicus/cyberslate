@@ -6,8 +6,8 @@
  * count, stop), the to-do list and calendar and the recordings waiting (the Python apps whose app.json says "core": 1: their own
  * syncs, pyapp_sync_now), and the sleep face's data. It runs by itself when Apps or a synced app opens AUTO_SYNC_S (6 h)
  * after the last one, and at the charger, unless Wi-Fi is held off (srow_sync_if_stale, srow_sync_charger).
- * The control center's Sync, and only it, pulls everything: every Python app with a sync of its own and Podcasts'
- * feeds (podcasts_sync, whose downloads go on in the background), for before a trip; it overrides a Wi-Fi hold.
+ * The control center's Sync, and only it, pulls everything: every Python app with a sync of its own and what
+ * the players' apps have to fetch (media_sync: Podcasts' feeds, whose downloads go on in the background), for before a trip; it overrides a Wi-Fi hold.
  * Either runs side by side with a 75 s cap; Wi-Fi is held via wifi_need.c for a minute after. Writes
  * cache/today-synced as "EPOCH ok|failed" (read by the Today sleep screen). Driven by cyberslate.c's prog_tick via
  * srow_sync_tick so sync continues regardless of which app is in front.
@@ -25,6 +25,7 @@
 #include "icons.h"
 #include "player_ui.h"
 #include "cyberslate.h"
+#include "media_session.h"
 #include "screensaver.h"
 
 #define AUTO_SYNC_S (6 * 3600)   /* auto-sync when opening Apps or a synced app if the last sync is at least 6 h old */
@@ -100,11 +101,11 @@ static void wn_checked(int st, const char *out, void *ctx) {
 		not set up to sync, nothing failed) */
 	burst_check();
 }
-static int pod_started;
+static int media_started;
 static void sync_start(int user) {
 	if (burst) return;
 	if (wifi_mode_held()) { logm("sync: not started: %s holds Wi-Fi off (the schedule waits)", wifi_mode_held()); return; }
-	burst = 1, cal_started = cal_done = wn_started = wn_done = pod_started = burst_bad = 0, burst_t0 = now_ms();
+	burst = 1, cal_started = cal_done = wn_started = wn_done = media_started = burst_bad = 0, burst_t0 = now_ms();
 	burst_all = user;
 	logm("sync: starting (%s)", user ? "the owner's: everything" : "the core");
 	wifi_need_on("the sync", user, 60000);   /* (on for it, even held off if the user asked: wifi_need.c) */
@@ -154,9 +155,9 @@ void srow_sync_tick(void) {
 		}
 		if (!busy) cal_synced(!bad);
 	}
-	if (!pod_started) {   /* (the owner's: Podcasts' feeds too, open or closed: its own fetching keeps Wi-Fi; not waited for) */
-		pod_started = 1;
-		if (burst_all) podcasts_sync();
+	if (!media_started) {   /* (the owner's: the players' apps too, open or closed: their own fetching keeps Wi-Fi; not waited for) */
+		media_started = 1;
+		if (burst_all) media_sync();
 	}
 	if (!wn_started) {
 		wn_started = 1;

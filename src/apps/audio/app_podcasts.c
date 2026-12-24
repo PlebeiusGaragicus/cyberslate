@@ -490,7 +490,7 @@ static void cue_ep(PodShow *s, PodEp *e) {   /* in the player, not playing: the 
 	ab_cue(&b);
 	abook_chaps_free(b.ch, b.nch);
 }
-/* (apps.h) open episode ID at MS in the player, keeping its prior position as the return target (ab_play_at). If the
+/* open episode ID at MS in the player, keeping its prior position as the return target (ab_play_at). If the
  * episode isn't on the slate (e.g. already played and deleted), re-queue it to download with its place set to MS.
  * Returns NULL on success (or queued download), else an error message. */
 const char *podcasts_open_at(const char *id, double ms) {

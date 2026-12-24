@@ -16,13 +16,6 @@ void reader_open_dir(const char *dir);
 int reader_open_at(const char *sha, int ch, int blk, int wi);
 extern int reader_from_chat;   /* set before reader_open_dir by Agent's Read › */
 extern const char *reader_tts_cmd;
-int reader_listen_state(void);   /* 0 idle, 1 speaking, 2 paused */
-int reader_hears_buttons(void);
-int reader_media_button(int b);   /* route centralized AVRCP button 0..4 when active; 1 if handled */
-int reader_bookmark_now(int dry);
-const char *reader_open_sha(void);
-void reader_listen_toggle(void);
-int reader_resume_last(const char *sha, const char *author, const char *cover, int play);
 
 /* Radio modes and sleep/awake hooks (wifi.c, radio.c, awake.c) */
 #define RADIO_WIFI 1
@@ -39,16 +32,9 @@ void audio_open_tab(int tab);
 void papers_open_tab(int tab);
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
 extern Screen ab_src_screen;
-int audiobooks_bookmark_now(int dry);
-const char *audiobooks_open_at(const char *id, int file, double ms);
 void audiobooks_added(void);   /* a book came into audiobooks_dir: the library looks again */
 
 extern Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
-int podcasts_net_busy(void);
-int podcasts_sync(void);
-void podcasts_bg_tick(void);
-void podcasts_quit(void);
-const char *podcasts_open_at(const char *id, double ms);
 
 /* Bitchat (app_bitchat.c) */
 extern Screen bitchat_dm_screen, bitchat_name_screen;

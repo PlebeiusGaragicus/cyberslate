@@ -27,6 +27,12 @@ header but in the app table: `tools/layers.py`, run by `tools/check.sh`, fails o
 `tools/layers.txt` lists every include that still crosses, and only shrinks. What an app needs and `os.h` lacks is added
 to `os.h`; what it needs of another app is in that app's own header (`app_books.h`: a book opened in the Reader).
 
+**An app that plays** (Audio, Books' Listen, Pink Noise) also gives the system one row about its player, `OsPlayer` in
+`os.h`: what it is called, whether it sounds, how it pauses, its standby face. Its file hands that over with `os_player`
+in a `NAME_setup` that `apps_setup` (`app_apps.c`) calls as the shell starts. The headset, the front buttons, standby, a
+screenshot's Bookmark and the control center ask the rows, and name no player. A subcommand of an app's own (`os_sub`)
+is a line of `apps_sub`, there too.
+
 The row's fields: `util` 0 = a tile in Apps, 1 = in Utilities, -1 = no tile · `net` 1 = opening it turns Wi-Fi on ·
 `tick` = called each second whatever is in front (work that outlives its screens: a download, a timer) · `online` =
 called when Wi-Fi connects or drops · `settings` / `settings_tap` = its page in Apps (below).

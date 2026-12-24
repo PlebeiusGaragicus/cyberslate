@@ -447,7 +447,8 @@ void awake_tick(void) {
 	if (snd) played_at = now;
 	double touch = last_touch();
 	if (!start_ms) start_ms = now;
-	if (podcasts_net_busy()) awake_working("Podcasts is fetching");
+	const char *fetching = media_fetching();
+	if (fetching) awake_working(fetching);
 	static double app_at = -1e9, app_from;   /* apps' requests last seen running; … since, without a break */
 	if (pyapp_net_busy()) {
 		if (now - app_at >= JOB_MS) app_from = now;

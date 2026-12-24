@@ -6,22 +6,15 @@
 #define CYBERSLATE_MEDIA_SESSION_H
 #include <stddef.h>
 
-typedef struct {
-	unsigned mask;          /* AUDIO_ABOOK, AUDIO_READER, AUDIO_SPEAK, AUDIO_PINKNOISE, AUDIO_PYAPP */
-	const char *label;      /* human-readable label for awake/logs ("the player", "Pink Noise", …) */
-	int (*playing)(void);   /* 1 if actively outputting audio right now */
-	int (*paused)(void);    /* 1 if loaded and paused right now */
-	void (*release)(void);  /* stop playback & close audio device cleanly */
-	int (*avrcp)(int btn);  /* handle AVRCP 0=Play,1=Pause,2=Stop,3=Next,4=Prev; return 1 if handled */
-	int (*legacy_busy)(void); /* 1 if a helper is running when btd is inactive */
-} MediaEngine;
+#include "os.h"
 
-/* Registration & startup */
-void media_init(void);
-void media_register(const MediaEngine *eng);
+/* The apps' players are the rows given to os_player (os.h). These two are the system's own: a Python app's sound, and the
+ * voice that reads aloud */
+extern const OsPlayer player_pyapp, player_speak;
+const OsPlayer *media_player_of(const char *app);   /* the row in which the app APP's recordings play (NULL: none) */
 
 /* Exclusive audio ownership (audio_claim / audio_quiet / audio_back delegate directly to these) */
-void media_claim(const char *who, unsigned keep_mask);
+void media_claim(const char *who, const OsPlayer *keep);   /* every player but KEEP (NULL: every one) stops */
 void media_quiet(const char *who);
 void media_back(const char *who);
 
@@ -30,7 +23,14 @@ const char *media_sounding(void);       /* NULL if nothing playing/recording/in-
 int media_is_playing(void);             /* 1 if any media player (not mic/call) is playing */
 int media_any_paused(void);             /* 1 if any registered player is loaded & paused */
 
-int media_program_running(unsigned but);   /* 1 if a player's program runs (playing or not), but for BUT's: it has the headphones */
+int media_program_running(const OsPlayer *but);   /* 1 if a player's program runs (playing or not), but for BUT's: it has the headphones */
+
+/* What the system asks of whichever players there are (os.h: OsPlayer) */
+int media_bookmark(int dry);            /* what is in a player, bookmarked where it is: 1 done (DRY: there is something) */
+const char *media_fetching(void);       /* a player's app fetches from the network: which, said so; NULL: none */
+void media_sync(void);                  /* the owner's sync: what the players' apps have to fetch */
+void media_again(const char *screen);   /* the shell started again with SCREEN in front before: its player shows it */
+void media_quit(void);                  /* the shell ends */
 
 /* Centralized AVRCP & page-button media dispatch (0=Play, 1=Pause, 2=Stop, 3=Next, 4=Prev) */
 void media_avrcp(int btn);

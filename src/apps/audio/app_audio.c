@@ -1187,3 +1187,36 @@ Screen audio_screen = {
 	.leave = au_leave,
 	.moves = 1,
 };
+
+/* ---- Its player, to the system (os.h: OsPlayer): Podcasts' episodes and Audiobooks' books play in the one ----------- */
+static const char *pl_plays(const char *app) {
+	return !strcmp(app, "podcasts") ? "Podcasts" : !strcmp(app, "audiobooks") ? "Audiobooks" : NULL;
+}
+static int pl_holds(const char *id) { return ab_pb_open && !strcmp(ab_pb.id, id); }
+static void pl_show(void) {
+	int at = stack_has(&audio_screen);
+	if (!at) at = stack_has(&audiobook_screen);
+	if (at) while (depth() > at) pop();
+	else push(getenv("CYBERSLATE_ALL_APPS") ? &audiobook_screen : &audio_screen);
+}
+static const char *pl_open(const PlayerLast *l, int play, double s) {
+	const char *all = getenv("CYBERSLATE_ALL_APPS");
+	int pod = !strcmp(l->app, "podcasts");
+	os_open(all && *all == '1' ? l->app : "audio");
+	if (s < 0) return pod ? podcasts_resume(l->id, play) : audiobooks_resume(l->id, play);
+	return pod ? podcasts_open_at(l->id, s * 1000) : audiobooks_open_at_s(l->id, s);
+}
+static void pl_again(const char *screen) {   /* (Audio itself shows what is in the player) */
+	if (!strcmp(screen, "audiobook") && ab_pb_open && top() != &audio_screen) push(&audiobook_screen);
+}
+static const char *pl_fetching(void) { return podcasts_net_busy() ? "Podcasts is fetching" : NULL; }
+static void pl_sync(void) { podcasts_sync(); }   /* (its downloads go on in the background) */
+const OsPlayer ab_player = {
+	.name = "the player", .state = ab_state, .release = audiobooks_release, .button = ab_media_button, .runs = ab_ticking,
+	.face = &ab_standby_face, .bookmark = audiobooks_bookmark_now, .fetching = pl_fetching, .sync = pl_sync, .again = pl_again,
+	.quit = podcasts_quit, .plays = pl_plays, .holds = pl_holds, .toggle = ab_toggle_play, .show = pl_show, .open = pl_open,
+};
+void audio_setup(void) {
+	audiobooks_play_cmd = os_program("play", "CYBERSLATE_PLAY_CMD");
+	os_player(&ab_player);
+}
