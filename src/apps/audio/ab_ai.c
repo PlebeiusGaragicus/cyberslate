@@ -18,7 +18,7 @@ static int prep_book(const AbBook *b, const char *key, const char *url, char *di
 		if (!nf || strcmp(f[nf - 1].path, b->f[i].path)) f[nf++] = (TrFile){b->f[i].path, (cum - b->f[i].start) / 1000};
 		cum += b->f[i].ms;
 	}
-	int ok = transcript_prepare(key, b->title, b->author, !strncmp(key, "podcast:", 8) ? "podcasts" : "audiobooks", nf == 1 && url ? url : "",
+	int ok = os_transcript_prepare(key, b->title, b->author, !strncmp(key, "podcast:", 8) ? "podcasts" : "audiobooks", nf == 1 && url ? url : "",
 				    f, nf, b->ms / 1000, dir, n) == 0;
 	free(f);
 	return ok;
@@ -27,7 +27,7 @@ int ab_ai_dir(char *dir, size_t n, int prepare) {   /* the player's recording's 
 	if (!ab_pb_open) return 0;
 	char key[64];
 	snprintf(key, sizeof(key), "%s:%s", ab_host ? "podcast" : "abook", ab_pb.id);
-	if (!prepare) { transcript_dir_of(key, dir, n); return 1; }
+	if (!prepare) { os_transcript_dir(key, dir, n); return 1; }
 	char url[1200] = "";
 	if (ab_host && ab_host->url) ab_host->url(&ab_pb, url, sizeof(url));
 	return prep_book(&ab_pb, key, url, dir, n);
@@ -147,7 +147,7 @@ static void ai_refresh(void) {
 	if (ai_cpage >= ai_pages()) ai_cpage = ai_pages() - 1;
 	if (ai_cpage < 0) ai_cpage = 0;
 	int pct = 0;
-	ai_last_st = ai_d[0] ? transcript_state(ai_d, &pct, NULL, 0) : TR_NONE;
+	ai_last_st = ai_d[0] ? os_transcript_state(ai_d, &pct, NULL, 0) : TR_NONE;
 	ai_last_pct = pct;
 }
 static void ai_enter(void) { ai_cpage = 0; ai_refresh(); }
@@ -155,7 +155,7 @@ static void ai_resume(void) { ai_refresh(); }
 static void ai_tick(void) {
 	ab_tick();
 	if (!ai_d[0]) return;
-	int pct = 0, st = transcript_state(ai_d, &pct, NULL, 0);
+	int pct = 0, st = os_transcript_state(ai_d, &pct, NULL, 0);
 	if (st != ai_last_st || pct != ai_last_pct) {
 		ai_last_st = st, ai_last_pct = pct;
 		redraw(RD_FAST);
@@ -172,7 +172,7 @@ static void ai_draw(void) {
 
 	double tx = cx + 28, tw = AI_W - 56;
 	char why[64] = "";
-	int pct = 0, st = ai_d[0] ? transcript_state(ai_d, &pct, why, sizeof(why)) : TR_NONE;
+	int pct = 0, st = ai_d[0] ? os_transcript_state(ai_d, &pct, why, sizeof(why)) : TR_NONE;
 	ai_last_st = st, ai_last_pct = pct;
 
 	/* ---- Transcript section ---- */
@@ -248,7 +248,7 @@ static void ai_draw(void) {
 }
 static void ai_start_transcribe(int redo) {
 	if (os_net_held()) { toast("Wi-Fi is off: transcribing needs it"); return; }
-	if (transcript_busy()) { toast("Another recording is being transcribed"); return; }
+	if (os_transcript_busy()) { toast("Another recording is being transcribed"); return; }
 	char d[800], p[900];
 	if (!ab_ai_dir(d, sizeof(d), 1)) { toast("Its transcript couldn't be set up"); return; }
 	if (redo) {
@@ -256,7 +256,7 @@ static void ai_start_transcribe(int redo) {
 		snprintf(p, sizeof(p), "%s/sentences.tsv", d), unlink(p);
 		snprintf(p, sizeof(p), "%s/status", d), unlink(p);
 	}
-	int r = transcript_start(d);
+	int r = os_transcript_start(d);
 	if (r == TR_START_NOKEY) toast("Transcripts need ABVStudio's key");
 	else if (r == TR_START_BUSY) toast("Another recording is being transcribed");
 	ai_refresh();
@@ -351,7 +351,7 @@ static void tr_load(void) {   /* sentences.tsv (else paper.md's paragraphs, a se
 		while (f && fgets(line, sizeof(line), f)) {
 			line[strcspn(line, "\n")] = 0;
 			char *e = strchr(line, ']');
-			double st = line[0] == '[' && e ? transcript_time_of(line + 1) : -1;
+			double st = line[0] == '[' && e ? os_transcript_time(line + 1) : -1;
 			if (st >= 0) tr_add_sent(st, e[1] == ' ' ? e + 2 : e + 1, &cap);
 		}
 		if (f) fclose(f);
@@ -424,7 +424,7 @@ static void tr_draw(void) {
 	for (int i = 0; i < ntrh; i++) {
 		if (trh[i].page != tr_page) continue;
 		char c[24];
-		transcript_clock(trs[trh[i].sent].s, c, sizeof(c));
+		fmt_clock(floor(trs[trh[i].sent].s) * 1000, c, sizeof(c));
 		text_box(SEMI, 9, MARGIN, trh[i].y, TR_W, TR_TIME_H, LEFT, DARK, c);
 	}
 	double asc = ascent(SANS, TR_PT), em = TR_PT * DDPI / 72.0;

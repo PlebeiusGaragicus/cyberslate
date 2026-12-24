@@ -8,7 +8,7 @@
  * jacket) with a "New" badge until opened, and whole-word wrapped title. Story detail (storytime_story_screen): cover,
  * source book, metadata, teaser, Listen and Read (or Cancel/Remove while pending). New (storytime_new_screen): pick a
  * book (storytime_pick_screen lists Reader-compatible books on the slate, newest opened first, prepared by Reader
- * ingest), choose "A new story" (30 · 60 · 90 min, model from cache/models.txt, Surprise me) or "Illustrations".
+ * ingest), choose "A new story" (30 · 60 · 90 min, one of the Studio's models, Surprise me) or "Illustrations".
  *
  * Files (CYBERSLATE_HOME/storytime/; storytime-sync.sh handles network sync in a child):
  *   requests/ID.req      queued request (id= book= dir= minutes= model= book_title= author= created=); renamed to
@@ -41,7 +41,6 @@
 
 #include "cfg.h"
 #include "icons.h"
-#include "llm_core.h"
 #include "cyberslate.h"
 #include "settings.h"
 
@@ -733,20 +732,10 @@ static void cancel_story(const Story *c) {
 	write_file(p, "");
 	logm("storytime: cancel %s", c->id);
 }
-static void model_name(const char *id, char *o, size_t n) {   /* cache/models.txt's name for it (ID \t NAME), else the id */
-	char p[600], b[4096];
-	snprintf(o, n, "%s", id);
-	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
-	if (read_file(p, b, sizeof(b)) <= 0) return;
-	for (char *sv, *l = strtok_r(b, "\n", &sv); l; l = strtok_r(NULL, "\n", &sv)) {
-		char *f[3];
-		if (split(l, f, 3) >= 2 && !strcmp(f[0], id)) {
-			snprintf(o, n, "%s", f[1]);
-			char *q = strstr(o, " (");   /* "Gemma 4 26B (fast)" → "Gemma 4 26B" */
-			if (q) *q = 0;
-			return;
-		}
-	}
+static void model_name(const char *id, char *o, size_t n) {
+	os_model_name(id, o, n);
+	char *q = strstr(o, " (");   /* "Gemma 4 26B (fast)" → "Gemma 4 26B" */
+	if (q) *q = 0;
 }
 static void thousands(int v, char *o, size_t n) {
 	if (v >= 1000) snprintf(o, n, "%d,%03d", v / 1000, v % 1000);
@@ -903,7 +892,7 @@ static int minutes = 30;
 static int new_kind;          /* New: 0 a story, 1 illustrations (storytime/new_kind) */
 static char new_style[32];    /* Illustrations' style ("" suited to the book; storytime/style) */
 static Gray style_thumb;      /* its sample, on New */
-static char models[12][2][80];   /* id, name */
+static OsModel models[12];
 static int nmodels, model_i;
 
 static void src_free(void) {
@@ -1061,29 +1050,21 @@ static void cover_load(void) {
 	if (book_thumb[0]) book_cover = image_load(book_thumb, px(84), px(124));
 }
 
-static void load_models(void) {   /* cache/models.txt (ID \t NAME \t …), excluding Claude models; selects the last
-				   * chosen model, falling back to Gemma 26B, then the server's "default" */
-	char p[600], b[4096];
-	nmodels = 0;
-	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
-	if (read_file(p, b, sizeof(b)) > 0)
-		for (char *sv, *l = strtok_r(b, "\n", &sv); l && nmodels < 12; l = strtok_r(NULL, "\n", &sv)) {
-			char *f[3];
-			if (split(l, f, 3) < 2 || llm_is_claude(f[0])) continue;
-			snprintf(models[nmodels][0], 80, "%s", f[0]), snprintf(models[nmodels][1], 80, "%s", f[1]);
-			nmodels++;
-		}
-	if (!nmodels) snprintf(models[0][0], 80, "default"), snprintf(models[0][1], 80, "The server's default"), nmodels = 1;
+static void load_models(void) {   /* the Studio's models; selects the last chosen one, falling back to Gemma 26B, then
+				   * the server's "default" */
+	char p[600];
+	nmodels = os_models(models, 12);
+	if (!nmodels) models[0] = (OsModel){"default", "The server's default"}, nmodels = 1;
 	char want[80] = "";
 	snprintf(p, sizeof(p), "%s/storytime/model", cs_home);
 	if (read_file(p, want, sizeof(want)) > 0) want[strcspn(want, "\n")] = 0;
 	model_i = -1;
 	for (int i = 0; i < nmodels && model_i < 0; i++)
-		if (want[0] && !strcmp(models[i][0], want)) model_i = i;
+		if (want[0] && !strcmp(models[i].id, want)) model_i = i;
 	for (int i = 0; i < nmodels && model_i < 0; i++)   /* (none chosen, or the one chosen is gone from the list) */
-		if (!strncmp(models[i][0], "gemma-4-26b", 11)) model_i = i;
+		if (!strncmp(models[i].id, "gemma-4-26b", 11)) model_i = i;
 	for (int i = 0; i < nmodels && model_i < 0; i++)
-		if (!strcmp(models[i][0], "default")) model_i = i;
+		if (!strcmp(models[i].id, "default")) model_i = i;
 	if (model_i < 0) model_i = 0;
 }
 
@@ -1202,7 +1183,7 @@ static void new_draw(void) {
 	text_box(SEMI, 9, MARGIN, y, DW - 2 * MARGIN, 40, LEFT, DARK, "WRITTEN BY");
 	y += 46;
 	char m[120];
-	snprintf(m, sizeof(m), "%s", models[model_i][1]);
+	snprintf(m, sizeof(m), "%s", models[model_i].name);
 	fit_text(m, sizeof(m), SANS, 13, DW - 2 * MARGIN - (nmodels > 1 ? 66 : 36));
 	round_frame(MARGIN, y, DW - 2 * MARGIN, 68, 14, 2.5, nmodels > 1 ? BLACK : GRAY);
 	text_box(SANS, 13, MARGIN + 20, y, DW - 2 * MARGIN - (nmodels > 1 ? 66 : 40), 68, LEFT, BLACK, m);
@@ -1237,16 +1218,16 @@ static void submit(void) {
 	snprintf(p, sizeof(p), "%s/storytime/requests", cs_home), mkdir(p, 0755);
 	if (new_kind)   /* Illustrations: kind=booklet, the style (the agent decides how many pictures) */
 		snprintf(body, sizeof(body), "id=%s\nkind=booklet\nbook=%s\ndir=%s\nstyle=%s\nmodel=%s\nbook_title=%s\nauthor=%s\ncreated=%ld\n",
-			 id, book_sha, book_dir, new_style, models[model_i][0], book_title, book_author, (long)time(NULL));
+			 id, book_sha, book_dir, new_style, models[model_i].id, book_title, book_author, (long)time(NULL));
 	else
 		snprintf(body, sizeof(body), "id=%s\nbook=%s\ndir=%s\nminutes=%d\nmodel=%s\nbook_title=%s\nauthor=%s\ncreated=%ld\n", id,
-			 book_sha, book_dir, minutes, models[model_i][0], book_title, book_author, (long)time(NULL));
+			 book_sha, book_dir, minutes, models[model_i].id, book_title, book_author, (long)time(NULL));
 	snprintf(p, sizeof(p), "%s/storytime/requests/%s.req", cs_home, id);
 	write_file(p, body);
 	snprintf(p, sizeof(p), "%s/storytime/model", cs_home);
-	write_file(p, models[model_i][0]);
+	write_file(p, models[model_i].id);
 	if (new_kind) logm("storytime: asked for illustrations of %s (%s): %s", book_title, new_style[0] ? new_style : "suited", id);
-	else logm("storytime: asked for %d min after %s (%s): %s", minutes, book_title, models[model_i][0], id);
+	else logm("storytime: asked for %d min after %s (%s): %s", minutes, book_title, models[model_i].id, id);
 	if (tab != new_kind) {   /* (the shelf it lands on) */
 		tab = new_kind, page = 0;
 		snprintf(p, sizeof(p), "%s/storytime/tab", cs_home), write_file(p, tab ? "1" : "0");
@@ -1295,7 +1276,7 @@ static void new_enter(void) {
 	book_load();
 	if (book_loc[0] && !book_dir[0] && !reader_preparing()) reader_prepare(book_loc, book_title, pick_ready, pick_failed);
 	cover_load();
-	agent_models_refresh();   /* (the server's list as it is now: here by the next look, the one kept until then) */
+	os_models_refresh();   /* (the server's list as it is now: here by the next look, the one kept until then) */
 	load_models();
 	load_styles();
 	snprintf(p, sizeof(p), "%s/storytime/new_kind", cs_home);
@@ -1317,7 +1298,7 @@ static void model_draw(void) {
 	header("Written by", NULL, 0);
 	double y = HEADER_H + 12;
 	for (int i = 0; i < nmodels && y + 76 < DH - 20; i++)
-		y = setting_check(y, HOT_MOD0 + i, models[i][1], i == model_i);
+		y = setting_check(y, HOT_MOD0 + i, models[i].name, i == model_i);
 }
 static void model_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
@@ -1327,7 +1308,7 @@ static void model_event(const Ev *e) {
 		model_i = e->hot - HOT_MOD0;
 		snprintf(p, sizeof(p), "%s/storytime", cs_home), mkdir(p, 0755);
 		snprintf(p, sizeof(p), "%s/storytime/model", cs_home);
-		write_file(p, models[model_i][0]);
+		write_file(p, models[model_i].id);
 		pop();
 		redraw(RD_FAST);
 	}

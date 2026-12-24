@@ -20,9 +20,10 @@ Nothing else names an app. `cyberslate ID`, the tile, Hidden apps and the Settin
 
 **What an app includes**: the toolkit (`ui.h`, `cfg.h`, `settings.h`, … in `src/toolkit/`), its own header, and
 `src/shell/os.h` for anything of the system's: the network, Bluetooth, the players' buttons, the audio and its volume,
-the Light card, the end of a sleep timer, its standby face, the dock, a job that goes on untouched, opening another
-app. No other header of `src/shell/`, `src/runtime/`, `src/boot/` or the daemons is an app's to include, and the
-system includes no app's header but in the app table: `tools/layers.py`, run by `tools/check.sh`, fails on a new one.
+the Light card, the end of a sleep timer, its standby face, the dock, a job that goes on untouched, files from a phone,
+a recording's transcript, the models, opening another app. No other header of `src/shell/`, `src/runtime/`, `src/boot/`
+or the daemons is an app's to include, and the system includes no app's header but in the app table: `tools/layers.py`,
+run by `tools/check.sh`, fails on a new one.
 The older apps still include `cyberslate.h`; `tools/layers.txt` lists every such include, and only shrinks. What an
 app needs and `os.h` lacks is added to `os.h`.
 

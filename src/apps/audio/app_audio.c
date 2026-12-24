@@ -12,9 +12,7 @@
 #include <dirent.h>
 #include <strings.h>
 #include "ab_int.h"
-#include "cyberslate.h"
 #include "os.h"
-#include "pyapp.h"
 #include "settings.h"
 
 /* ---- Full-width 1024 × 758 Library Layout ------------------------------------------------------------------------ */
@@ -316,7 +314,7 @@ static void music_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 	int moved = 0;
 	for (int i = 0; i < n; i++) {
 		if (it[i].kind != LS_AUDIO) continue;
-		if (!localsend_move(it[i].path, dir, dst, sizeof(dst))) moved++;
+		if (!os_receive_move(it[i].path, dir, dst, sizeof(dst))) moved++;
 	}
 	if (moved > 0) {
 		music_scan();
@@ -333,7 +331,7 @@ static void music_receive_tap(void) {
 	mkdir(root, 0755);
 	snprintf(dir, sizeof(dir), "%s/music/library", cs_home);
 	mkdir(dir, 0755);
-	localsend_receive(&(LsAsk){.who = "Music", .kinds = "audio"}, music_ls_done, NULL);
+	os_receive(&(LsAsk){.who = "Music", .kinds = "audio"}, music_ls_done, NULL);
 }
 
 /* ---- Live Internet Radio streaming (via cyberslate-play HTTP/HTTPS MP3 pipe) ------------------------------------- */
@@ -829,9 +827,7 @@ static void au_open_book(AbBook *b) {
 }
 
 static void au_open_youtube_search(void) {
-	Screen *s = pyapp_screen("youtube");
-	if (s) pyapp_push_at(s, "");
-	else toast("YouTube search is unavailable");
+	if (!os_app_open("youtube", "")) toast("YouTube search is unavailable");
 }
 
 static void au_add_tap(void) {

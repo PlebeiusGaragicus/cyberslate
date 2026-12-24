@@ -33,7 +33,6 @@
 #include "reader/bookcache.h"
 #include "icons.h"
 #include "reader/reader.h"
-#include "cyberslate.h"
 
 typedef struct {
 	char *title, *loc, *thumb, *uuid;   /* uuid "" = not in Amazon's catalog (a file only we read) */
@@ -337,7 +336,7 @@ static void event(const Ev *e) {
 	if (pager_event(e, &page, npages(), PG_WRAP | PG_POP1 | PG_FULL)) return;   /* (covers: greys need GC16) */
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (e->hot == HOT_LOCALSEND) { localsend_books(); return; }   /* (what comes is in the library at the card's close: resume) */
+	if (e->hot == HOT_LOCALSEND) { os_receive_books(); return; }   /* (what comes is in the library at the card's close: resume) */
 	if (e->hot == HOT_SORT) {
 		const char *m = strcmp(sort_mode, "az") ? "az" : "recent";
 		snprintf(sort_mode, sizeof(sort_mode), "%s", m);

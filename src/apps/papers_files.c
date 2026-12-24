@@ -21,7 +21,6 @@
 
 #include "apps.h"
 #include "cfg.h"
-#include "cyberslate.h"
 #include "icons.h"
 #include "json.h"
 #include "net.h"
@@ -591,7 +590,7 @@ static void pf_ls_done(const LsItem *it, int n, const char *why, void *ctx) {
 			skipped++;
 			continue;
 		}
-		if (!localsend_move(it[i].path, odir, dst, sizeof(dst))) {
+		if (!os_receive_move(it[i].path, odir, dst, sizeof(dst))) {
 			outbox_push(dst);
 			added++;
 		}
@@ -749,7 +748,7 @@ int papers_files_event(const Ev *e) {
 	if (pager_event(e, &pf_page, np, PG_POP)) return 1;
 	if (e->type != EV_TAP) return 0;
 	if (e->hot == HOT_PF_RECEIVE) {
-		localsend_receive(&(LsAsk){.who = "Papers", .kinds = "any"}, pf_ls_done, NULL);
+		os_receive(&(LsAsk){.who = "Papers", .kinds = "any"}, pf_ls_done, NULL);
 		return 1;
 	}
 	if (e->hot == HOT_PF_PROVIDERS) {

@@ -13,11 +13,9 @@
 #include <sys/stat.h>
 #include <time.h>
 
-#include "apps.h"
 #include "cfg.h"
-#include "cyberslate.h"
 #include "icons.h"
-#include "pyapp.h"
+#include "os.h"
 #include "settings.h"
 #include "ui.h"
 
@@ -156,27 +154,23 @@ static void home_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	hm_note[0] = 0;
 	if (e->hot >= HOT_HM_F0 && e->hot < HOT_HM_F0 + 3) { hm_filter = e->hot - HOT_HM_F0; scan(); redraw(RD_FAST); return; }
-	Screen *s;
 	if (e->hot == HOT_HM_ASSIST || e->hot == HOT_HM_FILES) {
-		if ((s = pyapp_screen("assistant"))) {
+		if (os_app_open("assistant", e->hot == HOT_HM_FILES ? "!files" : "!session"))
 			logm("assistant: open (%s)", e->hot == HOT_HM_FILES ? "files" : "session");
-			pyapp_push_at(s, e->hot == HOT_HM_FILES ? "!files" : "!session");
-		} else snprintf(hm_note, sizeof(hm_note), "The Assistant isn't installed yet."), redraw(RD_FAST);
+		else snprintf(hm_note, sizeof(hm_note), "The Assistant isn't installed yet."), redraw(RD_FAST);
 		return;
 	}
 	int k = e->hot - HOT_HM_ROW0, ok = 1;
 	if (e->hot == HOT_HM_SLATE) ok = chat_new();
-	else if (e->hot == HOT_HM_ALL) {
-		if ((s = pyapp_screen(CHAT_APP))) pyapp_push_at(s, "!kept");
-		else ok = 0;
-	} else if (k >= 0 && k < hm_n) ok = chat_take(hm_chat[k].id);
+	else if (e->hot == HOT_HM_ALL) ok = os_app_open(CHAT_APP, "!kept");
+	else if (k >= 0 && k < hm_n) ok = chat_take(hm_chat[k].id);
 	else return;
 	if (!ok) snprintf(hm_note, sizeof(hm_note), "Blank Slate isn't installed yet."), redraw(RD_FAST);
 }
 static void home_enter(void) {
 	hm_note[0] = 0;
 	scan();
-	agent_models_refresh();
+	os_models_refresh();
 }
 static void home_resume(void) { scan(); }   /* (back from a chat or the list) */
 static void home_tick(void) {   /* (an answer coming: the list says when it has come) */
@@ -192,18 +186,15 @@ Screen agent_home_screen = {.name = "assistant_home", .enter = home_enter, .draw
 /* ---- the header's ✦ in Assistant: its settings (RApp.settings) ---------------------------------------------------- */
 enum { HOT_SET_MODEL = SETTING_HOT0, HOT_SET_CHAT };
 double agent_settings(double y) {
-	char m[200] = "", def[200], cur[200];
-	LlmModel lm;
-	if (llm_models(def, sizeof(def), cur, sizeof(cur)) == 0 && def[0]) llm_model_meta(def, &lm), snprintf(m, sizeof(m), "%s", lm.name[0] ? lm.name : def);
+	char m[200];
 	y = setting_section(y, "THE MODEL");
-	y = setting_row(y, HOT_SET_MODEL, "Default model", m[0] ? m : "Not set up");
+	y = setting_row(y, HOT_SET_MODEL, "Default model", os_model_default(m, sizeof(m)) ? m : "Not set up");
 	return setting_row(y, HOT_SET_CHAT, "Blank Slate's chat settings", "Mode, model, thinking, terse");
 }
 int agent_settings_tap(const Ev *e) {
-	if (e->hot == HOT_SET_MODEL) { agent_default_model_open(); return 1; }
+	if (e->hot == HOT_SET_MODEL) { os_model_default_open(); return 1; }
 	if (e->hot == HOT_SET_CHAT) {   /* (the chat in front's: For new chats there keeps them as the next chats') */
-		Screen *s = pyapp_screen(CHAT_APP);
-		if (s) pyapp_push_at(s, "settings");
+		os_app_open(CHAT_APP, "settings");
 		return 1;
 	}
 	return 0;

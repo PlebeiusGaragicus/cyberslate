@@ -14,10 +14,10 @@
 #include "abook.h"
 #include "apps.h"
 #include "cfg.h"
-#include "cyberslate.h"
 #include "helper.h"
 #include "icons.h"
 #include "json.h"
+#include "os.h"
 #include "reader/bookcache.h"
 #include "reader/reader.h"
 #include "ui.h"
@@ -177,7 +177,7 @@ static void scan_articles(void) {
 		char site[120] = "";
 		int si = t && t[0].type == J_OBJ ? json_get(all, t, 0, "site") : -1;
 		if (si >= 0 && t[si].type == J_STR) json_str(all, t, si, site, sizeof(site));
-		const char *app = pyapp_name(de->d_name);
+		const char *app = os_app_name(de->d_name);
 		if (!app || !*app) app = site[0] ? site : de->d_name;
 		for (int i = 0; ps >= 0 && t[ps].type == J_ARR && i < t[ps].size; i++) {
 			int p = json_at(t, ps, i), k;
@@ -219,7 +219,7 @@ static void scan_articles(void) {
 		int dup = 0;
 		for (int i = first; i < libs && !dup; i++) dup = src[0] && !strcmp(picks[i].app, app) && !strcmp(picks[i].key, src);
 		if (dup) continue;
-		const char *an = pyapp_name(app);
+		const char *an = os_app_name(app);
 		snprintf(sub, sizeof(sub), "%s \xc2\xb7 asked about", an && *an ? an : app[0] ? app : "An app");
 		char dir[800];
 		snprintf(dir, sizeof(dir), "%s/%s", d, de->d_name);
@@ -334,7 +334,7 @@ static void pick(int i) {
 	if (picks[i].kind == K_LISTEN) {   /* a recording: its transcript begun now (Send waits for it) */
 		char dir[800];
 		if (!audio_transcript_dir(picks[i].path, dir, sizeof(dir))) { snprintf(bmsg, sizeof(bmsg), "That recording isn't on the slate any more."); redraw(RD_FAST); return; }
-		if (transcript_state(dir, NULL, NULL, 0) != TR_DONE && transcript_start(dir) == TR_START_NOKEY) {
+		if (os_transcript_state(dir, NULL, NULL, 0) != TR_DONE && os_transcript_start(dir) == TR_START_NOKEY) {
 			snprintf(bmsg, sizeof(bmsg), "Transcripts need ABVStudio's key."), redraw(RD_FAST);
 			return;
 		}

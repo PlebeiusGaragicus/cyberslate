@@ -1,8 +1,8 @@
 /*
  * os.c — Typed OS service boundary implementation (src/shell/os.h).
  *
- * Wraps display orientation, the mic light, sleep, MediaSession, the volume, the daemons' clients, wifi/radio and
- * navigation so application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
+ * Wraps display orientation, the mic light, sleep, MediaSession, the volume, the daemons' clients, wifi/radio,
+ * LocalSend, transcripts, the models, Python apps and navigation so application code under src/apps/ never formats raw daemon commands or reads hardware sysfs files directly.
  */
 #include <math.h>
 #include <stdint.h>
@@ -15,10 +15,13 @@
 
 #include "call.h"
 #include "cyberslate.h"
+#include "llm_core.h"
 #include "media_session.h"
+#include "models.h"
 #include "os.h"
 #include "player_ui.h"
 #include "pyapp.h"
+#include "transcript.h"
 
 /* ---- Display & Orientation -------------------------------------------------------------------------------------- */
 int os_display_orient(void) {
@@ -303,6 +306,59 @@ int os_bt_pin(int slot, const char *addr_or_none) {
 }
 
 int os_bt_dump(char *out, size_t n) { return btd_active() ? btd_dump(out, n) : -1; }
+
+/* ---- Files from a phone ----------------------------------------------------------------------------------------- */
+int os_receive(const LsAsk *ask, ls_done_fn done, void *ctx) { return localsend_receive(ask, done, ctx); }
+int os_receive_move(const char *src, const char *dir, char *dst, size_t n) { return localsend_move(src, dir, dst, n); }
+void os_receive_books(void) { localsend_books(); }
+
+/* ---- A recording's transcript ----------------------------------------------------------------------------------- */
+void os_transcript_dir(const char *key, char *dir, size_t n) { transcript_dir_of(key, dir, n); }
+int os_transcript_prepare(const char *key, const char *title, const char *author, const char *app, const char *url,
+			  const TrFile *f, int nf, double seconds, char *dir, size_t dn) {
+	return transcript_prepare(key, title, author, app, url, f, nf, seconds, dir, dn);
+}
+int os_transcript_state(const char *dir, int *pct, char *why, size_t wn) { return transcript_state(dir, pct, why, wn); }
+int os_transcript_start(const char *dir) { return transcript_start(dir); }
+int os_transcript_busy(void) { return transcript_busy(); }
+double os_transcript_time(const char *s) { return transcript_time_of(s); }
+
+/* ---- The models ------------------------------------------------------------------------------------------------- */
+int os_models(OsModel *o, int max) {   /* (cache/models.txt: ID \t NAME \t …; Claude's are in it too: not the Studio's) */
+	char p[600], b[4096];
+	int n = 0;
+	snprintf(p, sizeof(p), "%s/cache/models.txt", cs_home);
+	if (read_file(p, b, sizeof(b)) <= 0) return 0;
+	for (char *sv, *l = strtok_r(b, "\n", &sv); l && n < max; l = strtok_r(NULL, "\n", &sv)) {
+		char *nm = strchr(l, '\t');
+		if (!nm || llm_is_claude(l)) continue;
+		*nm++ = 0, nm[strcspn(nm, "\t")] = 0;
+		snprintf(o[n].id, sizeof(o[n].id), "%s", l), snprintf(o[n].name, sizeof(o[n].name), "%s", nm), n++;
+	}
+	return n;
+}
+void os_models_refresh(void) { agent_models_refresh(); }
+void os_model_name(const char *id, char *o, size_t n) {
+	LlmModel m;
+	llm_model_meta(id, &m);
+	snprintf(o, n, "%s", m.name[0] ? m.name : id);
+}
+int os_model_default(char *name, size_t n) {
+	char def[200], cur[200];
+	name[0] = 0;
+	if (llm_models(def, sizeof(def), cur, sizeof(cur)) != 0 || !def[0]) return 0;
+	os_model_name(def, name, n);
+	return 1;
+}
+void os_model_default_open(void) { agent_default_model_open(); }
+
+/* ---- A Python app ----------------------------------------------------------------------------------------------- */
+const char *os_app_name(const char *id) { return pyapp_name(id); }
+int os_app_open(const char *id, const char *at) {
+	Screen *s = pyapp_screen(id);
+	if (s) pyapp_push_at(s, at);
+	return s != NULL;
+}
 
 /* ---- Navigation ------------------------------------------------------------------------------------------------- */
 void os_open(const char *target) {

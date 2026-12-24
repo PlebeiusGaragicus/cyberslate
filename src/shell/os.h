@@ -2,8 +2,8 @@
  * os.h — Narrow OS service boundary exposed to C applications (src/apps/).
  *
  * Applications talk to hardware, orientation, the mic light, the audio and its volume, media buttons, sleep, Wi-Fi,
- * Bluetooth and cross-app navigation strictly through these typed OS services — never raw daemon command strings or
- * /sys/.
+ * Bluetooth, a phone's files, transcripts, the models and other apps strictly through these typed OS services — never
+ * raw daemon command strings or /sys/.
  */
 #ifndef CYBERSLATE_OS_H
 #define CYBERSLATE_OS_H
@@ -203,6 +203,62 @@ void standby_dock(const char *turn, const char *act);
 #include "chatdoor.h"
 #include "player_ui.h"
 #include "speak.h"
+
+/* ---- Files from a phone (src/runtime/localsend.c) ---- */
+enum { LS_BOOK = 1, LS_AUDIO = 2, LS_IMAGE = 4, LS_TEXT = 8, LS_ANY = 16 };   /* the kinds a receive asks for, or'ed */
+typedef struct {
+	const char *who;       /* who asks, as the card says it: "Audiobooks" ("Audiobooks wants audio files"); NULL: no one by name */
+	const char *kinds;     /* "audio", "book,image", "text", "any" (NULL: any): only files of these are taken */
+	int max_files;         /* a send's files, at most (0: any number) */
+	long long max_bytes;   /* a send's bytes, at most (0: any) */
+	int auto_close;        /* 1: close automatically as soon as one text arrives (input-box paste) */
+} LsAsk;
+typedef struct {
+	const char *path;      /* in the system's spool: to be moved (os_receive_move); a text (LS_TEXT): the file that holds it */
+	int kind;              /* LS_BOOK, LS_AUDIO, LS_IMAGE (its name and its first bytes agree), LS_TEXT, 0: something else */
+	const char *from;      /* the sender's name for itself */
+} LsItem;
+/* the card closed: N things came. WHY "done" (something came) | "cancel" | "timeout". Called as the card leaves:
+ * file what is wanted and ask for a redraw, never push or pop. What isn't moved out of the spool is deleted after. */
+typedef void (*ls_done_fn)(const LsItem *items, int n, const char *why, void *ctx);
+/* The LocalSend card over the screen in front, for ASK; what came goes to DONE. 0: one is up already */
+int os_receive(const LsAsk *ask, ls_done_fn done, void *ctx);
+/* In DONE: SRC (an item's path) into DIR (made if missing) under its own name, never over a file ("name (2).ext").
+ * 0: moved, DST where; -1 */
+int os_receive_move(const char *src, const char *dir, char *dst, size_t n);
+void os_receive_books(void);   /* the card for Books: what comes is filed in the library's folder by the system */
+
+/* ---- A recording's transcript (src/runtime/transcript.c) ----
+ * Made by ABVStudio, one at a time, and kept in a folder of the recording's own (DIR): sentences.tsv, paper.md (its
+ * paragraphs, each led by its time). KEY: the recording, as its app names it ("podcast:ID"). */
+typedef struct { const char *path; double start_s; } TrFile;   /* a file of the recording, and where it starts in the whole */
+enum { TR_NONE, TR_RUNNING, TR_DONE, TR_FAILED };
+enum { TR_START_BUSY = -1, TR_START_NOKEY = -2, TR_START_FAILED = -3 };
+void os_transcript_dir(const char *key, char *dir, size_t n);   /* KEY's folder (made by os_transcript_prepare) */
+int os_transcript_prepare(const char *key, const char *title, const char *author, const char *app, const char *url,
+			  const TrFile *f, int nf, double seconds, char *dir, size_t dn);   /* its meta and files; DIR its folder */
+/* TR_…; running: PCT and what it does ("Sending") in WHY; failed: WHY (PCT, WHY: NULL if not wanted) */
+int os_transcript_state(const char *dir, int *pct, char *why, size_t wn);
+int os_transcript_start(const char *dir);        /* 0: begun (or running); TR_START_… */
+int os_transcript_busy(void);                    /* one is being made, whichever recording's */
+double os_transcript_time(const char *s);        /* a paragraph's time in seconds ("2:03…" is 123); -1 not a time */
+
+/* ---- The models the slate asks (src/runtime/models.c, llm_core.c) ---- */
+/* The Studio's models, from the list the slate keeps of them, up to MAX: how many. An app that shows them asks for the
+ * list again as it opens (os_models_refresh: in the background, once in ten minutes at most; here by the next look). */
+typedef struct { char id[80], name[80]; } OsModel;
+int os_models(OsModel *o, int max);
+void os_models_refresh(void);
+void os_model_name(const char *id, char *o, size_t n);   /* a model's name; its id when the list has none for it */
+/* The default model, which every chat starts on: its name (0: no model is set up), and the system's screen that chooses it */
+int os_model_default(char *name, size_t n);
+void os_model_default_open(void);
+
+/* ---- A Python app (src/runtime/pyapp_catalog.c) ---- */
+const char *os_app_name(const char *id);         /* its name; NULL: not installed */
+/* Python app ID over the screen in front, which its close comes back to, at its own screen AT ("settings"; "": its first;
+ * os_open goes to an app by itself). 0: not installed */
+int os_app_open(const char *id, const char *at);
 
 /* ---- Navigation (src/shell/cyberslate.c) ---- */
 void os_open(const char *target);

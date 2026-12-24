@@ -1,14 +1,14 @@
 /*
  * transcript.h — ABVStudio audio transcript manager (transcript.c), stored in cache/books/listen-HASH alongside the
  * Agent's other texts (meta kind=transcript, files, status, sentences.tsv, paper.md with per-paragraph timestamps).
- * Kept separate from cyberslate.h so audio players (apps/audio) can include it directly.
+ * An app's way to it is os.h (os_transcript_…), which declares TrFile, TR_… and TR_START_….
  */
 #ifndef CYBERSLATE_TRANSCRIPT_H
 #define CYBERSLATE_TRANSCRIPT_H
 #include <stddef.h>
-typedef struct { const char *path; double start_s; } TrFile;   /* a file of the recording, and where it starts in the whole */
-enum { TR_NONE, TR_RUNNING, TR_DONE, TR_FAILED };
-enum { TR_START_BUSY = -1, TR_START_NOKEY = -2, TR_START_FAILED = -3 };
+
+#include "os.h"
+
 void transcript_dir_of(const char *key, char *dir, size_t n);   /* KEY's folder (made by transcript_prepare) */
 int transcript_prepare(const char *key, const char *title, const char *author, const char *app, const char *url,
 		       const TrFile *f, int nf, double seconds, char *dir, size_t dn);   /* its meta and files; DIR its folder */

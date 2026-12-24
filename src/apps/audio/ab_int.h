@@ -23,7 +23,6 @@
 #include "helper.h"
 #include "icons.h"
 #include "pod.h"
-#include "transcript.h"
 
 typedef struct { int rate, vol, smart, boost, back, fwd; } AbSettings;
 
@@ -41,6 +40,8 @@ enum { HOT_MINI = AB_HOT_MINI, HOT_MINI_PLAY = AB_HOT_MINI_PLAY };
 extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_contents_screen, ab_transcript_screen;
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_src_screen;
 extern Screen ab_ai_screen;
+extern Screen pinknoise_screen;   /* (app_pinknoise.c) */
+int pinknoise_playing(void);
 
 /* Engine state (ab_engine.c) */
 extern const AbHost *ab_host;

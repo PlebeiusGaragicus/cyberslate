@@ -28,7 +28,7 @@ void papers_files_draw_status(double y, double h);
 void papers_files_draw_body(double list_y, double pager_y);
 int papers_files_event(const Ev *e);
 
-extern Screen papers_file_screen, papers_file_pages_screen;
+extern Screen papers_screen, papers_file_screen, papers_file_pages_screen;
 int papers_ocr_req_main(int argc, char **argv);
 
 #endif
