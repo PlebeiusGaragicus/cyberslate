@@ -318,6 +318,6 @@ Only Messages lights the LED, for now.
 | Where the Home swipe starts | within the top edge of the screen (78 units), running 200 or more; any other swipe down is the app's |
 | Swipes that close: a book's sheet and the audiobook's AI screen (down), Calendar's Today (up), a confirm card (any) | kept, as the only swipes that close something |
 | A book turned upright (Books' Aa sheet: Landscape, Right hand, Left hand) | kept: a book's page alone may be turned |
-| Home's tile icons in colour (three of them) | kept; Home's pages turn without the full flash |
+| Home's page turn flashing the whole colour panel, and its tile icons in colour | kept |
 | The headset's button pressed again while a memo records | it pauses the memo; the notebook stays up and nothing is saved until Save |
 | How long standby's light stays lit after the slate is handled, and whether it should be out when the slate lies still | 30 seconds; no: the owner's level throughout |
