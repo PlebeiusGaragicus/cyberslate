@@ -6,11 +6,14 @@ down what it is told and makes a clip when asked for one. The ribbon with + keep
 file (FILE, MS, WHEN, NOTE, LABEL, CLIP a line) and its minute as a clip, nothing of it in Journal; its card's Add a
 note pauses what plays while the note is typed, and Save puts it on that bookmark and plays on. The card's bin, and ×
 in Audio's Clips, each ask first in a card whose Delete takes the bookmark out, its clip with it.
+  The same card over Books' Listen (src/apps/books/reader_player.c), the voice stood in for by tests/fake-tts.py: the
+bookmark is the sentence being said, in the book's own marks file (CH, BLK, WI, WHEN, SNIPPET, NOTE a line); its note
+and its bin, and the player's list of bookmarks.
 Usage: python3 -I tests/bookmark-note-test.py [BUILD_DIR/cyberslate-host]
 """
 import atexit, os, shutil, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from drive import Slate
+from drive import Slate, ROOT
 host = sys.argv[1] if len(sys.argv) > 1 else None
 ok = []
 def check(n, g, why=""): ok.append(bool(g)); print(("ok   " if g else "FAIL ") + n + ("" if g else "   " + str(why)[-400:]))
@@ -85,5 +88,46 @@ s.press("Delete", wait=0.2)
 check("… its Delete: out of the player's file and off the list, its clip with it",
       s.wait_for(lambda: marks() == [] and clips() == []) and s.logged("podcasts: a bookmark deleted") and on("audio")
       and not any("kittiwake" in w for w in s.seen().words()), f"{marks()} {clips()} {s.seen().words()[:30]}")
+s.close()
+
+# ---- Books' Listen: the same card, over the voice reading a book ----
+# its ribbon with + and its list (reader_player.c's HOT_PL_MARK, HOT_PL_MARKS)
+RA_MARK, RA_MARKS = 9, 10
+SAID = f"{tmp}/tts.log"
+s = Slate("books", host=host, env={"CYBERSLATE_TTS_CMD": f"{ROOT}/tests/fake-tts.py", "FAKE_TTS_LOG": SAID, "FAKE_TTS_WORD_S": "0.25"})
+def voice(): return [l.split()[0] for l in open(SAID).read().splitlines() if l] if os.path.exists(SAID) else []
+def marks():
+    d = f"{s.home}/books"
+    return [l.split("\t") for f in sorted(os.listdir(d)) if f.endswith(".marks") for l in open(f"{d}/{f}").read().splitlines()]
+seeded = marks()
+def mine(): return [m for m in marks() if m not in seeded]
+s.press("Glaze"); s.press("Listen", wait=0.2)
+up = on("player") and s.wait_for(lambda: "sayx" in voice(), 8)
+s.press_id(RA_MARK, wait=0.2)
+m = mine()
+check("Listen's ribbon with +: the sentence being said is a bookmark in the book's own file, and the card is up over the voice",
+      up and on("player_mark") and s.sees("Bookmarked at") and len(m) == 1 and len(m[0]) == 5 and m[0][4] != "" and "pause" not in voice(),
+      f"{s.seen().screen} {m} {voice()[-5:]}")
+s.press("Add a note", wait=0.2)
+check("… Add a note: a field, and the voice is paused while it is typed", on("field") and s.sees("Your note on this bookmark.")
+      and s.wait_for(lambda: [v for v in voice() if v in ("pause", "resume")] == ["pause"]), f"{s.seen().screen} {voice()[-5:]}")
+s.line("type guillemot", 0.3)
+s.press("Save", wait=0.2)
+check("… Save: the note is on that bookmark, its place and its words as they were, the card closed with the field, and the voice reads on",
+      s.wait_for(lambda: mine() == [m[0] + ["guillemot"]]) and on("player")
+      and s.wait_for(lambda: [v for v in voice() if v in ("pause", "resume")] == ["pause", "resume"]), f"{m} {mine()} {s.seen().screen} {voice()[-5:]}")
+
+first = mine()
+s.press_id(FWD30, wait=0.2)
+s.press_id(RA_MARK, wait=0.2)
+two = on("player_mark") and len(mine()) == 2 and mine()[1][:3] != first[0][:3]
+s.press_id(BIN, wait=0.2)
+check("a second bookmark there, its bin asks first, in a card: both still there",
+      two and on("confirm") and s.sees("Delete this bookmark?") and len(mine()) == 2, f"{s.seen().screen} {mine()}")
+s.press("Delete", wait=0.2)
+check("… its Delete: that one taken back, the first still there with its note, the player in front",
+      s.wait_for(lambda: mine() == first) and s.logged("listen: bookmark taken back: done") and on("player"), f"{mine()} {s.seen().screen}")
+s.press_id(RA_MARKS); s.press("Bookmarks")
+check("the player's Bookmarks lists it with its note", s.seen().screen == "contents" and any("guillemot" in w for w in s.seen().words()), s.seen().words()[:30])
 print("all as expected" if all(ok) else "NOT as expected")
 sys.exit(0 if all(ok) else 1)
