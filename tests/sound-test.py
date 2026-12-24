@@ -154,7 +154,9 @@ try:
         s.press_id(MINI_PLAY, wait=0.3)
         check("1e2. a tap on the ⏯ beside what plays, on the list, pauses and plays, and each is heard in the headset: the player's click",
               on_list and off and tells(n, "pause\nclick pause\nresume\nclick play\n"), told()[n:])
-        n = len(told()); s.back(wait=0.2)
+        # (awake.c looks once a second: it has seen the episode play on before the app is left)
+        s.wait_for(lambda: s.logtext().rsplit("hold: playing ", 1)[-1].startswith("on"))
+        s.mark(); n = len(told()); s.back(wait=0.2)
         check("1f. audio stops when its app is left: on its list it plays on, on Home it has stopped",
               awake and on_list and tells(n, "pause\n") and s.wait_log("hold: playing off (stopped", 4.0, since=True)
               and s.seen().screen == "apps", told()[n:] + s.since()[-300:])
