@@ -43,8 +43,9 @@ check("… and in Apps its tile is gone; Cashu's is in Beta", apps.screen == "ap
       and "Calendar" not in apps.words() and s.sees("Cashu"), (apps.words(), s.seen().words()))
 s.close()
 
-T = "vibecode/T-202611%s.txt"                  # (the seed has one more open ticket, #1)
-s = Slate("vibecode", host=host, files={T % "11-210500": "number: 2\nstatus: done\n\nA done ticket.\n",
+T = "vibecode/T-202611%s.txt"
+s = Slate("vibecode", host=host, files={"vibecode/T-20261220-170626.txt": "number: 1\nstatus: open\n\nAn app crashed.\n",
+                                        T % "11-210500": "number: 2\nstatus: done\n\nA done ticket.\n",
                                         T % "12-083000": "number: 3\nstatus: open\n\nAn older open ticket.\n",
                                         T % "12-090500": "number: 4\nstatus: open\n\nThe newest open ticket.\n"})
 def there(k): return os.path.exists(f"{s.home}/" + T % k)
