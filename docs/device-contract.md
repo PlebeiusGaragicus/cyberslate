@@ -12,7 +12,7 @@ be sandboxed."
 
 ## What follows from them
 
-- **Ready, not thrifty.** A full day of intermediate use on a charge. Nothing is switched off early to save power;
+- **Ready, not thrifty.** A full day of intermediate use on a charge. Nothing in use is switched off early to save power;
   Boondocking is the owner's choice for two or three days away from one.
 - **Unlock once.** The lock is asked after a sleep and at no other time.
 - **Clean, not fast.** Ghosting is avoided, on colour above all. A half beat for the screen to settle is right.
@@ -255,6 +255,7 @@ note is a new page, or the last one if nothing was drawn on it.
 - **Boondocking**: Wi-Fi stays off and nothing turns it on.
 - Plugged in, and not Boondocking: Wi-Fi comes on to join and sync.
 - 15 minutes without finding a network: Wi-Fi off, until the slate is plugged in, comes back to awake, or is asked.
+- 15 minutes with nothing connected: Bluetooth off, until it is switched on (Settings › Bluetooth can switch this off).
 - A saved network can be marked as a phone's hotspot: the slate then keeps the link busy, so that the phone doesn't
   stop serving it while the slate sits in standby.
 
