@@ -176,6 +176,33 @@ int powerd_battery(int *cap, int *charging) {
 	}
 	return 0;
 }
+int powerd_led_get(void) {
+	char b[64];
+	if (powerd_cmd("led get", b, sizeof(b)) != 0) return -1;
+	if (!strncmp(b, "ok blink", 8)) return 2;
+	if (!strncmp(b, "ok on", 5)) return 1;
+	if (!strncmp(b, "ok off", 6)) return 0;
+	return -1;
+}
+int powerd_accel(double *gx, double *gy, double *gz) {
+	char b[128];
+	double x = 0, y = 0, z = 0;
+	if (powerd_cmd("accel", b, sizeof(b)) != 0 || sscanf(b, "ok %lf %lf %lf", &x, &y, &z) != 3) return -1;
+	if (gx) *gx = x;
+	if (gy) *gy = y;
+	if (gz) *gz = z;
+	return 0;
+}
+int powerd_battdiag(long *full, long *design, long *cyc, long *temp) {
+	char b[128];
+	long f = 0, d = 0, c = 0, t = 0;
+	if (powerd_cmd("battdiag", b, sizeof(b)) != 0 || sscanf(b, "ok %ld %ld %ld %ld", &f, &d, &c, &t) != 4) return -1;
+	if (full) *full = f;
+	if (design) *design = d;
+	if (cyc) *cyc = c;
+	if (temp) *temp = t;
+	return 0;
+}
 int powerd_subscribe_shell_fd(void) {
 	int fd = subscribe(&POWERD, "subscribe shell");
 	return fd >= 0 ? fd : subscribe(&POWERD, "subscribe");

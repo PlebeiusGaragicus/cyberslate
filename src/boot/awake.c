@@ -85,11 +85,6 @@ void awake_working(const char *why) {   /* (cyberslate.h) */
 	job_at = now_ms();
 	snprintf(job_why, sizeof(job_why), "%s", why);
 }
-static double app_cap_ms(void) {   /* (CYBERSLATE_JOB_CAP_S: tests) */
-	static double v = -1;
-	if (v < 0) v = atoi(env_or("CYBERSLATE_JOB_CAP_S", "1800")) * 1000.0, v = v > 0 ? v : 1800000.0;
-	return v;
-}
 #define WATCH_LATE_S 3        /* the watch line this long after its minute: a sleep due then comes first */
 #define WAKE_LOOK_MS 1200.0   /* the wake's line this long after `power 0`: a `resumed` that goes with it has come by then */
 #define STILL_MS 4000.0       /* out of a suspend and no `power 0` in this long: the sleep screen stayed up */
@@ -224,7 +219,6 @@ static time_t last_login(void) {
 }
 #define FILES_EVERY 5
 static void look_files(void) {
-	char b[64] = "";
 	struct stat st;
 	const char *pf = awake_ssh_pidfile();
 	ssh_on = exists(pf);
@@ -262,13 +256,11 @@ static void look_files(void) {
 	long ago = login_at > 0 ? (long)(now - login_at) : -1;
 	ssh_counts = ssh_alive && !stay_expired && (!stay_on || (ago >= 0 && ago < LOGIN_RECENT_S));
 	if (ssh_on) {
-		int idle = read_file("/var/run/kssh.idle", b, sizeof(b)) > 0 ? atoi(b) : 0;
 		if (!ssh_alive) snprintf(ssh_why, sizeof(ssh_why), "its pid file is there, no sshd runs: left behind");
 		else if (stay_on && ssh_counts) snprintf(ssh_why, sizeof(ssh_why), "Stay on: a login %ld min ago (holds %ld min more)", ago / 60,
 							 (LOGIN_RECENT_S - ago + 59) / 60);
 		else if (stay_on) snprintf(ssh_why, sizeof(ssh_why), "Stay on, but no login in %d min: it runs on, holding nothing", LOGIN_RECENT_S / 60);
-		else if (idle > 0) snprintf(ssh_why, sizeof(ssh_why), "it stops after %d min with no login, and after 2 h", idle / 60);
-		else snprintf(ssh_why, sizeof(ssh_why), "it stops by itself after 2 h");
+		else snprintf(ssh_why, sizeof(ssh_why), "running");
 	}
 }
 /* On the charger. The power daemon reads the charger and says it (watchers.c: its `charger 0|1`, and its status as the
@@ -366,7 +358,7 @@ static void watch(int playing) {
 	double idle = (now_ms() - (ui_last_input() > played_at ? ui_last_input() : played_at)) / 1000;
 	long k = (long)((idle - (every > WATCH_LATE_S ? WATCH_LATE_S : 0)) / every);
 	if (idle < every) { watch_said = 0; return; }
-	if (playing || !cyberslate_awake() || k <= watch_said) return;
+	if (playing || !cyberslate_awake() || slate_standby() || k <= watch_said) return;
 	watch_said = k;
 	char by[200] = "";
 	static const int AWAKE[] = {H_JOB, H_SSH, H_LOCK};   /* (what holds it; Stay on through SSH's) */
@@ -452,12 +444,7 @@ void awake_tick(void) {
 	if (!start_ms) start_ms = now;
 	const char *fetching = media_fetching();
 	if (fetching) awake_working(fetching);
-	static double app_at = -1e9, app_from;   /* apps' requests last seen running; … since, without a break */
-	if (pyapp_net_busy()) {
-		if (now - app_at >= JOB_MS) app_from = now;
-		app_at = now;
-		if (now - (app_from > touch ? app_from : touch) < app_cap_ms()) awake_working("an app is fetching");
-	}
+	if (pyapp_net_busy()) awake_working("an app is fetching");
 	int job = now - job_at < JOB_MS;
 	int lock = lock_showing(), bt = bt_now();
 	hold(H_PLAY, snd != NULL, snd ? snd : media_any_paused() ? "paused" : "stopped", 0);

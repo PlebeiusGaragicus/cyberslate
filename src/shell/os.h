@@ -37,10 +37,6 @@ int os_light_card_event(const Ev *e);
 /* 0 from a sleep's beginning to its wake. Bluetooth is up for a while yet as a sleep begins: a player does nothing with a
  * button it hears then */
 int os_awake(void);
-/* The owner's sleep timer has run out in the player WHO, and what it played has stopped: the slate sleeps. The owner
- * asked for this sleep, on the player's Sleep timer card; it is the only one an app brings about. WHY: what ran out,
- * for the log ("the sleep timer") */
-void os_sleep_timer_over(const char *who, const char *why);
 
 /* ---- Accelerometer (KX122 / Linux input sysfs, screen frame) ---- */
 /* Reads 3-axis acceleration in g:

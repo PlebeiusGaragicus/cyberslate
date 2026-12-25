@@ -218,7 +218,7 @@ enum {
 };
 
 static char ssid[96];
-static int ssid_asking, ssid_ws = -1;
+static int ssid_ws = -1;
 static double ssid_at = -1e9;
 static int p_look, p_dark = -1;
 
@@ -363,7 +363,6 @@ static int look_now(void) {
 }
 static void got_ssid(int st, const char *out, void *ctx) {
 	(void)st, (void)ctx;
-	ssid_asking = 0;
 	char n[96];
 	snprintf(n, sizeof(n), "%s", out ? out : "");
 	n[strcspn(n, "\n")] = 0;
@@ -372,7 +371,6 @@ static void got_ssid(int st, const char *out, void *ctx) {
 	if (top() == &status_screen) redraw_overlay();
 }
 static void ssid_ask(void) {
-	if (ssid_asking) return;
 	ssid_at = now_ms();
 	if (netd_active()) {
 		char n[96] = "";
@@ -381,7 +379,6 @@ static void ssid_ask(void) {
 			return;
 		}
 	}
-	ssid_asking = spawn("wpa_cli -i wlan0 status 2>/dev/null | sed -n 's/^ssid=//p'", got_ssid, NULL) >= 0;
 }
 
 static void chevron(double x, double cy) {

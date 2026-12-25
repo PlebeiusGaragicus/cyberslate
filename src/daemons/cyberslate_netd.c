@@ -830,11 +830,18 @@ static void do_radio_off(const char *why) {
 	set_state("NA");
 }
 
-/* The power daemon's word (power_hear.h). An access point is the slate's own network, hostnet.sh's to end: not "on" here */
-static int sleep_is_on(void) { return g_radio == RADIO_ON; }
+/* The power daemon's word (power_hear.h). Sleep turns off both station and hosted AP ("Sleep: off"). */
+static int sleep_is_on(void) { return g_radio == RADIO_ON || g_radio == RADIO_AP; }
 static void sleep_put(int on, const char *why) {
-	if (on) do_radio_on(why, 1, NULL, 0);
-	else do_radio_off(why);
+	if (on) {
+		do_radio_on(why, 1, NULL, 0);
+	} else {
+		if (g_radio == RADIO_AP) {
+			logf("sleep: ending hosted access point");
+			radio_hw_mode('S');
+		}
+		do_radio_off(why);
+	}
 }
 static PowerHear g_power = {.fd = -1, .is_on = sleep_is_on, .put = sleep_put, .say = logf};
 
@@ -1472,6 +1479,16 @@ static void handle_cmd(Client *c, char *line) {
 			logf("ap-stop: %s takes no S: %s", cfg_wmt_dev, strerror(errno));
 			send_all(c->fd, "err no station mode\n");
 		} else {
+#ifdef __linux__
+			/* Reset station interface type after ap0 teardown (only on real device iface, never mock tests). */
+			if (strcmp(cfg_iface, "lo") && !getenv("CYBERSLATE_NETD_MOCK")) {
+				char cmd[256];
+				snprintf(cmd, sizeof(cmd),
+				         "ip link set %s down 2>/dev/null; iw dev %s set type managed 2>/dev/null; ip link set %s up 2>/dev/null",
+				         cfg_iface, cfg_iface, cfg_iface);
+				(void)system(cmd);
+			}
+#endif
 			logf("ap-stop: the radio is a station");
 			send_all(c->fd, "ok ap-stopped\n");
 		}

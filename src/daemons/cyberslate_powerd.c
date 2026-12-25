@@ -101,6 +101,9 @@ static const int KOBO_FL_LUT[25] = {
 
 enum { ST_ACTIVE = 0, ST_SCREENSAVER = 1, ST_READY_TO_SUSPEND = 2, ST_SUSPENDED = 3, ST_PREPARING = 4, ST_STANDBY = 5 };
 static const char *const STATE_NAMES[] = {"active", "screenSaver", "readyToSuspend", "suspended", "preparing", "standby"};
+static const char *mode_name(int st) {
+	return st == ST_ACTIVE ? "awake" : st == ST_STANDBY ? "standby" : "sleep";
+}
 
 #define MAX_CLIENTS 16
 #define MAX_HOLDS   32
@@ -819,6 +822,7 @@ static void sync_gpio_wake_en(void) {
 	if (access(p, W_OK) == 0) write_str(p, cover_enabled() ? "1\n" : "0\n", 0);
 }
 
+static int g_led_mode = 0;   /* 0 off, 1 on, 2 blink */
 static int led_set(const char *mode) {
 	if (!cfg_led_dir[0] || !mode || !*mode) return -1;
 	char tp[320], bp[320], mp[320], dop[320], dfp[320], on_val[16];
@@ -835,10 +839,12 @@ static int led_set(const char *mode) {
 		g_led_blinking = 0;
 		if (access(tp, W_OK) == 0) write_str(tp, "none\n", 0);
 		ok = (write_str(bp, "0\n", 1) == 0);
+		if (ok) g_led_mode = 0;
 	} else if (!strcmp(mode, "on")) {
 		g_led_blinking = 0;
 		if (access(tp, W_OK) == 0) write_str(tp, "none\n", 0);
 		ok = (write_str(bp, on_val, 1) == 0);
+		if (ok) g_led_mode = 1;
 	} else if (!strcmp(mode, "blink")) {
 		/* Kernel `timer` trigger sets blink_brightness = max_brightness automatically on real sysfs;
 		 * avoid overwriting `brightness` with 1/255 when `delay_on` is exposed by the kernel trigger. */
@@ -850,10 +856,52 @@ static int led_set(const char *mode) {
 			write_str(bp, on_val, 1);
 		}
 		g_led_blinking = ok ? 1 : 0;
+		if (ok) g_led_mode = 2;
 	} else {
 		return -1;
 	}
 	return ok ? 0 : -1;
+}
+static int accel_read_g(double *gx, double *gy, double *gz) {
+	static char xyz_path[128];
+	static int probed;
+	if (!probed) {
+		probed = 1;
+		for (int i = 0; i < 16; i++) {
+			char p[128];
+			snprintf(p, sizeof(p), "/sys/class/input/input%d/xyz", i);
+			if (access(p, R_OK) == 0) { snprintf(xyz_path, sizeof(xyz_path), "%s", p); break; }
+		}
+	}
+	if (!xyz_path[0]) return -1;
+	char b[96] = "";
+	int fd = open(xyz_path, O_RDONLY);
+	if (fd < 0) return -1;
+	ssize_t n = read(fd, b, sizeof(b) - 1);
+	close(fd);
+	if (n <= 0) return -1;
+	b[n] = 0;
+	const char *px = strstr(b, "x:"), *py = strstr(b, "y:"), *pz = strstr(b, "z:");
+	if (!px || !py || !pz) return -1;
+	*gx = atoi(px + 2) / 16384.0;
+	*gy = atoi(py + 2) / 16384.0;
+	*gz = atoi(pz + 2) / 16384.0;
+	return 0;
+}
+static int batt_diag_read(long *full, long *design, long *cyc, long *temp) {
+	if (!cfg_bat_dir[0]) return -1;
+	char p[320];
+	int v = 0;
+	*full = *design = *cyc = *temp = 0;
+	snprintf(p, sizeof(p), "%s/charge_full", cfg_bat_dir);
+	if (read_int(p, &v) == 0) *full = v;
+	snprintf(p, sizeof(p), "%s/charge_full_design", cfg_bat_dir);
+	if (read_int(p, &v) == 0) *design = v;
+	snprintf(p, sizeof(p), "%s/battery_cycle", cfg_bat_dir);
+	if (read_int(p, &v) == 0) *cyc = v;
+	snprintf(p, sizeof(p), "%s/temp", cfg_bat_dir);
+	if (read_int(p, &v) == 0) *temp = v;
+	return 0;
 }
 
 /* A file the shell keeps in the run's folder (CYBERSLATE_RUN_DIR, as the shell's cs_run_dir) */
@@ -1603,10 +1651,10 @@ static void handle_cmd(Client *c, char *line) {
 		send_all(c->fd, out);
 	} else if (!strcmp(line, "status")) {
 		snprintf(out, sizeof(out),
-		         "ok state=%s light=%d raw=%d max=%d bat=%d mv=%d ma=%d chg=%d status=%s cover=%s holds=%d rtc=%lld stays=%d\n",
+		         "ok state=%s light=%d raw=%d max=%d bat=%d mv=%d ma=%d chg=%d status=%s cover=%s holds=%d rtc=%lld stays=%d mode=%s\n",
 		         STATE_NAMES[g_state], g_fl_level, g_fl_raw, FL_MAX_LEVEL,
 		         g_bat_pct, g_bat_uv / 1000, g_bat_ua / 1000, g_chg_online < 0 ? 0 : g_chg_online,
-		         g_bat_status, g_cover_closed ? "closed" : "open", g_nholds, g_rtc_target, g_nstays);
+		         g_bat_status, g_cover_closed ? "closed" : "open", g_nholds, g_rtc_target, g_nstays, mode_name(g_state));
 		send_all(c->fd, out);
 	} else if (!strcmp(line, "light get")) {
 		snprintf(out, sizeof(out), "ok %d %d %d\n", g_fl_level, FL_MAX_LEVEL, g_fl_raw);
@@ -1720,9 +1768,28 @@ static void handle_cmd(Client *c, char *line) {
 	} else if (!strcmp(line, "cover-sync")) {
 		sync_gpio_wake_en();
 		send_all(c->fd, "ok\n");
+	} else if (!strcmp(line, "led get")) {
+		snprintf(out, sizeof(out), "ok %s\n", g_led_mode == 2 ? "blink" : g_led_mode == 1 ? "on" : "off");
+		send_all(c->fd, out);
 	} else if (!strncmp(line, "led ", 4)) {
 		if (led_set(line + 4) == 0) send_all(c->fd, "ok\n");
 		else send_all(c->fd, "err led failed\n");
+	} else if (!strcmp(line, "accel")) {
+		double gx = 0, gy = 0, gz = 0;
+		if (accel_read_g(&gx, &gy, &gz) == 0) {
+			snprintf(out, sizeof(out), "ok %.5f %.5f %.5f\n", gx, gy, gz);
+			send_all(c->fd, out);
+		} else {
+			send_all(c->fd, "err no accel\n");
+		}
+	} else if (!strcmp(line, "battdiag")) {
+		long full = 0, design = 0, cyc = 0, temp = 0;
+		if (batt_diag_read(&full, &design, &cyc, &temp) == 0) {
+			snprintf(out, sizeof(out), "ok %ld %ld %ld %ld\n", full, design, cyc, temp);
+			send_all(c->fd, out);
+		} else {
+			send_all(c->fd, "err no battery\n");
+		}
 	} else if (!strncmp(line, "wake", 4) && (line[4] == 0 || line[4] == ' ')) {
 		const char *why = line[4] == ' ' && line[5] ? line + 5 : "cmd";
 		enter_wake(why);

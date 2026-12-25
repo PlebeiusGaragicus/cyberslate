@@ -342,7 +342,29 @@ static void draw(void) {
 	}
 	pager(DH - 76, pg, np);
 }
-static void radio_tap(void) {
+static void own_end_yes(void *ctx) {
+	(void)ctx;
+	WifiOwn o;
+	if (!status_wifi_own || !status_wifi_own(&o) || !o.end) return;
+	logm("wifi: %s's network ended (Settings \xe2\x80\xba Wi-Fi)", o.who);
+	o.end();
+	redraw(RD_FAST);
+}
+static void radio_tap(double tap_y) {
+	WifiOwn o;
+	if (status_wifi_own && status_wifi_own(&o)) {
+		if (o.screen) {
+			if (!stack_has(o.screen)) push(o.screen);
+			return;
+		}
+		if (o.end) {
+			char body[220];
+			snprintf(body, sizeof(body), "%s is using it. The slate goes back to its Wi-Fi.", o.who);
+			logm("wifi: Settings \xe2\x80\xba Wi-Fi asks before ending %s's network", o.who);
+			ui_confirm(tap_y, "End the slate's network?", body, "End it", own_end_yes, NULL);
+			return;
+		}
+	}
 	if (radio) {
 		wifi_off("Wi-Fi's switch");
 		net_user_switch(0);
@@ -359,7 +381,7 @@ static void event(const Ev *e) {
 	if (pager_event(e, &pg, np, PG_POP)) return;
 	if (e->type != EV_TAP) return;
 	if (e->hot == HOT_BACK) { pop(); return; }
-	if (e->hot == HOT_RADIO && have) radio_tap();
+	if (e->hot == HOT_RADIO && have) { radio_tap(e->y); redraw(RD_FAST); return; }
 	else if (e->hot >= HOT_ROW0 && e->hot < HOT_ROW0 + nsaved) {
 		Net *sv = &saved[e->hot - HOT_ROW0];
 		if (cur_connected && !strcmp(sv->name, cur)) reconnect(sv);

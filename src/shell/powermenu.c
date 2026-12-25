@@ -142,11 +142,20 @@ static void pg_tick(void) {   /* the daemon was asked and the shell still runs: 
 	asked_at = 0;
 	startup_power_self(going_off);
 }
+void power_going_show(int off) {
+	if (going) return;
+	going = 1, going_off = off ? 1 : 0;
+	logm("power: %s (from power daemon)", going_off ? "Turning off" : "Restarting");
+	push(&power_going_screen);
+	wait_ink();
+	redraw_now(RD_FLASH);
+	wait_ink();
+}
 Screen power_going_screen = {.name = "power_going", .enter = pg_enter, .draw = pg_draw, .event = pg_event, .tick = pg_tick};
 
 /* ---- the power pop-up: Sleep, Restart, Power off, Return to Kobo ---------------------------------------------------- */
 enum { HOT_SLEEP = 100, HOT_RESTART, HOT_OFF, HOT_KOBO };
-#define PO_W 720.0
+#define PO_W 820.0
 #define PO_H 372.0
 #define PO_X ((DW - PO_W) / 2)
 #define PO_Y ((DH - PO_H) / 2)

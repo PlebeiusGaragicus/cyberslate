@@ -76,9 +76,11 @@ void light_set(int n) {
  * said to the daemon at a change. */
 void light_mic_pulse(int hot) {
 	int want = !cyberslate_awake() ? 0 : hot ? 2 : wn_unread_count() > 0 ? 1 : 0;
-	if (want == led_said) return;
+	int cur = powerd_active() ? powerd_led_get() : led_said;
+	if (cur < 0) cur = led_said;
+	if (led_said >= 0 && want == cur) return;
 	led_said = want;
-	if (powerd_active()) powerd_cmd(want == 2 ? "led blink" : want == 1 ? "led on" : "led off", NULL, 0);
+	if (powerd_active() && want != cur) powerd_cmd(want == 2 ? "led blink" : want == 1 ? "led on" : "led off", NULL, 0);
 	logm("led: %s", want == 2 ? "the microphone is hot: blinking" : want == 1 ? "a message waits: steady" : "off");
 }
 void light_sleeping(void) { led_said = 0; }   /* (power 1: the daemon has put the LED out) */

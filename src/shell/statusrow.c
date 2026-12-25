@@ -37,14 +37,14 @@ static int sync_result = -1;   /* the last sync: 1 good, 0 bad, -1 none yet (the
 static double burst_t0;
 static void (*sync_changed)(void);   /* (status.c: the panel redraws) */
 static const char *wn_data(void) { return env_or("WNKIT_DATA", "/var/local/whitenoise-kit"); }
-int wn_unread_count(void) {   /* White Noise's unread messages (-1: not set up, or not Messages' protocol), for its tile */
+int wn_unread_count(void) {   /* Messages' unread count (White Noise or Bitchat, whichever protocol is active) */
 	static char cpath[600];
 	static time_t cmt = -1;
 	static off_t csz = -1;
 	static int cval = -1;
 	char p[600], b[32] = "";
-	if (!apps_wn_active()) return -1;
-	snprintf(p, sizeof(p), "%s/unread", wn_data());
+	if (apps_wn_active()) snprintf(p, sizeof(p), "%s/unread", wn_data());
+	else snprintf(p, sizeof(p), "%s/messages/unread", cs_home);
 	struct stat st;
 	if (stat(p, &st) != 0) { cpath[0] = 0; cmt = -1; csz = -1; return -1; }
 	if (!strcmp(cpath, p) && cmt == st.st_mtime && csz == st.st_size) return cval;

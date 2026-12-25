@@ -65,10 +65,14 @@ stop_net() {
 	done
 	sleep 1
 	ip addr flush dev ap0 2>/dev/null
-	ip link show ap0 > /dev/null 2>&1 && radio_mode ap-stop S && sleep 3
-	ip link set wlan0 down
-	iw dev wlan0 set type managed 2>/dev/null
-	ip link set wlan0 up
+	if ip link show ap0 > /dev/null 2>&1; then
+		radio_mode ap-stop S && sleep 3
+		if ! netd_up; then
+			ip link set wlan0 down
+			iw dev wlan0 set type managed 2>/dev/null
+			ip link set wlan0 up
+		fi
+	fi
 	if netd_up; then
 		want=$(cat $R/wireless 2>/dev/null)
 		if [ "$want" = 0 ]; then

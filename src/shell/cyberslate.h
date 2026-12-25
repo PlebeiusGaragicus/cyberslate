@@ -141,6 +141,7 @@ extern Screen screenshot_screen, markup_screen;
 void power_tap(void);            /* a tap (prog_powerkey): awake to standby, standby to awake (docs/device-contract.md) */
 void power_held(void);           /* the button held: the power pop-up */
 void power_released(void);       /* … and let go */
+void power_going_show(int off);  /* powerd announced poweroff (1) or reboot (0): show "Turning off…" / "Restarting…" */
 void power_glyph(double cx, double cy, double s, int g);   /* ⏻, S across */
 int power_cards_away(const char *who);   /* WHO opens a screen: the control center, the power pop-up and a screenshot's card closed first (0: asleep, locked, turning off) */
 void power_go_home(void);        /* return straight to Apps Home */
@@ -272,6 +273,9 @@ int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
 int powerd_charger(void);   /* its status's word: on the charger (1), off it (0); -1: it says none */
 int powerd_battery(int *cap, int *charging);   /* 0 ok (charging: 0 discharging, 1 charging, 2 full), -1 unavailable */
+int powerd_led_get(void);   /* 0 off, 1 on, 2 blink, -1 unavailable */
+int powerd_accel(double *gx, double *gy, double *gz);   /* 0 ok (g units), -1 unavailable */
+int powerd_battdiag(long *full, long *design, long *cyc, long *temp);   /* 0 ok, -1 unavailable */
 int powerd_subscribe_shell_fd(void);
 
 /* … cyberslate-netd */

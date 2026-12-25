@@ -92,11 +92,15 @@ int screensaver_faces(const char **ids, const char **names, int max) {   /* (cyb
 static void headset_ui_changed(void) {
 	player_vol_told();
 }
-static int wifi_hosted(WifiOwn *o) {   /* (status.c's Wi-Fi tile) the network the slate hosts, and who hosts it */
+static int wifi_hosted(WifiOwn *o) {   /* (status.c's Wi-Fi tile & Settings › Wi-Fi) the network the slate hosts, and who hosts it */
 	const char *says = "";
 	Screen *pb = piggyback_status(&says);
 	if (pb) { *o = (WifiOwn){.who = "Piggyback", .says = says, .screen = pb}; return 1; }
 	return ownnet_hosted(o) || webconfig_hosted(o);
+}
+static int wifi_hosted_any(void) {
+	WifiOwn o;
+	return wifi_hosted(&o);
 }
 void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are their defaults, but these name its own parts) */
 	sleep_mode_syncs = face_syncs;   /* (a Python app's sleep face with a sleep sync wakes as Today does) */
@@ -111,7 +115,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again) */
 	wifi_app_screen = &wifinets_screen;   /* (the control center's Wi-Fi ›: saved networks) */
 	status_batt_first = 1, status_bt_first = 1;
-	status_wifi_own = wifi_hosted, wifi_own_net = piggyback_up;   /* (the Wi-Fi tile while the slate hosts a network; the header's arcs while Piggyback's is up) */
+	status_wifi_own = wifi_hosted, wifi_own_net = wifi_hosted_any;   /* (any hosted network: Piggyback, Web Config, Audiobooks, Cashu) */
 	status_play = (StatusPlay){media_last_state, media_last_toggle, media_last_open};   /* (the control center's play row) */
 	status_head = headset_row;   /* (… and its headset row: headset.c) */
 	status_sync = &srow_status_sync;   /* (… and its Sync: statusrow.c) */

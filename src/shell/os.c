@@ -47,7 +47,6 @@ void os_mic_sync(void) { light_mic_pulse(mic_hot()); }
 
 /* ---- Sleep ------------------------------------------------------------------------------------------------------ */
 int os_awake(void) { return cyberslate_awake(); }
-void os_sleep_timer_over(const char *who, const char *why) { awake_sleep(who, why); }
 
 /* ---- A sound of the slate's own (os.h: os_click) -----------------------------------------------------------------
  * The Bluetooth daemon mixes a client's click over whatever it is playing, and plays it by itself when nothing is
@@ -102,28 +101,8 @@ int os_accel_read(double *gx, double *gy, double *gz) {
 		}
 		return -1;
 	}
-#ifdef __linux__
-	static char xyz_path[128];
-	static int probed;
-	if (!probed) {
-		probed = 1;
-		for (int i = 0; i < 16; i++) {
-			char p[128];
-			snprintf(p, sizeof(p), "/sys/class/input/input%d/xyz", i);
-			if (access(p, R_OK) == 0) {
-				snprintf(xyz_path, sizeof(xyz_path), "%s", p);
-				break;
-			}
-		}
-	}
-	if (!xyz_path[0]) return -1;
-	char b[96] = "";
-	if (read_file(xyz_path, b, sizeof(b)) <= 0) return -1;
-	const char *px = strstr(b, "x:"), *py = strstr(b, "y:"), *pz = strstr(b, "z:");
-	if (!px || !py || !pz) return -1;
-	double rx = atoi(px + 2) / 16384.0;
-	double ry = atoi(py + 2) / 16384.0;
-	double rz = atoi(pz + 2) / 16384.0;
+	double rx = 0, ry = 0, rz = 0;
+	if (powerd_accel(&rx, &ry, &rz) != 0) return -1;
 	int orient = os_display_orient();
 	double sx = rx, sy = ry;
 	if (orient == OS_ORIENT_PORTRAIT_RH) sx = ry, sy = -rx;
@@ -132,9 +111,6 @@ int os_accel_read(double *gx, double *gy, double *gz) {
 	if (gy) *gy = sy;
 	if (gz) *gz = rz;
 	return 0;
-#else
-	return -1;
-#endif
 }
 
 /* ---- Media Session ---------------------------------------------------------------------------------------------- */

@@ -126,6 +126,7 @@ const char *wf_name(int wf) {
 static struct { uint32_t marker; int wf; double t, takes; Rect r; } inkq[INKQ];
 int ui_tap_settle, ui_flash_every;   /* (ui.h) */
 static double settle_until;           /* a new screen is still being shown until then (ui_tap_settle) */
+static double last_input_ms;
 #define SETTLE_MS 330.0               /* a grey refresh of the whole panel, measured; … */
 #define SETTLE_FLASH_MS 420.0         /* … and one with the flash */
 static int inkq_head, inkq_tail, ink_thread;
@@ -354,7 +355,8 @@ void present(int how) {
 #ifndef __linux__
 	if (!getenv("CYBERSLATE_HOST_PANEL")) return;   /* (the Mac: no panel to wait for, unless a test stands one in) */
 #endif
-	if (ui_tap_settle && screen_changed) settle_until = now_ms() + (how == RD_FLASH ? SETTLE_FLASH_MS : SETTLE_MS);
+	if (ui_tap_settle && (screen_changed || (now_ms() - last_input_ms < 250.0)))
+		settle_until = now_ms() + (how == RD_FLASH ? SETTLE_FLASH_MS : SETTLE_MS);
 }
 /* a finger that comes down while a new screen is still being shown: not taken (its move and its up go with it) */
 static int settling(void) { return ui_tap_settle && now_ms() < settle_until; }
@@ -537,6 +539,11 @@ static void do_redraw(void) {
 		clear_clip();
 		update(blur_new ? (Rect){0, 0, W, H} : t->area(), how == RD_FLASH ? WF_GC16 : WF_GL16, how == RD_FLASH);   /* (a flash asked: status.c's blank) */
 		blur_new = 0;
+#ifndef __linux__
+		if (getenv("CYBERSLATE_HOST_PANEL"))
+#endif
+		if (ui_tap_settle && (now_ms() - last_input_ms < 250.0))
+			settle_until = now_ms() + (how == RD_FLASH ? SETTLE_FLASH_MS : SETTLE_MS);
 		if (press_dirty.w > 0) update(press_dirty, WF_GL16, 0), press_dirty.w = 0;
 		if (ui_on_frame) ui_on_frame();
 		return;
@@ -1068,7 +1075,6 @@ static pid_t serve_pid;
 static char inbuf[16384];
 static int inlen;
 static long accept_cs;      /* input stamped before this is ignored */
-static double last_input_ms;
 
 void tap_reset(void) { accept_cs = boot_cs(); }
 void set_moves(int on) {

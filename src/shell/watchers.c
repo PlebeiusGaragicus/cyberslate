@@ -69,6 +69,10 @@ static void powerd_line(const char *l) {
 		awake_charger(atoi(l + 14) != 0);   /* (plugged in or pulled out: awake.c's hold, and Wi-Fi's join from it) */
 	} else if (!strncmp(l, "event sleep", 11)) {
 		on_power("power", 1);
+	} else if (!strcmp(l, "event poweroff")) {
+		power_going_show(1);
+	} else if (!strcmp(l, "event reboot")) {
+		power_going_show(0);
 	} else if (!strncmp(l, "event wake", 10)) {
 		int src = strstr(l, "cover") ? 6 : 1;
 		on_power("wakesrc", src);

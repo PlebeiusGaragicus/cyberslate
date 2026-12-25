@@ -215,7 +215,6 @@ char ab_note[160];
 double ab_note_until;
 PlayerTimer ab_timer = {.fade_ms = 10000.0};   /* countdown timer + 10 s fade-out */
 int ab_sleep_eoc = -1;   /* … or at the end of this chapter (its file; -1 off) */
-static void timer_slept(const char *why);   /* (below: the sleep timer ran out) */
 void ab_pl_send(const char *fmt, ...) {
 	if (pl.wfd < 0) return;
 	char b[1400];
@@ -418,7 +417,7 @@ static void pl_line(char *l) {
 			ab_pause(1);
 			ab_go(0, ab_pb.ch[next_c].ms);
 			ab_save_place(1);
-			timer_slept("the sleep timer: the end of the chapter");
+			logm("audiobooks: sleep timer (end of chapter): paused");
 			return;
 		}
 		ab_save_place(0);
@@ -438,7 +437,7 @@ static void pl_line(char *l) {
 			ab_pause(1);
 			ab_go(n, 0);
 			ab_save_place(1);
-			timer_slept("the sleep timer: the end of the chapter");
+			logm("audiobooks: sleep timer (end of chapter): paused");
 			return;
 		}
 		ab_save_place(1);
@@ -464,7 +463,7 @@ static void pl_line(char *l) {
 		ab_redraw(0);
 		if (ab_sleep_eoc >= 0) {
 			ab_sleep_eoc = -1, ab_timer.mins = 0;
-			timer_slept("the sleep timer: the end of the chapter");
+			logm("audiobooks: sleep timer (end of chapter): paused");
 		}
 		return;
 	}
@@ -509,13 +508,7 @@ void ab_pl_poll(void) {
 	}
 }
 
-/* ---- every screen's tick: the player's lines, the sleep timer (idle sleep is handled by awake.c) --------------------- */
-/* sleep timer expired after pausing: put the slate to sleep unless it was touched within the last minute (in which
- * case normal idle sleep in awake.c takes over) */
-static void timer_slept(const char *why) {
-	if (now_ms() - ui_last_input() < 60000) { logm("audiobooks: %s: touched a moment ago: no sleep now", why); return; }
-	os_sleep_timer_over("audiobooks", why);
-}
+/* ---- every screen's tick: the player's lines, the sleep timer (standby sleeps the slate 2 min after audio stops) --- */
 void ab_sleep_tick(void) {
 	double scale = 1.0;
 	int r = player_timer_tick(&ab_timer, ab_playing == 1, &scale);
@@ -524,7 +517,6 @@ void ab_sleep_tick(void) {
 		ab_pause(1);
 		ab_pl_send("gain %.4f", ab_vol_gain());   /* (the fade undone, for the next Play) */
 		ab_redraw(0);
-		timer_slept("the sleep timer");
 	} else if (r == 1) {
 		ab_pl_send("gain %.4f", ab_vol_gain() * scale);
 	}

@@ -202,8 +202,10 @@ static void b_draw(void) {
 	if (hl >= 1 && !chg && text_w(SEMI, 12, t) > nw - 24) snprintf(t, sizeof(t), "About %.0f h screen-on", hl);   /* (beside 100%) */
 	text_box(SEMI, fit_pt(SEMI, 12, nw, t), nx, y + 8, nw, 46, LEFT, BLACK, t);
 	long full = 0, design = 0, cyc = 0, temp = 0;
-	full = batt_read("charge_full"), design = batt_read("charge_full_design"), cyc = batt_read("battery_cycle");
-	temp = batt_read("temp");
+	if (powerd_battdiag(&full, &design, &cyc, &temp) != 0) {
+		full = batt_read("charge_full"), design = batt_read("charge_full_design"), cyc = batt_read("battery_cycle");
+		temp = batt_read("temp");
+	}
 	if (design > 0)
 		snprintf(t, sizeof(t), "Health %ld%% \xc2\xb7 %ld cycles \xc2\xb7 %ld\xc2\xb0" "C", full * 100 / design, cyc, temp);
 	else t[0] = 0;
