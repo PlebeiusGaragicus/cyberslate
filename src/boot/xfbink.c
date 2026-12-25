@@ -1,9 +1,9 @@
 /*
  * xfbink.c — Direct /dev/fb0 FBInk display backend for CyberSlate on Kobo Libra Colour (32-bpp Kaleido 3 color)
- * and 8-bpp panels. tools/build.sh compiles ui.c with -Dfbink_*=rb_fbink_* so all toolkit display calls route here.
+ * and 8-bpp panels. tools/build.sh compiles ui.c with -Dfbink_*=cs_fbink_* so all toolkit display calls route here.
  *
  * On 32-bpp color panels (Kaleido 3 hwtcon): ui.c draws into an 8-bit greyscale shadow buffer `mem` alongside an
- * optional RGB sidecar (`fb_rgb` / `fb_rgb_tag` / `fb_rgb_luma` for color images/icons). rb_fbink_refresh() blits
+ * optional RGB sidecar (`fb_rgb` / `fb_rgb_tag` / `fb_rgb_luma` for color images/icons). cs_fbink_refresh() blits
  * each dirty rect into mmap'd 32-bpp `hw_fb` (applying software dark-mode inversion to monochrome pixels when
  * `soft_dark` is active while preserving color photos) before issuing fbink_refresh().
  */
@@ -235,23 +235,23 @@ static BlitInfo fb32_blit(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh)
 	return bi;
 }
 
-int rb_fbink_open(void) { return fbink_open(); }
-int rb_fbink_close(int fd) { return fbink_close(fd); }
+int cs_fbink_open(void) { return fbink_open(); }
+int cs_fbink_close(int fd) { return fbink_close(fd); }
 
-int rb_fbink_init(int fd, const FBInkConfig *c) {
+int cs_fbink_init(int fd, const FBInkConfig *c) {
 	if (fbink_init(fd, c) < 0) { logm("fbink: init failed"); return -1; }
 	if (fb32_setup(fd, c) < 0) return -1;
 	return 0;
 }
 
-int rb_fbink_reinit(int fd, const FBInkConfig *c) {
+int cs_fbink_reinit(int fd, const FBInkConfig *c) {
 	int r = fbink_reinit(fd, c);
 	if (r < 0) return r;
 	if (fb32_setup(fd, c) < 0) return -1;
 	return 0;
 }
 
-void rb_fbink_get_state(const FBInkConfig *c, FBInkState *s) {
+void cs_fbink_get_state(const FBInkConfig *c, FBInkState *s) {
 	fbink_get_state(c, s);
 	if (fb32) {
 		s->bpp = 8;
@@ -260,7 +260,7 @@ void rb_fbink_get_state(const FBInkConfig *c, FBInkState *s) {
 	s->inverted_grayscale = false;
 }
 
-unsigned char *rb_fbink_get_fb_pointer(int fd, size_t *size) {
+unsigned char *cs_fbink_get_fb_pointer(int fd, size_t *size) {
 	if (!fb32) return fbink_get_fb_pointer(fd, size);
 	*size = (size_t)w * (size_t)h;
 	return mem;
@@ -386,7 +386,7 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 }
 #endif
 
-int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
+int cs_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh, const FBInkConfig *c) {
 	static int first = 1;
 	if (rb_hold_refresh) {
 		hw_synced = 0;
@@ -442,7 +442,7 @@ int rb_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 	return r;
 }
 
-int rb_fbink_wait_for_complete(int fd, uint32_t m) {
+int cs_fbink_wait_for_complete(int fd, uint32_t m) {
 #ifdef __linux__
 	if (fb32 && kobo_mtk) {
 		uint32_t target = (m == LAST_MARKER) ? hwtcon_marker : m;
@@ -454,7 +454,7 @@ int rb_fbink_wait_for_complete(int fd, uint32_t m) {
 	return fbink_wait_for_complete(fd, m);
 }
 
-uint32_t rb_fbink_get_last_marker(void) {
+uint32_t cs_fbink_get_last_marker(void) {
 #ifdef __linux__
 	if (fb32 && kobo_mtk) return hwtcon_marker;
 #endif

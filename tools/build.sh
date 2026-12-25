@@ -116,10 +116,10 @@ fresh() {
 	for f in "$@"; do [ "$f" -nt "$out" ] && return 1; done
 	return 0
 }
-RB="-Dfbink_open=rb_fbink_open -Dfbink_close=rb_fbink_close -Dfbink_init=rb_fbink_init
-	-Dfbink_reinit=rb_fbink_reinit -Dfbink_get_state=rb_fbink_get_state
-	-Dfbink_get_fb_pointer=rb_fbink_get_fb_pointer -Dfbink_refresh=rb_fbink_refresh
-	-Dfbink_wait_for_complete=rb_fbink_wait_for_complete -Dfbink_get_last_marker=rb_fbink_get_last_marker"
+RB="-Dfbink_open=cs_fbink_open -Dfbink_close=cs_fbink_close -Dfbink_init=cs_fbink_init
+	-Dfbink_reinit=cs_fbink_reinit -Dfbink_get_state=cs_fbink_get_state
+	-Dfbink_get_fb_pointer=cs_fbink_get_fb_pointer -Dfbink_refresh=cs_fbink_refresh
+	-Dfbink_wait_for_complete=cs_fbink_wait_for_complete -Dfbink_get_last_marker=cs_fbink_get_last_marker"
 RB=$(echo $RB)
 CYBERSLATE_FILES="
 	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c blur.c

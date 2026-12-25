@@ -57,7 +57,7 @@ static struct {
 } L;
 extern Screen localsend_ask;
 
-static const char *received_dir(void) { return env_or("CYBERSLATE_RECEIVED", "/mnt/us/received"); }
+static const char *received_dir(void) { return env_or("CYBERSLATE_RECEIVED", CS_DEFAULT_STORAGE "/received"); }
 static void books_dir(char *o, size_t n);
 
 static void book_norm_stem(const char *name, char *out, size_t n) {

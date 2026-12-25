@@ -74,7 +74,7 @@
 enum { HOT_RETRY = 1, HOT_CODE, HOT_SEND, HOT_SWITCH, HOT_CHAT = 100 };   /* HOT_CHAT + row */
 enum { V_STARTING, V_SCRIBBLE, V_MAKING, V_FAILED, V_READY };
 
-static const char *kit_sh(void) { return env_or("WNKIT_SH", "/mnt/us/whitenoise/wnkit.sh"); }
+static const char *kit_sh(void) { return env_or("WNKIT_SH", CS_DEFAULT_DIR "/whitenoise/wnkit.sh"); }
 static const char *kit_run(void) { return env_or("WNKIT_RUN", "/var/run/wnkit"); }
 
 static int view, starting, start_failed;

@@ -51,6 +51,9 @@ extern int screen_dpi, fb_rotate, inv_gray, fb_color;
 extern char ui_device_name[64];
 extern unsigned char *fb_rgb, *fb_rgb_tag, *fb_rgb_luma;
 extern int fb_rgb_on;
+#define CS_DEFAULT_DIR     "/opt/cyberslate"
+#define CS_DEFAULT_HOME    "/mnt/onboard/cyberslate"
+#define CS_DEFAULT_STORAGE "/mnt/onboard"
 extern const char *cs_dir, *cs_home;
 
 double X(double x);

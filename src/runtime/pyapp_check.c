@@ -8,7 +8,7 @@
 int pyapp_exec_main(int argc, char **argv) {
 	if (argc < 4) { fprintf(stderr, "usage: cyberslate pyapp-exec ID DIR\n"); return 2; }
 	const char *id = argv[2], *dir = argv[3];
-	const char *kd = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), *kh = env_or("CYBERSLATE_HOME", kd);
+	const char *kd = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR), *kh = env_or("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR") ? kd : CS_DEFAULT_HOME);
 	char p[800], q[820];
 	snprintf(p, sizeof(p), "%s/logs/pyapp-%s.txt", kh, id);
 	struct stat st;
@@ -58,7 +58,7 @@ int pyapp_exec_main(int argc, char **argv) {
 int pa_id_ok(const char *s);int pyapp_jail_main(int argc, char **argv) {
 	if (argc < 4 || !pa_id_ok(argv[2])) { fprintf(stderr, "usage: cyberslate pyapp-jail ID CMD ARG…\n"); return 2; }
 	const char *id = argv[2];
-	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), cs_home = env_or("CYBERSLATE_HOME", cs_dir);
+	cs_dir = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR), cs_home = env_or("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR") ? cs_dir : CS_DEFAULT_HOME);
 	char dir[700];
 	snprintf(dir, sizeof(dir), "%s/pyapps/%s", cs_dir, id);
 	if (!exists(dir)) snprintf(dir, sizeof(dir), "%s/vibe/%s", cs_dir, id);   /* (a vibe-coded app's folder) */
@@ -360,7 +360,7 @@ int pyapp_check_main(int argc, char **argv) {
 /* ---- `cyberslate pyapp-zygote`: the warm Python's process (stdin: its socket), set up as an app's, then zygote.py ------ */
 int pyapp_zygote_main(int argc, char **argv) {
 	(void)argc, (void)argv;
-	const char *kd = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), *kh = env_or("CYBERSLATE_HOME", kd);
+	const char *kd = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR), *kh = env_or("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR") ? kd : CS_DEFAULT_HOME);
 	char p[800], q[820];
 	snprintf(p, sizeof(p), "%s/logs/pyapp-zygote.txt", kh);
 	struct stat st;

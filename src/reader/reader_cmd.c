@@ -42,7 +42,7 @@ void reader_sha256_file(const char *path, char out[65]) {
 static const char *default_cache(void) {
 	const char *h = getenv("CYBERSLATE_HOME");
 	static char p[600];
-	snprintf(p, sizeof(p), "%s/cache/books", h ? h : "/mnt/us/cyberslate");
+	snprintf(p, sizeof(p), "%s/cache/books", h ? h : CS_DEFAULT_HOME);
 	return p;
 }
 

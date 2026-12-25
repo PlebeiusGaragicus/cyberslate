@@ -6,7 +6,7 @@
  *   - Manages wpa_supplicant (/var/local/cyberslate/wpa_supplicant.conf, mode 0600) and speaks its native
  *     UNIX datagram control socket (/var/run/wpa_supplicant/wlan0) for status, signal polling, scanning,
  *     saved profiles, joining, adding (via 0600 temp file), and forgetting networks.
- *   - Spawns udhcpc (with /mnt/us/cyberslate/dhcp.sh for IP, routes, /var/run/resolv.conf, kmdns, and NTP+hwclock)
+ *   - Spawns udhcpc (with /opt/cyberslate/dhcp.sh for IP, routes, /var/run/resolv.conf, kmdns, and NTP+hwclock)
  *     on CTRL-EVENT-CONNECTED and tears it down cleanly on disconnect or radio off.
  *   - Enforces CyberSlate radio modes (Boondocking / No emissions in config/radio.conf) at the daemon boundary.
  *   - Off in a sleep and on again at its wake, by the power daemon's word (power_hear.h), whoever else runs.
@@ -26,9 +26,9 @@
  *   CYBERSLATE_NETD_RADIO_ON_CMD   override command to power Wi-Fi radio on
  *   CYBERSLATE_NETD_RADIO_OFF_CMD  override command to power Wi-Fi radio off
  *   CYBERSLATE_NETD_WPA_BIN        wpa_supplicant binary (default /usr/bin/wpa_supplicant; "none" for external mock)
- *   CYBERSLATE_NETD_DHCP_CMD       command started on connect (default udhcpc -f -i IFACE -s /mnt/us/cyberslate/dhcp.sh ...)
+ *   CYBERSLATE_NETD_DHCP_CMD       command started on connect (default udhcpc -f -i IFACE -s /opt/cyberslate/dhcp.sh ...)
  *   CYBERSLATE_NETD_FLUSH_CMD      optional override to flush interface IP on disconnect/off
- *   CYBERSLATE_NETD_RADIO_CONF     config/radio.conf path (default /mnt/us/cyberslate/config/radio.conf)
+ *   CYBERSLATE_NETD_RADIO_CONF     config/radio.conf path (default /mnt/onboard/cyberslate/config/radio.conf)
  *   CYBERSLATE_NETD_INIT_OFF       "1" to start with radio off (default "0")
  *   CYBERSLATE_NETD_SIG_POLL_MS    signal poll interval while connected (default 15000)
  *   CYBERSLATE_NETD_REENABLE_MS    delay after SELECT_NETWORK before re-enabling all saved profiles (default 25000)

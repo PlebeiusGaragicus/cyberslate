@@ -239,7 +239,7 @@ static pid_t llm_stream_start(const char *path, int *rfd)
 		snprintf(bin, sizeof bin, "%s", cyberslate_bin);
 	else {
 		const char *d = getenv("CYBERSLATE_DIR");
-		snprintf(bin, sizeof bin, "%s/bin/cyberslate", d && d[0] ? d : "/mnt/us/cyberslate");
+		snprintf(bin, sizeof bin, "%s/bin/cyberslate", d && d[0] ? d : "/opt/cyberslate");
 	}
 	char *av[] = {bin, "llm-stream", (char *)path, NULL};
 	return child_start_(bin, av, rfd, 0);

@@ -70,7 +70,7 @@ const char *ssh_share_host(void) { return ssh_name ? ssh_name : "cyberslate.loca
 /* every authorized_keys: lines with COMMENT dropped; LINE (if any) added */
 static void keys_edit(const char *line) {
 	char files[700];
-	snprintf(files, sizeof(files), "%s %s", ssh_keys_file ? ssh_keys_file : "/mnt/us/sshd/authorized_keys", LIVE_KEYS);
+	snprintf(files, sizeof(files), "%s %s", ssh_keys_file ? ssh_keys_file : "/.ssh/authorized_keys", LIVE_KEYS);
 	for (char *f = strtok(files, " "); f; f = strtok(NULL, " ")) {
 		static char in[16384], out[16384];
 		int had = read_file(f, in, sizeof(in));
@@ -99,7 +99,7 @@ int ssh_share_make(char *err, size_t en) {
 	char tmp[600], cmd[1400], out[512];
 	secret_path(tmp, sizeof(tmp), "ssh-computer.dropbear");
 	unlink(tmp);
-	snprintf(cmd, sizeof(cmd), "'%s' dropbearkey -t ed25519 -f '%s' 2>&1", ssh_dropbear ? ssh_dropbear : "/mnt/us/sshd/dropbearmulti", tmp);
+	snprintf(cmd, sizeof(cmd), "'%s' dropbearkey -t ed25519 -f '%s' 2>&1", ssh_dropbear ? ssh_dropbear : CS_DEFAULT_DIR "/bin/dropbearmulti", tmp);
 	int st = run(cmd, out, sizeof(out));
 	uint8_t k[128];
 	int fd = open(tmp, O_RDONLY), n = fd >= 0 ? (int)read(fd, k, sizeof(k)) : -1;
@@ -174,7 +174,7 @@ Screen ssh_forget_screen;
 static int other_keys(void) {   /* authorized_keys' lines that aren't ours (the Mac's deploy key, …) */
 	char b[16384];
 	if (getenv("CYBERSLATE_PREVIEW") && getenv("CYBERSLATE_SSH_SHARE_DEMO")) return 1;   /* (previews: the Mac's key) */
-	if (read_file(ssh_keys_file ? ssh_keys_file : "/mnt/us/sshd/authorized_keys", b, sizeof(b)) <= 0) return 0;
+	if (read_file(ssh_keys_file ? ssh_keys_file : "/.ssh/authorized_keys", b, sizeof(b)) <= 0) return 0;
 	int n = 0;
 	for (char *l = strtok(b, "\n"); l; l = strtok(NULL, "\n"))
 		if (*l && *l != '#' && !strstr(l, " " COMMENT)) n++;

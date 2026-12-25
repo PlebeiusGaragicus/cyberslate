@@ -835,7 +835,7 @@ int https_once_main(int argc, char **argv) {
 	if (key_auth(auth)) {   /* (its row's grant, or the search key: the first key set, Bearer, to those hosts only) */
 		const char *keys = argc > 4 ? argv[4] : "", *khost = argc > 5 ? argv[5] : "";
 		if (argc < 4 || !pa_secret_name_ok(argv[3])) { printf("No such app\n"); free(body); return 1; }
-		cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"), cs_home = env_or("CYBERSLATE_HOME", cs_dir);
+		cs_dir = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR), cs_home = env_or("CYBERSLATE_HOME", getenv("CYBERSLATE_DIR") ? cs_dir : CS_DEFAULT_HOME);
 		char key[700] = "", ok_host = 0, ident[900], was[900] = "";
 		url_host(url, ahost, sizeof(ahost));
 		ok_host = host_listed(khost, ahost);   /* only the grant's explicit hosts are allowed (URLs in key files don't authorize hosts) */

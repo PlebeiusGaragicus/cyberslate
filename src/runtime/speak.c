@@ -47,13 +47,9 @@ void speak_close(void) {
 	ready = 0, out = -1, last_end = next_id;
 	free(pend), pend = NULL, npend = 0;
 }
-/* a voice's files (salli 0: Joanna, 1: Salli): Amazon's own where the Kindle has her (json + lex in /usr/lib/tts/english,
- * the .mpa in /mnt/us/voice/english: Joanna on the Basic, Salli on the Oasis 3), else our copy in CYBERSLATE_DIR/voices/english
- * (the other Kindle's engine loads the copied voice) */
+/* Voice files (salli 0: Joanna, 1: Salli) in CYBERSLATE_DIR/voices/english. */
 int voice_files(int salli, char *json, size_t nj, char *mpa, size_t nm) {
 	const char *v = salli ? "en_us_salli24_a11y" : "en_us_joanna24_a11y";
-	snprintf(json, nj, "/usr/lib/tts/english/%s.json", v), snprintf(mpa, nm, "/mnt/us/voice/english/%s.mpa", v);
-	if (exists(json) && exists(mpa)) return 1;
 	snprintf(json, nj, "%s/voices/english/%s.json", cs_dir, v), snprintf(mpa, nm, "%s/voices/english/%s.mpa", cs_dir, v);
 	return exists(json) && exists(mpa);
 }

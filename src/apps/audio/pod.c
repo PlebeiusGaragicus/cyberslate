@@ -26,7 +26,7 @@
 
 const char *pod_root(void) {
 	const char *e = getenv("PODCASTS_DIR");
-	return e && *e ? e : "/mnt/us/podcasts";
+	return e && *e ? e : CS_DEFAULT_STORAGE "/podcasts";
 }
 void pod_path(char *o, size_t n, const char *name) { snprintf(o, n, "%s/podcasts/%s", cs_home, name); }
 void pod_id(const char *s, char *out) {

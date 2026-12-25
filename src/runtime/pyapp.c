@@ -114,9 +114,8 @@ int pa_data_ok(const char *id) {   /* 1: there and the app's own (made now if th
  * else of /mnt/us exists for it: not the Journal, not another app's files, not what root runs */
 const char *pa_py_find(void) {
 	const char *py = getenv("CYBERSLATE_PYTHON");
-	/* Prefer /mnt/base-us (underlying ext4 beneath /mnt/us FUSE): bypassing FUSE cuts Python startup from ~0.28 s to ~0.12 s */
-	static const char *const TRY[] = {"/mnt/base-us/python3/bin/python3.14", "/mnt/us/python3/bin/python3.14",
-					  "/opt/python3/bin/python3.14", "/opt/homebrew/bin/python3.14", "/usr/local/bin/python3.14"};
+	static const char *const TRY[] = {"/opt/python3/bin/python3.14", "/opt/homebrew/bin/python3.14",
+					  "/usr/local/bin/python3.14", "/mnt/base-us/python3/bin/python3.14", "/mnt/us/python3/bin/python3.14"};
 	for (size_t i = 0; !py && i < sizeof(TRY) / sizeof(TRY[0]); i++)
 		if (!access(TRY[i], X_OK)) py = TRY[i];
 	return py ? py : "python3";

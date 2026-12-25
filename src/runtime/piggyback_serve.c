@@ -277,7 +277,7 @@ static void serve(int fd) {
 
 int piggyback_serve_main(int argc, char **argv) {
 	if (argc < 5) { fprintf(stderr, "usage: cyberslate piggyback-serve PORT TOKEN SPOOL\n"); return 2; }
-	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_dir = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR);
 	cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 	int port = atoi(argv[2]);
 	token = argv[3], spool = argv[4];

@@ -509,8 +509,8 @@ void dict_learn(const char *word) {
 
 /* ---- cyberslate dict-bench [RING]: timings without a screen (over SSH) ---------------------------------------- */
 int dict_bench_main(int argc, char **argv) {
-	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
-	cs_home = env_or("CYBERSLATE_HOME", "/mnt/us/cyberslate");
+	cs_dir = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR);
+	cs_home = env_or("CYBERSLATE_HOME", CS_DEFAULT_HOME);
 	double t0 = now_ms();
 	if (!dict_load()) return 1;
 	printf("load: %d words in %.0f ms\n", nents, now_ms() - t0);
@@ -563,8 +563,8 @@ static double env_d(const char *n, double d) {
 	return v && *v ? atof(v) : d;
 }
 int dict_eval_main(int argc, char **argv) {
-	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
-	cs_home = env_or("CYBERSLATE_HOME", "/mnt/us/cyberslate");
+	cs_dir = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR);
+	cs_home = env_or("CYBERSLATE_HOME", CS_DEFAULT_HOME);
 	if (argc < 3 || !dict_load()) { fprintf(stderr, "usage: cyberslate dict-eval FILE\n"); return 2; }
 	SW_LOC = env_d("DICT_SW_LOC", SW_LOC), SW_COVER = env_d("DICT_SW_COVER", SW_COVER);
 	SW_LAMBDA = env_d("DICT_SW_LAMBDA", SW_LAMBDA), SW_END = env_d("DICT_SW_END", SW_END);

@@ -82,7 +82,7 @@ int pa_book_scan_roots(char roots[][700], int max) {
 	int nr = 0;
 	const char *env = getenv("CYBERSLATE_BOOKS");
 	struct stat st;
-	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) {
+	if ((env && env[0]) || (!stat(CS_DEFAULT_STORAGE "/books", &st) && S_ISDIR(st.st_mode))) {
 		char buf[1024];
 		snprintf(buf, sizeof(buf), "%s", books_dirs());
 		for (char *sv, *d = strtok_r(buf, " \t", &sv); d && nr < max; d = strtok_r(NULL, " \t", &sv))
@@ -96,7 +96,7 @@ int pa_book_scan_roots(char roots[][700], int max) {
 void pa_book_write_dir(char *out, size_t n) {
 	const char *env = getenv("CYBERSLATE_BOOKS");
 	struct stat st;
-	if ((env && env[0]) || (!stat("/mnt/us/documents", &st) && S_ISDIR(st.st_mode))) books_write_dir(out, n);
+	if ((env && env[0]) || (!stat(CS_DEFAULT_STORAGE "/books", &st) && S_ISDIR(st.st_mode))) books_write_dir(out, n);
 	else snprintf(out, n, "%s/books", cs_home);
 }
 int pa_dev_book_cmp(const void *a, const void *b) {

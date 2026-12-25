@@ -48,7 +48,7 @@ static void map_draw(void) {
 	if (world.px && world.w != px(mw)) gray_free(&world);
 	if (!world.px) {
 		char p[600];
-		snprintf(p, sizeof(p), "%s/icons/world.png", env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate"));
+		snprintf(p, sizeof(p), "%s/icons/world.png", env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR));
 		world = image_load(p, px(mw), px(mh));
 		if (!world.px) { text_box(SANS, 10, MAP_X, my, mw, mh, CENTRE, GRAY, "No map (icons/world.png)"); return; }
 	}

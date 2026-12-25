@@ -557,7 +557,7 @@ int cab_web_serve(int fd, const char *rest, const char *query, const char *base,
                   const char *qs_suffix, const char *back_label) {
 	if (!rest || (strcmp(rest, "/files") && strncmp(rest, "/files/", 7))) return 0;
 	char root[900];
-	snprintf(root, sizeof(root), "%s/assistant/cabinet", cs_home ? cs_home : "/mnt/us/cyberslate");
+	snprintf(root, sizeof(root), "%s/assistant/cabinet", cs_home ? cs_home : CS_DEFAULT_HOME);
 	const char *sub = rest + 6;
 	if (*sub == '/') sub++;
 	if (!*sub) serve_index(fd, root, query, base, qs_suffix ? qs_suffix : "", back_label);

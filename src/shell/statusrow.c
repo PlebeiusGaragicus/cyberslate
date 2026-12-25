@@ -166,7 +166,7 @@ void srow_sync_tick(void) {
 		if (exists(p) && apps_wn_active()) {   /* only contact relays once White Noise is
 						set up and selected as Messages' protocol */
 			char cmd[700];
-			snprintf(cmd, sizeof(cmd), "sh %s check 2>&1", env_or("WNKIT_SH", "/mnt/us/whitenoise/wnkit.sh"));
+			snprintf(cmd, sizeof(cmd), "sh %s check 2>&1", env_or("WNKIT_SH", CS_DEFAULT_DIR "/whitenoise/wnkit.sh"));
 			spawn(cmd, wn_checked, (void *)(intptr_t)burst_gen);
 		} else wn_done = 1;
 	}

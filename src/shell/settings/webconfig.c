@@ -309,7 +309,7 @@ static void serve(int fd) {
 
 int web_config_main(int argc, char **argv) {
 	if (argc < 4) { fprintf(stderr, "usage: cyberslate web-config PORT TOKEN [direct]\n"); return 2; }
-	cs_dir = env_or("CYBERSLATE_DIR", "/mnt/us/cyberslate");
+	cs_dir = env_or("CYBERSLATE_DIR", CS_DEFAULT_DIR);
 	cs_home = env_or("CYBERSLATE_HOME", cs_dir);
 	int port = atoi(argv[2]);
 	token = argv[3];

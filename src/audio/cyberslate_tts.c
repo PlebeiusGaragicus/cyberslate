@@ -941,10 +941,10 @@ static int engine_state;   /* 0 not loaded yet, 1 loaded, -1 it didn't load */
 static int engine_load(void) {
 	const char *vox = getenv("TTS_VOX") ? getenv("TTS_VOX") : "/usr/lib/tts";
 	const char *cfg = getenv("TTS_VOICE") ? getenv("TTS_VOICE") : "/usr/lib/tts/english/en_us_joanna24_a11y.json";
-	const char *mpa = getenv("TTS_ADDON") ? getenv("TTS_ADDON") : "/mnt/us/voice/english/en_us_joanna24_a11y.mpa";
+	const char *mpa = getenv("TTS_ADDON") ? getenv("TTS_ADDON") : "/opt/cyberslate/voices/english/en_us_joanna24_a11y.mpa";
 	/* the engine locates its language library and voice data from these */
 	setenv("IVONA_LANG_LIB_DIR", "/usr/lib/tts/english", 0);
-	setenv("IVONA_LANG_DAT_DIR", "/mnt/us/voice/english", 0);
+	setenv("IVONA_LANG_DAT_DIR", "/opt/cyberslate/voices/english", 0);
 	void *h = dlopen("/usr/lib/tts/libtts_engine.so", RTLD_LAZY);   /* (RTLD_LAZY required on device) */
 	if (!h) { say_line("err -1 dlopen engine: %s", dlerror()); return 1; }
 	SYM(h, e_init, "tts_init") SYM(h, e_create, "tts_create") SYM(h, e_setvox, "tts_set_sdk_vox_dir_path")
