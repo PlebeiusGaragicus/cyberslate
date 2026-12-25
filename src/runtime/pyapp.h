@@ -19,7 +19,17 @@ typedef struct {
 	double making;          /* build progress 0..1; < 0 if not building */
 	int unmade;             /* pending tile with no code yet */
 	int util;               /* Settings folder tile ("util": 1), the Beta folder ("util": 2); core apps only */
+	int flash_back;         /* flash screen on close ("flash_back": 1, e.g. A2 drag games) */
+	int sync_open;          /* opening triggers stale-sync check ("core": 1 or "sleep_sync": 1) */
 } PyRow;
+
+/* Core-app system roles declared in app.json (non-vibe apps only) */
+enum {
+	PA_ROLE_VOICE_MEMO   = 1,   /* "voice_memo": 1 (voice recording, quick note & text inbox) */
+	PA_ROLE_QUICK_NOTE   = 2,   /* "quick_note": 1 (standby/awake pen quick note) */
+	PA_ROLE_IMAGE_INBOX  = 4,   /* "image_inbox": 1 (LocalSend image inbox, sleep-photo chooser) */
+	PA_ROLE_HEADSET_CALL = 8,   /* "headset_call": 1 (takes headset press during active call) */
+};
 
 #define PYSET_MAX 64
 typedef struct {
@@ -84,6 +94,13 @@ int pyapp_capture_active(void);       /* front Python screen is actively capturi
 int pyapp_screen_is(const char *app_id, const char *screen_name);
 int pyapp_voice_session(void);        /* the Python screen in front is a voice session: 1; its app is still starting: -1 */
 int pyapp_headset_press(const char *app_id);   /* deliver {"ev":"headset_press"} when app_id is front */
+const char *pyapp_role(int role);              /* id of the core app declaring PA_ROLE_…; NULL: none */
+int pyapp_headset_call_press(void);            /* deliver headset press to whichever PA_ROLE_HEADSET_CALL app is front */
+const char *pyapp_by_sleep_id(const char *mode);   /* id of the core app declaring "sleep_id": MODE; NULL: none */
+int pyapp_has_sleep_id(const char *id);        /* 1: app ID declares a fixed "sleep_id" (already listed as a built-in mode) */
+const char *pyapp_route(const char *app, char *buf, size_t n);   /* resolve manifest "routes" alias into BUF; else APP */
+const char *pyapp_settings_owner(const char *front);             /* parent/route owner id for front app; else FRONT */
+int pyapp_on_settings_screen(void);            /* 1: foreground Python app is already on a settings screen */
 
 /* Subcommand entry points */
 int pyapp_exec_main(int argc, char **argv);

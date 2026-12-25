@@ -72,6 +72,8 @@ typedef struct {
 	const char *icon_svg;      /* … its own glyph as an SVG file (toolkit/svg.c draws it) */
 	double making;             /* (a Python app) being written by the Vibe code app: how far, 0–1; a C row: 0, and never read */
 	int unmade;                /* … with no code yet: a tap opens the Vibe code app on it */
+	int flash_back;            /* flash screen on close (e.g. A2 drag games) */
+	int sync_open;             /* opening triggers stale-sync check */
 } RApp;
 void rapp_icon(const RApp *a, double cx, double cy, double s, int g);   /* its glyph, S across at (CX, CY), in G */
 void apps_setup(void);              /* what the C apps give the system as it starts (app_apps.c): players, Reader, chat picker */
@@ -81,6 +83,7 @@ const char *apps_open_route(const char *app, Screen **push_only);   /* C-app tab
 int apps_deep_parse(const char *app, const char **base_out, int *st_out);   /* C-app CLI deep links (Storytime) */
 void apps_deep_push(int st);
 int apps_wn_active(void);           /* 1: White Noise is Messages' chosen protocol (statusrow.c) */
+const char *apps_settings_owner(const char *front);   /* C-app parent tile for header ✦ (app_info.c) */
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */
 void rapps_tick(void);               /* every row's tick (shell.c's, each second) */
 void rapps_online(void);             /* every row's online (Wi-Fi connected or dropped) */

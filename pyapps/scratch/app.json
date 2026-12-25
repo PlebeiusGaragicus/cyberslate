@@ -2,5 +2,6 @@
  "name": "Scratch",
  "what": "Freehand notes and sketches",
  "icon": "icon.svg",
- "after": "messages"
+ "after": "messages",
+ "quick_note": 1
 }

@@ -62,8 +62,10 @@ static void manifest_load(PyApp *a) {
 	static jtok t[4096];
 	snprintf(p, sizeof(p), "%s/%s/%s/app.json", pa_root(), PA_ROOT(a->vibe), a->id);
 	a->name[0] = a->what[0] = a->settings[0] = a->after[0] = a->icon[0] = a->icon_svg[0] = 0;
+	a->sleep_id[0] = a->parent[0] = 0;
 	free(a->icon_ops), a->icon_ops = NULL;
-	a->net = a->notile = a->online = a->core = a->sleep_face = a->sleep_sync = a->color_ref = a->nsw = a->last = a->util = 0;
+	a->net = a->notile = a->online = a->core = a->sleep_face = a->sleep_sync = a->color_ref = a->flash_back = a->roles = 0;
+	a->nsw = a->nroutes = a->nset_sc = a->last = a->util = 0;
 	int n = read_file(p, b, sizeof(b)), nt = n > 0 ? json_parse(b, (size_t)n, t, 4096) : -1;
 	if (n > 0 && (nt < 1 || t[0].type != J_OBJ)) logm("pyapp %s: its app.json isn't a JSON object: its folder's name stands for it", a->id);
 	else if (n > 0) {
@@ -88,8 +90,23 @@ static void manifest_load(PyApp *a) {
 		a->net = pa_mf_flag(b, t, "net", 0), a->notile = !pa_mf_flag(b, t, "tile", 1), a->online = pa_mf_flag(b, t, "online", 0);
 		a->core = pa_mf_flag(b, t, "core", 0);
 		a->sleep_face = pa_mf_flag(b, t, "sleep", 0), a->sleep_sync = pa_mf_flag(b, t, "sleep_sync", 0);
-		a->color_ref = pa_mf_flag(b, t, "color_ref", !strcmp(a->id, "photos") ? 1 : 0);
+		a->color_ref = pa_mf_flag(b, t, "color_ref", 0);
+		a->flash_back = pa_mf_flag(b, t, "flash_back", 0);
 		a->last = !a->vibe && pa_mf_flag(b, t, "last", 0), a->util = !a->vibe && pa_mf_flag(b, t, "util", 0);
+		if (!a->vibe) {
+			if (pa_mf_flag(b, t, "voice_memo", 0)) a->roles |= PA_ROLE_VOICE_MEMO;
+			if (pa_mf_flag(b, t, "quick_note", 0)) a->roles |= PA_ROLE_QUICK_NOTE;
+			if (pa_mf_flag(b, t, "image_inbox", 0)) a->roles |= PA_ROLE_IMAGE_INBOX;
+			if (pa_mf_flag(b, t, "headset_call", 0)) a->roles |= PA_ROLE_HEADSET_CALL;
+			mf_str(b, t, "sleep_id", a->sleep_id, sizeof(a->sleep_id));
+			mf_str(b, t, "parent", a->parent, sizeof(a->parent));
+			k = json_get(b, t, 0, "routes");
+			for (int i = 0, e; k >= 0 && t[k].type == J_ARR && a->nroutes < 8 && (e = json_at(t, k, i)) >= 0; i++)
+				if (t[e].type == J_STR) json_str(b, t, e, a->routes[a->nroutes++], sizeof(a->routes[0]));
+			k = json_get(b, t, 0, "settings_screens");
+			for (int i = 0, e; k >= 0 && t[k].type == J_ARR && a->nset_sc < 4 && (e = json_at(t, k, i)) >= 0; i++)
+				if (t[e].type == J_STR) json_str(b, t, e, a->set_sc[a->nset_sc++], sizeof(a->set_sc[0]));
+		}
 		if (a->util) {   /* "util": 2 places the tile in the Beta folder */
 			int k = json_get(b, t, 0, "util");
 			if (k >= 0 && t[k].type == J_PRIM && json_int(b, t, k) == 2) a->util = 2;
@@ -225,7 +242,8 @@ int pyapp_rows(PyRow *out, int max) {   /* (cyberslate.h) the installed apps as 
 		PyApp *a = PA[i];
 		if (a->gone) continue;
 		out[n++] = (PyRow){a->id, a->name, a->what, a->settings[0] ? a->settings : NULL, a->after, a->icon, a->icon_ops, a->net,
-				   !a->notile, a->screen, a->vibe, a->last, a->icon_svg[0] ? a->icon_svg : NULL, a->making, a->unmade, a->util};
+				   !a->notile, a->screen, a->vibe, a->last, a->icon_svg[0] ? a->icon_svg : NULL, a->making, a->unmade, a->util,
+				   a->flash_back, a->core || a->sleep_sync};
 	}
 	return n;
 }
@@ -309,6 +327,72 @@ int pyapp_headset_press(const char *app_id) {
 	if (!a || a->state != PA_RUNNING || !pa_alive(a) || strcmp(a->id, app_id) != 0) return 0;
 	pa_send_json(a, "{\"ev\":\"headset_press\"}");
 	return 1;
+}
+const char *pyapp_role(int role) {
+	for (int i = 0; i < pa_npa(); i++)
+		if (!PA[i]->gone && !PA[i]->vibe && (PA[i]->roles & role)) return PA[i]->id;
+	return NULL;
+}
+int pyapp_headset_call_press(void) {
+	for (int i = 0; i < pa_npa(); i++)
+		if (!PA[i]->gone && !PA[i]->vibe && (PA[i]->roles & PA_ROLE_HEADSET_CALL) && pyapp_headset_press(PA[i]->id)) return 1;
+	return 0;
+}
+const char *pyapp_by_sleep_id(const char *mode) {
+	for (int i = 0; mode && *mode && i < pa_npa(); i++)
+		if (!PA[i]->gone && !PA[i]->vibe && PA[i]->sleep_id[0] && !strcmp(PA[i]->sleep_id, mode)) return PA[i]->id;
+	return NULL;
+}
+int pyapp_has_sleep_id(const char *id) {
+	PyApp *a = pa_by_id(id);
+	return a && a->sleep_id[0] != 0;
+}
+const char *pyapp_route(const char *app, char *buf, size_t n) {
+	if (!app || !*app) return app;
+	/* Exact matches first (including "todo:settings=todosettings"), then prefix "route:..." */
+	for (int pass = 0; pass < 2; pass++)
+		for (int i = 0; i < pa_npa(); i++) {
+			PyApp *a = PA[i];
+			if (a->gone || a->vibe) continue;
+			for (int k = 0; k < a->nroutes; k++) {
+				const char *r = a->routes[k], *eq = strchr(r, '=');
+				size_t rl = eq ? (size_t)(eq - r) : strlen(r);
+				if (pass == 0 && strlen(app) == rl && !strncmp(app, r, rl)) {
+					const char *dst = eq ? eq + 1 : r;
+					if (*dst) snprintf(buf, n, "%s:%s", a->id, dst);
+					else snprintf(buf, n, "%s", a->id);
+					return buf;
+				}
+				if (pass == 1 && !eq && !strncmp(app, r, rl) && app[rl] == ':') {
+					snprintf(buf, n, "%s:%s", a->id, app + rl + 1);
+					return buf;
+				}
+			}
+		}
+	return app;
+}
+const char *pyapp_settings_owner(const char *front) {
+	if (!front || !*front) return front;
+	PyApp *f = pa_by_id(front);
+	if (f && f->parent[0]) return f->parent;
+	for (int i = 0; i < pa_npa(); i++) {
+		PyApp *a = PA[i];
+		if (a->gone || a->vibe) continue;
+		for (int k = 0; k < a->nroutes; k++) {
+			const char *r = a->routes[k], *eq = strchr(r, '=');
+			size_t rl = eq ? (size_t)(eq - r) : strlen(r);
+			if (strlen(front) == rl && !strncmp(front, r, rl)) return a->id;
+		}
+	}
+	return front;
+}
+int pyapp_on_settings_screen(void) {
+	PyApp *a = pa_by_screen(top_base());
+	if (!a || a->state != PA_RUNNING || !pa_alive(a) || !a->screen_name[0]) return 0;
+	if (!strcmp(a->screen_name, "settings")) return 1;
+	for (int i = 0; i < a->nset_sc; i++)
+		if (!strcmp(a->screen_name, a->set_sc[i])) return 1;
+	return 0;
 }
 
 /* ---- sleep faces: an app using `slate.App(…, sleep=Face, sleep_sync=fn)` declares its capabilities at start

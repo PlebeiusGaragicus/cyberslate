@@ -587,7 +587,8 @@ void localsend_route(const LsItem *it, int n) {
 				for (int k = 2; k < 100 && !lstat(adir, &st); k++) snprintf(adir, sizeof(adir), "%s/%s (%d)", audiobooks_dir(), folder, k);   /* (never into a book that is there) */
 			}
 			snprintf(dir, sizeof(dir), "%s", adir), where = "Audiobooks";
-		} else if (it[i].kind == LS_IMAGE && !pyapp_inbox_path("photos", "localsend", dir, sizeof(dir))) where = "Images";   /* (its inbox: it files them) */
+		} else if (it[i].kind == LS_IMAGE && pyapp_role(PA_ROLE_IMAGE_INBOX) &&
+			   !pyapp_inbox_path(pyapp_role(PA_ROLE_IMAGE_INBOX), "localsend", dir, sizeof(dir))) where = "Images";   /* (its inbox: it files them) */
 		else snprintf(dir, sizeof(dir), "%s", received_dir());
 		if (localsend_move(it[i].path, dir, dst, sizeof(dst))) {   /* (its place won't take it: not lost) */
 			logm("localsend: %s couldn't be moved to %s (%s)", base, dir, strerror(errno));
@@ -596,9 +597,10 @@ void localsend_route(const LsItem *it, int n) {
 		}
 		hist_add(it[i].kind, it[i].from, strrchr(dst, '/') + 1, where), moved++;
 		logm("localsend: %s is %s", base, dst);
-		if (!strcmp(where, "Images")) {
+		const char *img = pyapp_role(PA_ROLE_IMAGE_INBOX);
+		if (!strcmp(where, "Images") && img) {
 			if (geteuid() == 0) {
-				uid_t u = jail_uid("photos");
+				uid_t u = jail_uid(img);
 				if (chown(dir, u, u) != 0) {}
 				if (chown(dst, u, u) != 0) {}
 			}
@@ -608,7 +610,9 @@ void localsend_route(const LsItem *it, int n) {
 			json_quote(&pics, &pl, &pc, b, strlen(b));
 		}
 	}
-	if (pics) json_put(&pics, &pl, &pc, "]}", 2), pyapp_inbox("photos", pics), free(pics);   /* Images takes them: now if it runs, else as it opens */
+	const char *img = pyapp_role(PA_ROLE_IMAGE_INBOX);
+	if (pics && img) json_put(&pics, &pl, &pc, "]}", 2), pyapp_inbox(img, pics), free(pics);   /* Images takes them: now if it runs, else as it opens */
+	else free(pics);
 	if (moved) hist_save();
 }
 static void app_done(const LsItem *it, int n, const char *why, void *ctx) { (void)why, (void)ctx, localsend_route(it, n); }
@@ -669,10 +673,11 @@ static void app_event(const Ev *e) {
 		char *t = malloc(TEXT_MAX + 1), *j = NULL;
 		size_t jl = 0, jc = 0;
 		int k = t && r->kind == LS_TEXT && r->where[0] ? read_file(r->where, t, TEXT_MAX + 1) : -1;
-		if (k > 0) {
+		const char *vm = pyapp_role(PA_ROLE_VOICE_MEMO);
+		if (k > 0 && vm) {
 			json_put(&j, &jl, &jc, "{\"kind\":\"entry\",\"text\":", 23), json_quote(&j, &jl, &jc, t, (size_t)k), json_put(&j, &jl, &jc, "}", 1);
-			pyapp_inbox("journal", j);
-			unlink(r->where), r->where[0] = 0;   /* (ours: the text is Journal's now) */
+			pyapp_inbox(vm, j);
+			unlink(r->where), r->where[0] = 0;   /* (ours: the text is the voice-memo app's now) */
 			hist_save();
 			toast("Saved in Journal");
 		}

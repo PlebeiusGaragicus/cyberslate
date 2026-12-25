@@ -4,5 +4,6 @@
  "icon": "picture",
  "after": "audio",
  "net": 1,
- "color_ref": true
+ "color_ref": true,
+ "image_inbox": 1
 }

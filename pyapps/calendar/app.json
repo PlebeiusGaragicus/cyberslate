@@ -4,5 +4,8 @@
  "icon": "calendar",
  "after": "chat",
  "core": 1,
- "settings": "settings"
+ "settings": "settings",
+ "sleep_id": "today",
+ "routes": ["todo", "todo:settings=todosettings", "day", "tomorrow", "today"],
+ "settings_screens": ["settings", "calendar_settings", "todosettings"]
 }

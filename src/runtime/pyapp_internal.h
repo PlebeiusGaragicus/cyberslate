@@ -87,7 +87,15 @@ typedef struct {
 	int core;                 /* its sync is part of the core sync, the one the owner never asks for ("core": 1) */
 	int sleep_face;           /* manifest declares a sleep face ("sleep": 1) so Screensaver sees it before first launch */
 	int sleep_sync;           /* manifest declares sleep_sync ("sleep_sync": 1) so wake sync works before first launch */
-	int color_ref;            /* disable frontlight warmth while in foreground for accurate color (e.g. Images) */
+	int color_ref;            /* disable frontlight warmth while in foreground for accurate color */
+	int flash_back;           /* flash screen on close ("flash_back": 1) */
+	int roles;                /* PA_ROLE_… bitmask (core apps only) */
+	char sleep_id[32];        /* fixed sleep mode id ("sleep_id": "today"; core apps only) */
+	char parent[32];          /* parent tile id for header ✦ settings ("parent": "chat"; core apps only) */
+	char routes[8][40];       /* deep-link aliases ("routes": ["todo", "todo:settings=todosettings", …]; core apps only) */
+	int nroutes;
+	char set_sc[4][32];       /* settings screen names where header ✦ hides ("settings_screens": […]; core apps only) */
+	int nset_sc;
 	/* Declared switches drawn directly on the app's long-press page in Apps (matching C apps, with no nested
 	 * submenu). app.json "switches": [{"key", "name", "sub", "on": default}]; stored in ID/settings.conf as KEY=0|1
 	 * (written by cyberslate, read by slate's app.setting(KEY)). */

@@ -45,13 +45,8 @@ static int genie_target_idx(void) {
 	const char *front = cyberslate_front_now();
 	if (!front || !*front || !strcmp(front, "apps") || !strcmp(front, "utilities") || !strcmp(front, "settings"))
 		return -1;
-	const char *id = (!strcmp(front, "assistant") || !strcmp(front, "blankslate") || !strcmp(front, "agent")) ? "chat"
-		       : (!strcmp(front, "podcasts") || !strcmp(front, "audiobooks")) ? (apps_find_idx("audio") >= 0 ? "audio" : front)
-		       : (!strcmp(front, "todo") || !strcmp(front, "day") || !strcmp(front, "tomorrow") || !strcmp(front, "today")) ? "calendar"
-		       : front;
-	if (pyapp_screen_is(id, "settings") || pyapp_screen_is(id, "calendar_settings") || pyapp_screen_is(id, "todosettings") ||
-	    pyapp_screen_is("blankslate", "blankslate_settings"))
-		return -1;
+	const char *id = apps_settings_owner(pyapp_settings_owner(front));
+	if (pyapp_on_settings_screen()) return -1;
 	int idx = apps_find_idx(id);
 	if (idx < 0) return -1;
 	const RApp *a = apps_row(idx);

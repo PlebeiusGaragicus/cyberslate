@@ -196,8 +196,9 @@ static void ss_event(const Ev *e) {
 	if (e->hot == HOT_BACK) { pop(); return; }
 	if (e->hot < HOT_MODE0 || e->hot >= HOT_MODE0 + ss_nmodes || !screensaver_offered(e->hot - HOT_MODE0)) return;
 	const char *id = ss_modes[e->hot - HOT_MODE0].id;
-	if (!strcmp(id, "photo") && (!screensaver_have_photo() || !strcmp(screensaver_mode(), "photo")) && os_app_open("photos", ""))
-		return;   /* (one is picked in Photos, where it is installed) */
+	const char *img = pyapp_role(PA_ROLE_IMAGE_INBOX);
+	if (!strcmp(id, "photo") && (!screensaver_have_photo() || !strcmp(screensaver_mode(), "photo")) && img && os_app_open(img, ""))
+		return;   /* (one is picked in the image app, where it is installed) */
 	screensaver_set(id), redraw(RD_FAST);
 }
 static void ss_resume(void) { thumb_load(SS_PHOTO), redraw(RD_FAST); }

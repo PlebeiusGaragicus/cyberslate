@@ -36,12 +36,12 @@
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
 	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, .settings = agent_settings, .settings_tap = agent_settings_tap},
-	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap},
+	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap, .sync_open = 1},
 	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
-	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap},
+	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap, .sync_open = 1},
 	{"books", "Books", NULL, NULL, -1, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
-	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap},
+	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap, .sync_open = 1},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"experiments", "Beta", "Apps still being tried", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
 	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 2, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
@@ -73,7 +73,7 @@ static const RApp C_APPS[] = {
 	{"hidden", "Hidden apps", "Apps you don't use, off", icon_hidden, 1, &hidden_screen, 0},
 	/* Tileless routes (opened by CLI, deep link, or another app) */
 	{"apps", "Apps", "", NULL, -1, &apps_screen, 0},
-	{"whitenoise", "White Noise", "", NULL, -1, &whitenoise_screen, 1},
+	{"whitenoise", "White Noise", "", NULL, -1, &whitenoise_screen, 1, .sync_open = 1},
 	{"bitchat", "Bitchat", "", NULL, -1, &bitchat_screen, 0},
 	{"day", "", "", NULL, -1, NULL, 1},
 	{"tomorrow", "", "", NULL, -1, NULL, 1},
@@ -156,6 +156,11 @@ void apps_deep_push(int st) {
 	if (st == 2) push(&storytime_pick_screen);
 }
 int apps_wn_active(void) { return !strcmp(messages_proto(), "whitenoise"); }
+const char *apps_settings_owner(const char *front) {
+	if (!strcmp(front, "agent")) return "chat";
+	if ((!strcmp(front, "podcasts") || !strcmp(front, "audiobooks")) && rapp("audio")) return "audio";
+	return front;
+}
 
 /* ---- the table Apps works from: the C rows, and a row for each Python app found (pyapp.c: its folder, its app.json) --
  * A Python app's tile goes after the app its manifest names ("after": a C app or another Python one, of its own kind:
@@ -193,7 +198,7 @@ static void apps_insert(int at, const PyRow *r) {
 	memmove(&APPS_[at + 1], &APPS_[at], (size_t)(napps - at) * sizeof(RApp));
 	RApp a = {.id = r->id, .name = r->name, .what = r->what, .util = r->tile ? (r->util == 2 ? 2 : r->util ? 1 : 0) : -1, .screen = r->screen, .net = r->net,
 		  .py_settings = r->settings, .py = 1, .icon_ops = r->icon_ops, .vibe = r->vibe, .icon_svg = r->icon_svg,
-		  .making = r->making, .unmade = r->unmade};
+		  .making = r->making, .unmade = r->unmade, .flash_back = r->flash_back, .sync_open = r->sync_open};
 	for (size_t i = 0; i < sizeof(GLYPHS) / sizeof(GLYPHS[0]); i++)
 		if (!strcmp(GLYPHS[i].name, r->icon)) a.icon = GLYPHS[i].fn, a.icon_ops = NULL, a.icon_svg = NULL;
 	APPS_[at] = a, napps++;

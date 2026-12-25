@@ -185,7 +185,10 @@ static char sess_act[12];     /* … and what the right button's press does with
 #define SESSION_IDLE_MS 120000.0   /* (CYBERSLATE_SESSION_IDLE_MS: a test's) */
 static double sess_at;        /* when a session last changed its turn or was given a button (0: none is shown) */
 static double new_at;         /* a new recording asked for over a session: begun once that one has let go of the microphone */
-#define NOTE_APP "scratch"         /* the app a quick note is drawn in: its `goto_note` opens a fresh page */
+static Screen *note_screen(void) {
+	const char *id = pyapp_role(PA_ROLE_QUICK_NOTE);
+	return id ? pyapp_screen(id) : NULL;
+}
 #define NOTE_HOLD_MS 30000.0       /* drawing is told as a job until this long after the pen's last touch: with the job's own
 				    * half minute (awake.c) the standby is kept about a minute, and then the daemon's 2 */
 #define NOTE_IDLE_MS 300000.0      /* a note not touched this long is put away, saved (CYBERSLATE_NOTE_IDLE_MS: a test's) */
@@ -202,8 +205,8 @@ static void k_right(void) { ui_send_key("sb_right"); }
 static int session_top(void);
 /* A quick note is in front: shown as it is in place of a face, as a session is (its sheets too: the pen's colours). */
 static int note_top(void) {
-	Screen *t = top_base();
-	return on && note_on && t && t == pyapp_screen(NOTE_APP);
+	Screen *t = top_base(), *ns = note_screen();
+	return on && note_on && t && ns && t == ns;
 }
 /* what is shown in standby: 0 a face, 1 a voice session, 2 a quick note */
 static int shown_kind(void) { return session_top() ? 1 : note_top() ? 2 : 0; }
@@ -230,7 +233,7 @@ static void k_new(void) {
  * shown in place of the face. The slate stays in standby: the pen draws on it and picks its tools, and nothing else on
  * the screen is answered. */
 static void note_off(void) {   /* the note's page closes, kept as it was drawn: each stroke was written as it was made */
-	Screen *s = pyapp_screen(NOTE_APP);
+	Screen *s = note_screen();
 	for (int i = 0; !note_was && s && i < 4 && depth() > 1 && stack_has(s); i++) pop();
 	/* (its app was open before the note: left open, on the page it was on) */
 	if (note_was && s && top_base() == s) pyapp_open_at(s, "note_done");
@@ -240,9 +243,9 @@ static void note_close(void) {
 	note_on = 0, ui_pen_standby = 0, said_over = 0;
 }
 /* Awake, the right button held, over any app: the same quick note, opened over what is in front, and held again put
- * away, with what was in front there again. Awake its page is Scratch's own: a finger works its tools, and ✕ closes it. */
+ * away, with what was in front there again. Awake its page is the drawing app's own: a finger works its tools, and ✕ closes it. */
 void quick_note_press(void) {
-	Screen *s = pyapp_screen(NOTE_APP);
+	Screen *s = note_screen();
 	if (on || !power_cards_away("a quick note")) return;
 	if (note_awake && s && top_base() == s) {
 		logm("a quick note: put away");
@@ -251,8 +254,8 @@ void quick_note_press(void) {
 		return;
 	}
 	if (!s) {
-		logm("a quick note: no app to draw in (%s)", NOTE_APP);
-		toast_note("No app to draw in", "A quick note is a page of Scratch");
+		logm("a quick note: no app to draw in");
+		toast_note("No app to draw in", "A quick note needs a drawing app");
 		return;
 	}
 	note_was = stack_has(s);
@@ -265,9 +268,9 @@ static void k_saved(void) {
 	standby_raise();
 }
 static void k_note(void) {
-	Screen *s = pyapp_screen(NOTE_APP);
+	Screen *s = note_screen();
 	if (!s) {
-		logm("standby: a quick note: no app to draw in (%s)", NOTE_APP);
+		logm("standby: a quick note: no app to draw in");
 		standby_say("No app to draw in");
 		return;
 	}
@@ -651,9 +654,10 @@ void standby_raise(void) {   /* (not over a voice session or a quick note: those
 	relaying = 0;
 }
 void standby_tick(void) {   /* (prog_tick) a session that closed by itself leaves standby its face again … */
-	if (note_awake && !stack_has(pyapp_screen(NOTE_APP))) note_awake = 0;   /* (closed by its ✕) */
+	Screen *ns = note_screen();
+	if (note_awake && (!ns || !stack_has(ns))) note_awake = 0;   /* (closed by its ✕) */
 	if (!on) return;
-	if (note_on && !stack_has(pyapp_screen(NOTE_APP))) note_on = 0, ui_pen_standby = 0;   /* (its app closed by itself) */
+	if (note_on && (!ns || !stack_has(ns))) note_on = 0, ui_pen_standby = 0;   /* (its app closed by itself) */
 	if (!stack_has(&standby_screen) && !shown_kind()) push(&standby_screen);
 	/* a quick note: the pen on it keeps the standby from a sleep, and one left alone is put away */
 	if (note_top()) {

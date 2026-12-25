@@ -2,5 +2,6 @@
  "name": "Eyeball",
  "what": "How good are your eyes?",
  "icon": "eye",
- "after": "pinknoise"
+ "after": "pinknoise",
+ "flash_back": 1
 }

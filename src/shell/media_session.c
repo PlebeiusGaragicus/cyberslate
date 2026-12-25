@@ -195,11 +195,11 @@ void media_avrcp(int b) {
 	if (b < 0 || b > 4) return;
 	if (b == 0 || b == 1) {
 		if (dictate_state() == 1) { logm("the headphones' Play/Pause: dictating: done"); dictate_tap(); return; }
-		if (call_busy() && (pyapp_headset_press(CHAT_APP) || pyapp_headset_press("assistant"))) return;
+		if (call_busy() && pyapp_headset_call_press()) return;
 		if (call_busy()) { logm("the headphones' Play/Pause: in a call: it ends"); call_end(); return; }
 		if (pyapp_sound_busy() & 1) {
-			const char *mic = pyapp_mic_owner();
-			if (mic && !strcmp(mic, "journal")) {
+			const char *mic = pyapp_mic_owner(), *vm = pyapp_role(PA_ROLE_VOICE_MEMO);
+			if (mic && vm && !strcmp(mic, vm)) {
 				logm("the headphones' Play/Pause: a recording: it stops");
 				journal_voice_press();
 			} else {

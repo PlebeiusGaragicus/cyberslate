@@ -50,7 +50,6 @@ static void on_sleeping(void) {
 	power_sleeping();
 	awake_sleeping();
 }
-#define CAL_APP "calendar"
 static void woke(void) { cover_woke(shell_wake_src), power_woke(), awake_woke(); }   /* (prog_woke, `power 0`; what woke it:
 	cover.c first, awake.c takes it) */
 static int face_syncs(const char *mode) { return (pyapp_sleep_caps(mode) & 2) != 0; }   /* (sleepscreen.c: it wakes for it) */
@@ -87,7 +86,7 @@ int screensaver_faces(const char **ids, const char **names, int max) {   /* (cyb
 	pyapp_sleep_faces(ids, &n, max);
 	int k = 0;
 	for (int i = 0; i < n; i++)
-		if (strcmp(ids[i], CAL_APP)) ids[k] = ids[i], names[k++] = pyapp_name(ids[i]);   /* (Calendar's face is the mode "today") */
+		if (!pyapp_has_sleep_id(ids[i])) ids[k] = ids[i], names[k++] = pyapp_name(ids[i]);   /* (fixed sleep_id faces are built-in modes) */
 	return k;
 }
 static void headset_ui_changed(void) {
@@ -157,55 +156,54 @@ void journal_voice_press(void) {
 	standby_raise();
 }
 static void voice_open(void) {
+	const char *vm = pyapp_role(PA_ROLE_VOICE_MEMO);
 	const char *mic = pyapp_mic_owner();
-	if (mic && strcmp(mic, "journal") != 0) {
+	if (mic && (!vm || strcmp(mic, vm) != 0)) {
 		logm("journal: the headset's button, but %s is recording: stopping it instead", mic);
 		pyapp_record_stop_active();
 		return;
 	}
-	if (pyapp_screen_is("journal", "journal_voice")) {
+	if (!vm) return;
+	if (pyapp_screen_is(vm, "journal_voice")) {
 		logm("journal: the headset's button on voice notebook: toggling capture");
-		pyapp_headset_press("journal");
+		pyapp_headset_press(vm);
 		return;
 	}
 	if (top() == &status_screen) pop();
 	logm("journal: the headset's button: a voice memo");
-	/* start the recorder immediately before Journal finishes launching (pyapp.c), matching journal/main.py's
+	/* start the recorder immediately before the voice-memo app finishes launching (pyapp.c), matching
 	 * NotebookScreen (`self.record(..., clean=True, wave=True, copy=..., stream=True, offrecord=True)`).
 	 * Skip when this press arrived while an active or early recorder is already starting. */
-	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early("journal", 3600, 1, 1, 1, 1, 1);
-	pyapp_push_at(pyapp_screen("journal"), "record");
+	if (!(pyapp_sound_busy() & 1) && !pyapp_record_early_on()) pyapp_record_early(vm, 3600, 1, 1, 1, 1, 1);
+	pyapp_push_at(pyapp_screen(vm), "record");
 }
-int journal_image_path(char *p, size_t n) {   /* (cyberslate.h) a screenshot for Journal: a PNG in its inbox */
+int journal_image_path(char *p, size_t n) {   /* (cyberslate.h) a screenshot for the voice-memo app: a PNG in its inbox */
+	const char *vm = pyapp_role(PA_ROLE_VOICE_MEMO);
+	if (!vm) return -1;
 	char name[40];
 	time_t t = time(NULL);
 	strftime(name, sizeof(name), "J-%Y%m%d-%H%M%S.png", localtime(&t));
-	return pyapp_inbox_path("journal", name, p, n);
+	return pyapp_inbox_path(vm, name, p, n);
 }
-void journal_quick_note_image(const char *path) {   /* (cyberslate.h) a quick note with that picture (Journal moves it in) */
+void journal_quick_note_image(const char *path) {   /* (cyberslate.h) a quick note with that picture */
+	const char *vm = pyapp_role(PA_ROLE_VOICE_MEMO);
+	if (!vm) return;
 	const char *b = strrchr(path, '/');
 	char at[80];
 	snprintf(at, sizeof(at), "quick:%s", b ? b + 1 : path);
-	pyapp_push_at(pyapp_screen("journal"), at);
+	pyapp_push_at(pyapp_screen(vm), at);
 }
-/* the header: ✕ where Back leaves the app (a first screen, Calendar's To-do tab, and Journal), ‹
+/* the header: ✕ where Back leaves the app (a first screen, and the voice-memo app pushed over another), ‹
  * elsewhere; the Wi-Fi icon only on the apps' main screens */
 static int from_apps;   /* `cyberslate apps`: Apps is at the bottom of the stack, the app chosen above it */
 static int closes_app(void) {
 	Screen *t = top_drawn();   /* (the screen drawn, including under a menu) */
+	const char *vm = pyapp_role(PA_ROLE_VOICE_MEMO);
 	if (t == &settings_screen || t == &experiments_screen) return 0;   /* (a folder: ‹ back to Apps) */
 	if (pyapp_depth(t) > 1) return 0;       /* (a Python app's nested screen: ‹, matching C apps) */
 	return depth_drawn() == (from_apps ? 2 : 1) ||
 	       (apps_depth && depth_drawn() == apps_depth + 1 && t != &app_info_screen)   /* (an app of Apps', not its Settings) */
-	       || t == pyapp_screen("journal")
-	       ;
-}
-/* the apps whose data the sync brings (opening one 6 h after the last sync: a sync of everything) */
-static int sync_app(const char *app) {
-	static const char *const A[] = {"audio", "podcasts", "calendar", "day", "tomorrow", "todo", "today", "whitenoise", "messages", "blockclock", "mempool"};
-	for (size_t i = 0; i < sizeof(A) / sizeof(A[0]); i++)
-		if (!strncmp(app, A[i], strlen(A[i])) && (!app[strlen(A[i])] || app[strlen(A[i])] == ':')) return 1;
-	return 0;
+	       || (vm && t == pyapp_screen(vm));
 }
 /* App launching and closing in this process. Opening an app with needs_net turns Wi-Fi on if it is off.
  * ✕ on an app returns to Apps rather than exiting to Amazon's UI (the Kindle tile on Apps exits). If opened from Apps,
@@ -269,11 +267,7 @@ static const char *app_alias(const char *app) {
 	if (!strcmp(app, "settings")) return "utilities";
 	const char *r = apps_open_route(app, NULL);
 	if (r != app) return r;
-	if (!strcmp(app, "todo")) return CAL_APP ":todo";
-	if (!strcmp(app, "todo:settings")) return CAL_APP ":todosettings";
-	if (!strncmp(app, "todo:", 5)) { snprintf(b, sizeof(b), CAL_APP ":%s", app + 5); return b; }   /* (todo:item:N) */
-	if (!strcmp(app, "day") || !strcmp(app, "tomorrow") || !strcmp(app, "today")) { snprintf(b, sizeof(b), CAL_APP ":%s", app); return b; }
-	return app;
+	return pyapp_route(app, b, sizeof(b));
 }
 void cyberslate_open(const char *app) {
 	if (!strcmp(app, "resume")) { media_resume_last(1, "resume"); return; }   /* (the watcher's, at the headphones' Play) */
@@ -286,8 +280,8 @@ void cyberslate_open(const char *app) {
 	const RApp *a = rapp(app);
 	logm("apps: open %s", app);
 	if (needs_net(app)) wifi_auto_on();   /* (wifi_need.c: a need while it's in front, 5 min after) */
-	if (sync_app(app)) srow_sync_if_stale();   /* (if data is 6 h old, sync everything) */
-	if (!strcmp(app, "eyeball")) flash_back = 1;   /* (its drag frames' ghosts: the screen it closes to flashes once) */
+	if (a && a->sync_open) srow_sync_if_stale();   /* (if data is 6 h old, sync everything) */
+	if (a && a->flash_back) flash_back = 1;   /* (its drag frames' ghosts: the screen it closes to flashes once) */
 	if (!a || !a->screen) logm("apps: %s isn't here", app);
 	else {
 		const char *c = strchr(app, ':');
@@ -353,10 +347,9 @@ static int sleep_sync(int argc, char **argv) {
  *   apps:status / apps:light (Apps with the quick-settings panel), apps:utilities / apps:settings (Settings folder),
  *   apps:experiments (the Beta folder), apps:info:ID (an app's Settings) */
 int prog_start_parse(const char *app, Start *st) {
-	static const char *OPENS[] = {"journal", "wordmark", "resume"};   /* (resume: the last played, playing) */
 	memset(st, 0, sizeof(*st));
 	static char al[80];
-	snprintf(al, sizeof(al), "%s", app_alias(app)), app = al;   /* (todo, day, tomorrow, today: Calendar's screens) */
+	snprintf(al, sizeof(al), "%s", app_alias(app)), app = al;
 	apps_deep_parse(app, &app, &st->st);
 	static char pyid[32];
 	const char *c = strchr(app, ':');
@@ -371,8 +364,8 @@ int prog_start_parse(const char *app, Start *st) {
 	st->util = !strcmp(app, "apps:utilities") || !strcmp(app, "apps:settings") ? 1 : !strcmp(app, "apps:experiments") ? 2 : 0;
 	st->info = !strncmp(app, "apps:info:", 10) ? app + 10 : NULL;
 	if (st->light || st->util || st->info) app = "apps";
-	for (size_t i = 0; i < sizeof(OPENS) / sizeof(OPENS[0]); i++)
-		if (!strcmp(app, OPENS[i])) st->open = app, app = "apps";
+	const char *vm = pyapp_role(PA_ROLE_VOICE_MEMO);
+	if ((vm && !strcmp(app, vm)) || !strcmp(app, "wordmark") || !strcmp(app, "resume")) st->open = app, app = "apps";
 	const RApp *a = strchr(app, ':') ? NULL : rapp(app);
 	st->first = a ? a->screen : NULL;
 	st->app = app;
@@ -500,9 +493,11 @@ Screen *prog_sleep_screen(const char **mode_) {   /* today, photo, none or a Pyt
 	Screen *s = !strcmp(mode, "photo") ? &sleepphoto_screen : !strcmp(mode, "none") ? &sleepblur_screen : NULL;
 	/* Today is Calendar's sleep face; any other Python app's face is named by its id (drawn live or from its cached
 	 * frame via pyapp.c, falling back to Today if unavailable) */
+	const char *def_sleep = pyapp_by_sleep_id("today");
 	if (!s && strcmp(mode, "today") && pyapp_name(mode) && !(s = pyapp_sleep_screen(mode)))
 		logm("sleepscreen: %s has no face to draw: Today instead", mode), mode = "today";
-	if (!s && !strcmp(mode, "today") && !(s = pyapp_sleep_screen(CAL_APP))) logm("sleepscreen: Today (%s) has no face to draw", CAL_APP);
+	if (!s && !strcmp(mode, "today") && (!def_sleep || !(s = pyapp_sleep_screen(def_sleep))))
+		logm("sleepscreen: Today (%s) has no face to draw", def_sleep ? def_sleep : "none");
 	if (!s) return NULL;
 	if (s == &sleepphoto_screen) {
 		char pp[600];
