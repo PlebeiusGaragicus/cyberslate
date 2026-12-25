@@ -30,7 +30,7 @@ else
 	say "vault --test --host" FAILED; tail -15 "$B/check-vault.log" | sed 's/^/    /'; bad=1
 fi
 [ $bad = 0 ] || { echo "check: the build failed: nothing else run"; exit 1; }
-if l=$(python3 -I tools/layers.py 2>&1); then say "layers" "${l#layers: }"; else say "layers" FAILED; echo "$l" | head -20 | sed 's/^/    /'; bad=1; fi
+if l=$(python3 -I tools/layers.py --symbols "$B/obj-host" 2>&1); then say "layers" "${l#layers: }"; else say "layers" FAILED; echo "$l" | head -20 | sed 's/^/    /'; bad=1; fi
 
 n=0
 for f in device/*.sh device/whitenoise/wnkit.sh device/migrations/*.sh; do
