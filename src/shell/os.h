@@ -23,9 +23,6 @@ int os_display_set_orient(int orient);
 
 /* ---- Mic light (src/boot/light.c) ---- */
 void os_mic_sync(void);
-/* The night's hours have begun or ended, as Night Shift decides them. What the light does in them (never under 1,
- * the night's own warmth: WARMTH 0…, or < 0 for the day's) is the power daemon's. */
-void os_light_night(int on, int warmth);
 
 /* ---- The Light card (src/shell/player_ui.c) ---- */
 /* No app sets the light: its level is the owner's. An app with a Light button (Books) shows the system's card, − level +
@@ -94,8 +91,6 @@ int os_media_press(int avrcp_code);
 extern int os_media_by_hand;
 
 /* ---- Wi-Fi Network & Radio Policy (src/boot/{daemon_cli,wifi,wifi_need,radio}.c) ---- */
-int os_net_available(void);
-int os_net_status(int *radio_out);
 int os_net_online(void);
 int os_net_ip(char *out, size_t n);
 void os_net_auto_on(void);
@@ -106,21 +101,9 @@ int os_net_held(void);                               /* the owner switched Wi-Fi
 const char *os_net_off_say(const char *otherwise);
 void os_net_reached(void);                           /* an app just reached the internet itself: the icon need not check */
 void os_net_check(void);                             /* an app could not reach what it needs: the internet is checked now */
-/* Settings › Wi-Fi's own, the system's page: the radio off; a network being joined by hand (nothing else asks for one
- * meanwhile); the owner's own switch, on or off, told to what needs the network */
-void os_net_off(const char *why);
-void os_net_joining(int active);
-void os_net_user_switch(int on);
-int os_net_on(void);
-int os_net_ensure(void);
 /* A scan asked of the radio: of every channel, or of FREQS only ("2437,5180", MHz). 0: asked; 1: one is running, so
  * not; -1: there is no radio to ask (off, or coming on) */
 int os_net_scan(const char *freqs);
-int os_net_join(int netid);
-int os_net_reconnect(int netid);
-int os_net_forget(int netid);
-int os_net_add_file(const char *path, char *reply, size_t n);
-int os_net_dump(char *out, size_t n);
 /* What the radio hears, for an app that measures it (Hotspot Hunt). An access point: its address, its name (none:
  * hidden), its channel (MHz), its level (dBm), the seconds since it was heard, and TSF, its own clock at the beacon
  * the level was read from: the same TSF is the same reading. os_net_heard: every one the radio has, up to MAX of them
@@ -138,25 +121,6 @@ void os_sync_if_stale(void);
 typedef struct { int state; char ssid[64], psk[32], ip[64], why[200]; } OsOwnNet;
 void os_ownnet(int on, const char *who);
 const OsOwnNet *os_ownnet_state(void);
-
-int os_radio_mode(void);
-long os_radio_mode_since(void);
-void os_radio_mode_set(int mode, const char *who);
-
-/* ---- Bluetooth Service (src/boot/daemon_cli.c) ---- */
-int os_bt_available(void);
-const char *os_bt_mode_held(void);
-int os_bt_set_radio(int on);
-int os_bt_scan(int secs);
-int os_bt_scan_stop(void);
-int os_bt_pair(const char *addr);
-int os_bt_connect(const char *addr, int slot);   /* slot <= 0: auto */
-int os_bt_disconnect(const char *addr);
-int os_bt_forget(const char *addr);
-int os_bt_route(const char *mode);               /* "both" | "1" | "2" */
-int os_bt_swap(void);
-int os_bt_pin(int slot, const char *addr_or_none);
-int os_bt_dump(char *out, size_t n);
 
 /* ---- Standby (src/shell/standby.c; docs/device-contract.md) ---- */
 int slate_standby(void);                 /* 1 while the slate is in standby: a face is up, a finger does nothing */

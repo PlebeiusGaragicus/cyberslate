@@ -112,7 +112,7 @@ static void night_tell(int force) {
 	time_t now = time(NULL);
 	int w = want_night(now), on = w == 1, warm = on ? ns_warmth() : -1;
 	if (force || on != night_told || warm != warm_told || now / 60 - told_min >= 5) {
-		os_light_night(on, warm);
+		light_night(on, warm);
 		if (on != night_told) logm("night shift: the night's hours %s", on ? "now" : "over, or none");
 		night_told = on, warm_told = warm, told_min = now / 60;
 	}

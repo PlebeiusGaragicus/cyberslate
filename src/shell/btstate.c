@@ -6,6 +6,7 @@
  * cache/bt-paired ("ADDRESS NAME" a line) is the list before the daemon answers; cache/bt-last the headphones last
  * connected.
  */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,9 +78,19 @@ int bt_look(void) {   /* everything shown, as one number */
 	return (int)(h & 0x7fffffff);
 }
 
+static void btd_send(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void btd_send(const char *fmt, ...) {
+	if (!btd_active()) return;
+	char cmd[96];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(cmd, sizeof(cmd), fmt, ap);
+	va_end(ap);
+	btd_cmd(cmd, NULL, 0);
+}
 static void btd_refresh(void) {
 	char d[4096];
-	if (!os_bt_available() || os_bt_dump(d, sizeof(d)) != 0) return;
+	if (!btd_active() || btd_dump(d, sizeof(d)) != 0) return;
 	BtDev nd[BT_MAXDEV], fd[BT_MAXDEV];
 	int nn = 0, nf = 0, s = -1, route = 3, sco = 0, pin_code = -1;
 	BtdSlot sl[2];
@@ -216,7 +227,7 @@ static void btd_refresh(void) {
 
 void bt_tick(int every_ms) {
 	if (bt.ndev < 0) cache_load();
-	if (!os_bt_available()) return;
+	if (!btd_active()) return;
 	int scanning = bt.scan_at > 0 && now_ms() - bt.scan_at < SCAN_MS + 5000;
 	if (want >= 0 || bt.acting[0] || bt.pairing[0] || scanning) every_ms = 500;
 	if (now_ms() - asked_at < every_ms - 100) return;
@@ -265,18 +276,18 @@ void bt_connect_last(void) {
 	const char *a = "";
 	for (int i = 0; i < bt.ndev; i++) if (!strcmp(bt.dev[i].name, name) || !strcmp(bt.dev[i].addr, name)) { a = bt.dev[i].addr; break; }
 	if (!addr_ok(a)) return;
-	if (os_bt_mode_held()) { logm("bluetooth: connect %s asked: %s holds Bluetooth off", name, os_bt_mode_held()); return; }
+	if (bt_mode_held()) { logm("bluetooth: connect %s asked: %s holds Bluetooth off", name, bt_mode_held()); return; }
 	logm("bluetooth: connect %s for Listen", name);
-	if (os_bt_available()) {
-		os_bt_set_radio(1);
-		os_bt_connect(a, 0);
+	if (btd_active()) {
+		btd_cmd("on", NULL, 0);
+		btd_send("connect %s", a);
 		asked_at = 0;
 	}
 }
 void bt_set(int on) {
-	if (on && os_bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", os_bt_mode_held()); return; }
+	if (on && bt_mode_held()) { logm("bluetooth: on asked: %s holds it off", bt_mode_held()); return; }
 	logm("bluetooth: %s", on ? "on" : "off");
-	if (os_bt_available()) os_bt_set_radio(on);
+	if (btd_active()) btd_cmd(on ? "on" : "off", NULL, 0);
 	want = on, want_at = now_ms(), asked_at = 0;
 }
 
@@ -284,11 +295,11 @@ void bt_set(int on) {
 int bt_scanning(void) { return bt.scan_at > 0 && now_ms() - bt.scan_at < SCAN_MS; }
 void bt_scan(void) {
 	logm("bluetooth: searching");
-	if (os_bt_available()) os_bt_scan(15);
+	if (btd_active()) btd_cmd("scan 15", NULL, 0);
 	bt.adding = 1, bt.scan_at = now_ms(), bt.nfound = 0, asked_at = 0;
 }
 void bt_scan_end(void) {
-	if (bt_scanning() && os_bt_available()) os_bt_scan_stop();
+	if (bt_scanning() && btd_active()) btd_cmd("scan-stop", NULL, 0);
 	bt.adding = 0, bt.scan_at = 0, bt.nfound = 0;
 }
 void bt_add_end(void) {
@@ -299,7 +310,7 @@ void bt_pair(int i) {
 	if (i < 0 || i >= bt.nfound || !addr_ok(bt.found[i].addr)) return;
 	const char *nm = bt.found[i].name[0] ? bt.found[i].name : bt.found[i].addr;
 	logm("bluetooth: pair %s (%s)", nm, bt.found[i].addr);
-	if (os_bt_available()) os_bt_pair(bt.found[i].addr);
+	btd_send("pair %s", bt.found[i].addr);
 	snprintf(bt.pairing, sizeof(bt.pairing), "%s", bt.found[i].addr);
 	snprintf(bt.pairing_name, sizeof(bt.pairing_name), "%s", nm);
 	bt.scan_at = 0, pairing_at = now_ms(), asked_at = 0;
@@ -307,9 +318,10 @@ void bt_pair(int i) {
 void bt_connect(int i, int conn) {
 	if (i < 0 || i >= bt.ndev) return;
 	logm("bluetooth: %s %s", conn ? "connect" : "disconnect", bt.dev[i].name);
-	if (os_bt_available() && addr_ok(bt.dev[i].addr)) {
-		if (conn) os_bt_connect(bt.dev[i].addr, bt.dev[i].pin_slot);
-		else os_bt_disconnect(bt.dev[i].addr);
+	if (addr_ok(bt.dev[i].addr)) {
+		if (conn && bt.dev[i].pin_slot > 0) btd_send("connect %s %d", bt.dev[i].addr, bt.dev[i].pin_slot);
+		else if (conn) btd_send("connect %s", bt.dev[i].addr);
+		else btd_send("disconnect %s", bt.dev[i].addr);
 	}
 	snprintf(bt.acting, sizeof(bt.acting), "%s", bt.dev[i].addr);
 	bt.acting_conn = conn, acting_at = now_ms(), asked_at = 0;
@@ -317,7 +329,7 @@ void bt_connect(int i, int conn) {
 void bt_forget(int i) {
 	if (i < 0 || i >= bt.ndev) return;
 	logm("bluetooth: forget %s (%s)", bt.dev[i].name, bt.dev[i].addr);
-	if (os_bt_available() && addr_ok(bt.dev[i].addr)) os_bt_forget(bt.dev[i].addr);
+	if (addr_ok(bt.dev[i].addr)) btd_send("forget %s", bt.dev[i].addr);
 	memmove(&bt.dev[i], &bt.dev[i + 1], sizeof(BtDev) * (size_t)(bt.ndev - i - 1)), bt.ndev--;
 	cache_save();
 	asked_at = 0;
@@ -325,19 +337,19 @@ void bt_forget(int i) {
 
 /* ---- two headsets: which one plays, and which is #1 ------------------------------------------------------------------ */
 void bt_route(int to) {   /* 1, 2, or 3: both */
-	os_bt_route(to == 1 ? "1" : to == 2 ? "2" : "both");
+	btd_send("route %s", to == 1 ? "1" : to == 2 ? "2" : "both");
 	bt.route = to, asked_at = 0;
 }
 void bt_swap(void) {
-	os_bt_swap();
+	if (btd_active()) btd_cmd("swap", NULL, 0);
 	asked_at = 0;
 	btd_refresh();
 }
 void bt_pin(int i) {   /* pinned as #1, then as #2, then not */
 	if (i < 0 || i >= bt.ndev || !addr_ok(bt.dev[i].addr)) return;
-	if (bt.dev[i].pin_slot == 0) os_bt_pin(1, bt.dev[i].addr);
-	else if (bt.dev[i].pin_slot == 1) os_bt_pin(2, bt.dev[i].addr);
-	else os_bt_pin(bt.dev[i].pin_slot, "none");
+	if (bt.dev[i].pin_slot == 0) btd_send("pin 1 %s", bt.dev[i].addr);
+	else if (bt.dev[i].pin_slot == 1) btd_send("pin 2 %s", bt.dev[i].addr);
+	else btd_send("pin %d none", bt.dev[i].pin_slot);
 	btd_refresh();
 }
 

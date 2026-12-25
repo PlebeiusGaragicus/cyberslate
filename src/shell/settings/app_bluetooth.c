@@ -47,7 +47,7 @@ static int full_look(void) {
 	unsigned h = (unsigned)bt_look() * 7 + (unsigned)bt->nfound * 3 + (unsigned)bt_scanning() + (bt->pairing[0] ? 911u : 0u) +
 		     (unsigned)bt->adding * 4099 +
 		     (unsigned)(headset_battery() + 2) * 19 + (unsigned)headset_battery_charging() * 53 +
-		     (unsigned)os_radio_mode() * 13 + (unsigned)bt_idle_on() * 29 +
+		     (unsigned)radio_mode() * 13 + (unsigned)bt_idle_on() * 29 +
 		     (unsigned)(ne_armed > 0 && now_ms() - ne_armed < 4000) * 61;
 	for (int i = 0; i < bt->nfound; i++) {
 		for (const char *p = bt->found[i].addr; *p; p++) h = h * 31 + (unsigned char)*p;
@@ -255,10 +255,10 @@ static void bt_draw(void) {
 	hline(MARGIN, DW - MARGIN, ry + 40, 1.5, LIGHT);
 	ry += 42;
 	static const double sh_row = 70.0;
-	int rm = os_radio_mode();
+	int rm = radio_mode();
 	char boon_sub[120];
 	if (rm == RADIO_BOONDOCKING) {
-		time_t t = (time_t)os_radio_mode_since();
+		time_t t = (time_t)radio_mode_since();
 		char d[40] = "";
 		if (t) strftime(d, sizeof(d), " \xc2\xb7 since %b %e", localtime(&t));
 		snprintf(boon_sub, sizeof(boon_sub), "Wi-Fi off, whatever asks%s", d);
@@ -298,28 +298,28 @@ static void bt_event(const Ev *e) {
 		return;
 	}
 	if (e->hot == HOT_BOON) {
-		os_radio_mode_set(os_radio_mode() == RADIO_BOONDOCKING ? RADIO_NORMAL : RADIO_BOONDOCKING, "Settings \xe2\x80\xba Bluetooth");
+		radio_mode_set(radio_mode() == RADIO_BOONDOCKING ? RADIO_NORMAL : RADIO_BOONDOCKING, "Settings \xe2\x80\xba Bluetooth");
 		redraw(RD_FAST);
 		return;
 	}
 	if (e->hot == HOT_NOEMIT) {
-		int is_on = os_radio_mode() == RADIO_NO_EMISSIONS;
+		int is_on = radio_mode() == RADIO_NO_EMISSIONS;
 		if (!is_on && os_media_is_playing() && !(ne_armed > 0 && now_ms() - ne_armed < 4000)) {
 			ne_armed = now_ms();
 			redraw(RD_FAST);
 			return;
 		}
 		ne_armed = 0;
-		os_radio_mode_set(is_on ? RADIO_NORMAL : RADIO_NO_EMISSIONS, "Settings \xe2\x80\xba Bluetooth");
+		radio_mode_set(is_on ? RADIO_NORMAL : RADIO_NO_EMISSIONS, "Settings \xe2\x80\xba Bluetooth");
 		redraw(RD_FAST);
 		return;
 	}
 	if (e->hot == HOT_PAIRDEV && on) { bt_scan(); redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_BOTH && os_bt_available()) { bt_route(3); redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_1 && os_bt_available()) { bt_route(1); redraw(RD_FAST); return; }
-	if (e->hot == HOT_ROUTE_2 && os_bt_available()) { bt_route(2); redraw(RD_FAST); return; }
-	if (e->hot == HOT_SWAP && os_bt_available()) { bt_swap(); redraw(RD_FAST); return; }
-	if (e->hot >= HOT_PIN0 && e->hot < HOT_PIN0 + bt->ndev && os_bt_available() && on) {
+	if (e->hot == HOT_ROUTE_BOTH && btd_active()) { bt_route(3); redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_1 && btd_active()) { bt_route(1); redraw(RD_FAST); return; }
+	if (e->hot == HOT_ROUTE_2 && btd_active()) { bt_route(2); redraw(RD_FAST); return; }
+	if (e->hot == HOT_SWAP && btd_active()) { bt_swap(); redraw(RD_FAST); return; }
+	if (e->hot >= HOT_PIN0 && e->hot < HOT_PIN0 + bt->ndev && btd_active() && on) {
 		bt_pin(e->hot - HOT_PIN0);
 		redraw(RD_FAST);
 		return;

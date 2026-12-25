@@ -100,9 +100,9 @@ static void got_radio(int st, const char *out, void *ctx) {
 }
 static void ask_radio(void) {
 	if (radio_busy) return;
-	if (os_net_available()) {
+	if (netd_active()) {
 		int r = -1;
-		if (os_net_status(&r) == 0) {
+		if (netd_status(&r, NULL, 0, NULL, NULL, 0, NULL, 0) == 0) {
 			char b[8];
 			snprintf(b, sizeof(b), "%d\n", r);
 			got_radio(0, b, NULL);
@@ -230,10 +230,9 @@ static void event(const Ev *e) {
 		return;
 	}
 	if (e->type == EV_TAP && e->hot == HOT_WIFI && !wifi_working) {
-		if (os_net_available()) {
+		if (netd_active()) {
 			logm("ssh: wifi %s (cyberslate-netd)", radio == 0 ? "on" : "ensure");
-			if (radio == 0) os_net_on();
-			else os_net_ensure();
+			netd_cmd(radio == 0 ? "on" : "ensure", NULL, 0);
 		}
 		wifi_working = 1, wifi_since = now_ms();
 		redraw(RD_FAST);

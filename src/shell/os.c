@@ -43,7 +43,6 @@ static int mic_hot(void) {
 }
 
 void os_mic_sync(void) { light_mic_pulse(mic_hot()); }
-void os_light_night(int on, int warmth) { light_night(on, warmth); }
 
 /* ---- Sleep ------------------------------------------------------------------------------------------------------ */
 int os_awake(void) { return cyberslate_awake(); }
@@ -162,11 +161,6 @@ int os_media_press(int avrcp_code) {
 }
 
 /* ---- Wi-Fi Network & Radio Policy ------------------------------------------------------------------------------- */
-int os_net_available(void) { return netd_active(); }
-int os_net_status(int *radio_out) {
-	if (!netd_active()) return -1;
-	return netd_status(radio_out, NULL, 0, NULL, NULL, 0, NULL, 0);
-}
 int os_net_online(void) { return wifi_online(); }
 int os_net_ip(char *out, size_t n) { return wifi_ip(out, n); }
 void os_net_auto_on(void) { wifi_auto_on(); }
@@ -176,12 +170,7 @@ int os_net_held(void) { return wifi_held(); }
 const char *os_net_off_say(const char *otherwise) { return wifi_off_say(otherwise); }
 void os_net_reached(void) { wifi_note_online(); }
 void os_net_check(void) { wifi_check_soon(); }
-void os_net_off(const char *why) { wifi_off(why); }
-void os_net_joining(int active) { wifi_note_joining(active); }
-void os_net_user_switch(int on) { if (wifi_user_switch) wifi_user_switch(on); }
 
-int os_net_on(void) { return netd_active() ? netd_cmd("on", NULL, 0) : -1; }
-int os_net_ensure(void) { return netd_active() ? netd_cmd("ensure", NULL, 0) : -1; }
 int os_net_scan(const char *freqs) {
 	if (!netd_active()) return -1;
 	char c[160] = "scan", r[64];
@@ -190,35 +179,6 @@ int os_net_scan(const char *freqs) {
 	return !strcmp(r, "err busy") ? 1 : -1;
 }
 
-int os_net_join(int netid) {
-	if (!netd_active()) return -1;
-	char cmd[48];
-	snprintf(cmd, sizeof(cmd), "join %d", netid);
-	return netd_cmd(cmd, NULL, 0);
-}
-
-int os_net_reconnect(int netid) {
-	if (!netd_active()) return -1;
-	char cmd[48];
-	snprintf(cmd, sizeof(cmd), "reconnect %d", netid);
-	return netd_cmd(cmd, NULL, 0);
-}
-
-int os_net_forget(int netid) {
-	if (!netd_active()) return -1;
-	char cmd[48];
-	snprintf(cmd, sizeof(cmd), "forget %d", netid);
-	return netd_cmd(cmd, NULL, 0);
-}
-
-int os_net_add_file(const char *path, char *reply, size_t n) {
-	if (!netd_active() || !path || !*path) return -1;
-	char cmd[1400];
-	snprintf(cmd, sizeof(cmd), "add-file %s", path);
-	return netd_cmd(cmd, reply, n);
-}
-
-int os_net_dump(char *out, size_t n) { return netd_active() ? netd_dump(out, n) : -1; }
 int os_net_heard(OsNetBss *b, int n, int max) {
 	static char buf[24000];   /* (wpa_supplicant keeps 200 access points at the most, a line of under 100 bytes each) */
 	char which[600] = "";
@@ -248,71 +208,6 @@ int os_net_ssid(char *out, size_t n) {
 void os_sync_if_stale(void) { srow_sync_if_stale(); }
 void os_ownnet(int on, const char *who) { ownnet_onoff_for(on, who); }
 const OsOwnNet *os_ownnet_state(void) { return ownnet_state(); }
-
-int os_radio_mode(void) { return radio_mode(); }
-long os_radio_mode_since(void) { return radio_mode_since(); }
-void os_radio_mode_set(int mode, const char *who) { radio_mode_set(mode, who); }
-
-/* ---- Bluetooth Service ------------------------------------------------------------------------------------------ */
-int os_bt_available(void) { return btd_active(); }
-const char *os_bt_mode_held(void) { return bt_mode_held(); }
-int os_bt_set_radio(int on) { return btd_active() ? btd_cmd(on ? "on" : "off", NULL, 0) : -1; }
-
-int os_bt_scan(int secs) {
-	if (!btd_active()) return -1;
-	char cmd[32];
-	snprintf(cmd, sizeof(cmd), "scan %d", secs > 0 ? secs : 15);
-	return btd_cmd(cmd, NULL, 0);
-}
-
-int os_bt_scan_stop(void) { return btd_active() ? btd_cmd("scan-stop", NULL, 0) : -1; }
-
-int os_bt_pair(const char *addr) {
-	if (!btd_active() || !addr || !*addr) return -1;
-	char cmd[64];
-	snprintf(cmd, sizeof(cmd), "pair %s", addr);
-	return btd_cmd(cmd, NULL, 0);
-}
-
-int os_bt_connect(const char *addr, int slot) {
-	if (!btd_active() || !addr || !*addr) return -1;
-	char cmd[64];
-	if (slot > 0) snprintf(cmd, sizeof(cmd), "connect %s %d", addr, slot);
-	else snprintf(cmd, sizeof(cmd), "connect %s", addr);
-	return btd_cmd(cmd, NULL, 0);
-}
-
-int os_bt_disconnect(const char *addr) {
-	if (!btd_active() || !addr || !*addr) return -1;
-	char cmd[64];
-	snprintf(cmd, sizeof(cmd), "disconnect %s", addr);
-	return btd_cmd(cmd, NULL, 0);
-}
-
-int os_bt_forget(const char *addr) {
-	if (!btd_active() || !addr || !*addr) return -1;
-	char cmd[64];
-	snprintf(cmd, sizeof(cmd), "forget %s", addr);
-	return btd_cmd(cmd, NULL, 0);
-}
-
-int os_bt_route(const char *mode) {
-	if (!btd_active() || !mode || !*mode) return -1;
-	char cmd[32];
-	snprintf(cmd, sizeof(cmd), "route %s", mode);
-	return btd_cmd(cmd, NULL, 0);
-}
-
-int os_bt_swap(void) { return btd_active() ? btd_cmd("swap", NULL, 0) : -1; }
-
-int os_bt_pin(int slot, const char *addr_or_none) {
-	if (!btd_active() || slot <= 0 || !addr_or_none || !*addr_or_none) return -1;
-	char cmd[64];
-	snprintf(cmd, sizeof(cmd), "pin %d %s", slot, addr_or_none);
-	return btd_cmd(cmd, NULL, 0);
-}
-
-int os_bt_dump(char *out, size_t n) { return btd_active() ? btd_dump(out, n) : -1; }
 
 /* ---- Files from a phone ----------------------------------------------------------------------------------------- */
 int os_receive(const LsAsk *ask, ls_done_fn done, void *ctx) { return localsend_receive(ask, done, ctx); }
