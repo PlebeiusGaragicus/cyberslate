@@ -575,7 +575,6 @@ void push(Screen *s) {
 	}
 	logm("open %s", s->name);
 	set_moves(s->moves);
-	set_fingers(s->fingers);
 	call_sc(s, s->enter);
 	if (top() != s) return;   /* enter() moved on already */
 	if (s->overlay && clean) overlay_fresh = 1;
@@ -608,7 +607,6 @@ void pop(void) {
 		if (hots[i].owner != s) hots[k++] = hots[i];
 	nhot = k;
 	set_moves(top()->moves);
-	set_fingers(top()->fingers);
 	overlay_fresh = 0;
 	call_sc(top(), top()->resume);
 	if (s->deghost || s->secure) deghost();
@@ -1079,68 +1077,24 @@ void set_moves(int on) {
 }
 
 /* ---- per-finger multi-touch -----------------------------------------------------------------------------------
- * X reports only one pointer, so screens with .fingers set read raw evdev events directly from the touch panel
- * (without grabbing it, so X still gets all touches). Decodes MT protocol B (ABS_MT_SLOT, ABS_MT_TRACKING_ID,
- * ABS_MT_POSITION_X/Y) and emits EV_FDOWN / EV_FMOVE / EV_FUP per slot on SYN_REPORT. The Kindle Basic 2024's
- * pt_mt controller tracks at most two fingers; its raw coordinates match screen pixels without rotation. Opened
- * only while a .fingers screen is on top. On Mac builds, CYBERSLATE_INPUT accepts "CS finger down|move|up N X Y". */
-#define FG_MAX 10
-static int fg_fd = -1, fg_cur;
-static struct { int id, x, y, was, sx, sy; } fg[FG_MAX];
-typedef struct { unsigned long sec, usec; unsigned short type, code; int value; } RawEv;   /* (linux/input.h's: its
-	names clash with ours) */
-void set_fingers(int on) {
-	if (on && fg_fd < 0) {
-		const char *dev = dev_input("CYBERSLATE_TOUCH", "pt_mt cyttsp goodix", NULL);
-		fg_fd = dev ? open(dev, O_RDONLY | O_NONBLOCK | O_CLOEXEC) : -1;
-		for (int i = 0; i < FG_MAX; i++) fg[i].id = -1, fg[i].was = 0;
-		fg_cur = 0;
-		if (fg_fd >= 0) logm("fingers: reading %s", dev);
-	} else if (!on && fg_fd >= 0) close(fg_fd), fg_fd = -1;
-}
+ * evdev_input.c (the single touchscreen reader) emits rotated per-slot finger events via ui_inject_finger() for
+ * screens with .fingers set; on Mac tests, CYBERSLATE_INPUT accepts "CS finger down|move|up N X Y". */
 static void deliver(Ev *e);
 static void finger_ev(int type, int finger, int devx, int devy, long cs) {
 	Screen *t = top();
-	if (!t || !t->fingers || cs < accept_cs) return;
+	if (!t || !t->fingers || ui_input_off || cs < accept_cs) return;
 	Ev e = {.type = type, .cs = cs, .hot = -1, .finger = finger, .devx = devx, .devy = devy, .rawx = devx, .rawy = devy};
 	e.x = e.x0 = ux(devx), e.y = e.y0 = uy(devy);
 	last_input_ms = now_ms();
 	deliver(&e);
 }
-static void fingers_read(void) {
-	RawEv ev[64];
-	ssize_t n;
-	while ((n = read(fg_fd, ev, sizeof(ev))) > 0) {
-		for (int k = 0; k < (int)(n / (ssize_t)sizeof(ev[0])); k++) {
-			const RawEv *e = &ev[k];
-			if (e->type == 3) {   /* EV_ABS */
-				if (e->code == 0x2f) fg_cur = e->value >= 0 && e->value < FG_MAX ? e->value : 0;   /* ABS_MT_SLOT */
-				else if (e->code == 0x39) fg[fg_cur].id = e->value;      /* ABS_MT_TRACKING_ID */
-				else if (e->code == 0x35) fg[fg_cur].x = e->value;       /* ABS_MT_POSITION_X */
-				else if (e->code == 0x36) fg[fg_cur].y = e->value;       /* ABS_MT_POSITION_Y */
-				continue;
-			}
-			if (e->type != 0 || e->code != 0) continue;   /* (EV_SYN SYN_REPORT: the frame is whole) */
-			long cs = boot_cs();
-			for (int i = 0; i < FG_MAX; i++) {
-				if (fg[i].id >= 0 && !fg[i].was) {
-					fg[i].was = 1, fg[i].sx = fg[i].x, fg[i].sy = fg[i].y;
-					finger_ev(EV_FDOWN, i, fg[i].x, fg[i].y, cs);
-				} else if (fg[i].id >= 0 && (fg[i].x != fg[i].sx || fg[i].y != fg[i].sy)) {
-					fg[i].sx = fg[i].x, fg[i].sy = fg[i].y;
-					finger_ev(EV_FMOVE, i, fg[i].x, fg[i].y, cs);
-				} else if (fg[i].id < 0 && fg[i].was) {
-					fg[i].was = 0;
-					finger_ev(EV_FUP, i, fg[i].sx, fg[i].sy, cs);
-				}
-				if (fg_fd < 0) return;   /* (the event closed the screen) */
-			}
-		}
-	}
-	if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) {
-		logm("fingers: the panel went away");
-		close(fg_fd), fg_fd = -1;
-	}
+void ui_inject_finger(const char *what, int finger, int devx, int devy) {
+	Screen *t = top();
+	if (!t || !t->fingers || ui_input_off) return;
+	int ty = !strcmp(what, "down") ? EV_FDOWN : !strcmp(what, "move") ? EV_FMOVE : !strcmp(what, "up") ? EV_FUP : 0;
+	if (!ty) return;
+	if (ty == EV_FUP && ui_on_input) ui_on_input();
+	finger_ev(ty, finger, devx, devy, boot_cs());
 }
 
 static int open_input(void) {
@@ -1682,11 +1636,9 @@ void ui_loop(void) {
 
 		jobs_flush_failed();   /* (before the poll: a job that couldn't start is answered at once) */
 		if (pending != RD_NONE) do_redraw();
-		struct pollfd p[2 + UI_WATCH_MAX + JOBS_MAX + HELPERS_WATCHED];
+		struct pollfd p[1 + UI_WATCH_MAX + JOBS_MAX + HELPERS_WATCHED];
 		int n = 0;
 		if (in_fd >= 0) p[n++] = (struct pollfd){in_fd, POLLIN, 0};
-		int fgi = fg_fd >= 0 ? n : -1;   /* (each finger: set_fingers) */
-		if (fg_fd >= 0) p[n++] = (struct pollfd){fg_fd, POLLIN, 0};
 		int w0 = n;
 		for (int i = 0; i < UI_WATCH_MAX; i++)
 			if (ui_watches[i].fn && ui_watches[i].fd >= 0)
@@ -1728,8 +1680,6 @@ void ui_loop(void) {
 					read_input();
 					Screen *t = top();
 					if (t) call_sc(t, t->flush);
-				} else if (i == fgi) {
-					if (fg_fd >= 0 && p[i].fd == fg_fd) fingers_read();
 				} else if (i >= w0 && i < w1) {
 					if (ui_watch_dispatch(p[i].fd)) {
 						Screen *t = top();

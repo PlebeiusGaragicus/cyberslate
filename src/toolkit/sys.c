@@ -74,13 +74,7 @@ const char *dev_input(const char *env, const char *words, const char *def) {
 	}
 	return def;
 }
-/* the screen turns with the Kindle (an accelerometer: the Oasis 3), so no edge is always the bottom; asked once */
-int dev_turns(void) {
-	static int t = -1;
-	if (t < 0) t = dev_input("CYBERSLATE_ACCEL", "bma2x2 accel", NULL) != NULL;
-	return t;
-}
-/* the fuel gauge: CYBERSLATE_BATT, else the Basic's bd71827_bat, else the Oasis 3's max77796-battery */
+/* the fuel gauge: CYBERSLATE_BATT, else the ROHM bd71827_bat, else max77796-battery */
 const char *batt_dir(void) {
 	static const char *d;
 	if (d) return d;

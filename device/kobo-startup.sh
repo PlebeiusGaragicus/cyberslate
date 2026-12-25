@@ -551,11 +551,6 @@ do_launch() {
 	chmod 755 "$DIR" 2>/dev/null || true
 	killall on-animator.sh 2>/dev/null || true
 	mute_nickel_fifo
-	# Turn off the white boot-blinking bezel status LED left in [timer] trigger by rcS
-	if [ -w /sys/class/leds/LED/trigger ]; then
-		echo none > /sys/class/leds/LED/trigger 2>/dev/null || true
-		echo 0 > /sys/class/leds/LED/brightness 2>/dev/null || true
-	fi
 	ensure_onboard_rw
 	ifconfig lo 127.0.0.1 up 2>/dev/null || true
 	rm -rf /dev/mmcblk1* 2>/dev/null || true

@@ -514,11 +514,14 @@ void pyapp_tick(void) {
 			a->proven = 1;
 		}
 		if (a->state != PA_RUNNING) continue;
-		if ((a->mode == PA_BG_SYNC || a->mode == PA_SLEEP_SYNC) && now_ms() - a->sync_started > PA_BG_SYNC_MS &&
-		    (now_ms() - a->sync_started > PA_BG_SYNC_PLUGGED_MS || !batt_charging())) {
-			pa_stop(a, a->mode == PA_SLEEP_SYNC ? "its sleep sync went on too long" : "its background sync went on too long");
-			a->sync_busy = 0, a->sync_res = 0 + 2, a->mode = PA_APP;
-			continue;
+		if ((a->mode == PA_BG_SYNC || a->mode == PA_SLEEP_SYNC) && now_ms() - a->sync_started > PA_BG_SYNC_MS) {
+			int chg = powerd_charger();
+			if (chg < 0) chg = batt_charging();
+			if (now_ms() - a->sync_started > PA_BG_SYNC_PLUGGED_MS || !chg) {
+				pa_stop(a, a->mode == PA_SLEEP_SYNC ? "its sleep sync went on too long" : "its background sync went on too long");
+				a->sync_busy = 0, a->sync_res = 0 + 2, a->mode = PA_APP;
+				continue;
+			}
 		}
 		if (a->back_at && now_ms() - a->back_at > PA_BACK_MS) {
 			pa_log(a, "Back unanswered for %d s: where it is, below (SIGUSR1: slate's faulthandler)", PA_BACK_MS / 1000);

@@ -8,7 +8,6 @@
  *   Row 2: Home · Screenshot · Ticket · Dark mode · ⏻ (Restart / Turn off) · Sleep
  *   Row 3 (optional, when Bluetooth audio is connected): Now Playing + Headset battery/volume/ANC controls.
  */
-#include <dirent.h>
 #include <math.h>
 #include <signal.h>
 #include <stdio.h>
@@ -28,37 +27,16 @@ static long read_min;
 static double lx, ly, lw, lh;
 static Screen *owner;
 
-static const char *ac_online(void) {
-	static char path[300];
-	static int looked;
-	if (looked) return path;
-	looked = 1;
-	DIR *d = opendir("/sys/class/power_supply");
-	struct dirent *e;
-	char p[300], t[32];
-	while (d && (e = readdir(d)) && !path[0]) {
-		if (e->d_name[0] == '.') continue;
-		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/type", e->d_name);
-		if (read_file(p, t, sizeof(t)) <= 0 || (strncmp(t, "Mains", 5) && strncmp(t, "USB", 3))) continue;
-		snprintf(p, sizeof(p), "/sys/class/power_supply/%s/online", e->d_name);
-		if (read_file(p, t, sizeof(t)) <= 0 || (t[0] != '0' && t[0] != '1')) continue;
-		snprintf(path, sizeof(path), "%s", p);
-	}
-	if (d) closedir(d);
-	return path;
-}
 int battery_now(int *c, int *charging) {
-	char b[32];
+	if (powerd_battery(c, charging) == 0) return 1;
+	char b[32], p[300];
 	const char *d = batt_dir();
-	char p[300];
 	snprintf(p, sizeof(p), "%s/capacity", d);
 	if (read_file(p, b, sizeof(b)) <= 0) return 0;
 	*c = atoi(b);
 	snprintf(p, sizeof(p), "%s/status", d);
 	*charging = 0;
 	if (read_file(p, b, sizeof(b)) > 0) *charging = !strncmp(b, "Charging", 8) ? 1 : !strncmp(b, "Full", 4) ? 2 : 0;
-	const char *ac = ac_online();
-	if (*charging && ac[0] && read_file(ac, b, sizeof(b)) > 0 && b[0] == '0') *charging = 0;
 	return 1;
 }
 static void battery_rgb(int lv, int *r, int *g, int *b) {

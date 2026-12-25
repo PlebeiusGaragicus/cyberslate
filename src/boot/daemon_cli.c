@@ -163,6 +163,19 @@ int powerd_charger(void) {
 	kv(b, "chg=", v, sizeof(v), 0);
 	return v[0] ? atoi(v) != 0 : -1;
 }
+int powerd_battery(int *cap, int *charging) {
+	char b[256], bv[16], cv[8], sv[32];
+	if (powerd_cmd("status", b, sizeof(b)) != 0) return -1;
+	kv(b, "bat=", bv, sizeof(bv), 0);
+	kv(b, "chg=", cv, sizeof(cv), 0);
+	if (!bv[0] || !cv[0]) return -1;
+	if (cap) *cap = atoi(bv);
+	if (charging) {
+		kv(b, "status=", sv, sizeof(sv), 0);
+		*charging = atoi(cv) ? (!strncmp(sv, "Full", 4) ? 2 : 1) : 0;
+	}
+	return 0;
+}
 int powerd_subscribe_shell_fd(void) {
 	int fd = subscribe(&POWERD, "subscribe shell");
 	return fd >= 0 ? fd : subscribe(&POWERD, "subscribe");

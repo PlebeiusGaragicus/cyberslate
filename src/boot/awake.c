@@ -279,7 +279,10 @@ static int plugged, batt_pct;   /* on the charger; the battery when that last ch
 void awake_charger(int on) { charger_said = on < 0 ? -1 : on != 0; }   /* (cyberslate.h) */
 static void look_charger(void) {
 	plugged = charger_said >= 0 ? charger_said : batt_charging();
-	if (plugged != hd[H_CHARGER].on) batt_pct = (int)batt_read("capacity");   /* (only when it changes: for the line) */
+	if (plugged != hd[H_CHARGER].on) {
+		int pc = -1;
+		batt_pct = powerd_battery(&pc, NULL) == 0 ? pc : (int)batt_read("capacity");   /* (only when it changes: for the line) */
+	}
 }
 static int bt_now(void) {   /* 0 off, 1 on with nothing connected, 2 connected; -1 not known yet */
 	int s = bt_state();

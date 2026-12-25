@@ -432,7 +432,6 @@ int storage_present(void);                    /* storage is mounted (not exporte
 const char *env_or(const char *name, const char *def);
 const char *dev_input(const char *env, const char *words, const char *def);   /* env, else the first input device whose
 							   * name has one of WORDS (space-separated, lower case, in order), else DEF */
-int dev_turns(void);                /* accelerometer present (no fixed bottom edge) */
 const char *batt_dir(void);         /* the fuel gauge's sysfs folder (CYBERSLATE_BATT or bd71827_bat) */
 long batt_read(const char *name);   /* fuel gauge attribute (µA, µAh, °C) */
 int batt_charging(void);              /* on the charger (its status: Charging, Full, Not charging) */
@@ -457,7 +456,7 @@ void ui_close(void);
 int ui_set_rotate(int rot); /* rotate /dev/fb0 (0..3), reinit geometry, and redraw (no-op if unchanged) */
 void tap_reset(void);       /* ignore input made before now */
 void set_moves(int on);
-void set_fingers(int on);   /* (the top screen's fingers: the panel read beside X while on; push and pop set it too) */
+void ui_inject_finger(const char *what, int finger, int devx, int devy);   /* (evdev_input.c: per-slot multi-touch) */
 void ui_draw_now(void);       /* draw the stack into the fb, no refresh (screenshots) */
 double ui_last_input(void);
 /* standby (the shell's standby.c): a finger, the pen, the front buttons and a keyboard do nothing, and are no input

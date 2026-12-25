@@ -453,7 +453,6 @@ void pa_on_line(PyApp *a, char *l) {
 			a->stylus = a->screen->stylus = st >= 0 && json_int(l, t, st);
 			a->stylus_ui = a->screen->stylus_ui = su >= 0 && json_int(l, t, su);
 			if (!a->stylus) a->paper_on = 0, pa_pen_reset(a);
-			if (a->visible && top() == a->screen) set_fingers(a->fingers);
 			a->sync_slot = sy >= 0 && json_int(l, t, sy);
 			if (a->visible && top_base() == a->screen) pa_frame_editor(a);
 			a->screen->moves = a->moves || a->ed_on;

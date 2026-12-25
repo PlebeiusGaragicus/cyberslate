@@ -158,7 +158,10 @@ try:
     s.wait_log("open utilities"); s.wait_for(lambda: any(whole(u) for u in upds(s, n)), 4.0); shown(s)   # (drawn, then sent: waited for)
     enter = [u for u in upds(s, n) if whole(u)]
     s.press("Display & Sleep", wait=0.2); s.press("Display", wait=0); s.wait_log("open display"); shown(s)
-    check("3b. text and controls are black and white (Settings › Display: not a pixel in colour)", s.seen().screen == "display" and not coloured(s))
+    pill = [h[1:5] for h in s.seen().hots if h[0] == HOT_CENTER][-1]
+    c = coloured(s)
+    check("3b. text and controls are black and white (Settings › Display: no colour outside the header's battery)",
+          s.seen().screen == "display" and all(inside((x, y, 0, 0), pill, 0) for x, y in c), f"{len(c)} coloured: {c[:3]}")
 
     def turns(count):
         """COUNT changes of screen (Display, and back from it): for each, whether the whole screen flashed"""

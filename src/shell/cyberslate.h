@@ -272,6 +272,7 @@ int powerd_active(void);
 int powerd_cmd(const char *cmd, char *reply, size_t n);
 int powerd_state(char *out, size_t n);
 int powerd_charger(void);   /* its status's word: on the charger (1), off it (0); -1: it says none */
+int powerd_battery(int *cap, int *charging);   /* 0 ok (charging: 0 discharging, 1 charging, 2 full), -1 unavailable */
 int powerd_subscribe_shell_fd(void);
 
 /* … cyberslate-netd */
@@ -417,7 +418,6 @@ void sleep_ssh_resume_on_wake(void);      /* restart SSH on wake if Stay on or k
 /* the screen at the sleep, for "None": "RSU1" + w, h, stride, rotate (int32) + h rows in RAM */
 #define SLEEP_UNDER run_path("sleep-under")
 #define LOCK_SHOWN run_path("lock-shown")   /* the app's pid while its lock shows after a wake (lockscreen.c) */
-int sleep_grab(const char *path);   /* /dev/fb0 → PATH: 0 = saved */
 int sleep_grab_fb(const char *path, const unsigned char *px, int w, int h, int stride, int rot);
 
 /* app_bluetooth.c: Settings › Bluetooth (its state: btstate.h) */

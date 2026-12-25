@@ -99,6 +99,7 @@ const char *dev_input(const char *env, const char *words, const char *def);
 long boot_cs(void);
 double now_ms(void);
 void ui_inject_touch(const char *what, int devx, int devy, int rawx, int rawy);
+void ui_inject_finger(const char *what, int finger, int devx, int devy);
 void ui_inject_pen(const char *what, int devx, int devy, int pressure, int btns, int tilt_x, int tilt_y);
 
 int evdev_touch_open(int scr_w, int scr_h);
@@ -253,6 +254,7 @@ static struct {
 	TouchMap tm;
 	int cur, saw_mt, st_down, st_x, st_y;
 	int id[MAX_SLOTS], rx[MAX_SLOTS], ry[MAX_SLOTS], tool[MAX_SLOTS], press[MAX_SLOTS], dist[MAX_SLOTS];
+	int fg_was[MAX_SLOTS], fg_sx[MAX_SLOTS], fg_sy[MAX_SLOTS];
 	int active, wait_clear;
 	int last_sx, last_sy, last_rx, last_ry;
 	/* Active stylus state (MT_TOOL_PEN, never routed to ui_inject_touch) */
@@ -324,8 +326,10 @@ int evdev_touch_open(int scr_w, int scr_h) {
 #endif
 	map_init(&g_touch.tm, fd, scr_w, scr_h);
 	g_touch.cur = g_touch.saw_mt = g_touch.st_down = g_touch.st_x = g_touch.st_y = 0;
-	for (int i = 0; i < MAX_SLOTS; i++)
+	for (int i = 0; i < MAX_SLOTS; i++) {
 		g_touch.id[i] = -1, g_touch.rx[i] = g_touch.ry[i] = g_touch.tool[i] = g_touch.press[i] = g_touch.dist[i] = 0;
+		g_touch.fg_was[i] = g_touch.fg_sx[i] = g_touch.fg_sy[i] = 0;
+	}
 	g_touch.active = -1;
 	g_touch.wait_clear = 0;
 	g_touch.last_sx = g_touch.last_sy = -1;
@@ -472,6 +476,29 @@ int evdev_touch_step(void) {
 
 			/* Palm rejection: suppress new finger contacts while the stylus is hovering/writing or just lifted. */
 			int palm_reject = g_touch.pen_prox || (g_touch.pen_prox_ms > 0 && (now_ms() - g_touch.pen_prox_ms) < PALM_TAIL_MS);
+
+			/* Per-finger multi-touch (EV_FDOWN / EV_FMOVE / EV_FUP) for screens with .fingers set */
+			for (int i = 0; i < MAX_SLOTS; i++) {
+				int is_f = g_touch.id[i] >= 0 && g_touch.tool[i] != MT_TOOL_PEN;
+				if (is_f && !g_touch.fg_was[i]) {
+					if (palm_reject) continue;
+					map_turn_now(&g_touch.tm);
+					int sx, sy;
+					map_point(&g_touch.tm, g_touch.rx[i], g_touch.ry[i], &sx, &sy);
+					g_touch.fg_was[i] = 1, g_touch.fg_sx[i] = sx, g_touch.fg_sy[i] = sy;
+					ui_inject_finger("down", i, sx, sy);
+				} else if (is_f && g_touch.fg_was[i]) {
+					int sx, sy;
+					map_point(&g_touch.tm, g_touch.rx[i], g_touch.ry[i], &sx, &sy);
+					if (sx != g_touch.fg_sx[i] || sy != g_touch.fg_sy[i]) {
+						g_touch.fg_sx[i] = sx, g_touch.fg_sy[i] = sy;
+						ui_inject_finger("move", i, sx, sy);
+					}
+				} else if (!is_f && g_touch.fg_was[i]) {
+					g_touch.fg_was[i] = 0;
+					ui_inject_finger("up", i, g_touch.fg_sx[i], g_touch.fg_sy[i]);
+				}
+			}
 
 			if (down == 0) {
 				if (g_touch.active >= 0) {
