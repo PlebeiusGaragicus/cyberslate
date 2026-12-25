@@ -279,7 +279,7 @@ class Draw:
         a voice memo). BETWEEN: "2/7", the page of how many, shown between the buttons."""
         self._op("dock", [list(c) if c else None for c in left], [list(c) if c else None for c in right], between)
 
-    def dock_pages(self, page: int, pages: int, hold: str = "Record") -> None:
+    def dock_pages(self, page: int, pages: int, hold: str = "Journal") -> None:
         """The front buttons' marks under a screen with pages, in the lowest 44 units: ‹ Page, Page ›
         (the keys "pageup" and "pagedown", as ever), where it is of how many (PAGES 0: pages without end, no place said; PAGE < 0: a page
         that is read: not said, and the marks grey), and the system's
@@ -291,7 +291,7 @@ class Draw:
         """Native system media player dock (os.h: dock_player): routes Pause/Play/skips through os_media_press."""
         self._op("dock_media", 1 if playing else 0, int(back_s), int(fwd_s))
 
-    def dock_player(self, playing: bool, back_s: int = 15, fwd_s: int = 15, hold: str = "Record",
+    def dock_player(self, playing: bool, back_s: int = 15, fwd_s: int = 15, hold: str = "Journal",
                     right_hold: "tuple[str, str] | None" = None) -> None:
         """The dock of a screen that plays something: Pause and Play, the skips pressed twice, the system's hold at
         the left (HOLD names it) and, at the right, a hold of the screen's own: RIGHT_HOLD (label, key). The screen

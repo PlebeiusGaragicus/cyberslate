@@ -1052,21 +1052,55 @@ class PodcastNotesScreen(Screen):
         self.show = show
         self.ep = ep
         self.text = ""
+        self.page = 0
+        self._pages: list[tuple[float, float]] = [(0.0, 1e7)]
 
     def enter(self) -> None:
         self.a.logm("open podcast_notes")
         self.text = self.a.pod_notes(self.show["id"], self.ep["id"]) or "No episode notes."
+        self.page = 0
+        self._pages = [(0.0, 1e7)]
+
+    def _paginate(self, w: float, vh: float) -> list[tuple[float, float]]:
+        raw = self.a.rich_cuts(w, self.text, 10.0, 1.0, 1)
+        total_h = float(raw[0]) if raw else 0.0
+        tops = [0.0] + [float(y) for y in raw[1:] if float(y) > 0.5]
+        if total_h <= vh or len(tops) <= 1:
+            return [(0.0, max(total_h + 1.0, vh))]
+        pages: list[tuple[float, float]] = []
+        y0 = 0.0
+        for i in range(1, len(tops)):
+            next_bot = tops[i + 1] if i + 1 < len(tops) else total_h
+            if next_bot - y0 > vh and tops[i] > y0:
+                pages.append((y0, tops[i]))
+                y0 = tops[i]
+        pages.append((y0, total_h + 1.0))
+        return pages or [(0.0, total_h + 1.0)]
 
     def draw(self, d: Draw) -> None:
-        dw = slate.DW
+        dw, dh = slate.DW, slate.DH
         d.clear(WHITE)
         d.header("Episode notes")
         ty_end = d.text_wrap(BOLD, 13, MARGIN, HEADER_H + 18, dw - 2 * MARGIN, 3, 0, LEFT, BLACK, self.ep.get("title") or "")
         by = max(HEADER_H + 80.0, ty_end + 18.0)
         d.hline(MARGIN, dw - MARGIN, by - 10.0, 1.0, LIGHT)
-        d.rich(MARGIN, by, dw - 2 * MARGIN, self.text, pt=10.0, y0=0.0, y1=slate.DH - by - 24.0, style=1)
+        w = dw - 2 * MARGIN
+        vh = (dh - 92.0) - by
+        self._pages = self._paginate(w, vh)
+        self.page = max(0, min(self.page, len(self._pages) - 1))
+        y0, y1 = self._pages[self.page]
+        d.rich(MARGIN, by, w, self.text, pt=10.0, y0=y0, y1=y1, style=1)
+        d.dock_pages(self.page, len(self._pages))
 
     def event(self, e: Ev) -> None:
+        res = pager_event(e, self.page, len(self._pages), PG_POP)
+        if res is not None:
+            if res == -1:
+                self.a.pop()
+            else:
+                self.page = res
+                self.a.redraw(RD_FAST)
+            return
         if e.type == "tap" and e.hot == HOT_BACK:
             self.a.pop()
 
