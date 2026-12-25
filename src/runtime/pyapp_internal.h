@@ -350,12 +350,13 @@ void pa_secret_info(PyApp *a, const char *name, char **o, size_t *ol, size_t *oc
 void pa_secret_url_set(PyApp *a, const char *l, const jtok *t);
 
 /* Reader engine bridge, shared player overlays & direct TTS helper (pyapp_reader.c) */
-void pa_reader_draw_page(int page, int ul_a, int ul_b);
+void pa_reader_draw_page(int page, int ul_a, int ul_b, int bold);
 int pa_reader_cached(const char *path, char sha[65]);
 void pa_reader_remember(const char *path, const char *sha);
 int pa_reader_progress(const char *sha, long *when);
 void pa_q_books_scan(PyApp *a, char **o, size_t *ol, size_t *oc);
 void pa_q_book_open(PyApp *a, const char *dir, char **o, size_t *ol, size_t *oc);
+void pa_q_book_fonts(PyApp *a, char **o, size_t *ol, size_t *oc);
 void pa_q_book_layout(PyApp *a, const char *l, const jtok *t, int ai, char **o, size_t *ol, size_t *oc);
 void pa_q_book_words(PyApp *a, int from, int count, char **o, size_t *ol, size_t *oc);
 void pa_q_book_find(PyApp *a, const char *dir, const char *quote, const char *ch_title, char **o, size_t *ol, size_t *oc);

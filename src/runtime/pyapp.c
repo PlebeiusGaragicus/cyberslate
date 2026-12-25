@@ -206,7 +206,7 @@ void pa_send_json(PyApp *a, const char *s) {   /* (whole: helper_sendf cuts at 8
 	memcpy(b, s, n), b[n] = '\n';
 	helper_send(&a->h, b, n + 1);
 	free(b);
-	if (a->h.nout) helper_flush(&a->h, 2000);   /* (a line longer than its pipe takes at once: the app is reading it) */
+	if (a->h.nout) helper_flush(&a->h, 5000);   /* (a line longer than its pipe takes at once: the app is reading it) */
 }
 
 char *pa_slurp_beneath(const char *root, const char *path, long max) {   /* a file of the app's, whole (malloc'd, NUL-terminated) */

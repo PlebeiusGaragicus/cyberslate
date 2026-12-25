@@ -574,11 +574,19 @@ class _AppAudioMixin:
         r = self._ask("book_open", [[cache_dir]])[0]
         return r if isinstance(r, dict) else None
 
+    def book_fonts(self) -> list[dict]:
+        """(Core apps.) List bundled OFL reading fonts + user drop-in fonts in $CYBERSLATE_HOME/fonts/."""
+        r = self._ask("book_fonts", [[]])[0]
+        return r if isinstance(r, list) else []
+
     def book_layout(self, cache_dir: str, ch: int, pt: float, serif: int, spacing: float,
-                    margin_x: float, justify: int, top: float, bottom: float) -> "dict | None":
-        """(Core apps.) Lay out chapter CH with native FreeType metrics in C."""
+                    margin_x: float, justify: int, top: float, bottom: float,
+                    font_id: str = "", hyphen: int = 1, cols: int = 1,
+                    para_gap: int = 0, theme: int = 0) -> "dict | None":
+        """(Core apps.) Lay out chapter CH with Knuth-Plass + Liang hyphenation in C."""
         r = self._ask("book_layout", [[cache_dir, int(ch), float(pt), int(serif), float(spacing),
-                                       float(margin_x), int(justify), float(top), float(bottom)]])[0]
+                                       float(margin_x), int(justify), float(top), float(bottom),
+                                       str(font_id or ""), int(hyphen), int(cols), int(para_gap), int(theme)]])[0]
         return r if isinstance(r, dict) else None
 
     def book_words(self, from_i: int = 0, count: int = 500) -> list:

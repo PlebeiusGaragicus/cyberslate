@@ -438,9 +438,14 @@ class Draw:
         self._op("editor", id, x, w, pt, y, bottom, bottom_kb, 1 if kb else 0, text, fx, fw, page_keys, plain, 1 if single else 0,
                  0 if number or not suggest else 1, 1 if number else 0)
 
-    def reader_page(self, page: int, ul_a: int = -1, ul_b: int = -1) -> None:
+    def reader_page(self, page: int, ul_a: int = -1, ul_b: int = -1, bold: int = 0) -> None:
         """Render laid-out Reader chapter page PAGE (1-based) directly in native C, optionally underlining words ul_a..ul_b."""
-        self._op("reader_page", int(page), int(ul_a), int(ul_b))
+        self._op("reader_page", int(page), int(ul_a), int(ul_b), int(bold))
+
+    def font_specimen(self, path: str, pt: float, x: float, y: float, w: float, h: float,
+                      align: int, g: int, text: str) -> None:
+        """Draw TEXT rendered in arbitrary TTF/OTF font file PATH (or 'plex-serif'/'plex-sans'), centred in (x,y,w,h)."""
+        self._op("font_specimen", str(path), float(pt), float(x), float(y), float(w), float(h), int(align), int(g), str(text))
 
     def card_frame(self, x: float, y: float, w: float, h: float) -> None:
         """Framed floating overlay card with drop shadow."""

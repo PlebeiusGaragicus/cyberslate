@@ -50,8 +50,9 @@ manifest() {
 	for f in kobo-startup.sh kobo-ssh.sh dhcp.sh hostnet.sh transcribe.sh; do echo "device/$f $f p"; done
 	[ -f "device/whitenoise/wnkit.sh" ] && echo "device/whitenoise/wnkit.sh whitenoise/wnkit.sh p"
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f icons/${f##*/} p" ;; esac; done
-	for f in device/fonts/*; do echo "$f fonts/${f##*/} p"; done
-	for f in device/dict/en.txt device/dict/LICENSE.txt; do echo "$f dict/${f##*/} p"; done
+	for f in device/fonts/*; do [ -f "$f" ] && echo "$f fonts/${f##*/} p"; done
+	for f in device/fonts/books/*; do [ -f "$f" ] && echo "$f fonts/books/${f##*/} p"; done
+	for f in device/dict/en.txt device/dict/LICENSE.txt device/dict/hyph_en_US.dic; do [ -f "$f" ] && echo "$f dict/${f##*/} p"; done
 	for f in device/pictures/*.png; do [ -f "$f" ] && echo "$f pictures/${f##*/} p"; done
 	for f in device/spoken/*.wav; do [ -f "$f" ] && echo "$f spoken/${f##*/} p"; done
 	for f in device/pages/*.html; do [ -f "$f" ] && echo "$f pages/${f##*/} p"; done

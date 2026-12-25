@@ -1109,7 +1109,7 @@ class PlayerScreen(Screen):
             dw = slate.DW
             d.clear(WHITE)
             cov = b.get("cover_big") or b.get("cover") or ""
-            if cov and os.path.exists(cov):
+            if cov:
                 d.image(cov, (dw - 300) / 2, 40, 300, 300, 0, None)
             d.text_box(BOLD, 15, MARGIN, 360, dw - 2 * MARGIN, 50, CENTRE, BLACK,
                        self.app.fit_text(b.get("title") or "", BOLD, 15, dw - 2 * MARGIN))
@@ -1138,7 +1138,7 @@ class PlayerScreen(Screen):
         else:
             cx, cy, cs = MARGIN + 16.0, HEADER_H + 20.0, 310.0
         cov = b.get("cover") or ""
-        if cov and os.path.exists(cov):
+        if cov:
             d.image(cov, cx, cy, cs, cs, 0, None)
         else:
             d.round_rect(cx, cy, cs, cs, 16, PALE)

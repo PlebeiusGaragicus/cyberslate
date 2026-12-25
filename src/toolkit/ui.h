@@ -113,18 +113,29 @@ void qr_draw(const char *text, double cx, double y, double box);   /* … as mos
 /* ---- text -------------------------------------------------------------------- */
 /* (italics, serif: Reader; MARKER: Audiobooks' cassette labels, optional → SEMI; CYBER: Apps wordmark,
  * optional → MONO_BOLD; CLOCK: Apps clock, fonts/clock.ttf (Vollazee, device only), optional → MONO_BOLD;
- * SCRIPT: Allura (OFL), optional → SERIF_I) */
-enum { SANS, SEMI, BOLD, MONO, MONO_BOLD, SANS_I, SERIF, SERIF_I, SERIF_B, MARKER, CYBER, CLOCK, SCRIPT, NFONTS };
+ * SCRIPT: Allura (OFL), optional → SERIF_I; BOOK_R..BOOK_BI: Books' swappable reading font family) */
+enum {
+	SANS, SEMI, BOLD, MONO, MONO_BOLD, SANS_I, SERIF, SERIF_I, SERIF_B,
+	MARKER, CYBER, CLOCK, SCRIPT,
+	BOOK_R, BOOK_I, BOOK_B, BOOK_BI,
+	NFONTS
+};
 enum { LEFT, CENTRE, RIGHT };
 int fonts_load(void);
 int font_swap(int f, const char *path);   /* CYBER from another font file: 0, or -1 (as it was) */
+/* Swap BOOK_R..BOOK_BI to a reading font family: "plex-serif", "plex-sans", or paths to Regular/Italic/Bold/BoldItalic. */
+int book_font_load(const char *reg, const char *ital, const char *bold, const char *bold_ital);
+/* Draw a font specimen string using a cached arbitrary TTF/OTF file (or "plex-serif" / "plex-sans"), centred in box. */
+void font_specimen_box(const char *path, double pt, double x, double y, double w, double h, int align, int g, const char *s);
 double text_w(int f, double pt, const char *s);                        /* design units */
 double line_h(int f, double pt);                                       /* design units */
 double cap_h(int f, double pt);
 double ascent(int f, double pt);                                       /* top of a line → its baseline */
 /* one line with its top at y; returns the x after it. Clipped to the clip rect. */
 double text(int f, double pt, double x, double y, int g, const char *s);
-extern int text_bold;   /* 0–4: draw text heavier (the Reader's Bold; the advance is unchanged). Set around a draw. */
+extern int text_bold;       /* 0–5: draw text heavier (isotropic optical weight in book mode). Set around a draw. */
+extern int text_book_mode;  /* 1: 4-phase subpixel glyphs, e-ink contrast gamma, OpenType fi/fl ligatures, isotropic weight */
+extern double text_track;   /* extra inter-glyph tracking in design units (for micro-tracking justified lines) */
 /* Told each text as it is drawn, in design units (NULL but while a test asks what is on the screen: ui.c, `seen`) */
 extern void (*text_seen)(double x, double y, double w, double h, const char *s);
 /* one line in a box: vertically centred on the cap height, aligned, ellipsized */

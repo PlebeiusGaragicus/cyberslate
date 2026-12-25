@@ -24,10 +24,13 @@ from slate import (
 )
 
 PT_STEPS = (8.0, 9.0, 9.75, 10.5, 11.5, 12.5, 13.75, 15.0, 17.0, 19.5)
-SPACINGS = (1.15, 1.32, 1.52)
-MARGINS = (36.0, 64.0, 96.0)
-TEXT_TOP = 40.0
-FOOT_Y = DH - 44.0
+SPACINGS = (1.12, 1.28, 1.48)
+MARGINS_1COL_LAND = (52.0, 96.0, 156.0)
+MARGINS_1COL_PORT = (32.0, 56.0, 88.0)
+MARGINS_2COL = (32.0, 48.0, 68.0)
+TEXT_TOP_CHROME = 44.0
+TEXT_TOP_ZEN = 24.0
+FOOT_Y = DH - 38.0
 FOOT_TALL = 92.0
 
 # Reader hot IDs
@@ -35,6 +38,15 @@ HOT_ASK, HOT_CONTENTS, HOT_AA, HOT_PREVCH, HOT_NEXTCH, HOT_SHEET = 60, 61, 62, 6
 HOT_SIZE_DN, HOT_SIZE_UP, HOT_RLIGHT = 66, 67, 69
 HOT_FONT0, HOT_SPACING0, HOT_MARGIN0, HOT_JUSTIFY0 = 70, 75, 80, 85
 HOT_LISTEN, HOT_TOPLAYER, HOT_VOICE = 90, 96, 97
+HOT_AA_CLOSE = 110
+HOT_AA_TAB0 = 112        # 112..114: Font, Layout, Theme
+HOT_PT_STOP0 = 120       # 120..129: direct size slider stops
+HOT_BOLD_DN, HOT_BOLD_UP = 138, 139
+HOT_BOLD_STOP0 = 140     # 140..145: direct weight 0..5 stops
+HOT_FAM0 = 150           # 150..169: visual font specimen cards
+HOT_COL0 = 175           # 175..176: 1-col / 2-col spread
+HOT_HYPHEN, HOT_PARAGAP, HOT_CHROME = 178, 179, 180
+HOT_THEME0 = 182         # 182..184: Paper / Warm / Night
 HOT_FVOLDOWN, HOT_FVOLUP, HOT_FSLOWER, HOT_FFASTER, HOT_FPLAY, HOT_FREADALOUD, HOT_FPAUSE = 900, 901, 902, 903, 904, 905, 955
 HOT_BAND, HOT_SCRUB, HOT_JUMPBACK = 920, 921, 922
 
@@ -108,10 +120,16 @@ class ReaderConf:
         self.app = app
         self.pt = 10.5
         self.serif = 1
+        self.font = "vollkorn"
         self.spacing = 1
         self.margin = 1
         self.justify = 1
         self.bold = 0
+        self.hyphen = 1
+        self.cols = 1
+        self.para_gap = 0
+        self.theme = 0        # 0: Paper, 1: Warm Sepia, 2: Night
+        self.chrome = 1       # 1: subtle running header/footer, 0: pure Zen
         self.rate = 2
         self.expr = 1
         self.voice = 0
@@ -130,9 +148,13 @@ class ReaderConf:
         if kv:
             try: self.pt = max(6.0, min(30.0, float(kv.get("pt", self.pt))))
             except ValueError: pass
+            if kv.get("font"):
+                self.font = kv["font"].strip()
             for k, attr, lo, hi in (
                 ("serif", "serif", 0, 1), ("spacing", "spacing", 0, 2), ("margin", "margin", 0, 2),
-                ("justify", "justify", 0, 1), ("bold", "bold", 0, 4), ("rate", "rate", 0, len(PLAYER_RATES) - 1),
+                ("justify", "justify", 0, 1), ("bold", "bold", 0, 5), ("hyphen", "hyphen", 0, 1),
+                ("cols", "cols", 1, 2), ("para_gap", "para_gap", 0, 1), ("theme", "theme", 0, 2),
+                ("chrome", "chrome", 0, 1), ("rate", "rate", 0, len(PLAYER_RATES) - 1),
                 ("expression", "expr", 0, 1), ("voice", "voice", 0, 1), ("character", "chr", 0, 1),
                 ("narrator_deep", "ndeep", 0, 1), ("character_deep", "cdeep", 0, 1), ("volume", "vol", 0, 100),
             ):
@@ -151,10 +173,11 @@ class ReaderConf:
 
     def save(self) -> None:
         txt = (
-            f"pt={self.pt:.2f}\nserif={self.serif}\nspacing={self.spacing}\nmargin={self.margin}\n"
-            f"justify={self.justify}\nbold={self.bold}\nrate={self.rate}\nexpression={self.expr}\n"
-            f"voice={self.voice}\ncharacter={self.chr}\nnarrator_deep={self.ndeep}\n"
-            f"character_deep={self.cdeep}\nvolume={self.vol}\n"
+            f"pt={self.pt:.2f}\nserif={self.serif}\nfont={self.font}\nspacing={self.spacing}\n"
+            f"margin={self.margin}\njustify={self.justify}\nbold={self.bold}\nhyphen={self.hyphen}\n"
+            f"cols={self.cols}\npara_gap={self.para_gap}\ntheme={self.theme}\nchrome={self.chrome}\n"
+            f"rate={self.rate}\nexpression={self.expr}\nvoice={self.voice}\ncharacter={self.chr}\n"
+            f"narrator_deep={self.ndeep}\ncharacter_deep={self.cdeep}\nvolume={self.vol}\n"
         )
         self.app.book_store_set("reader.conf", txt)
 
@@ -291,11 +314,18 @@ class ReaderSession:
         ch = max(0, min(self.nchapters - 1, ch))
         self.ch = ch
         self.words_cache = []
-        bot = (DH - FOOT_TALL - 6.0) if self.foot_tall else (FOOT_Y - 14.0)
+        c = self.conf
+        cols = 2 if (c.cols == 2 and DW > DH) else 1
+        m_tbl = MARGINS_2COL if cols == 2 else (MARGINS_1COL_LAND if DW > DH else MARGINS_1COL_PORT)
+        mx = m_tbl[max(0, min(2, c.margin))]
+        top_y = TEXT_TOP_CHROME if c.chrome else TEXT_TOP_ZEN
+        bot = (DH - FOOT_TALL - 6.0) if self.foot_tall else (DH - 92.0)
         res = self.app.book_layout(
-            self.dir, ch, self.conf.pt, self.conf.serif,
-            SPACINGS[self.conf.spacing], MARGINS[self.conf.margin],
-            self.conf.justify, TEXT_TOP, bot,
+            self.dir, ch, c.pt, c.serif,
+            SPACINGS[max(0, min(2, c.spacing))], mx,
+            c.justify, top_y, bot,
+            font_id=c.font, hyphen=c.hyphen, cols=cols,
+            para_gap=c.para_gap, theme=c.theme,
         )
         if not res:
             self.npages, self.pages, self.nwords = 1, [[0, 0]], 0
@@ -954,7 +984,7 @@ class ListenPlayerScreen(Screen):
         d.header(self.app.fit_text(self.ses.title, SEMI, 14, DW - 260))
         # Left column: cover art + quick controls (Contents, Bookmark, Read page)
         cx, cy, cs = MARGIN + 20.0, HEADER_H + 24.0, 320.0
-        if self.ses.cover and os.path.exists(self.ses.cover):
+        if self.ses.cover:
             d.image(self.ses.cover, cx, cy, cs, cs, 0, None)
         else:
             d.round_rect(cx, cy, cs, cs, 16, PALE)
@@ -1049,6 +1079,63 @@ class ListenPlayerScreen(Screen):
             self.app.push(VoicePanelScreen, self.ses)
 
 
+def _draw_rd_icon(d: Draw, kind: str, cx: float, cy: float, fg: int = BLACK) -> None:
+    """Crisp vector glyphs for Books' top overlay bar & icon-first Aa typography sheet."""
+    if kind == "close":
+        d.line(cx - 7.0, cy - 7.0, cx + 7.0, cy + 7.0, 2.5, fg)
+        d.line(cx - 7.0, cy + 7.0, cx + 7.0, cy - 7.0, 2.5, fg)
+    elif kind == "toc":
+        for dy in (-7.5, 0.0, 7.5):
+            d.disc(cx - 9.0, cy + dy, 2.0, fg)
+            d.line(cx - 3.5, cy + dy, cx + 10.0, cy + dy, 2.3, fg)
+    elif kind == "light":
+        d.disc(cx, cy, 5.2, fg)
+        for k in range(8):
+            a = k * math.pi / 4.0
+            d.line(cx + 8.5 * math.cos(a), cy + 8.5 * math.sin(a),
+                   cx + 12.2 * math.cos(a), cy + 12.2 * math.sin(a), 2.1, fg)
+    elif kind == "listen":
+        d.glyph("speaking_head", cx, cy, 26.0, fg)
+    elif kind == "ask":
+        d.glyph("agent", cx, cy, 28.0, fg)
+    elif kind in ("sp0", "sp1", "sp2"):
+        gap = 4.6 if kind == "sp0" else 6.8 if kind == "sp1" else 9.2
+        y0 = cy - 1.5 * gap
+        for k in range(4):
+            d.line(cx - 12.0, y0 + k * gap, cx + 12.0, y0 + k * gap, 2.2, fg)
+    elif kind in ("mg0", "mg1", "mg2"):
+        d.round_frame(cx - 14.0, cy - 13.0, 28.0, 26.0, 3.0, 1.8, fg)
+        ins = 3.5 if kind == "mg0" else 6.5 if kind == "mg1" else 9.5
+        for dy in (-6.0, -2.0, 2.0, 6.0):
+            d.line(cx - 14.0 + ins, cy + dy, cx + 14.0 - ins, cy + dy, 1.8, fg)
+    elif kind == "al_left":
+        lens = (22.0, 16.0, 20.0, 13.0)
+        for k, lw in enumerate(lens):
+            d.line(cx - 11.0, cy - 9.0 + k * 6.0, cx - 11.0 + lw, cy - 9.0 + k * 6.0, 2.2, fg)
+    elif kind == "al_just":
+        for k in range(4):
+            d.line(cx - 11.0, cy - 9.0 + k * 6.0, cx + 11.0, cy - 9.0 + k * 6.0, 2.2, fg)
+    elif kind == "col1":
+        d.round_frame(cx - 14.0, cy - 12.0, 28.0, 24.0, 3.0, 1.8, fg)
+        for dy in (-5.5, -1.8, 1.8, 5.5):
+            d.line(cx - 9.0, cy + dy, cx + 9.0, cy + dy, 1.8, fg)
+    elif kind == "col2":
+        d.round_frame(cx - 15.0, cy - 12.0, 30.0, 24.0, 3.0, 1.8, fg)
+        d.line(cx, cy - 11.0, cx, cy + 11.0, 1.4, fg)
+        for dy in (-5.5, -1.8, 1.8, 5.5):
+            d.line(cx - 11.0, cy + dy, cx - 3.0, cy + dy, 1.7, fg)
+            d.line(cx + 3.0, cy + dy, cx + 11.0, cy + dy, 1.7, fg)
+    elif kind == "hyphen":
+        d.line(cx - 11.0, cy - 4.5, cx + 4.0, cy - 4.5, 2.2, fg)
+        d.line(cx + 7.5, cy - 4.5, cx + 11.5, cy - 4.5, 2.4, fg)
+        d.line(cx - 11.0, cy + 4.5, cx + 8.0, cy + 4.5, 2.2, fg)
+    elif kind == "paragap":
+        d.line(cx - 11.0, cy - 8.5, cx + 11.0, cy - 8.5, 2.1, fg)
+        d.line(cx - 11.0, cy - 3.5, cx + 5.0, cy - 3.5, 2.1, fg)
+        d.line(cx - 11.0, cy + 4.0, cx + 11.0, cy + 4.0, 2.1, fg)
+        d.line(cx - 11.0, cy + 9.0, cx + 7.0, cy + 9.0, 2.1, fg)
+
+
 # ---- Main Book Reader Screen (name = "reader") ----------------------------------------------------------------------
 class BookReaderScreen(Screen):
     name = "reader"
@@ -1058,17 +1145,27 @@ class BookReaderScreen(Screen):
         super().__init__(app)
         self.ses = ses
         self.open_listen = open_listen   # 1: full Listen player, 2: page Read Aloud
-        self.menu = 0                    # 0 reading, 1 top bar + jump band, 2 Aa sheet
+        self.menu = 0                    # 0 reading, 1 top bar + jump band, 2 live Aa sheet
+        self.aa_tab = 0                  # 0 Font, 1 Layout, 2 Theme
+        self.fonts: list[dict[str, Any]] = []
+
+    def _ensure_fonts(self) -> list[dict[str, Any]]:
+        if not self.fonts:
+            self.fonts = self.app.book_fonts()
+        return self.fonts
 
     def enter(self) -> None:
         self.app.logm("open reader")
         self.ses.on_change = self._changed
+        self._ensure_fonts()
         if os.environ.get("CYBERSLATE_READER_CHAPTER"):
             self.ses.open_chapter(max(0, int(os.environ["CYBERSLATE_READER_CHAPTER"]) - 1), at_block=0)
         if os.environ.get("CYBERSLATE_READER_PAGE"):
             self.ses.page = max(0, min(self.ses.npages - 1, int(os.environ["CYBERSLATE_READER_PAGE"]) - 1))
         if os.environ.get("CYBERSLATE_READER_MENU"):
             self.menu = int(os.environ["CYBERSLATE_READER_MENU"])
+        if os.environ.get("CYBERSLATE_READER_AATAB"):
+            self.aa_tab = max(0, min(2, int(os.environ["CYBERSLATE_READER_AATAB"])))
         if os.environ.get("CYBERSLATE_READER_LISTEN"):
             lv = int(os.environ["CYBERSLATE_READER_LISTEN"])
             self.ses.listening = lv
@@ -1110,69 +1207,275 @@ class BookReaderScreen(Screen):
                 self.ses.open_chapter(self.ses.ch - 1, at_end=True)
         self.app.redraw(RD_FAST)
 
+    def _aa_box(self) -> tuple[float, float, float, float]:
+        w = min(748.0, DW - 36.0)
+        h = 342.0
+        return (DW - w) / 2.0, DH - h - 14.0, w, h
+
+    def _draw_icon_seg(self, d: Draw, hot0: int, x: float, y: float, w: float, h: float,
+                       icons: list[str], sel: int) -> None:
+        d.round_rect(x, y, w, h, 14.0, WHITE)
+        d.round_frame(x, y, w, h, 14.0, 2.0, BLACK)
+        n = len(icons)
+        sw = w / n
+        for i, ic in enumerate(icons):
+            sx = x + i * sw
+            on = (i == sel)
+            if on:
+                d.round_rect(sx + 3.0, y + 3.0, sw - 6.0, h - 6.0, 11.0, BLACK)
+            elif i > 0:
+                d.line(sx, y + 10.0, sx, y + h - 10.0, 1.2, LIGHT)
+            _draw_rd_icon(d, ic, sx + sw / 2.0, y + h / 2.0, WHITE if on else BLACK)
+            d.hot(hot0 + i, sx, y, sw, h, 12.0)
+
+    def _draw_step_slider(self, d: Draw, x: float, y: float, w: float, h: float,
+                          n: int, idx: int, hot0: int) -> None:
+        cy = y + h / 2.0
+        pad = 16.0
+        x0, x1 = x + pad, x + w - pad
+        d.line(x0, cy, x1, cy, 2.5, LIGHT)
+        if n > 1 and idx > 0:
+            fx = x0 + (x1 - x0) * idx / (n - 1)
+            d.line(x0, cy, fx, cy, 3.0, BLACK)
+        step_w = (x1 - x0) / max(1, n - 1)
+        for i in range(n):
+            cx = x0 + step_w * i
+            if i == idx:
+                d.disc(cx, cy, 12.0, WHITE)
+                d.ring(cx, cy, 11.0, 3.2, BLACK)
+            else:
+                d.disc(cx, cy, 3.8, BLACK if i < idx else GRAY)
+            hw = max(24.0, step_w * 0.9)
+            d.hot(hot0 + i, cx - hw / 2.0, y, hw, h, 14.0)
+
+    def _draw_aa_sheet(self, d: Draw) -> None:
+        x, y0, w, h = self._aa_box()
+        c = self.ses.conf
+        # Floating rounded live-preview card at bottom so real book text stays visible above!
+        d.round_rect(x + 4, y0 + 6, w, h, 24, DARK)
+        d.round_rect(x, y0, w, h, 24, WHITE)
+        d.round_frame(x, y0, w, h, 24, 2.8, BLACK)
+        d.hot_plain(HOT_SHEET, x, y0, w, h)
+
+        # Header: 3 compact pill tabs (Font | Layout | Theme) + circular ✕ close button
+        tw = min(390.0, w - 110.0)
+        tx = x + 20.0
+        d.segmented_pill(HOT_AA_TAB0, tx, y0 + 14.0, tw, 44.0, ["Font", "Layout", "Theme"], self.aa_tab)
+        cx0, cy0 = x + w - 20.0 - 44.0, y0 + 14.0
+        d.round_rect(cx0, cy0, 44.0, 44.0, 22.0, WHITE)
+        d.round_frame(cx0, cy0, 44.0, 44.0, 22.0, 2.0, BLACK)
+        _draw_rd_icon(d, "close", cx0 + 22.0, cy0 + 22.0, BLACK)
+        d.hot(HOT_AA_CLOSE, cx0 - 4.0, cy0 - 4.0, 52.0, 52.0, 26.0)
+
+        pad = 20.0
+        iw = w - 2 * pad
+        if self.aa_tab == 0:
+            # ---- Tab 0: Visual Font Specimen Cards (3 x 2) + Size & Weight sliders ----
+            fams = self._ensure_fonts()[:6]
+            gap = 10.0
+            cw = (iw - gap * 2) / 3.0
+            ch = 64.0
+            for i, fam in enumerate(fams):
+                col, row = i % 3, i // 3
+                fx = x + pad + col * (cw + gap)
+                fy = y0 + 70.0 + row * (ch + 10.0)
+                on = (c.font == fam["id"])
+                fg = WHITE if on else BLACK
+                if on:
+                    d.round_rect(fx, fy, cw, ch, 14.0, BLACK)
+                else:
+                    d.round_rect(fx, fy, cw, ch, 14.0, WHITE)
+                    d.round_frame(fx, fy, cw, ch, 14.0, 1.6, LIGHT)
+                # Render "Aa" specimen in the ACTUAL typeface!
+                d.font_specimen(fam["path"], 15.0, fx + 8.0, fy + 2.0, 58.0, ch - 4.0, CENTRE, fg, "Aa")
+                d.text_box(SEMI if on else SANS, 9.0, fx + 68.0, fy + 2.0, cw - 76.0, ch - 4.0,
+                           LEFT, fg, fam["name"])
+                d.hot(HOT_FAM0 + i, fx, fy, cw, ch, 14.0)
+
+            # Visual stepped Size slider (A− ·····●···· A+  10.5 pt)
+            sy = y0 + 216.0
+            d.round_rect(x + pad, sy, 48.0, 46.0, 12.0, WHITE)
+            d.round_frame(x + pad, sy, 48.0, 46.0, 12.0, 1.8, BLACK)
+            d.text_box(SERIF, 10.0, x + pad, sy, 48.0, 46.0, CENTRE, BLACK, "A")
+            d.hot(HOT_SIZE_DN, x + pad, sy, 48.0, 46.0, 12.0)
+
+            pt_idx = min(range(len(PT_STEPS)), key=lambda k: abs(PT_STEPS[k] - c.pt))
+            sl_x = x + pad + 56.0
+            sl_w = iw - 56.0 - 56.0 - 96.0
+            self._draw_step_slider(d, sl_x, sy, sl_w, 46.0, len(PT_STEPS), pt_idx, HOT_PT_STOP0)
+
+            ax = sl_x + sl_w + 8.0
+            d.round_rect(ax, sy, 48.0, 46.0, 12.0, WHITE)
+            d.round_frame(ax, sy, 48.0, 46.0, 12.0, 1.8, BLACK)
+            d.text_box(SERIF_B, 14.5, ax, sy, 48.0, 46.0, CENTRE, BLACK, "A")
+            d.hot(HOT_SIZE_UP, ax, sy, 48.0, 46.0, 12.0)
+            d.text_box(SEMI, 8.6, ax + 52.0, sy, 90.0, 46.0, RIGHT, DARK, f"{c.pt:g} pt")
+
+            # Visual stepped Optical Weight slider (a ···●·· a  0..5)
+            wy = y0 + 276.0
+            d.round_rect(x + pad, wy, 48.0, 46.0, 12.0, WHITE)
+            d.round_frame(x + pad, wy, 48.0, 46.0, 12.0, 1.8, BLACK)
+            d.text_box(SANS, 11.0, x + pad, wy, 48.0, 46.0, CENTRE, DARK, "a")
+            d.hot(HOT_BOLD_DN, x + pad, wy, 48.0, 46.0, 12.0)
+
+            self._draw_step_slider(d, sl_x, wy, sl_w, 46.0, 6, c.bold, HOT_BOLD_STOP0)
+
+            d.round_rect(ax, wy, 48.0, 46.0, 12.0, WHITE)
+            d.round_frame(ax, wy, 48.0, 46.0, 12.0, 1.8, BLACK)
+            d.text_box(BOLD, 13.0, ax, wy, 48.0, 46.0, CENTRE, BLACK, "a")
+            d.hot(HOT_BOLD_UP, ax, wy, 48.0, 46.0, 12.0)
+            d.text_box(SEMI, 8.6, ax + 52.0, wy, 90.0, 46.0, RIGHT, DARK, "Off" if c.bold == 0 else f"+{c.bold}")
+
+        elif self.aa_tab == 1:
+            # ---- Tab 1: Icon-First Layout Grid + Hyphens & Para Gap switches ----
+            hw = (iw - 16.0) / 2.0
+            ry = y0 + 72.0
+            d.text_box(SEMI, 8.2, x + pad, ry, hw, 22.0, LEFT, DARK, "LINE SPACING")
+            d.text_box(SEMI, 8.2, x + pad + hw + 16.0, ry, hw, 22.0, LEFT, DARK, "MARGINS")
+            self._draw_icon_seg(d, HOT_SPACING0, x + pad, ry + 26.0, hw, 54.0, ["sp0", "sp1", "sp2"], c.spacing)
+            self._draw_icon_seg(d, HOT_MARGIN0, x + pad + hw + 16.0, ry + 26.0, hw, 54.0, ["mg0", "mg1", "mg2"], c.margin)
+
+            ry += 92.0
+            d.text_box(SEMI, 8.2, x + pad, ry, hw, 22.0, LEFT, DARK, "ALIGNMENT")
+            d.text_box(SEMI, 8.2, x + pad + hw + 16.0, ry, hw, 22.0, LEFT, DARK, "COLUMNS")
+            self._draw_icon_seg(d, HOT_JUSTIFY0, x + pad, ry + 26.0, hw, 54.0, ["al_left", "al_just"], c.justify)
+            self._draw_icon_seg(d, HOT_COL0, x + pad + hw + 16.0, ry + 26.0, hw, 54.0, ["col1", "col2"],
+                                1 if c.cols == 2 else 0)
+
+            ry += 94.0
+            d.hline(x + pad, x + w - pad, ry - 8.0, 1.2, LIGHT)
+            # Hyphenation toggle on left half
+            _draw_rd_icon(d, "hyphen", x + pad + 16.0, ry + 30.0, DARK)
+            d.text_box(SEMI, 9.2, x + pad + 38.0, ry, hw - 156.0, 60.0, LEFT, BLACK, "Hyphens")
+            hx = x + pad + hw - 112.0
+            d.switch_pill(hx, ry, bool(c.hyphen))
+            d.hot(HOT_HYPHEN, hx - 6.0, ry - 4.0, 124.0, 68.0, 30.0)
+            # Paragraph spacing toggle on right half
+            rx0 = x + pad + hw + 16.0
+            _draw_rd_icon(d, "paragap", rx0 + 16.0, ry + 30.0, DARK)
+            d.text_box(SEMI, 9.2, rx0 + 38.0, ry, hw - 156.0, 60.0, LEFT, BLACK, "Para gap")
+            px = rx0 + hw - 112.0
+            d.switch_pill(px, ry, bool(c.para_gap))
+            d.hot(HOT_PARAGAP, px - 6.0, ry - 4.0, 124.0, 68.0, 30.0)
+
+        else:
+            # ---- Tab 2: 3 Visual Theme Preview Cards + Header/Progress Toggle ----
+            gap = 14.0
+            cw = (iw - gap * 2) / 3.0
+            ch = 166.0
+            ty = y0 + 72.0
+            themes = (
+                (0, "Paper", WHITE, BLACK, LIGHT, None),
+                (1, "Warm", WHITE, BLACK, LIGHT, (30, 24, 18, 246, 239, 224)),
+                (2, "Night", BLACK, WHITE, DARK, None),
+            )
+            for idx, lbl, bg_g, fg_g, ln_g, ramp in themes:
+                tx0 = x + pad + idx * (cw + gap)
+                on = (c.theme == idx)
+                if ramp and self.app.color:
+                    with d.tint(ramp[3], ramp[4], ramp[5]):
+                        d.round_rect(tx0, ty, cw, ch, 14.0, BLACK)
+                else:
+                    d.round_rect(tx0, ty, cw, ch, 14.0, bg_g)
+                # Miniature book page lines inside card
+                d.text_box(SERIF_B, 14.0, tx0 + 16.0, ty + 18.0, cw - 32.0, 32.0, LEFT, fg_g, "Aa")
+                for k, frac in enumerate((0.82, 0.92, 0.88, 0.70, 0.90, 0.62)):
+                    ly = ty + 62.0 + k * 12.0
+                    d.line(tx0 + 18.0, ly, tx0 + 18.0 + (cw - 36.0) * frac, ly, 2.0,
+                           DARK if idx == 0 else (DARK if idx == 1 else GRAY))
+                d.round_frame(tx0, ty, cw, ch, 14.0, 3.2 if on else 1.6, BLACK if on else LIGHT)
+                if on:
+                    d.round_rect(tx0 + 2.0, ty + ch - 28.0, cw - 4.0, 26.0, 9.0, BLACK)
+                    d.text_box(SEMI, 8.6, tx0 + 4.0, ty + ch - 28.0, cw - 8.0, 26.0, CENTRE, WHITE, lbl)
+                else:
+                    d.text_box(SANS, 8.6, tx0 + 4.0, ty + ch - 27.0, cw - 8.0, 25.0, CENTRE,
+                               WHITE if idx == 2 else DARK, lbl)
+                d.hot(HOT_THEME0 + idx, tx0, ty, cw, ch, 14.0)
+
+            ry = y0 + 258.0
+            d.hline(x + pad, x + w - pad, ry - 10.0, 1.2, LIGHT)
+            d.text_box(SEMI, 9.6, x + pad, ry, iw - 140.0, 60.0, LEFT, BLACK, "Running header & progress")
+            sx = x + w - pad - 112.0
+            d.switch_pill(sx, ry, bool(c.chrome))
+            d.hot(HOT_CHROME, sx - 6.0, ry - 4.0, 124.0, 68.0, 30.0)
+
     def draw(self, d: Draw) -> None:
-        d.clear(WHITE)
+        c = self.ses.conf
         d.reader_page(self.ses.page + 1, self.ses.cur_a if self.ses.listening else -1,
-                      self.ses.cur_b if self.ses.listening else -1)
-        # Footer
+                      self.ses.cur_b if self.ses.listening else -1, c.bold)
+
+        # Whisper-quiet theme-aware reading header & footer (zero "Read Aloud" clutter!)
         pct = int(self.ses.book_frac() * 100 + 0.5)
+        night = (c.theme == 2)
+        sub_g = GRAY if not night else GRAY
+        rule_g = LIGHT if not night else DARK
+        bar_g = DARK if not night else LIGHT
         if self.ses.listening:
             ry = DH - 48.0
-            d.hline(MARGIN, DW - MARGIN, DH - FOOT_TALL, 1.0, LIGHT)
-            d.pvolume(MARGIN, ry, 210.0, self.ses.conf.vol, HOT_FVOLDOWN, HOT_FVOLUP)
-            d.pspeed(MARGIN + 226.0, ry, self.ses.conf.rate, HOT_FSLOWER, HOT_FFASTER)
+            d.fill_rect(0, DH - FOOT_TALL, DW, FOOT_TALL, WHITE)
+            d.hline(MARGIN, DW - MARGIN, DH - FOOT_TALL, 1.2, LIGHT)
+            d.pvolume(MARGIN, ry, 210.0, c.vol, HOT_FVOLDOWN, HOT_FVOLUP)
+            d.pspeed(MARGIN + 226.0, ry, c.rate, HOT_FSLOWER, HOT_FFASTER)
             d.small_button(HOT_FPAUSE if self.ses.listening == 1 else HOT_FPLAY, DW - MARGIN - 160.0, ry - 26.0, 160.0, 52.0,
                            "Pause" if self.ses.listening == 1 else "Play", 1)
         else:
-            d.text_box(SANS, 9.0, MARGIN, FOOT_Y, DW - 2 * MARGIN - 150.0, 36.0, LEFT, GRAY,
-                       f"Page {self.ses.page + 1} of {self.ses.npages} · {pct}%")
-            d.small_button(HOT_FREADALOUD, DW - MARGIN - 144.0, FOOT_Y - 4.0, 144.0, 40.0, "Read Aloud", 0)
-            d.dock_pages(self.ses.page, self.ses.npages)
+            if c.chrome:
+                # Hairline top progress bar + quiet running header
+                d.hline(0, DW, 0.0, 1.5, rule_g)
+                if pct > 0:
+                    d.fill_rect(0, 0, DW * self.ses.book_frac(), 3.0, bar_g)
+                hdr_m = 48.0 if DW > DH else 32.0
+                d.text_box(SANS, 8.0, hdr_m, 8.0, DW * 0.62, 26.0, LEFT, sub_g,
+                           self.app.fit_text(self.ses.sec_title(), SANS, 8.0, DW * 0.62))
+                d.text_box(SANS, 8.0, DW - hdr_m - 120.0, 8.0, 120.0, 26.0, RIGHT, sub_g, f"{pct}%")
+                # Quiet book-folio footer (only when chrome on and dock not covering it)
+                if self.menu == 0:
+                    d.dock_pages(self.ses.page, self.ses.npages)
+            elif self.menu == 0:
+                d.dock_pages(self.ses.page, self.ses.npages)
 
         if self.menu == 1:
-            # Top menu bar
+            # Sleek icon-first floating top reading bar (all 5 actions fit cleanly!)
             d.fill_rect(0, 0, DW, HEADER_H, WHITE)
-            d.header_n(self.app.fit_text(self.ses.title, SEMI, 14, DW - 460), [
-                ("Ask", HOT_ASK), ("Listen", HOT_LISTEN), ("Light", HOT_RLIGHT), ("Contents", HOT_CONTENTS), ("Aa", HOT_AA),
-            ])
-            # Bottom jump band
-            by = DH - 148.0
-            d.fill_rect(0, by, DW, 148.0, WHITE)
+            d.hline(0, DW, HEADER_H - 1.0, 2.0, BLACK)
+            # Back arrow + Book Title
+            d.text_box(BOLD, 16.0, 10.0, 0.0, 56.0, HEADER_H, CENTRE, BLACK, "‹")
+            d.hot(HOT_BACK, 6.0, 10.0, 64.0, HEADER_H - 20.0, 16.0)
+            btns = ((HOT_ASK, "ask"), (HOT_LISTEN, "listen"), (HOT_RLIGHT, "light"),
+                    (HOT_CONTENTS, "toc"), (HOT_AA, "aa"))
+            bx = DW - 20.0
+            for hot_id, kind in btns:
+                bx -= 54.0
+                by = (HEADER_H - 50.0) / 2.0
+                d.round_rect(bx, by, 54.0, 50.0, 14.0, WHITE)
+                d.round_frame(bx, by, 54.0, 50.0, 14.0, 2.0, BLACK)
+                if kind == "aa":
+                    d.text_box(SERIF_B, 12.0, bx, by, 54.0, 50.0, CENTRE, BLACK, "Aa")
+                else:
+                    _draw_rd_icon(d, kind, bx + 27.0, by + 25.0, BLACK)
+                d.hot(hot_id, bx, by, 54.0, 50.0, 14.0)
+                bx -= 10.0
+            title_w = max(80.0, bx - 76.0)
+            d.text_box(SEMI, 12.5, 70.0, 0.0, title_w, HEADER_H, LEFT, BLACK,
+                       self.app.fit_text(self.ses.title, SEMI, 12.5, title_w))
+
+            # Clean bottom chapter scrubber band
+            by = DH - 134.0
+            d.fill_rect(0, by, DW, 134.0, WHITE)
             d.hline(0, DW, by, 2.0, BLACK)
-            d.hot_plain(HOT_BAND, 0, by, DW, 148.0)
-            d.text_box(SEMI, 10.5, MARGIN + 60, by + 14, DW - 2 * MARGIN - 120, 38, CENTRE, BLACK,
-                       self.app.fit_text(self.ses.sec_title(), SEMI, 10.5, DW - 2 * MARGIN - 120))
+            d.hot_plain(HOT_BAND, 0, by, DW, 134.0)
+            d.text_box(SEMI, 10.2, MARGIN + 64, by + 12, DW - 2 * MARGIN - 128, 32, CENTRE, BLACK,
+                       self.app.fit_text(self.ses.sec_title(), SEMI, 10.2, DW - 2 * MARGIN - 128))
+            d.text_box(SANS, 8.2, MARGIN + 64, by + 40, DW - 2 * MARGIN - 128, 22, CENTRE, DARK,
+                       f"Page {self.ses.page + 1} of {self.ses.npages} · {pct}%")
             if self.ses.ch > 0:
-                d.small_button(HOT_PREVCH, MARGIN, by + 10, 56, 44, "‹", 0)
+                d.small_button(HOT_PREVCH, MARGIN, by + 14, 52, 44, "‹", 0)
             if self.ses.ch + 1 < self.ses.nchapters:
-                d.small_button(HOT_NEXTCH, DW - MARGIN - 56, by + 10, 56, 44, "›", 0)
-            d.progress_bar(MARGIN, by + 76, DW - 2 * MARGIN, 18.0, self.ses.book_frac())
-            d.hot_plain(HOT_SCRUB, MARGIN, by + 56, DW - 2 * MARGIN, 58.0)
+                d.small_button(HOT_NEXTCH, DW - MARGIN - 52, by + 14, 52, 44, "›", 0)
+            d.progress_bar(MARGIN, by + 78, DW - 2 * MARGIN, 16.0, self.ses.book_frac())
+            d.hot_plain(HOT_SCRUB, MARGIN, by + 62, DW - 2 * MARGIN, 54.0)
         elif self.menu == 2:
-            # Aa typography sheet
-            sh = 390.0
-            y0 = DH - sh
-            d.fill_rect(0, y0, DW, sh, WHITE)
-            d.hline(0, DW, y0, 2.5, BLACK)
-            d.hot_plain(HOT_SHEET, 0, y0, DW, sh)
-            c = self.ses.conf
-            y = y0 + 20.0
-            d.text_box(SEMI, 10, MARGIN, y, 160, 52, LEFT, DARK, "Size")
-            d.small_button(HOT_SIZE_DN, MARGIN + 170, y, 110, 52, "A−", 0)
-            d.text_box(SEMI, 11, MARGIN + 290, y, 110, 52, CENTRE, BLACK, f"{c.pt:.1f} pt")
-            d.small_button(HOT_SIZE_UP, MARGIN + 410, y, 110, 52, "A+", 0)
-            y += 68.0
-            d.text_box(SEMI, 10, MARGIN, y, 160, 52, LEFT, DARK, "Font")
-            d.segmented_pill(HOT_FONT0, MARGIN + 170, y, DW - 2 * MARGIN - 170, 52, ["Sans", "Serif"], c.serif)
-            y += 68.0
-            d.text_box(SEMI, 10, MARGIN, y, 160, 52, LEFT, DARK, "Spacing")
-            d.segmented_pill(HOT_SPACING0, MARGIN + 170, y, DW - 2 * MARGIN - 170, 52, ["Tight", "Normal", "Loose"], c.spacing)
-            y += 68.0
-            d.text_box(SEMI, 10, MARGIN, y, 160, 52, LEFT, DARK, "Margins")
-            d.segmented_pill(HOT_MARGIN0, MARGIN + 170, y, DW - 2 * MARGIN - 170, 52, ["Narrow", "Normal", "Wide"], c.margin)
-            y += 68.0
-            d.text_box(SEMI, 10, MARGIN, y, 160, 52, LEFT, DARK, "Alignment")
-            d.segmented_pill(HOT_JUSTIFY0, MARGIN + 170, y, DW - 2 * MARGIN - 170, 52, ["Left", "Justified"], c.justify)
+            self._draw_aa_sheet(d)
 
     def event(self, e: Ev) -> None:
         if e.type == "key":
@@ -1254,19 +1557,64 @@ class BookReaderScreen(Screen):
         if self.menu == 2:
             c = self.ses.conf
             changed = False
-            if h in (HOT_SIZE_DN, HOT_SIZE_UP):
+            needs_relayout = True
+            if h == HOT_AA_CLOSE:
+                self.menu = 0
+                self.app.redraw(RD_FAST)
+                return
+            elif HOT_AA_TAB0 <= h < HOT_AA_TAB0 + 3:
+                self.aa_tab = h - HOT_AA_TAB0
+                self.app.redraw(RD_FAST)
+                return
+            elif HOT_FAM0 <= h < HOT_FAM0 + len(self._ensure_fonts()):
+                fam = self.fonts[h - HOT_FAM0]
+                c.font = fam["id"]
+                c.serif = 0 if fam["id"] in ("plex-sans", "atkinson") else 1
+                changed = True
+            elif h in (HOT_SIZE_DN, HOT_SIZE_UP):
                 idx = min(range(len(PT_STEPS)), key=lambda i: abs(PT_STEPS[i] - c.pt))
                 idx = max(0, min(len(PT_STEPS) - 1, idx + (1 if h == HOT_SIZE_UP else -1)))
                 c.pt = PT_STEPS[idx]
                 changed = True
+            elif HOT_PT_STOP0 <= h < HOT_PT_STOP0 + len(PT_STEPS):
+                c.pt = PT_STEPS[h - HOT_PT_STOP0]
+                changed = True
+            elif h in (HOT_BOLD_DN, HOT_BOLD_UP):
+                c.bold = max(0, min(5, c.bold + (1 if h == HOT_BOLD_UP else -1)))
+                changed = True
+                needs_relayout = False
+            elif HOT_BOLD_STOP0 <= h < HOT_BOLD_STOP0 + 6:
+                c.bold = h - HOT_BOLD_STOP0
+                changed = True
+                needs_relayout = False
             elif HOT_FONT0 <= h < HOT_FONT0 + 2:
-                c.serif = h - HOT_FONT0; changed = True
+                c.serif = h - HOT_FONT0
+                c.font = "vollkorn" if c.serif else "atkinson"
+                changed = True
             elif HOT_SPACING0 <= h < HOT_SPACING0 + 3:
-                c.spacing = h - HOT_SPACING0; changed = True
+                c.spacing = h - HOT_SPACING0
+                changed = True
             elif HOT_MARGIN0 <= h < HOT_MARGIN0 + 3:
-                c.margin = h - HOT_MARGIN0; changed = True
+                c.margin = h - HOT_MARGIN0
+                changed = True
             elif HOT_JUSTIFY0 <= h < HOT_JUSTIFY0 + 2:
-                c.justify = h - HOT_JUSTIFY0; changed = True
+                c.justify = h - HOT_JUSTIFY0
+                changed = True
+            elif HOT_COL0 <= h < HOT_COL0 + 2:
+                c.cols = 2 if (h - HOT_COL0) == 1 else 1
+                changed = True
+            elif h == HOT_HYPHEN:
+                c.hyphen = 0 if c.hyphen else 1
+                changed = True
+            elif h == HOT_PARAGAP:
+                c.para_gap = 0 if c.para_gap else 1
+                changed = True
+            elif HOT_THEME0 <= h < HOT_THEME0 + 3:
+                c.theme = h - HOT_THEME0
+                changed = True
+            elif h == HOT_CHROME:
+                c.chrome = 0 if c.chrome else 1
+                changed = True
             elif h == HOT_SHEET:
                 return
             else:
@@ -1275,7 +1623,8 @@ class BookReaderScreen(Screen):
                 return
             if changed:
                 c.save()
-                self.ses.relayout()
+                if needs_relayout:
+                    self.ses.relayout()
                 self.app.redraw(RD_FAST)
             return
         # Reading mode taps: center opens menu, left/right turn pages

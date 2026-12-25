@@ -397,13 +397,67 @@ void pa_abook_index_cmd(PyApp *a, const char *l, const jtok *t) {
 }
 
 /* ---- Podcasts library queries & mutations ------------------------------------------------------------------------ */
+typedef struct { char name[80]; long long size; } PodDirEnt;
+
+static int pde_cmp(const void *a, const void *b) {
+	return strcmp(((const PodDirEnt *)a)->name, ((const PodDirEnt *)b)->name);
+}
+
+static PodDirEnt *scan_show_dir(const char *sdir, int *out_n) {
+	*out_n = 0;
+	DIR *d = opendir(sdir);
+	if (!d) return NULL;
+	PodDirEnt *v = NULL;
+	int n = 0, cap = 0;
+	struct dirent *de;
+	while ((de = readdir(d))) {
+		const char *nm = de->d_name;
+		if (nm[0] == '.') continue;
+		size_t nl = strlen(nm);
+		int is_part = (nl > 5 && !strcmp(nm + nl - 5, ".part"));
+		int is_aud = (nl > 4 && (!strcasecmp(nm + nl - 4, ".mp3") || !strcasecmp(nm + nl - 4, ".m4a")));
+		if (!is_part && !is_aud) continue;
+		if (n == cap) {
+			cap = cap ? cap * 2 : 32;
+			PodDirEnt *nv = realloc(v, sizeof(PodDirEnt) * (size_t)cap);
+			if (!nv) break;
+			v = nv;
+		}
+		snprintf(v[n].name, sizeof(v[n].name), "%s", nm);
+		v[n].size = 1;
+		if (is_part || is_aud) {
+			char fp[1024];
+			struct stat st;
+			snprintf(fp, sizeof(fp), "%s/%s", sdir, nm);
+			v[n].size = stat(fp, &st) == 0 ? (long long)st.st_size : 0;
+		}
+		n++;
+	}
+	closedir(d);
+	if (n > 1) qsort(v, (size_t)n, sizeof(PodDirEnt), pde_cmp);
+	*out_n = n;
+	return v;
+}
+
+static const PodDirEnt *find_show_ent(const PodDirEnt *v, int n, const char *name) {
+	int lo = 0, hi = n - 1;
+	while (lo <= hi) {
+		int m = (lo + hi) >> 1;
+		int c = strcmp(v[m].name, name);
+		if (c < 0) lo = m + 1;
+		else if (c > 0) hi = m - 1;
+		else return &v[m];
+	}
+	return NULL;
+}
+
 void pa_q_pods_load(PyApp *a, char **o, size_t *ol, size_t *oc) {
 	if (a->vibe || pa_sandboxed()) { json_put(o, ol, oc, "{\"saved\":0,\"shows\":[]}", 22); return; }
 	Pods p;
 	memset(&p, 0, sizeof(p));
 	pod_load(&p);
 	pod_have_reset(&p);
-	char num[160], artp[800], artb[800], fpath[1000];
+	char num[160], artp[800], artb[800], fpath[1000], sdir[800];
 	int n = snprintf(num, sizeof(num), "{\"saved\":%.0f,\"root\":", p.saved);
 	json_put(o, ol, oc, num, (size_t)n);
 	const char *rt = pod_root();
@@ -414,6 +468,9 @@ void pa_q_pods_load(PyApp *a, char **o, size_t *ol, size_t *oc) {
 		if (i) json_put(o, ol, oc, ",", 1);
 		pod_art(s, artp, sizeof(artp));
 		pod_art_big(s, artb, sizeof(artb));
+		snprintf(sdir, sizeof(sdir), "%s/%s", rt, s->id);
+		int nd = 0;
+		PodDirEnt *dent = scan_show_dir(sdir, &nd);
 		json_put(o, ol, oc, "{\"id\":", 6), json_quote(o, ol, oc, s->id, strlen(s->id));
 		json_put(o, ol, oc, ",\"feed\":", 8), json_quote(o, ol, oc, s->feed ? s->feed : "", s->feed ? strlen(s->feed) : 0);
 		json_put(o, ol, oc, ",\"title\":", 9), json_quote(o, ol, oc, s->title ? s->title : "", s->title ? strlen(s->title) : 0);
@@ -423,12 +480,25 @@ void pa_q_pods_load(PyApp *a, char **o, size_t *ol, size_t *oc) {
 		json_put(o, ol, oc, ",\"art_big\":", 11), json_quote(o, ol, oc, exists(artb) ? artb : "", exists(artb) ? strlen(artb) : 0);
 		n = snprintf(num, sizeof(num), ",\"since\":%ld,\"checked\":%ld,\"latest\":%ld,\"eps\":[", s->since, s->checked, s->latest);
 		json_put(o, ol, oc, num, (size_t)n);
+		int emitted = 0;
 		for (int j = 0; j < s->nep; j++) {
 			PodEp *e = &s->ep[j];
-			if (j) json_put(o, ol, oc, ",", 1);
 			pod_file(s, e, fpath, sizeof(fpath));
-			int hv = pod_have(s, e);
-			long long pt = hv ? -1 : pod_part(s, e);
+			const char *bn = strrchr(fpath, '/');
+			bn = bn ? bn + 1 : fpath;
+			const PodDirEnt *fe = dent ? find_show_ent(dent, nd, bn) : NULL;
+			int hv = (fe && fe->size > 0) ? 1 : 0;
+			long long pt = -1;
+			if (!hv && dent) {
+				char pbn[96];
+				snprintf(pbn, sizeof(pbn), "%s.part", bn);
+				const PodDirEnt *pe = find_show_ent(dent, nd, pbn);
+				if (pe) pt = pe->size;
+			}
+			/* Always emit downloaded/partial/active/recent episodes; skip ancient unplayed back-catalog past 60 */
+			int keep = (j < 60) || hv || pt >= 0 || e->played || e->at > 0 || e->when || e->added;
+			if (!keep) continue;
+			if (emitted++) json_put(o, ol, oc, ",", 1);
 			json_put(o, ol, oc, "{\"id\":", 6), json_quote(o, ol, oc, e->id, strlen(e->id));
 			json_put(o, ol, oc, ",\"title\":", 9), json_quote(o, ol, oc, e->title ? e->title : "", e->title ? strlen(e->title) : 0);
 			json_put(o, ol, oc, ",\"url\":", 7), json_quote(o, ol, oc, e->url ? e->url : "", e->url ? strlen(e->url) : 0);
@@ -437,6 +507,7 @@ void pa_q_pods_load(PyApp *a, char **o, size_t *ol, size_t *oc) {
 				     e->pub, e->ms, e->size, e->played, e->at, e->when, e->added, hv, pt);
 			json_put(o, ol, oc, num, (size_t)n);
 		}
+		free(dent);
 		json_put(o, ol, oc, "]}", 2);
 	}
 	json_put(o, ol, oc, "]}", 2);

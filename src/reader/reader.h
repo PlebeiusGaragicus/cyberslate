@@ -65,12 +65,16 @@ char *tex_md_plain(const char *s);            /* Markdown (a model's answer): it
 /* ---- layout and drawing (once per chapter per settings) ----------------------- */
 typedef struct {
 	double pt;        /* body size, design points */
-	double x, w;      /* text column, design units */
+	double x, w;      /* text column (or full spread rect when cols==2), design units */
 	double top, bottom;
-	int justify;
-	int serif;        /* Plex Serif (else Plex Sans); both with real italics */
-	double spacing;   /* line height as a multiple of the font's (0 = 1.18) */
+	int justify;      /* 1: Knuth-Plass optimal justification + micro-tracking + optical margins */
+	int serif;        /* 0: SANS, 1: SERIF, 2: BOOK_R..BOOK_BI swappable reading font family */
+	double spacing;   /* line height as a multiple of the font's (0 = 1.24) */
 	const char *dir;  /* the book's cache dir, for its pictures (img/); NULL: pictures are boxes with their text */
+	int hyphen;       /* 1: TeX/Liang English hyphenation + explicit dash/slash breaks */
+	int cols;         /* 1: single column; 2: open-book 2-column landscape spread */
+	int para_gap;     /* 0: classic print first-line indent (1.35em); 1: modern block spacing (0.45em gap) */
+	int theme;        /* 0: Paper white, 1: Warm Sepia (color panels), 2: Night dark */
 } LayoutOpts;
 
 typedef struct Layout Layout;

@@ -151,7 +151,7 @@ class BooksHomeScreen(Screen):
 
     def draw(self, d: Draw) -> None:
         d.clear(WHITE)
-        d.header_n("Books", [("+", HOT_LOCALSEND), ("A–Z" if self.a.sort_mode == "az" else "Recent", HOT_SORT)])
+        d.header_n("Books", [("+", HOT_LOCALSEND), ("sort_az" if self.a.sort_mode == "az" else "sort_recent", HOT_SORT)])
         if self.a.preparing:
             d.text_box(SEMI, 13, MARGIN, DH / 2 - 40, DW - 2 * MARGIN, 48, CENTRE, BLACK, self.a.preparing)
             d.text_box(SANS, 9.5, MARGIN, DH / 2 + 12, DW - 2 * MARGIN, 36, CENTRE, GRAY, "First time takes a few seconds.")
@@ -163,36 +163,45 @@ class BooksHomeScreen(Screen):
         books = self.a.books
         np = max(1, (len(books) + per - 1) // per)
         self.page = max(0, min(np - 1, self.page))
-        gy = HEADER_H + 20.0
-        gbot = DH - 52.0
+        gy = HEADER_H + 16.0
+        gbot = DH - 92.0
         cw = (DW - 2 * MARGIN) / cols
         rh = (gbot - gy) / rows
-        cbw, cbh = cw - 18.0, rh - 26.0
+        cbw, cbh = cw - 20.0, rh - 24.0
         i0 = self.page * per
         for k in range(per):
             if i0 + k >= len(books):
                 break
             b = books[i0 + k]
             col, row = k % cols, k // cols
-            x = MARGIN + col * cw + 9.0
+            x = MARGIN + col * cw + 10.0
             y = gy + row * rh + 4.0
             thumb = b.get("thumb") or ""
-            if thumb and os.path.exists(thumb):
-                d.image(thumb, x, y, cbw, cbh, 0, None)
-                d.round_frame(x, y, cbw, cbh, 8, 1.5, LIGHT)
+            # Subtle hardcover shadow behind every book cover
+            d.round_rect(x + 3.0, y + 4.0, cbw, cbh, 8.0, LIGHT)
+            if thumb:
+                # NOTE: Never gate on os.path.exists(thumb) — inside the Linux mount jail, covers live in
+                # $CYBERSLATE_HOME/cache/books/covers/ which C's pa_open_app_file() reads directly outside the jail!
+                d.round_rect(x, y, cbw, cbh, 6.0, WHITE)
+                d.image(thumb, x + 2.0, y + 2.0, cbw - 4.0, cbh - 4.0, 0, None)
+                d.round_frame(x, y, cbw, cbh, 6.0, 1.5, DARK)
             else:
-                d.round_rect(x, y, cbw, cbh, 10, WHITE)
-                d.round_frame(x, y, cbw, cbh, 10, 2.0, BLACK)
-                d.text_wrap(SEMI, 9.0, x + 10, y + 16, cbw - 20, 6, 0, CENTRE, BLACK, b.get("title") or "")
+                # Crisp literary typographic cover with left spine groove when an EPUB has no embedded cover
+                d.round_rect(x, y, cbw, cbh, 8.0, WHITE)
+                d.fill_rect(x + 12.0, y + 2.0, 1.5, cbh - 4.0, LIGHT)
+                d.round_frame(x, y, cbw, cbh, 8.0, 2.0, BLACK)
+                d.text_wrap(SERIF_B, 9.2, x + 18.0, y + 18.0, cbw - 28.0, 5, 0, CENTRE, BLACK, b.get("title") or "")
                 if b.get("author"):
-                    d.text_box(SANS, 8.0, x + 10, y + cbh - 34, cbw - 20, 26, CENTRE, DARK,
-                               self.a.fit_text(b["author"], SANS, 8.0, cbw - 20))
+                    d.hline(x + 28.0, x + cbw - 24.0, y + cbh - 40.0, 1.0, LIGHT)
+                    d.text_box(SANS, 7.8, x + 16.0, y + cbh - 34.0, cbw - 24.0, 24.0, CENTRE, DARK,
+                               self.a.fit_text(b["author"], SANS, 7.8, cbw - 24.0))
             pct = int(b.get("pct", -1))
             if pct >= 0:
-                py = y + cbh + 6.0
-                d.fill_rect(x, py, cbw, 5.0, LIGHT)
-                d.fill_rect(x, py, cbw * max(0.0, min(1.0, pct / 100.0)), 5.0, BLACK)
-            d.hot(HOT_BOOK0 + k, x, y, cbw, cbh + 12.0, 10)
+                py = y + cbh + 7.0
+                d.round_rect(x, py, cbw, 5.0, 2.5, LIGHT)
+                if pct > 0:
+                    d.round_rect(x, py, max(6.0, cbw * min(1.0, pct / 100.0)), 5.0, 2.5, BLACK)
+            d.hot(HOT_BOOK0 + k, x, y, cbw, cbh + 14.0, 8.0)
         if not books:
             d.text_wrap(SANS, 11, MARGIN + 40, DH / 2 - 40, DW - 2 * MARGIN - 80, 0, 0, CENTRE, DARK,
                         "No books yet. Tap + to send an EPUB from your phone or put DRM-free books in books/.")
@@ -247,36 +256,110 @@ class BookSheetScreen(Screen):
 
     def draw(self, d: Draw) -> None:
         d.backdrop()
-        w = min(740.0, DW - 2 * MARGIN)
-        h = 460.0
+        w = min(848.0, DW - 56.0)
+        h = min(560.0, DH - 92.0)
         x = (DW - w) / 2.0
         y = (DH - h) / 2.0
         d.card_frame(x, y, w, h)
         d.hot_plain(HOT_SH_CARD, x, y, w, h)
-        # Cover thumbnail on left
-        cx, cy, cw, ch = x + 28.0, y + 28.0, 210.0, 310.0
+
+        # LEFT: Full-height large book cover spanning top-to-bottom of the card!
+        pad = 24.0
+        ch = h - 2 * pad
+        cw = min(w * 0.43, ch * 0.68)
+        cx, cy = x + pad, y + pad
         thumb = self.book.get("thumb") or ""
-        if thumb and os.path.exists(thumb):
-            d.image(thumb, cx, cy, cw, ch, 0, None)
+        d.round_rect(cx + 4.0, cy + 5.0, cw, ch, 10.0, LIGHT)
+        if thumb:
+            d.round_rect(cx, cy, cw, ch, 8.0, WHITE)
+            d.image(thumb, cx + 2.0, cy + 2.0, cw - 4.0, ch - 4.0, 0, None)
+            d.round_frame(cx, cy, cw, ch, 8.0, 1.8, DARK)
         else:
-            d.round_rect(cx, cy, cw, ch, 12, PALE)
-            d.round_frame(cx, cy, cw, ch, 12, 2.0, BLACK)
-            d.text_wrap(SERIF_B, 11.5, cx + 14, cy + 50, cw - 28, 6, 0, CENTRE, BLACK, self.book.get("title") or "")
-        # Title & buttons on right
+            d.round_rect(cx, cy, cw, ch, 10.0, WHITE)
+            d.fill_rect(cx + 16.0, cy + 2.0, 2.0, ch - 4.0, LIGHT)
+            d.round_frame(cx, cy, cw, ch, 10.0, 2.2, BLACK)
+            d.text_wrap(SERIF_B, 13.0, cx + 26.0, cy + 64.0, cw - 42.0, 6, 0, CENTRE, BLACK, self.book.get("title") or "")
+            if self.book.get("author"):
+                d.hline(cx + 40.0, cx + cw - 30.0, cy + ch - 68.0, 1.2, LIGHT)
+                d.text_box(SANS, 9.5, cx + 24.0, cy + ch - 56.0, cw - 38.0, 32.0, CENTRE, DARK,
+                           self.a.fit_text(self.book["author"], SANS, 9.5, cw - 38.0))
+
+        # RIGHT: Close icon, Title, Author, Progress & reading/listening actions
         rx = cx + cw + 26.0
-        rw = x + w - 28.0 - rx
-        d.text_wrap(BOLD, 13.5, rx, y + 28.0, rw, 3, 0, LEFT, BLACK, self.book.get("title") or "")
+        rw = x + w - pad - rx
+        # Circular ✕ close icon button at top-right
+        bx0, by0 = x + w - pad - 42.0, y + pad
+        d.round_rect(bx0, by0, 42.0, 42.0, 21.0, WHITE)
+        d.round_frame(bx0, by0, 42.0, 42.0, 21.0, 2.0, BLACK)
+        d.line(bx0 + 14.0, by0 + 14.0, bx0 + 28.0, by0 + 28.0, 2.5, BLACK)
+        d.line(bx0 + 14.0, by0 + 28.0, bx0 + 28.0, by0 + 14.0, 2.5, BLACK)
+        d.hot(HOT_BACK, bx0 - 6.0, by0 - 6.0, 54.0, 54.0, 27.0)
+
+        title = self.book.get("title") or ""
+        ty_end = d.text_wrap(BOLD, 14.0, rx, y + pad + 2.0, rw - 52.0, 3, 0, LEFT, BLACK, title)
+        cur_y = max(y + pad + 48.0, ty_end + 4.0)
         if self.book.get("author"):
-            d.text_box(SANS, 10.0, rx, y + 114.0, rw, 32, LEFT, DARK, self.a.fit_text(self.book["author"], SANS, 10.0, rw))
-        by = y + 160.0
-        d.button(HOT_SH_READ, rx, by, rw, 64.0, "Read", 1)
-        by += 76.0
-        d.button(HOT_SH_LISTEN, rx, by, rw, 60.0, "Listen", 0)
-        by += 72.0
-        hw = (rw - 12.0) / 2.0
-        d.small_button(HOT_SH_READAL, rx, by, hw, 54.0, "Read & Listen", 0)
-        d.small_button(HOT_SH_CHAT, rx + hw + 12.0, by, hw, 54.0, "Chat", 0)
-        d.small_button(HOT_SH_INFO, cx, y + h - 76.0, cw, 50.0, "Book info ›", 0)
+            d.text_box(SANS, 10.2, rx, cur_y, rw, 30.0, LEFT, DARK, self.a.fit_text(self.book["author"], SANS, 10.2, rw))
+            cur_y += 34.0
+
+        # Crisp reading progress bar
+        pct = int(self.book.get("pct", -1))
+        if pct >= 0:
+            bar_w = rw - 76.0
+            d.round_rect(rx, cur_y + 11.0, bar_w, 6.0, 3.0, LIGHT)
+            if pct > 0:
+                d.round_rect(rx, cur_y + 11.0, max(8.0, bar_w * min(1.0, pct / 100.0)), 6.0, 3.0, BLACK)
+            d.text_box(SEMI, 8.6, rx + bar_w + 8.0, cur_y, 68.0, 28.0, RIGHT, DARK, f"{pct}%")
+        else:
+            d.text_box(SANS, 8.8, rx, cur_y, rw, 28.0, LEFT, GRAY, "Not started yet")
+
+        # Anchor action buttons cleanly from bottom of card upward so spacing is always balanced
+        bot = y + h - pad
+        # Bottom row: Ask AI + crisp circular/square ⓘ Book Info icon button
+        bh3 = 56.0
+        y3 = bot - bh3
+        info_w = 58.0
+        ask_w = rw - info_w - 10.0
+        d.round_rect(rx, y3, ask_w, bh3, 15.0, WHITE)
+        d.round_frame(rx, y3, ask_w, bh3, 15.0, 2.0, BLACK)
+        d.glyph("agent", rx + 30.0, y3 + bh3 / 2.0, 28.0, BLACK)
+        d.text_box(SEMI, 10.2, rx + 52.0, y3, ask_w - 64.0, bh3, LEFT, BLACK, "Ask AI")
+        d.hot(HOT_SH_CHAT, rx, y3, ask_w, bh3, 15.0)
+
+        ix = rx + ask_w + 10.0
+        d.round_rect(ix, y3, info_w, bh3, 15.0, WHITE)
+        d.round_frame(ix, y3, info_w, bh3, 15.0, 2.0, BLACK)
+        # Crisp geometric "i" info icon
+        icx, icy = ix + info_w / 2.0, y3 + bh3 / 2.0
+        d.ring(icx, icy, 14.0, 2.2, BLACK)
+        d.disc(icx, icy - 5.5, 2.0, BLACK)
+        d.line(icx, icy - 1.0, icx, icy + 7.5, 2.6, BLACK)
+        d.hot(HOT_SH_INFO, ix, y3, info_w, bh3, 15.0)
+
+        # Middle row: Read Aloud & Listen side-by-side with crisp icons
+        bh2 = 60.0
+        y2 = y3 - 12.0 - bh2
+        hw = (rw - 10.0) / 2.0
+        d.round_rect(rx, y2, hw, bh2, 15.0, WHITE)
+        d.round_frame(rx, y2, hw, bh2, 15.0, 2.0, BLACK)
+        d.glyph("speaking_head", rx + 28.0, y2 + bh2 / 2.0, 24.0, BLACK)
+        d.text_box(SEMI, 9.6, rx + 46.0, y2, hw - 52.0, bh2, LEFT, BLACK, "Read Aloud")
+        d.hot(HOT_SH_READAL, rx, y2, hw, bh2, 15.0)
+
+        lx = rx + hw + 10.0
+        d.round_rect(lx, y2, hw, bh2, 15.0, WHITE)
+        d.round_frame(lx, y2, hw, bh2, 15.0, 2.0, BLACK)
+        d.picon("headphones", lx + 28.0, y2 + bh2 / 2.0, -1, 24.0)
+        d.text_box(SEMI, 9.6, lx + 46.0, y2, hw - 52.0, bh2, LEFT, BLACK, "Listen")
+        d.hot(HOT_SH_LISTEN, lx, y2, hw, bh2, 15.0)
+
+        # Top primary CTA: bold black "Read" button with open-book icon
+        bh1 = 68.0
+        y1 = y2 - 12.0 - bh1
+        d.round_rect(rx, y1, rw, bh1, 16.0, BLACK)
+        d.glyph("kindle", rx + rw / 2.0 - 44.0, y1 + bh1 / 2.0, 28.0, WHITE)
+        d.text_box(BOLD, 12.0, rx + rw / 2.0 - 20.0, y1, 96.0, bh1, LEFT, WHITE, "Read")
+        d.hot(HOT_SH_READ, rx, y1, rw, bh1, 16.0)
 
     def event(self, e: Ev) -> None:
         if e.type != "tap":
@@ -390,7 +473,9 @@ class ReaderSettingsScreen(Screen):
         assert self.a.conf is not None
         c = self.a.conf
         h = e.hot
-        if HOT_S_FONT0 <= h < HOT_S_FONT0 + 2: c.serif = h - HOT_S_FONT0
+        if HOT_S_FONT0 <= h < HOT_S_FONT0 + 2:
+            c.serif = h - HOT_S_FONT0
+            c.font = "vollkorn" if c.serif else "atkinson"
         elif HOT_S_SPACE0 <= h < HOT_S_SPACE0 + 3: c.spacing = h - HOT_S_SPACE0
         elif HOT_S_MARGIN0 <= h < HOT_S_MARGIN0 + 3: c.margin = h - HOT_S_MARGIN0
         elif HOT_S_ALIGN0 <= h < HOT_S_ALIGN0 + 2: c.justify = h - HOT_S_ALIGN0

@@ -14,7 +14,7 @@
 #include "helper.h"
 #include "ui.h"
 
-#define OUT_MAX (1u << 20)   /* lines waiting for a helper that doesn't read: past this they are dropped */
+#define OUT_MAX (8u << 20)   /* lines waiting for a helper that doesn't read: past this they are dropped */
 
 /* A zero-initialised Helper (e.g. inside a static struct, without HELPER_INIT) has no open pipes, not fd 0.
  * Convert that state to wfd = rfd = -1 on entry so close_pipes() never closes fd 0 (which may belong to another
@@ -99,6 +99,8 @@ void helper_send(Helper *h, const char *s, size_t n) {
 	fresh(h);
 	if (h->wfd < 0 || !n) return;
 	flush_out(h);
+	/* Check queue limit BEFORE writing a partial prefix into the pipe so a line is never truncated mid-JSON. */
+	if (h->nout + n > OUT_MAX) { logm("helper %d isn't reading: %zu bytes dropped", (int)h->pid, n); return; }
 	if (!h->nout) {   /* (nothing before it: straight into the pipe) */
 		ssize_t w;
 		while ((w = write(h->wfd, s, n)) < 0 && errno == EINTR) {}
@@ -106,7 +108,6 @@ void helper_send(Helper *h, const char *s, size_t n) {
 		if (w > 0) s += w, n -= (size_t)w;
 		if (!n) return;
 	}
-	if (h->nout + n > OUT_MAX) { logm("helper %d isn't reading: %zu bytes dropped", (int)h->pid, n); return; }
 	char *o = realloc(h->out, h->nout + n);
 	if (!o) return;
 	memcpy(o + h->nout, s, n);

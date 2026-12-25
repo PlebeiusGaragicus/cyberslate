@@ -161,9 +161,11 @@ static void walk_inline(Bld *g, XNode *n) {
 		if (sf) f = sf;
 		if (et && (strstr(et, "noteref") || strstr(et, "pagebreak"))) f = 's';
 		char save = g->style;
-		if (f) mark(g, f);
+		char eff = f;
+		if ((f == 'i' && save == 'b') || (f == 'b' && save == 'i')) eff = 'z';
+		if (eff) mark(g, eff);
 		walk_inline(g, k);
-		if (f) mark(g, save);
+		if (eff) mark(g, save);
 	}
 }
 
@@ -357,13 +359,14 @@ void html_to_blocks(XNode *root, Chapter *out, char *log, size_t logn) {
 		out->b[keep++] = *b;
 	}
 	out->n = keep;
-	int prev_head = 0;
+	int prev_break = 1;   /* chapter opener, headings, scene breaks, quotes & images -> flush-left next paragraph */
 	for (int i = 0; i < out->n; i++) {
 		Block *b = &out->b[i];
 		if (b->kind == BK_P) {
-			if (prev_head || b->flags & BF_NOINDENT) b->flags |= BF_NOINDENT;
+			if (prev_break || (b->flags & BF_NOINDENT)) b->flags |= BF_NOINDENT;
 		}
-		prev_head = b->kind >= BK_H1 && b->kind <= BK_H6;
+		prev_break = (b->kind >= BK_H1 && b->kind <= BK_H6) || b->kind == BK_HR ||
+			     b->kind == BK_QUOTE || b->kind == BK_IMG || b->kind == BK_BREAK;
 	}
 	if (g.ignored && log && logn)
 		snprintf(log + strlen(log), logn - strlen(log), "  html: %d inline image(s)/hidden nodes dropped\n", g.ignored);

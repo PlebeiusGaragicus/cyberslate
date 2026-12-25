@@ -3,6 +3,7 @@
  * incremental scene layers, native scroll view, and Screen callbacks.
  */
 #include "bookdirs.h"
+#include "pod.h"
 #include "pyapp_internal.h"
 #include "pixcache.h"
 #include "vault.h"
@@ -86,7 +87,7 @@ int pa_open_app_file(const PyApp *a, const char *path, struct stat *st) {
 		return -1;
 	}
 	if (!a->vibe && !pa_sandboxed() && path[0] == '/' && !strstr(path, "..")) {
-		const char *allowed[4] = {cs_home, audiobooks_dir(), NULL, NULL};
+		const char *allowed[4] = {cs_home, audiobooks_dir(), pod_root(), NULL};
 		for (int i = 0; allowed[i]; i++) {
 			size_t al = strlen(allowed[i]);
 			if (!al || strncmp(path, allowed[i], al) || path[al] != '/') continue;
@@ -296,6 +297,8 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 	case 'f':
 		if (!strcmp(op, "fill_rect")) fill_rect(N(1), N(2), N(3), N(4), (int)N(5));
 		else if (!strcmp(op, "footer_note")) footer_note(S(1, s1) ? s1 : "");
+		else if (!strcmp(op, "font_specimen") && S(1, s1) && S(9, s2))
+			font_specimen_box(s1, N(2), N(3), N(4), N(5), N(6), (int)N(7), (int)N(8), s2);
 		break;
 	case 'g':   /* ["glyph", name, cx, cy, s, g]: draw a built-in system icon glyph */
 		if (!strcmp(op, "glyph") && S(1, s1)) {
@@ -447,7 +450,8 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		if (!strcmp(op, "qr") && S(4, s1)) draw_qr_box(N(1), N(2), N(3), s1, json_at(t, 0, 5) >= 0 && (int)N(5));
 		break;
 	case 'r':
-		if (!strcmp(op, "reader_page")) pa_reader_draw_page((int)N(1), (int)N(2), (int)N(3));
+		if (!strcmp(op, "reader_page"))
+			pa_reader_draw_page((int)N(1), (int)N(2), (int)N(3), json_at(t, 0, 4) >= 0 ? (int)N(4) : 0);
 		else if (!strcmp(op, "round_rect")) round_rect(N(1), N(2), N(3), N(4), N(5), (int)N(6));
 		else if (!strcmp(op, "round_frame")) round_frame(N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7));
 		else if (!strcmp(op, "ring")) ring(N(1), N(2), N(3), N(4), (int)N(5));

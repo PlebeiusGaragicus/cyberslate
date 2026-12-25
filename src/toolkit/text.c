@@ -1,13 +1,12 @@
 /*
- * text.c — IBM Plex (Sans for the UI, Mono for numbers and listings, Serif and
- * italics for the Reader; v6.4.0, OFL) via stb_truetype, with a glyph cache.
- * Sizes are points on the design canvas (212 dpi), scaled with the layout, so
- * text keeps its place on every Kindle.
- * Characters missing from Plex fall back to optional fonts in fonts/ (subsets
- * of Noto Sans Math and Noto Sans Symbols 2, OFL, covering math symbols like
- * ∈ ∀ ℝ ∇ ⟨⟩ and ✓ ★ ⚠) on the same baseline, or draw nothing if absent.
- * Optional display faces: MARKER (Permanent Marker, Apache-2.0; falls back to
- * Plex SemiBold) and CYBER (Audiowide, OFL; falls back to Plex Mono Bold).
+ * text.c — IBM Plex (UI) + swappable Reading Font Families (BOOK_R..BOOK_BI:
+ * Vollkorn, Bitter, Atkinson Hyperlegible, OpenDyslexic, Plex, or user drop-in
+ * TTF/OTF) via stb_truetype, enhanced with:
+ *   - Full OpenType GPOS PairPos + ExtensionPos (lookupType 2 & 9) kerning
+ *   - 4-phase subpixel horizontal glyph positioning in book mode
+ *   - E-ink contrast gamma LUT & 2D isotropic optical weight (text_bold 0..5)
+ *   - Standard OpenType ligatures (ff, fi, fl, ffi, ffl) & micro-tracking
+ *   - Cached multi-face specimen renderer for live Aa font cards
  */
 #include <math.h>
 #include <stdio.h>
@@ -17,57 +16,93 @@
 #include "stb_truetype.h"
 #include "ui.h"
 
-static const char *FONT_FILES[NFONTS] = {
+static const char *FONT_FILES[BOOK_R] = {
 	"IBMPlexSans-Regular.ttf", "IBMPlexSans-SemiBold.ttf", "IBMPlexSans-Bold.ttf",
 	"IBMPlexMono-Regular.ttf", "IBMPlexMono-Bold.ttf", "IBMPlexSans-Italic.ttf",
 	"IBMPlexSerif-Regular.ttf", "IBMPlexSerif-Italic.ttf", "IBMPlexSerif-Bold.ttf",
 	"PermanentMarker-Regular.ttf", "Audiowide-Regular.ttf", "clock.ttf", "Allura-Regular.ttf",
 };
-#define NFB 2   /* the fallback fonts, after the NFONTS faces */
+#define NFB 2   /* fallback fonts after NFONTS */
 static const char *FALLBACK_FILES[NFB] = {"NotoSansMath-Subset.ttf", "NotoSansSymbols2-Subset.ttf"};
 static stbtt_fontinfo font[NFONTS + NFB];
 static unsigned char *font_data[NFONTS + NFB];
+static size_t font_size[NFONTS + NFB];
+static unsigned char font_owned[NFONTS + NFB];
 static int asc[NFONTS + NFB], desc_[NFONTS + NFB], gap[NFONTS + NFB], caph[NFONTS + NFB];
-static int nfb;   /* fallback fonts loaded (font[NFONTS …]) */
+static int nfb;
 
-static unsigned char *slurp(const char *path) { return (unsigned char *)slurp_file(path, 32u << 20, NULL); }
+static char book_cur_key[1024];   /* memo of currently loaded BOOK_R..BOOK_BI paths */
+
+/* Precomputed e-ink perceptual gamma LUT (gamma = 0.78: keeps thin serif hairlines dark & crisp on 16-level e-ink). */
+static unsigned char book_gamma_lut[256];
+static void init_gamma_lut(void) {
+	for (int i = 0; i < 256; i++) {
+		double v = pow(i / 255.0, 0.78) * 255.0;
+		int iv = (int)lround(v);
+		book_gamma_lut[i] = (unsigned char)(iv < 0 ? 0 : iv > 255 ? 255 : iv);
+	}
+}
+
+static unsigned char *slurp_sized(const char *path, size_t *out_sz) {
+	return (unsigned char *)slurp_file(path, 32u << 20, out_sz);
+}
+
+static void font_borrow(int dst, int src) {
+	if (font_owned[dst]) free(font_data[dst]);
+	font_data[dst] = font_data[src];
+	font_size[dst] = font_size[src];
+	font_owned[dst] = 0;
+	font[dst] = font[src];
+	asc[dst] = asc[src], desc_[dst] = desc_[src], gap[dst] = gap[src], caph[dst] = caph[src];
+}
+
+static int font_load_slot(int slot, const char *path) {
+	size_t sz = 0;
+	unsigned char *d = slurp_sized(path, &sz);
+	stbtt_fontinfo fi;
+	if (!d || !stbtt_InitFont(&fi, d, stbtt_GetFontOffsetForIndex(d, 0))) {
+		free(d);
+		return -1;
+	}
+	if (font_owned[slot]) free(font_data[slot]);
+	font_data[slot] = d, font_size[slot] = sz, font_owned[slot] = 1, font[slot] = fi;
+	stbtt_GetFontVMetrics(&font[slot], &asc[slot], &desc_[slot], &gap[slot]);
+	int x0, y0, x1, y1;
+	caph[slot] = stbtt_GetCodepointBox(&font[slot], 'H', &x0, &y0, &x1, &y1) ? y1 : asc[slot] * 7 / 10;
+	return 0;
+}
 
 int fonts_load(void) {
+	init_gamma_lut();
 	char p[512];
-	for (int i = 0; i < NFONTS; i++) {
+	for (int i = 0; i < BOOK_R; i++) {
 		snprintf(p, sizeof(p), "%s/fonts/%s", cs_dir, FONT_FILES[i]);
-		font_data[i] = slurp(p);
-		if (!font_data[i] || !stbtt_InitFont(&font[i], font_data[i], stbtt_GetFontOffsetForIndex(font_data[i], 0))) {
-			if (i == MARKER || i == CYBER || i == CLOCK || i == SCRIPT) {   /* (optional: another face under its name) */
+		if (font_load_slot(i, p) != 0) {
+			if (i == MARKER || i == CYBER || i == CLOCK || i == SCRIPT) {
 				int b = i == MARKER ? SEMI : i == SCRIPT ? SERIF_I : MONO_BOLD;
-				free(font_data[i]), font_data[i] = NULL;
-				font[i] = font[b], asc[i] = asc[b], desc_[i] = desc_[b], gap[i] = gap[b], caph[i] = caph[b];
+				font_borrow(i, b);
 				continue;
 			}
 			logm("font missing or bad: %s", p);
 			return -1;
 		}
-		stbtt_GetFontVMetrics(&font[i], &asc[i], &desc_[i], &gap[i]);
-		int x0, y0, x1, y1;
-		stbtt_GetCodepointBox(&font[i], 'H', &x0, &y0, &x1, &y1);
-		caph[i] = y1;
 	}
+	font_borrow(BOOK_R, SERIF);
+	font_borrow(BOOK_I, SERIF_I);
+	font_borrow(BOOK_B, SERIF_B);
+	font_borrow(BOOK_BI, SERIF_B);
+	snprintf(book_cur_key, sizeof(book_cur_key), "plex-serif");
 	nfb = 0;
-	for (int i = 0; i < NFB; i++) {   /* (optional: missing ones are just not there) */
+	for (int i = 0; i < NFB; i++) {
 		snprintf(p, sizeof(p), "%s/fonts/%s", cs_dir, FALLBACK_FILES[i]);
-		unsigned char *d = slurp(p);
 		int k = NFONTS + nfb;
-		if (!d || !stbtt_InitFont(&font[k], d, stbtt_GetFontOffsetForIndex(d, 0))) { free(d); continue; }
-		font_data[k] = d;
-		stbtt_GetFontVMetrics(&font[k], &asc[k], &desc_[k], &gap[k]);
-		nfb++;
+		if (font_load_slot(k, p) == 0) nfb++;
 	}
 	return 0;
 }
 
 static int font_ok(int f) { return f >= 0 && f < NFONTS; }
 static int font_any_ok(int f) { return f >= 0 && f < NFONTS + nfb; }
-/* em size in device px for a design point size */
 static double em_px(double pt) { return pt * DDPI / 72.0 * U; }
 static float scale_of(int f, double pt) {
 	if (!font_any_ok(f) || !(pt > 0) || !isfinite(pt)) return 0.0f;
@@ -92,10 +127,6 @@ static unsigned utf8_next(const char **s) {
 
 unsigned utf8_decode(const char **s) { return utf8_next(s); }
 
-/* The glyph for a code point, 0 = none (drawn as nothing). Styled letters people use in
- * names (𝓙𝓸𝓱𝓷, 𝐁𝐨𝐥𝐝: Unicode's mathematical alphanumerics) and fullwidth ASCII become
- * plain letters; the fonts have nothing above U+FFFF (emoji), and stb_truetype's BMP
- * table lookup would truncate those to the wrong letter. */
 static int find_glyph(int f, unsigned cp) {
 	if (!font_any_ok(f)) return 0;
 	if (cp >= 0x1D400 && cp < 0x1D6A4) cp = (cp - 0x1D400) % 52 < 26 ? 'A' + (cp - 0x1D400) % 52 : 'a' + (cp - 0x1D400) % 52 - 26;
@@ -104,17 +135,152 @@ static int find_glyph(int f, unsigned cp) {
 	if (cp > 0xFFFF) return 0;
 	return stbtt_FindGlyphIndex(&font[f], cp);
 }
-/* Direct-mapped memo tables for repeated font lookups: codepoint->glyph (pick), glyph advance, and pair kerning
- * (avoiding repeated table/GPOS searches while measuring and drawing). Cleared on font_swap(). */
+
+/* ---- Full OpenType GPOS PairPos + ExtensionPos (lookupType 2 & 9 -> 2) kerning ---- */
+static inline unsigned rd_u16(const unsigned char *p) { return ((unsigned)p[0] << 8) | p[1]; }
+static inline int rd_s16(const unsigned char *p) { return (int)(int16_t)rd_u16(p); }
+static inline unsigned rd_u32(const unsigned char *p) {
+	return ((unsigned)p[0] << 24) | ((unsigned)p[1] << 16) | ((unsigned)p[2] << 8) | p[3];
+}
+static int popcnt8(unsigned v) {
+	int c = 0;
+	for (v &= 0xFFu; v; v &= v - 1) c++;
+	return c;
+}
+static int gpos_coverage(const unsigned char *base, size_t sz, size_t off, int gid) {
+	if (off + 4 > sz) return -1;
+	unsigned fmt = rd_u16(base + off);
+	unsigned cnt = rd_u16(base + off + 2);
+	if (fmt == 1) {
+		if (off + 4 + (size_t)cnt * 2 > sz) return -1;
+		int lo = 0, hi = (int)cnt - 1;
+		while (lo <= hi) {
+			int m = (lo + hi) >> 1;
+			int v = (int)rd_u16(base + off + 4 + (size_t)m * 2);
+			if (gid < v) hi = m - 1;
+			else if (gid > v) lo = m + 1;
+			else return m;
+		}
+		return -1;
+	}
+	if (fmt == 2) {
+		if (off + 4 + (size_t)cnt * 6 > sz) return -1;
+		int lo = 0, hi = (int)cnt - 1;
+		while (lo <= hi) {
+			int m = (lo + hi) >> 1;
+			const unsigned char *r = base + off + 4 + (size_t)m * 6;
+			int s = (int)rd_u16(r), e = (int)rd_u16(r + 2);
+			if (gid < s) hi = m - 1;
+			else if (gid > e) lo = m + 1;
+			else return (int)rd_u16(r + 4) + (gid - s);
+		}
+	}
+	return -1;
+}
+static int gpos_class(const unsigned char *base, size_t sz, size_t off, int gid) {
+	if (off + 6 > sz) return 0;
+	unsigned fmt = rd_u16(base + off);
+	if (fmt == 1) {
+		int start = (int)rd_u16(base + off + 2);
+		int cnt = (int)rd_u16(base + off + 4);
+		if (gid >= start && gid < start + cnt && off + 6 + (size_t)(gid - start + 1) * 2 <= sz)
+			return (int)rd_u16(base + off + 6 + (size_t)(gid - start) * 2);
+		return 0;
+	}
+	if (fmt == 2) {
+		unsigned cnt = rd_u16(base + off + 2);
+		if (off + 4 + (size_t)cnt * 6 > sz) return 0;
+		int lo = 0, hi = (int)cnt - 1;
+		while (lo <= hi) {
+			int m = (lo + hi) >> 1;
+			const unsigned char *r = base + off + 4 + (size_t)m * 6;
+			int s = (int)rd_u16(r), e = (int)rd_u16(r + 2);
+			if (gid < s) hi = m - 1;
+			else if (gid > e) lo = m + 1;
+			else return (int)rd_u16(r + 4);
+		}
+	}
+	return 0;
+}
+static int gpos_kern_fi(const stbtt_fontinfo *fi, size_t fsz, int g1, int g2) {
+	if (!fi->gpos || !fi->data || (size_t)fi->gpos + 10 > fsz) return 0;
+	const unsigned char *d = fi->data;
+	size_t gpos = (size_t)fi->gpos;
+	if (rd_u16(d + gpos) != 1) return 0;
+	size_t ll = gpos + rd_u16(d + gpos + 8);
+	if (ll + 2 > fsz) return 0;
+	unsigned lc = rd_u16(d + ll);
+	if (ll + 2 + (size_t)lc * 2 > fsz) return 0;
+
+	for (unsigned i = 0; i < lc; i++) {
+		size_t lt = ll + rd_u16(d + ll + 2 + (size_t)i * 2);
+		if (lt + 6 > fsz) continue;
+		unsigned ltype = rd_u16(d + lt);
+		unsigned sc = rd_u16(d + lt + 4);
+		if (ltype != 2 && ltype != 9) continue;
+		if (lt + 6 + (size_t)sc * 2 > fsz) continue;
+
+		for (unsigned si = 0; si < sc; si++) {
+			size_t st = lt + rd_u16(d + lt + 6 + (size_t)si * 2);
+			if (ltype == 9) {
+				if (st + 8 > fsz || rd_u16(d + st) != 1) continue;
+				if (rd_u16(d + st + 2) != 2) continue;
+				st += rd_u32(d + st + 4);
+			}
+			if (st + 10 > fsz) continue;
+			unsigned pfmt = rd_u16(d + st);
+			size_t cov_off = st + rd_u16(d + st + 2);
+			unsigned vf1 = rd_u16(d + st + 4), vf2 = rd_u16(d + st + 6);
+			if (!(vf1 & 0x0004u)) continue;   /* XAdvance adjustment on first glyph */
+			int cov = gpos_coverage(d, fsz, cov_off, g1);
+			if (cov < 0) continue;
+			size_t vr1 = (size_t)popcnt8(vf1) * 2, vr2 = (size_t)popcnt8(vf2) * 2;
+			size_t xadv_off = (size_t)popcnt8(vf1 & 0x0003u) * 2;
+
+			if (pfmt == 1) {
+				unsigned psc = rd_u16(d + st + 8);
+				if ((unsigned)cov >= psc || st + 10 + (size_t)(cov + 1) * 2 > fsz) continue;
+				size_t ps = st + rd_u16(d + st + 10 + (size_t)cov * 2);
+				if (ps + 2 > fsz) continue;
+				unsigned pvc = rd_u16(d + ps);
+				size_t rsz = 2 + vr1 + vr2;
+				if (ps + 2 + (size_t)pvc * rsz > fsz) continue;
+				int lo = 0, hi = (int)pvc - 1;
+				while (lo <= hi) {
+					int m = (lo + hi) >> 1;
+					const unsigned char *rec = d + ps + 2 + (size_t)m * rsz;
+					int sg = (int)rd_u16(rec);
+					if (g2 < sg) hi = m - 1;
+					else if (g2 > sg) lo = m + 1;
+					else return rd_s16(rec + 2 + xadv_off);
+				}
+			} else if (pfmt == 2) {
+				if (st + 16 > fsz) continue;
+				size_t cd1 = st + rd_u16(d + st + 8);
+				size_t cd2 = st + rd_u16(d + st + 10);
+				unsigned c1n = rd_u16(d + st + 12), c2n = rd_u16(d + st + 14);
+				unsigned c1 = (unsigned)gpos_class(d, fsz, cd1, g1);
+				unsigned c2 = (unsigned)gpos_class(d, fsz, cd2, g2);
+				if (c1 < c1n && c2 < c2n) {
+					size_t rsz = vr1 + vr2;
+					size_t ro = st + 16 + ((size_t)c1 * c2n + c2) * rsz + xadv_off;
+					if (ro + 2 <= fsz) return rd_s16(d + ro);
+				}
+			}
+		}
+	}
+	return 0;
+}
+
+/* Direct-mapped memo tables */
 #define MEMO 4096
-static struct { unsigned key; int ff, gi; } memo_pick[MEMO];        /* key: f << 24 | cp + 1 (0: empty) */
-static struct { unsigned key; int adv; } memo_adv[MEMO];            /* key: ff << 24 | gi + 1 */
-static struct { unsigned k1, k2; int kern; } memo_kern[MEMO];       /* k1: f << 24 | g1 + 1, k2: g2 */
+static struct { unsigned key; int ff, gi; } memo_pick[MEMO];
+static struct { unsigned key; int adv; } memo_adv[MEMO];
+static struct { unsigned k1, k2; int kern; } memo_kern[MEMO];
 static void memo_clear(void) {
 	memset(memo_pick, 0, sizeof(memo_pick)), memset(memo_adv, 0, sizeof(memo_adv)), memset(memo_kern, 0, sizeof(memo_kern));
 }
 static int pick_(int f, unsigned cp, int *gi);
-/* the font to draw CP with: F if it has it, else the first fallback that does (*GI its glyph; 0 = none) */
 static int pick(int f, unsigned cp, int *gi) {
 	if (cp >= 0xFFFFFF) return pick_(f, cp, gi);
 	unsigned key = ((unsigned)f << 24 | cp) + 1, h = (key * 2654435761u) >> 20;
@@ -122,7 +288,7 @@ static int pick(int f, unsigned cp, int *gi) {
 	*gi = memo_pick[h].gi;
 	return memo_pick[h].ff;
 }
-static int glyph_adv(int ff, int gi) {   /* the glyph's advance, in the font's units */
+static int glyph_adv(int ff, int gi) {
 	unsigned key = ((unsigned)ff << 24 | (unsigned)gi) + 1, h = (key * 2654435761u) >> 20;
 	if (memo_adv[h].key != key) {
 		int a, l;
@@ -131,16 +297,23 @@ static int glyph_adv(int ff, int gi) {   /* the glyph's advance, in the font's u
 	}
 	return memo_adv[h].adv;
 }
-static int glyph_kern(int f, int g1, int g2) {   /* the pair's kerning, in the font's units */
+static int glyph_kern(int f, int g1, int g2) {
 	unsigned k1 = ((unsigned)f << 24 | (unsigned)g1) + 1, h = ((k1 * 2654435761u) ^ ((unsigned)g2 * 40503u)) >> 20;
-	if (memo_kern[h].k1 != k1 || memo_kern[h].k2 != (unsigned)g2)
-		memo_kern[h].k1 = k1, memo_kern[h].k2 = (unsigned)g2, memo_kern[h].kern = stbtt_GetGlyphKernAdvance(&font[f], g1, g2);
+	if (memo_kern[h].k1 != k1 || memo_kern[h].k2 != (unsigned)g2) {
+		int k = gpos_kern_fi(&font[f], font_size[f], g1, g2);
+		if (!k && font[f].kern) k = stbtt_GetGlyphKernAdvance(&font[f], g1, g2);
+		memo_kern[h].k1 = k1, memo_kern[h].k2 = (unsigned)g2, memo_kern[h].kern = k;
+	}
 	return memo_kern[h].kern;
 }
 static int pick_(int f, unsigned cp, int *gi) {
 	*gi = find_glyph(f, cp);
 	if (!*gi && f == MARKER && font_data[MARKER] && (*gi = find_glyph(SEMI, cp))) return SEMI;
 	if (!*gi && f == CYBER && font_data[CYBER] && (*gi = find_glyph(MONO_BOLD, cp))) return MONO_BOLD;
+	if (!*gi && f >= BOOK_R && f <= BOOK_BI) {
+		int fb_f = f == BOOK_I ? SERIF_I : (f == BOOK_B || f == BOOK_BI) ? SERIF_B : SERIF;
+		if ((*gi = find_glyph(fb_f, cp))) return fb_f;
+	}
 	if (*gi || cp < 0x80) return f;
 	for (int i = 0; i < nfb; i++)
 		if ((*gi = find_glyph(NFONTS + i, cp))) return NFONTS + i;
@@ -153,28 +326,35 @@ int glyph_exists(int f, unsigned cp) {
 	return gi != 0;
 }
 
-/* ---- glyph cache (per-slot LRU eviction within probe window; never flushes all 2,048 slots at once) ------------ */
+/* ---- glyph cache (with 4-phase subpixel x-shift for book mode) ----------------- */
 typedef struct {
-	int font, size;   /* size: em px * 16 */
+	int font, size, sub;   /* size: em px * 16; sub: 0..3 (quarter-pixel x-shift) */
 	unsigned cp;
 	int glyph, w, h, xoff, yoff, used;
-	int from;   /* the font it came from (F, or a fallback) */
+	int from;
 	unsigned seq;
 	unsigned char *bm;
 } Glyph;
-#define NCACHE 2048
+#define NCACHE 3072
 static Glyph cache[NCACHE];
 static int cache_n;
 static unsigned cache_seq;
 
-static Glyph *glyph(int f, double em, unsigned cp) {
+static void cache_flush(void) {
+	for (int k = 0; k < NCACHE; k++) { free(cache[k].bm); cache[k].bm = NULL; cache[k].used = 0; }
+	cache_n = 0;
+	memo_clear();
+}
+
+static Glyph *glyph_sub(int f, double em, unsigned cp, int sub) {
 	int size = (int)lround(em * 16);
-	unsigned hsh = (cp * 2654435761u) ^ (unsigned)(size * 40503) ^ (unsigned)(f * 97);
+	sub &= 3;
+	unsigned hsh = (cp * 2654435761u) ^ (unsigned)(size * 40503) ^ (unsigned)(f * 97) ^ (unsigned)(sub * 1315423911u);
 	Glyph *empty = NULL, *victim = NULL;
 	for (int i = 0; i < 16; i++) {
 		Glyph *g = &cache[(hsh + (unsigned)i) % NCACHE];
 		if (g->used) {
-			if (g->font == f && g->size == size && g->cp == cp) { g->seq = ++cache_seq; return g; }
+			if (g->font == f && g->size == size && g->sub == sub && g->cp == cp) { g->seq = ++cache_seq; return g; }
 			if (!victim || (int)(g->seq - victim->seq) < 0) victim = g;
 		} else if (!empty) {
 			empty = g;
@@ -183,52 +363,107 @@ static Glyph *glyph(int f, double em, unsigned cp) {
 	Glyph *g = (empty && cache_n < NCACHE * 7 / 8) ? empty : (victim ? victim : empty);
 	if (g->used) free(g->bm), g->bm = NULL;
 	else cache_n++;
-	int gi, ff = pick(f, cp, &gi);   /* (cached under F: the face asked for) */
+	int gi, ff = pick(f, cp, &gi);
 	float sc = stbtt_ScaleForMappingEmToPixels(&font[ff], size / 16.0f);
-	g->font = f, g->size = size, g->cp = cp, g->used = 1, g->seq = ++cache_seq;
+	g->font = f, g->size = size, g->sub = sub, g->cp = cp, g->used = 1, g->seq = ++cache_seq;
 	g->glyph = gi, g->from = ff;
-	g->bm = stbtt_GetGlyphBitmap(&font[ff], sc, sc, g->glyph, &g->w, &g->h, &g->xoff, &g->yoff);
+	if (sub)
+		g->bm = stbtt_GetGlyphBitmapSubpixel(&font[ff], sc, sc, sub * 0.25f, 0.0f, g->glyph, &g->w, &g->h, &g->xoff, &g->yoff);
+	else
+		g->bm = stbtt_GetGlyphBitmap(&font[ff], sc, sc, g->glyph, &g->w, &g->h, &g->xoff, &g->yoff);
 	return g;
 }
 
-/* Swap CYBER's face to another font file (e.g. cycling cyberslate/fonts/cyber/): returns 0, or -1 if unreadable (keeping
- * the current face). Clears the glyph and metric caches so no stale CYBER entries remain. */
 int font_swap(int f, const char *path) {
 	if (f != CYBER) return -1;
-	unsigned char *d = slurp(path);
-	stbtt_fontinfo fi;
-	if (!d || !stbtt_InitFont(&fi, d, stbtt_GetFontOffsetForIndex(d, 0))) { free(d); return -1; }
-	for (int k = 0; k < NCACHE; k++) { free(cache[k].bm); cache[k].bm = NULL; cache[k].used = 0; }
-	cache_n = 0;
-	memo_clear();   /* (this face's glyphs, advances and kerning are another font's now) */
-	free(font_data[f]);   /* (NULL when it was Mono Bold's face, borrowed) */
-	font_data[f] = d, font[f] = fi;
-	stbtt_GetFontVMetrics(&font[f], &asc[f], &desc_[f], &gap[f]);
-	int x0, y0, x1, y1;
-	caph[f] = stbtt_GetCodepointBox(&font[f], 'H', &x0, &y0, &x1, &y1) ? y1 : asc[f] * 7 / 10;
+	if (font_load_slot(f, path) != 0) return -1;
+	cache_flush();
 	return 0;
 }
 
-/* Incremental string-advance state (device px, with kerning): adv_px runs it to the end, while fit_text and wrap_line
- * advance it step-by-step so truncation and wrapping stay linear rather than re-measuring from the start. */
-typedef struct { int f; double pt, x; float sc; int prev; } Adv;
-static void adv_start(Adv *m, int f, double pt) { m->f = f, m->pt = pt, m->x = 0, m->sc = scale_of(f, pt), m->prev = 0; }
+int book_font_load(const char *reg, const char *ital, const char *bold, const char *bold_ital) {
+	char key[1024];
+	snprintf(key, sizeof(key), "%s|%s|%s|%s",
+		 reg ? reg : "", ital ? ital : "", bold ? bold : "", bold_ital ? bold_ital : "");
+	if (!strcmp(key, book_cur_key)) return 0;
+
+	if (!reg || !reg[0] || !strcmp(reg, "plex-serif")) {
+		font_borrow(BOOK_R, SERIF);
+		font_borrow(BOOK_I, SERIF_I);
+		font_borrow(BOOK_B, SERIF_B);
+		font_borrow(BOOK_BI, SERIF_B);
+	} else if (!strcmp(reg, "plex-sans")) {
+		font_borrow(BOOK_R, SANS);
+		font_borrow(BOOK_I, SANS_I);
+		font_borrow(BOOK_B, BOLD);
+		font_borrow(BOOK_BI, BOLD);
+	} else {
+		if (font_load_slot(BOOK_R, reg) != 0) {
+			font_borrow(BOOK_R, SERIF);
+			font_borrow(BOOK_I, SERIF_I);
+			font_borrow(BOOK_B, SERIF_B);
+			font_borrow(BOOK_BI, SERIF_B);
+			snprintf(book_cur_key, sizeof(book_cur_key), "plex-serif");
+			cache_flush();
+			return -1;
+		}
+		if (!ital || !ital[0] || font_load_slot(BOOK_I, ital) != 0) font_borrow(BOOK_I, BOOK_R);
+		if (!bold || !bold[0] || font_load_slot(BOOK_B, bold) != 0) font_borrow(BOOK_B, BOOK_R);
+		if (!bold_ital || !bold_ital[0] || font_load_slot(BOOK_BI, bold_ital) != 0)
+			font_borrow(BOOK_BI, (bold && bold[0]) ? BOOK_B : BOOK_I);
+	}
+	snprintf(book_cur_key, sizeof(book_cur_key), "%s", key);
+	cache_flush();
+	return 0;
+}
+
+/* ---- Book typography state & OpenType standard ligatures ----------------------- */
+int text_bold;
+int text_book_mode;
+double text_track;
+void (*text_seen)(double x, double y, double w, double h, const char *s);
+
+/* Decode next codepoint, folding fi/fl/ff/ffi/ffl into real ligature glyphs in book mode when the face has them. */
+static unsigned next_cp_shaped(int f, const char **sp) {
+	const char *p = *sp;
+	if (text_book_mode && f != MONO && f != MONO_BOLD && *p == 'f') {
+		if (p[1] == 'f' && p[2] == 'i' && find_glyph(f, 0xFB03)) { *sp = p + 3; return 0xFB03; }
+		if (p[1] == 'f' && p[2] == 'l' && find_glyph(f, 0xFB04)) { *sp = p + 3; return 0xFB04; }
+		if (p[1] == 'f' && find_glyph(f, 0xFB00)) { *sp = p + 2; return 0xFB00; }
+		if (p[1] == 'i' && find_glyph(f, 0xFB01)) { *sp = p + 2; return 0xFB01; }
+		if (p[1] == 'l' && find_glyph(f, 0xFB02)) { *sp = p + 2; return 0xFB02; }
+	}
+	return utf8_next(sp);
+}
+
+/* Incremental string-advance state (device px, with GPOS kerning & optional micro-tracking) */
+typedef struct { int f; double pt, x; float sc; int prev, count; } Adv;
+static void adv_start(Adv *m, int f, double pt) { m->f = f, m->pt = pt, m->x = 0, m->sc = scale_of(f, pt), m->prev = 0, m->count = 0; }
 static void adv_cp(Adv *m, unsigned cp) {
 	int f = m->f, gi, ff = pick(f, cp, &gi);
-	if (!gi) return;   /* nothing drawn, no space taken */
-	if (ff != f) {   /* a fallback's glyph: its own scale, no kerning */
+	if (!gi) return;
+	if (m->count > 0 && text_track != 0.0) m->x += text_track * U;
+	if (ff != f) {
 		m->x += glyph_adv(ff, gi) * scale_of(ff, m->pt);
 		m->prev = 0;
+		m->count++;
 		return;
 	}
 	if (m->prev) m->x += glyph_kern(f, m->prev, gi) * m->sc;
 	m->x += glyph_adv(f, gi) * m->sc;
 	m->prev = gi;
+	m->count++;
 }
 static double adv_px(int f, double pt, const char *s, const char *end) {
 	Adv m;
 	adv_start(&m, f, pt);
-	while (*s && (!end || s < end)) adv_cp(&m, utf8_next(&s));
+	while (*s && (!end || s < end)) {
+		const char *p = s;
+		unsigned cp = (!end || end - s >= 3) ? next_cp_shaped(f, &p) : utf8_next(&p);
+		if (end && p > end) { p = s; cp = utf8_next(&p); }
+		s = p;
+		adv_cp(&m, cp);
+	}
 	return m.x;
 }
 double text_w(int f, double pt, const char *s) {
@@ -236,73 +471,254 @@ double text_w(int f, double pt, const char *s) {
 	return adv_px(f, pt, s, NULL) / U;
 }
 
-/* Bold 1–4: the antialiased edges darker (×1.25 … ×2), and each glyph smeared to the right by
- * 0.3 design units a step, in device px with the last one fractional (the same look at 212 and 300 dpi),
- * which thickens the stems */
-int text_bold;
-void (*text_seen)(double x, double y, double w, double h, const char *s);   /* (ui.h) told each text as it is drawn */
+static inline void blend_px_at(unsigned char *row, int xx, int yy, int gcol, int al) {
+	if (fb_rgb_on || draw_tint_active()) {
+		draw_blend_px(xx, yy, gcol, al);
+	} else {
+		int d = inv_gray ? 255 - row[xx] : row[xx];
+		int v = al >= 255 ? gcol : d + ((gcol - d) * al + 127) / 255;
+		row[xx] = (unsigned char)(inv_gray ? 255 - v : v);
+	}
+}
+
 double text(int f, double pt, double x, double y, int gcol, const char *s) {
 	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !isfinite(x) || !isfinite(y) || !s) return x;
 	double em = em_px(pt);
 	if (!(em > 0) || em > 2048.0) return x;
 	if (text_seen && *s) text_seen(x, y, adv_px(f, pt, s, NULL) / U, em / U, s);
-	double sm = text_bold * 0.3 * U;
-	int boost = 256 + text_bold * 64, smear = (int)ceil(sm - 0.05);
+
+	int book = text_book_mode;
+	int tb = text_bold < 0 ? 0 : text_bold > 5 ? 5 : text_bold;
+	/* UI mode: legacy horizontal smear; Book mode: 2D isotropic circular optical weight */
+	double rad = book ? tb * 0.23 * U : 0.0;
+	int irad = book && tb ? (int)ceil(rad) : 0;
+	if (irad > 3) irad = 3;
+	int iso_w[7][7];
+	if (irad > 0) {
+		for (int dy = -irad; dy <= irad; dy++)
+			for (int dx = -irad; dx <= irad; dx++) {
+				double dist = hypot((double)dx, (double)dy);
+				double w = rad + 1.0 - dist;
+				if (w < 0.0) w = 0.0;
+				else if (w > 1.0) w = 1.0;
+				iso_w[dy + 3][dx + 3] = (int)lround(w * 256.0);
+			}
+	}
+	double sm = !book ? tb * 0.3 * U : 0.0;
+	int boost = 256 + tb * (book ? 38 : 64);
+	int smear = !book ? (int)ceil(sm - 0.05) : 0;
 	if (smear > 3) smear = 3;
-	int frac = (int)lround((sm - (smear - 1)) * 256);   /* the last smear px's weight /256 */
+	int frac = (!book && smear > 0) ? (int)lround((sm - (smear - 1)) * 256) : 0;
 	if (frac > 256) frac = 256;
+
 	float sc = scale_of(f, pt);
 	double pen = X(x);
 	int base = (int)lround(Y(y) + asc[f] * sc);
-	int prev = 0;
+	int prev = 0, count = 0;
 	Rect c = current_clip();
+
 	while (*s) {
-		unsigned cp = utf8_next(&s);
+		unsigned cp = next_cp_shaped(f, &s);
 		if (cp == '\n') break;
-		Glyph *g = glyph(f, em, cp);
-		if (!g->glyph) continue;   /* the fonts don't have it (emoji): nothing, like adv_px */
-		int ff = g->from;
-		if (prev && ff == f) pen += glyph_kern(f, prev, g->glyph) * sc;
-		int a = glyph_adv(ff, g->glyph);
+		int gi, ff = pick(f, cp, &gi);
+		if (!gi) continue;
+		if (count > 0 && text_track != 0.0) pen += text_track * U;
+		if (prev && ff == f) pen += glyph_kern(f, prev, gi) * sc;
+
+		int sub = 0, gx0 = 0;
+		if (book) {
+			double fl = floor(pen);
+			double fr = pen - fl;
+			sub = (int)floor(fr * 4.0 + 0.5);
+			if (sub >= 4) { sub = 0; fl += 1.0; }
+			gx0 = (int)fl;
+		} else {
+			gx0 = (int)lround(pen);
+		}
+		Glyph *g = glyph_sub(f, em, cp, sub);
+		int a = glyph_adv(ff, gi);
 		if (g->bm) {
-			int gx = (int)lround(pen) + g->xoff, gy = base + g->yoff;
-			for (int j = 0; j < g->h; j++) {
-				int yy = gy + j;
-				if (yy < c.y || yy >= c.y + c.h) continue;
-				unsigned char *row = fb + (size_t)yy * stride;
-				const unsigned char *src = g->bm + (size_t)j * g->w;
-				for (int i = 0; i < g->w + smear; i++) {
-					int xx = gx + i, al = i < g->w ? src[i] : 0;
-					for (int k = 1; k <= smear; k++) {
-						if (i - k < 0 || i - k >= g->w) continue;
-						int v = k == smear ? src[i - k] * frac >> 8 : src[i - k];
-						if (v > al) al = v;
+			int gx = gx0 + g->xoff, gy = base + g->yoff;
+			if (book && irad > 0) {
+				/* 2D isotropic circular optical weight + e-ink gamma curve */
+				for (int j = -irad; j < g->h + irad; j++) {
+					int yy = gy + j;
+					if (yy < c.y || yy >= c.y + c.h) continue;
+					unsigned char *row = fb + (size_t)yy * stride;
+					for (int i = -irad; i < g->w + irad; i++) {
+						int xx = gx + i;
+						if (xx < c.x || xx >= c.x + c.w) continue;
+						int al = 0;
+						for (int ky = -irad; ky <= irad; ky++) {
+							int sy = j - ky;
+							if (sy < 0 || sy >= g->h) continue;
+							const unsigned char *srow = g->bm + (size_t)sy * g->w;
+							for (int kx = -irad; kx <= irad; kx++) {
+								int sx = i - kx;
+								if (sx < 0 || sx >= g->w) continue;
+								int kw = iso_w[ky + 3][kx + 3];
+								if (!kw) continue;
+								int v = kw >= 256 ? srow[sx] : (srow[sx] * kw) >> 8;
+								if (v > al) al = v;
+							}
+						}
+						if (!al) continue;
+						al = book_gamma_lut[al];
+						al = (al * boost) >> 8;
+						if (al > 255) al = 255;
+						blend_px_at(row, xx, yy, gcol, al);
 					}
-					if (text_bold && al) al = al * boost >> 8 > 255 ? 255 : al * boost >> 8;
-					if (!al || xx < c.x || xx >= c.x + c.w) continue;
-					if (fb_rgb_on || draw_tint_active()) {
-						draw_blend_px(xx, yy, gcol, al);
-					} else {
-						int d = inv_gray ? 255 - row[xx] : row[xx];
-						int v = al >= 255 ? gcol : d + ((gcol - d) * al + 127) / 255;
-						row[xx] = (unsigned char)(inv_gray ? 255 - v : v);
+				}
+			} else if (book) {
+				/* Book mode weight 0: crisp subpixel bitmap + e-ink gamma curve */
+				for (int j = 0; j < g->h; j++) {
+					int yy = gy + j;
+					if (yy < c.y || yy >= c.y + c.h) continue;
+					unsigned char *row = fb + (size_t)yy * stride;
+					const unsigned char *src = g->bm + (size_t)j * g->w;
+					for (int i = 0; i < g->w; i++) {
+						int xx = gx + i;
+						if (xx < c.x || xx >= c.x + c.w || !src[i]) continue;
+						int al = book_gamma_lut[src[i]];
+						blend_px_at(row, xx, yy, gcol, al);
+					}
+				}
+			} else {
+				/* Standard UI mode (exact backwards-compatible rasterization) */
+				for (int j = 0; j < g->h; j++) {
+					int yy = gy + j;
+					if (yy < c.y || yy >= c.y + c.h) continue;
+					unsigned char *row = fb + (size_t)yy * stride;
+					const unsigned char *src = g->bm + (size_t)j * g->w;
+					for (int i = 0; i < g->w + smear; i++) {
+						int xx = gx + i, al = i < g->w ? src[i] : 0;
+						for (int k = 1; k <= smear; k++) {
+							if (i - k < 0 || i - k >= g->w) continue;
+							int v = k == smear ? src[i - k] * frac >> 8 : src[i - k];
+							if (v > al) al = v;
+						}
+						if (tb && al) al = al * boost >> 8 > 255 ? 255 : al * boost >> 8;
+						if (!al || xx < c.x || xx >= c.x + c.w) continue;
+						blend_px_at(row, xx, yy, gcol, al);
 					}
 				}
 			}
 		}
 		pen += a * (ff == f ? sc : scale_of(ff, pt));
-		prev = ff == f ? g->glyph : 0;
+		prev = ff == f ? gi : 0;
+		count++;
 	}
 	return (pen - OX) / U;
 }
 
-/* the longest start of S (whole characters, no spaces at its end) that fits W with "…" after it. One pass measures
- * every start (the measurer's state after each character kept); the cuts are then tried longest first, each costing
- * only the "…" after it */
+/* ---- Cached live font specimen drawer (for Aa Font cards!) ---------------------- */
+#define NSPEC 12
+typedef struct {
+	char path[512];
+	unsigned char *data;
+	size_t sz;
+	stbtt_fontinfo fi;
+	int asc, desc, gap, caph;
+	unsigned seq;
+} SpecSlot;
+static SpecSlot specs[NSPEC];
+static unsigned spec_seq;
+
+static SpecSlot *spec_get(const char *path) {
+	if (!path || !path[0]) return NULL;
+	SpecSlot *free_s = NULL, *old_s = &specs[0];
+	for (int i = 0; i < NSPEC; i++) {
+		if (specs[i].data && !strcmp(specs[i].path, path)) {
+			specs[i].seq = ++spec_seq;
+			return &specs[i];
+		}
+		if (!specs[i].data && !free_s) free_s = &specs[i];
+		if (specs[i].seq < old_s->seq) old_s = &specs[i];
+	}
+	SpecSlot *s = free_s ? free_s : old_s;
+	size_t sz = 0;
+	unsigned char *d = slurp_sized(path, &sz);
+	stbtt_fontinfo fi;
+	if (!d || !stbtt_InitFont(&fi, d, stbtt_GetFontOffsetForIndex(d, 0))) { free(d); return NULL; }
+	free(s->data);
+	snprintf(s->path, sizeof(s->path), "%s", path);
+	s->data = d, s->sz = sz, s->fi = fi, s->seq = ++spec_seq;
+	stbtt_GetFontVMetrics(&s->fi, &s->asc, &s->desc, &s->gap);
+	int x0, y0, x1, y1;
+	s->caph = stbtt_GetCodepointBox(&s->fi, 'H', &x0, &y0, &x1, &y1) ? y1 : s->asc * 7 / 10;
+	return s;
+}
+
+void font_specimen_box(const char *path, double pt, double x, double y, double w, double h, int align, int gcol, const char *str) {
+	if (!str || !*str || !(pt > 0) || !isfinite(pt)) return;
+	if (!path || !path[0] || !strcmp(path, "plex-serif") || !strcmp(path, "plex-sans")) {
+		int f = (!path || !path[0] || !strcmp(path, "plex-serif")) ? SERIF : SANS;
+		double tw = text_w(f, pt, str);
+		double tx = align == CENTRE ? x + (w - tw) / 2 : align == RIGHT ? x + w - tw : x;
+		float sc = scale_of(f, pt);
+		double top = y + h / 2 + cap_h(f, pt) / 2 - asc[f] * sc / U;
+		int prev_b = text_book_mode;
+		text_book_mode = 1;
+		text(f, pt, tx, top, gcol, str);
+		text_book_mode = prev_b;
+		return;
+	}
+	SpecSlot *sp = spec_get(path);
+	if (!sp) { text_box(SERIF, pt, x, y, w, h, align, gcol, str); return; }
+	float sc = stbtt_ScaleForMappingEmToPixels(&sp->fi, (float)em_px(pt));
+	/* Measure width */
+	double tw_px = 0;
+	int prev = 0;
+	for (const char *p = str; *p;) {
+		unsigned cp = utf8_next(&p);
+		int gi = cp <= 0xFFFF ? stbtt_FindGlyphIndex(&sp->fi, cp) : 0;
+		if (!gi) continue;
+		if (prev) tw_px += gpos_kern_fi(&sp->fi, sp->sz, prev, gi) * sc;
+		int a, l;
+		stbtt_GetGlyphHMetrics(&sp->fi, gi, &a, &l);
+		tw_px += a * sc;
+		prev = gi;
+	}
+	double tw = tw_px / U;
+	double tx = align == CENTRE ? x + (w - tw) / 2 : align == RIGHT ? x + w - tw : x;
+	double top = y + h / 2 + (sp->caph * sc / U) / 2 - (sp->asc * sc / U);
+	double pen = X(tx);
+	int base = (int)lround(Y(top) + sp->asc * sc);
+	Rect c = current_clip();
+	prev = 0;
+	for (const char *p = str; *p;) {
+		unsigned cp = utf8_next(&p);
+		int gi = cp <= 0xFFFF ? stbtt_FindGlyphIndex(&sp->fi, cp) : 0;
+		if (!gi) continue;
+		if (prev) pen += gpos_kern_fi(&sp->fi, sp->sz, prev, gi) * sc;
+		int gw, gh, xoff, yoff;
+		unsigned char *bm = stbtt_GetGlyphBitmap(&sp->fi, sc, sc, gi, &gw, &gh, &xoff, &yoff);
+		if (bm) {
+			int gx = (int)lround(pen) + xoff, gy = base + yoff;
+			for (int j = 0; j < gh; j++) {
+				int yy = gy + j;
+				if (yy < c.y || yy >= c.y + c.h) continue;
+				unsigned char *row = fb + (size_t)yy * stride;
+				const unsigned char *src = bm + (size_t)j * gw;
+				for (int i = 0; i < gw; i++) {
+					int xx = gx + i;
+					if (xx < c.x || xx >= c.x + c.w || !src[i]) continue;
+					blend_px_at(row, xx, yy, gcol, book_gamma_lut[src[i]]);
+				}
+			}
+			free(bm);
+		}
+		int a, l;
+		stbtt_GetGlyphHMetrics(&sp->fi, gi, &a, &l);
+		pen += a * sc;
+		prev = gi;
+	}
+}
+
 void fit_text(char *s, size_t n, int f, double pt, double w) {
 	if (!font_ok(f) || !(pt > 0) || !isfinite(pt) || !s || !n) return;
 	size_t len = strlen(s);
-	Adv *at = malloc(sizeof(Adv) * (len + 1));   /* at[i]: measured up to byte i (a character's start, or the end) */
+	Adv *at = malloc(sizeof(Adv) * (len + 1));
 	if (!at) return;
 	Adv m;
 	adv_start(&m, f, pt);
@@ -311,9 +727,8 @@ void fit_text(char *s, size_t n, int f, double pt, double w) {
 		adv_cp(&m, utf8_next(&c));
 		at[c - s] = m;
 	}
-	if (m.x / U <= w) { free(at); return; }   /* (it fits: text_w(s) <= w) */
+	if (m.x / U <= w) { free(at); return; }
 	while (len > 0) {
-		/* drop one UTF-8 character */
 		do len--; while (len > 0 && ((unsigned char)s[len] & 0xC0) == 0x80);
 		while (len > 0 && s[len - 1] == ' ') len--;
 		if (len + 4 > n) continue;
@@ -333,17 +748,15 @@ void text_box(int f, double pt, double x, double y, double w, double h, int alig
 	double tw = text_w(f, pt, buf);
 	double tx = align == CENTRE ? x + (w - tw) / 2 : align == RIGHT ? x + w - tw : x;
 	float sc = scale_of(f, pt);
-	/* centre the cap height in the box: top = centre + cap/2 - ascent */
 	double top = y + h / 2 + cap_h(f, pt) / 2 - asc[f] * sc / U;
 	text(f, pt, tx, top, g, buf);
 }
 
 /* ---- wrapping ------------------------------------------------------------------- */
-/* next line of s (from *p) that fits w; returns its end; *next = start of the next line */
 static const char *wrap_line(int f, double pt, double w, const char *p, const char **next) {
 	const char *best = NULL, *q = p;
 	double wpx = w * U;
-	Adv m;   /* (measured as far as q: each word adds to it) */
+	Adv m;
 	adv_start(&m, f, pt);
 	while (*q && *q != '\n') {
 		const char *e = q;
@@ -355,7 +768,6 @@ static const char *wrap_line(int f, double pt, double w, const char *p, const ch
 		q = e;
 	}
 	if (!best) {
-		/* the first word doesn't fit: cut it by characters */
 		const char *e = p, *t = p;
 		adv_start(&m, f, pt);
 		while (*t && *t != '\n') {
@@ -389,7 +801,6 @@ double text_wrap(int f, double pt, double x, double y, double w, int maxlines, d
 		memcpy(buf, p, len);
 		buf[len] = 0;
 		if (maxlines && n == maxlines - 1 && *next) {
-			/* last allowed line: the rest goes on it, ellipsized */
 			snprintf(buf, sizeof(buf), "%s", p);
 			for (char *c = buf; *c; c++) if (*c == '\n') *c = ' ';
 			fit_text(buf, sizeof(buf), f, pt, w);

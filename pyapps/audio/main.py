@@ -67,7 +67,7 @@ class AudioApp(App):
         self.songs: list[dict[str, str]] = []
         self.mode = "audio"          # "audio", "podcasts", "audiobooks"
         self.tab = 0                 # 0 Podcasts, 1 Audiobooks, 2 YouTube, 3 Music, 4 Radio
-        self.pod_sub = 0             # 0 Episodes, 1 Shows, 2 Clips (under Audio > Podcasts)
+        self.pod_sub_tab = 0         # 0 Episodes, 1 Shows, 2 Clips (under Audio > Podcasts)
         self.pod_tab = 0             # 0 Episodes, 1 Shows, 2 Bookmarks (under standalone Podcasts)
         self.refreshing = False
         self.status_note = ""
@@ -388,12 +388,12 @@ class AudioHomeScreen(Screen):
             at = int(os.environ["CYBERSLATE_AUDIO_TAB"])
             if at == 2:
                 self.a.tab = 0
-                self.a.pod_sub = 2
+                self.a.pod_sub_tab = 2
             else:
                 self.a.tab = at
         if os.environ.get("CYBERSLATE_POD_TAB"):
             self.a.pod_tab = int(os.environ["CYBERSLATE_POD_TAB"])
-            self.a.pod_sub = self.a.pod_tab
+            self.a.pod_sub_tab = self.a.pod_tab
         if os.environ.get("CYBERSLATE_PAGE"):
             self.page = int(os.environ["CYBERSLATE_PAGE"])
         if self.a._pending_resume is not None:
@@ -435,12 +435,12 @@ class AudioHomeScreen(Screen):
                              ["Podcasts", "Audiobooks", "YouTube", "Music", "Radio"], self.a.tab)
             if self.a.tab == 0:
                 d.segmented_pill(HOT_SUB0, MARGIN, sub_y, min(420.0, dw - 2 * MARGIN - 160.0), 40.0,
-                                 ["Episodes", "Shows", "Clips"], self.a.pod_sub)
+                                 ["Episodes", "Shows", "Clips"], self.a.pod_sub_tab)
                 d.text_box(SEMI, 9.5, dw - MARGIN - 112.0, sub_y, 112.0, 40.0, RIGHT, BLACK, "Refresh")
                 d.hot(HOT_REFRESH, dw - MARGIN - 120.0, sub_y, 128.0, 40.0, 10)
-                if self.a.pod_sub == 0:
+                if self.a.pod_sub_tab == 0:
                     self._draw_episodes(d, list_y)
-                elif self.a.pod_sub == 1:
+                elif self.a.pod_sub_tab == 1:
                     self._draw_shows(d, list_y)
                 else:
                     self._draw_clips(d, list_y)
@@ -479,7 +479,7 @@ class AudioHomeScreen(Screen):
             sh, ep = eps[i0 + k]
             art = sh.get("art_path") or ""
             ax = MARGIN
-            if art and os.path.exists(art):
+            if art:
                 d.image(art, ax, y + 8, 64, 64, 0, None)
             else:
                 d.round_rect(ax, y + 8, 64, 64, 10, PALE)
@@ -518,7 +518,7 @@ class AudioHomeScreen(Screen):
             cy = y + row * rh + 6.0
             sz = min(cw - 16.0, rh - 48.0)
             art = sh.get("art_path") or ""
-            if art and os.path.exists(art):
+            if art:
                 d.image(art, x + (cw - 16.0 - sz) / 2.0, cy, sz, sz, 0, None)
             else:
                 d.round_rect(x + (cw - 16.0 - sz) / 2.0, cy, sz, sz, 12, PALE)
@@ -547,7 +547,7 @@ class AudioHomeScreen(Screen):
             cy = y + row * rh + 6.0
             bw, bh = cw - 16.0, rh - 20.0
             cov = b.get("cover") or ""
-            if cov and os.path.exists(cov):
+            if cov:
                 d.image(cov, x, cy, bw, bh, 0, None)
             else:
                 d.round_rect(x, cy, bw, bh, 12, WHITE)
@@ -742,7 +742,7 @@ class AudioHomeScreen(Screen):
             self.a.redraw(RD_FAST)
             return
         if HOT_SUB0 <= h < HOT_SUB0 + 3:
-            self.a.pod_sub = h - HOT_SUB0
+            self.a.pod_sub_tab = h - HOT_SUB0
             self.page = 0
             self.a.redraw(RD_FAST)
             return
@@ -828,7 +828,7 @@ class AudioHomeScreen(Screen):
                     self.a.eng.play(bk, "audiobooks", at_file=0, at_ms=0.0)
                     self.a.push(kit_player.PlayerScreen, self.a.eng)
                 return
-            in_clips = (self.mode == "audio" and self.a.tab == 0 and self.a.pod_sub == 2) or (self.mode == "podcasts" and self.a.pod_tab == 2)
+            in_clips = (self.mode == "audio" and self.a.tab == 0 and self.a.pod_sub_tab == 2) or (self.mode == "podcasts" and self.a.pod_tab == 2)
             if in_clips:
                 clips = self.a.all_clips()
                 list_y = 204.0 if self.mode == "audio" else (HEADER_H + 88.0)

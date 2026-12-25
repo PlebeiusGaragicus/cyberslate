@@ -103,7 +103,7 @@ int reader_render_main(int argc, char **argv) {
 	Chapter *c = chapter_load(p);
 	if (!c) { fprintf(stderr, "cyberslate: cannot load %s\n", p); return 1; }
 	LayoutOpts o = {.pt = 10.5, .x = MARGIN, .w = DW - 2 * MARGIN, .top = MARGIN, .bottom = DH - MARGIN,
-			.justify = 1, .dir = argv[2]};
+			.justify = 1, .serif = 1, .spacing = 1.24, .dir = argv[2], .hyphen = 1, .cols = 1};
 	Layout *l = layout_chapter(c, &o);
 	int page = atoi(argv[4]);
 	layout_draw(l, page);

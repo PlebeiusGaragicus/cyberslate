@@ -288,6 +288,9 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, dir, sizeof(dir));
 			pa_q_book_open(a, dir, &o, &ol, &oc);
 			continue;
+		} else if (!strcmp(f, "book_fonts")) {
+			pa_q_book_fonts(a, &o, &ol, &oc);
+			continue;
 		} else if (!strcmp(f, "book_layout")) {
 			pa_q_book_layout(a, l, t, it, &o, &ol, &oc);
 			continue;

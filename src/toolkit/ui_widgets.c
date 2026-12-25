@@ -43,19 +43,34 @@ void header(const char *title, const char *right_label, int right_hot) {
 
 #define HB_ICON_W 64.0
 static double header_btn_w(const char *l) {
-	return !strcmp(l, "+") || !strcmp(l, "\xe2\x80\xa6") || !strcmp(l, "trash") || !strcmp(l, "localsend") ? HB_ICON_W : text_w(SEMI, 10, l) + 44;
+	return !strcmp(l, "+") || !strcmp(l, "\xe2\x80\xa6") || !strcmp(l, "trash") || !strcmp(l, "localsend") ||
+	       !strcmp(l, "sort_recent") || !strcmp(l, "sort_az") ? HB_ICON_W : text_w(SEMI, 10, l) + 44;
 }
 static void header_btn(const HeaderBtn *b, double x, double w) {
 	double y = 16, h = HEADER_H - 32, cx = x + w / 2, cy = y + h / 2;
-	int plus = !strcmp(b->label, "+"), dots = !strcmp(b->label, "\xe2\x80\xa6"), bin = !strcmp(b->label, "trash"), ls = !strcmp(b->label, "localsend");
-	if (!plus && !dots && !bin && !ls) { small_button(b->hot, x, y, w, h, b->label, 0); return; }
+	int plus = !strcmp(b->label, "+"), dots = !strcmp(b->label, "\xe2\x80\xa6"), bin = !strcmp(b->label, "trash"),
+	    ls = !strcmp(b->label, "localsend"), srec = !strcmp(b->label, "sort_recent"), saz = !strcmp(b->label, "sort_az");
+	if (!plus && !dots && !bin && !ls && !srec && !saz) { small_button(b->hot, x, y, w, h, b->label, 0); return; }
 	int g = b->hot ? BLACK : GRAY;
 	round_rect(x, y, w, h, h / 2, WHITE);
 	round_frame(x, y, w, h, h / 2, 3, g);
 	if (plus) line(cx - 13, cy, cx + 13, cy, 4.5, g), line(cx, cy - 13, cx, cy + 13, 4.5, g);
 	else if (bin) icon_trash(cx, cy + 2, 36, g);
 	else if (ls) icon_localsend(cx, cy + 1, 42, g);
-	else for (int i = -1; i <= 1; i++) disc(cx + i * 13, cy, 4, g);
+	else if (srec) {
+		/* Crisp clock icon (Sort by Recent) */
+		ring(cx, cy, 13.5, 2.8, g);
+		line(cx, cy, cx, cy - 8.5, 2.8, g);
+		line(cx, cy, cx + 6.5, cy + 3.5, 2.8, g);
+	} else if (saz) {
+		/* Crisp A-Z / descending sort bars + arrow icon */
+		line(cx - 13, cy - 9, cx + 1, cy - 9, 2.8, g);
+		line(cx - 13, cy, cx - 2, cy, 2.8, g);
+		line(cx - 13, cy + 9, cx - 5, cy + 9, 2.8, g);
+		line(cx + 8, cy - 10, cx + 8, cy + 10, 2.8, g);
+		line(cx + 3, cy + 5, cx + 8, cy + 11, 2.8, g);
+		line(cx + 13, cy + 5, cx + 8, cy + 11, 2.8, g);
+	} else for (int i = -1; i <= 1; i++) disc(cx + i * 13, cy, 4, g);
 	if (b->hot) hot(b->hot, x, y, w, h, h / 2);
 }
 

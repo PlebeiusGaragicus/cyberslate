@@ -29,9 +29,12 @@ static void rd_free_lay(void) {
 	rd_lay_dir[0] = 0, rd_lay_ch = -1;
 }
 
-void pa_reader_draw_page(int page, int ul_a, int ul_b) {
+void pa_reader_draw_page(int page, int ul_a, int ul_b, int bold) {
 	if (!rd_lay || page < 1 || page > layout_pages(rd_lay)) return;
+	int tb = text_bold;
+	text_bold = bold < 0 ? 0 : bold > 5 ? 5 : bold;
 	layout_draw(rd_lay, page);
+	text_bold = tb;
 	if (ul_a < 0 || ul_b <= ul_a) return;
 	/* Draw Read Aloud underline beneath spoken sentence words ul_a..ul_b-1 on this page. */
 	int nw = layout_nwords(rd_lay);
@@ -333,11 +336,16 @@ void pa_q_book_open(PyApp *a, const char *dir, char **o, size_t *ol, size_t *oc)
 			lv = atoi(line);
 			char *t2 = strchr(t1 + 1, '\t');
 			if (!t2) continue;
-			/* toc format: LEVEL \t CH \t TITLE  or  LEVEL \t CH:OFF \t TITLE */
+			/* toc format: LEVEL \t CH \t OFF \t TITLE  or  LEVEL \t CH[:OFF] \t TITLE */
 			ch = atoi(t1 + 1) - 1;
 			char *co = strchr(t1 + 1, ':');
 			if (co && co < t2) off = atoi(co + 1);
 			const char *ttl = t2 + 1;
+			char *t3 = strchr(t2 + 1, '\t');
+			if (t3) {
+				off = atoi(t2 + 1);
+				ttl = t3 + 1;
+			}
 			if (!ttl[0]) continue;
 			if (ntoc++) json_put(o, ol, oc, ",", 1);
 			nn = snprintf(nbuf, sizeof(nbuf), "[%d,%d,%d,", lv, ch >= 0 && ch < nc ? ch : -1, off > 0 ? off : 0);
@@ -362,24 +370,180 @@ void pa_q_book_open(PyApp *a, const char *dir, char **o, size_t *ol, size_t *oc)
 	json_put(o, ol, oc, "]}", 2);
 }
 
-/* ---- book_layout: load chapter & lay out with FreeType in C ------------------------------------------------------ */
+/* ---- book_fonts: bundled OFL book fonts + drop-in user fonts in $CYBERSLATE_HOME/fonts/ -------------------------- */
+typedef struct {
+	char id[48], name[48];
+	char reg[600], ital[600], bold[600], bold_ital[600];
+} BookFontFam;
+
+static int bf_file_ok(const char *p) {
+	struct stat st;
+	return p && p[0] && !stat(p, &st) && S_ISREG(st.st_mode) && st.st_size > 1024;
+}
+
+static void bf_add_dir_fonts(const char *dir, BookFontFam *out, int *n, int cap) {
+	DIR *d = opendir(dir);
+	if (!d) return;
+	struct dirent *de;
+	while ((de = readdir(d))) {
+		const char *fn = de->d_name;
+		if (fn[0] == '.') continue;
+		const char *dot = strrchr(fn, '.');
+		if (!dot || (strcasecmp(dot, ".ttf") && strcasecmp(dot, ".otf"))) continue;
+		char full[600];
+		snprintf(full, sizeof(full), "%s/%s", dir, fn);
+		if (!bf_file_ok(full)) continue;
+
+		/* Extract family stem & style suffix (-Regular, -Italic, -Bold, -BoldItalic, _Rg, etc.) */
+		char stem[96];
+		size_t sl = (size_t)(dot - fn);
+		if (sl >= sizeof(stem)) sl = sizeof(stem) - 1;
+		memcpy(stem, fn, sl);
+		stem[sl] = 0;
+
+		int style = 0; /* 0=reg, 1=ital, 2=bold, 3=bold_ital */
+		static const struct { const char *sfx; int st; } S[] = {
+			{"-BoldItalic", 3}, {"-BoldOblique", 3}, {"_Bold_Italic", 3}, {"_BdIt", 3}, {"BoldItalic", 3},
+			{"-Regular", 0}, {"_Rg", 0}, {"-Medium", 0}, {"_Medium", 0},
+			{"-Italic", 1}, {"-Oblique", 1}, {"_RgIt", 1}, {"Italic", 1},
+			{"-Bold", 2}, {"_Bd", 2}, {"Bold", 2},
+		};
+		for (size_t k = 0; k < sizeof(S) / sizeof(S[0]); k++) {
+			size_t kl = strlen(S[k].sfx);
+			if (sl > kl && !strcasecmp(stem + sl - kl, S[k].sfx)) {
+				stem[sl - kl] = 0;
+				style = S[k].st;
+				break;
+			}
+		}
+		if (!stem[0]) continue;
+
+		char id[48];
+		size_t il = 0;
+		for (const char *p = stem; *p && il + 1 < sizeof(id); p++) {
+			unsigned char c = (unsigned char)*p;
+			if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) id[il++] = (char)c;
+			else if (c >= 'A' && c <= 'Z') id[il++] = (char)(c + 32);
+			else if (c == '-' || c == '_' || c == ' ') id[il++] = '-';
+		}
+		id[il] = 0;
+		if (!id[0]) continue;
+
+		int idx = -1;
+		for (int i = 0; i < *n; i++)
+			if (!strcmp(out[i].id, id)) { idx = i; break; }
+		if (idx < 0) {
+			if (*n >= cap) continue;
+			idx = (*n)++;
+			memset(&out[idx], 0, sizeof(out[idx]));
+			snprintf(out[idx].id, sizeof(out[idx].id), "%s", id);
+			/* Pretty display name: insert spaces in CamelCase ("AtkinsonHyperlegible" -> "Atkinson") */
+			if (!strcasecmp(stem, "AtkinsonHyperlegible")) snprintf(out[idx].name, sizeof(out[idx].name), "Atkinson");
+			else if (!strcasecmp(stem, "OpenDyslexic")) snprintf(out[idx].name, sizeof(out[idx].name), "Dyslexic");
+			else snprintf(out[idx].name, sizeof(out[idx].name), "%s", stem);
+		}
+		if (style == 0 && !out[idx].reg[0]) snprintf(out[idx].reg, sizeof(out[idx].reg), "%s", full);
+		else if (style == 1 && !out[idx].ital[0]) snprintf(out[idx].ital, sizeof(out[idx].ital), "%s", full);
+		else if (style == 2 && !out[idx].bold[0]) snprintf(out[idx].bold, sizeof(out[idx].bold), "%s", full);
+		else if (style == 3 && !out[idx].bold_ital[0]) snprintf(out[idx].bold_ital, sizeof(out[idx].bold_ital), "%s", full);
+	}
+	closedir(d);
+}
+
+static int bf_scan_all(BookFontFam *out, int cap) {
+	int n = 0;
+	/* Curated bundled OFL reading faces in deliberate order */
+	static const struct { const char *id, *name, *r, *i, *b, *bi; } B[] = {
+		{"vollkorn", "Vollkorn", "Vollkorn-Regular.ttf", "Vollkorn-Italic.ttf", "Vollkorn-Bold.ttf", "Vollkorn-BoldItalic.ttf"},
+		{"bitter", "Bitter", "Bitter-Regular.ttf", "Bitter-Italic.ttf", "Bitter-Bold.ttf", "Bitter-BoldItalic.ttf"},
+		{"plex-serif", "Plex Serif", "plex-serif", "", "", ""},
+		{"atkinson", "Atkinson", "AtkinsonHyperlegible-Regular.ttf", "AtkinsonHyperlegible-Italic.ttf", "AtkinsonHyperlegible-Bold.ttf", "AtkinsonHyperlegible-BoldItalic.ttf"},
+		{"plex-sans", "Plex Sans", "plex-sans", "", "", ""},
+		{"opendyslexic", "Dyslexic", "OpenDyslexic-Regular.otf", "OpenDyslexic-Italic.otf", "OpenDyslexic-Bold.otf", "OpenDyslexic-BoldItalic.otf"},
+	};
+	for (size_t k = 0; k < sizeof(B) / sizeof(B[0]) && n < cap; k++) {
+		BookFontFam f;
+		memset(&f, 0, sizeof(f));
+		snprintf(f.id, sizeof(f.id), "%s", B[k].id);
+		snprintf(f.name, sizeof(f.name), "%s", B[k].name);
+		if (!strcmp(B[k].r, "plex-serif") || !strcmp(B[k].r, "plex-sans")) {
+			snprintf(f.reg, sizeof(f.reg), "%s", B[k].r);
+			out[n++] = f;
+			continue;
+		}
+		snprintf(f.reg, sizeof(f.reg), "%s/fonts/books/%s", cs_dir, B[k].r);
+		if (!bf_file_ok(f.reg)) continue;
+		if (B[k].i[0]) snprintf(f.ital, sizeof(f.ital), "%s/fonts/books/%s", cs_dir, B[k].i);
+		if (B[k].b[0]) snprintf(f.bold, sizeof(f.bold), "%s/fonts/books/%s", cs_dir, B[k].b);
+		if (B[k].bi[0]) snprintf(f.bold_ital, sizeof(f.bold_ital), "%s/fonts/books/%s", cs_dir, B[k].bi);
+		out[n++] = f;
+	}
+	/* Also discover any user-dropped custom fonts in $CYBERSLATE_HOME/fonts/ (e.g. Bookerly, Literata, Palatino) */
+	char udir[600];
+	snprintf(udir, sizeof(udir), "%s/fonts", cs_home);
+	bf_add_dir_fonts(udir, out, &n, cap);
+	snprintf(udir, sizeof(udir), "%s/fonts/books", cs_dir);
+	bf_add_dir_fonts(udir, out, &n, cap);
+	/* Keep only families that have a valid Regular face */
+	int keep = 0;
+	for (int i = 0; i < n; i++)
+		if (out[i].reg[0]) out[keep++] = out[i];
+	return keep;
+}
+
+void pa_q_book_fonts(PyApp *a, char **o, size_t *ol, size_t *oc) {
+	if (a->vibe || pa_sandboxed()) { json_put(o, ol, oc, "[]", 2); return; }
+	BookFontFam fams[24];
+	int n = bf_scan_all(fams, 24);
+	json_put(o, ol, oc, "[", 1);
+	for (int i = 0; i < n; i++) {
+		if (i) json_put(o, ol, oc, ",", 1);
+		json_put(o, ol, oc, "{\"id\":", 6), json_quote(o, ol, oc, fams[i].id, strlen(fams[i].id));
+		json_put(o, ol, oc, ",\"name\":", 8), json_quote(o, ol, oc, fams[i].name, strlen(fams[i].name));
+		json_put(o, ol, oc, ",\"path\":", 8), json_quote(o, ol, oc, fams[i].reg, strlen(fams[i].reg));
+		json_put(o, ol, oc, "}", 1);
+	}
+	json_put(o, ol, oc, "]", 1);
+}
+
+/* ---- book_layout: load chapter & lay out with Knuth-Plass + Liang hyphenation in C ------------------------------ */
 void pa_q_book_layout(PyApp *a, const char *l, const jtok *t, int ai, char **o, size_t *ol, size_t *oc) {
 	if (a->vibe || pa_sandboxed()) { json_put(o, ol, oc, "null", 4); return; }
-	/* args: [dir, ch, pt, serif, spacing, margin_x, justify, top, bottom] */
+	/* args: [dir, ch, pt, serif, spacing, margin_x, justify, top, bottom, font_id?, hyphen?, cols?, para_gap?, theme?] */
 	int e0 = json_at(t, ai, 0), e1 = json_at(t, ai, 1), e2 = json_at(t, ai, 2);
 	int e3 = json_at(t, ai, 3), e4 = json_at(t, ai, 4), e5 = json_at(t, ai, 5);
 	int e6 = json_at(t, ai, 6), e7 = json_at(t, ai, 7), e8 = json_at(t, ai, 8);
+	int e9 = json_at(t, ai, 9), e10 = json_at(t, ai, 10), e11 = json_at(t, ai, 11);
+	int e12 = json_at(t, ai, 12), e13 = json_at(t, ai, 13);
 	if (e0 < 0 || e1 < 0) { json_put(o, ol, oc, "null", 4); return; }
-	char dir[1200] = "";
+	char dir[1200] = "", font_id[48] = "";
 	json_str(l, t, e0, dir, sizeof(dir));
 	int ch = (int)json_int(l, t, e1);
 	double pt = e2 >= 0 ? strtod(l + t[e2].start, NULL) : 10.5;
 	int serif = e3 >= 0 ? (int)json_int(l, t, e3) : 1;
-	double spacing = e4 >= 0 ? strtod(l + t[e4].start, NULL) : 1.30;
+	double spacing = e4 >= 0 ? strtod(l + t[e4].start, NULL) : 1.24;
 	double mx = e5 >= 0 ? strtod(l + t[e5].start, NULL) : 64.0;
 	int justify = e6 >= 0 ? (int)json_int(l, t, e6) : 1;
 	double top_y = e7 >= 0 ? strtod(l + t[e7].start, NULL) : 40.0;
 	double bot_y = e8 >= 0 ? strtod(l + t[e8].start, NULL) : DH - 58.0;
+	if (e9 >= 0 && t[e9].type == J_STR) json_str(l, t, e9, font_id, sizeof(font_id));
+	int hyphen = e10 >= 0 ? (int)json_int(l, t, e10) : 1;
+	int cols = e11 >= 0 ? (int)json_int(l, t, e11) : 1;
+	int para_gap = e12 >= 0 ? (int)json_int(l, t, e12) : 0;
+	int theme = e13 >= 0 ? (int)json_int(l, t, e13) : 0;
+
+	/* Load requested reading font family into BOOK_R..BOOK_BI slots (no-op if unchanged) */
+	if (font_id[0]) {
+		BookFontFam fams[24];
+		int nf = bf_scan_all(fams, 24);
+		for (int i = 0; i < nf; i++) {
+			if (!strcmp(fams[i].id, font_id)) {
+				if (book_font_load(fams[i].reg, fams[i].ital, fams[i].bold, fams[i].bold_ital) == 0)
+					serif = 2;
+				break;
+			}
+		}
+	}
 
 	if (!rd_chap || strcmp(rd_lay_dir, dir) || rd_lay_ch != ch) {
 		rd_free_lay();
@@ -391,8 +555,11 @@ void pa_q_book_layout(PyApp *a, const char *l, const jtok *t, int ai, char **o, 
 		rd_lay_ch = ch;
 	}
 	layout_free(rd_lay), rd_lay = NULL;
-	LayoutOpts opt = {.pt = pt, .x = mx, .w = DW - 2 * mx, .top = top_y, .bottom = bot_y,
-			  .justify = justify, .serif = serif, .spacing = spacing, .dir = dir};
+	LayoutOpts opt = {
+		.pt = pt, .x = mx, .w = DW - 2 * mx, .top = top_y, .bottom = bot_y,
+		.justify = justify, .serif = serif, .spacing = spacing, .dir = dir,
+		.hyphen = hyphen, .cols = cols, .para_gap = para_gap, .theme = theme,
+	};
 	rd_lay = layout_chapter(rd_chap, &opt);
 	if (!rd_lay) { json_put(o, ol, oc, "null", 4); return; }
 
