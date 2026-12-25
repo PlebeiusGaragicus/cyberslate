@@ -1061,8 +1061,10 @@ class PodcastNotesScreen(Screen):
         dw = slate.DW
         d.clear(WHITE)
         d.header("Episode notes")
-        d.text_wrap(BOLD, 13, MARGIN, HEADER_H + 18, dw - 2 * MARGIN, 2, 0, LEFT, BLACK, self.ep.get("title") or "")
-        d.text_wrap(SERIF, 10.5, MARGIN, HEADER_H + 100, dw - 2 * MARGIN, 14, 0, LEFT, BLACK, self.text)
+        ty_end = d.text_wrap(BOLD, 13, MARGIN, HEADER_H + 18, dw - 2 * MARGIN, 3, 0, LEFT, BLACK, self.ep.get("title") or "")
+        by = max(HEADER_H + 80.0, ty_end + 18.0)
+        d.hline(MARGIN, dw - MARGIN, by - 10.0, 1.0, LIGHT)
+        d.rich(MARGIN, by, dw - 2 * MARGIN, self.text, pt=10.0, y0=0.0, y1=slate.DH - by - 24.0, style=1)
 
     def event(self, e: Ev) -> None:
         if e.type == "tap" and e.hot == HOT_BACK:
