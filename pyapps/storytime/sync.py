@@ -99,7 +99,7 @@ class StorySync:
         for d in ("requests", "stories", "covers", "booklets", "styles", "books", "opened", "deleted", "prepared"):
             os.makedirs(self._p(d), exist_ok=True)
         url = (self.a.secret_env("storytime.env", "STORY_URL") or "").strip().rstrip("/")
-        self.base_url = url or DEFAULT_URL
+        self.base_url = url or (self.a.studio_origin() + "/storytime")
         self.running = True
         self.fail = ""
         self.fail_code = ""

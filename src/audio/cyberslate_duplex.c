@@ -110,8 +110,16 @@ static int keys(void)
 		say("err No ABVStudio key (llm.env): the voices are the Studio's");
 		return -1;
 	}
-	if (!secret_env_get("voice.env", "CALLS_URL", url, sizeof url))
-		snprintf(url, sizeof url, "wss://api.abvstudio.net/v1/calls/live");
+	if (!secret_env_get("voice.env", "CALLS_URL", url, sizeof url)) {
+		char orig[220];
+		secret_abv_origin(orig, sizeof orig);
+		if (!strncmp(orig, "https://", 8))
+			snprintf(url, sizeof url, "wss://%s/v1/calls/live", orig + 8);
+		else if (!strncmp(orig, "http://", 7))
+			snprintf(url, sizeof url, "ws://%s/v1/calls/live", orig + 7);
+		else
+			snprintf(url, sizeof url, "wss://api.abvstudio.net/v1/calls/live");
+	}
 	return 0;
 }
 

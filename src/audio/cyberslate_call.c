@@ -137,8 +137,10 @@ static int keys(void)
 		say("err No ABVStudio key (llm.env): it hears and speaks for calls");
 		return -1;
 	}
+	char orig[220];
+	secret_abv_origin(orig, sizeof orig);
 	if (!secret_env_get("voice.env", "TRANSCRIBE_URL", stt_url, sizeof stt_url))
-		snprintf(stt_url, sizeof stt_url, "https://api.abvstudio.net/v1/audio/transcriptions");
+		snprintf(stt_url, sizeof stt_url, "%s/v1/audio/transcriptions", orig);
 	if (!secret_env_get("voice.env", "TRANSCRIBE_WS_URL", stt_ws_url, sizeof stt_ws_url)) {
 		if (!strncmp(stt_url, "https://", 8))
 			snprintf(stt_ws_url, sizeof stt_ws_url, "wss://%s/stream", stt_url + 8);
@@ -149,7 +151,7 @@ static int keys(void)
 	}
 	snprintf(abv_key, sizeof abv_key, "%s", ak);
 	if (!secret_env_get("voice.env", "VOICE_URL", tts_url, sizeof tts_url))
-		snprintf(tts_url, sizeof tts_url, "https://api.abvstudio.net/v1/audio/speech");
+		snprintf(tts_url, sizeof tts_url, "%s/v1/audio/speech", orig);
 	if (!voice_given)
 		secret_env_get("voice.env", "BUTLER_VOICE", voice, sizeof voice);
 	snprintf(h, sizeof h, "Authorization: Bearer %s\n", ak);

@@ -24,6 +24,27 @@ class _AppNetMixin:
         app.https(None, done, secret_url=NAME) fetches it; secret_info(NAME)["url_host"] is all the app sees of it."""
         self._send({"c": "secret_url_set", "name": name, "url": url})
 
+    def studio_origin(self, default: str = "https://api.abvstudio.net") -> str:
+        """Resolve Cyberstudio's scheme://host[:port] from STUDIO_URL / LLM_URL / VOICE_URL, else DEFAULT."""
+        for fn, key in (("llm.env", "STUDIO_URL"), ("voice.env", "STUDIO_URL"),
+                        ("llm.env", "LLM_URL"), ("llm.env", "URL"), ("voice.env", "VOICE_URL")):
+            try:
+                u = (self.secret_env(fn, key) or "").strip()
+            except Exception:
+                u = ""
+            if not u or "://" not in u:
+                continue
+            scheme, rest = u.split("://", 1)
+            if scheme not in ("http", "https"):
+                continue
+            hp = rest.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+            h = hp.split(":", 1)[0].lower()
+            if not h:
+                continue
+            if key == "STUDIO_URL" or h == "api.abvstudio.net" or h.endswith(".ts.net") or h in ("127.0.0.1", "localhost"):
+                return "%s://%s" % (scheme, hp)
+        return default.rstrip("/")
+
     def websocket(self, url, on_message, on_close=None, on_open=None):
         """A WebSocket (ws:// or wss://, e.g. a nostr relay): on_message(text) for each message, on_close(why) once at
         its end, on_open() when connected. The app stays up while one is open (closed with the app's last screen)."""

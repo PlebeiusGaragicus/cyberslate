@@ -56,6 +56,10 @@ BTD_SOCK=${CYBERSLATE_BTD_SOCK:-/var/run/cyberslate/btd.sock}
 BTD_PCM=${CYBERSLATE_BTD_PCM:-/var/run/cyberslate/a2dp.pcm}
 BTD_LOG=${CYBERSLATE_BTD_LOG:-$HOME_DIR/logs/btd.txt}
 BTD_DEV=${CYBERSLATE_BTD_DEV:-/dev/stpbt}
+TAILSCALED_PID=${CYBERSLATE_TAILSCALED_PID:-/tmp/cyberslate/tailscaled.pid}
+TAILSCALED_SOCK=${CYBERSLATE_TAILSCALED_SOCK:-/var/run/cyberslate/tailscaled.sock}
+TAILSCALED_STATE=${CYBERSLATE_TAILSCALED_STATE:-/var/local/cyberslate/tailscale/tailscaled.state}
+TAILSCALED_LOG=${CYBERSLATE_TAILSCALED_LOG:-$HOME_DIR/logs/tailscaled.txt}
 APP_PID=${CYBERSLATE_APP_PID:-/tmp/cyberslate/app.pid}
 KMDNS_PID=${CYBERSLATE_KMDNS_PID:-/var/run/kmdns.pid}
 KOBO_VERSION=${CYBERSLATE_KOBO_VERSION:-/mnt/onboard/.kobo/version}
@@ -238,6 +242,26 @@ start_netd() {
 	[ -S "$NETD_SOCK" ] && note "netd: started (pid $(cat "$NETD_PID" 2>/dev/null))"
 }
 
+start_tailscale() {
+	[ -x "$DIR/bin/tailscaled" ] || return 0
+	[ -f "$TAILSCALED_STATE" ] || return 0   # opt-in: starts only once the slate has joined a tailnet
+	[ -S "$TAILSCALED_SOCK" ] && pid_alive "$TAILSCALED_PID" && return 0
+	mkdir -p "$(dirname "$TAILSCALED_STATE")" "$(dirname "$TAILSCALED_SOCK")" 2>/dev/null || true
+	rm -f "$TAILSCALED_SOCK"
+	GOGC=30 GOMEMLIMIT=32MiB SSL_CERT_FILE="$DIR/ca-certificates.crt" \
+	$SETSID "$DIR/bin/tailscaled" \
+		--no-logs-no-support \
+		--state="$TAILSCALED_STATE" \
+		--statedir="$(dirname "$TAILSCALED_STATE")" \
+		--socket="$TAILSCALED_SOCK" \
+		--tun=tailscale0 \
+		</dev/null >>"$TAILSCALED_LOG" 2>&1 &
+	echo $! > "$TAILSCALED_PID"
+	i=0
+	while [ ! -S "$TAILSCALED_SOCK" ] && [ $i -lt 30 ]; do usleep 100000 2>/dev/null || sleep 1; i=$((i + 1)); done
+	[ -S "$TAILSCALED_SOCK" ] && note "tailscaled: started (pid $(cat "$TAILSCALED_PID" 2>/dev/null))"
+}
+
 start_btd() {
 	[ -S "$BTD_SOCK" ] && pid_alive "$BTD_PID" && return 0
 	[ -x "$DIR/bin/cyberslate-btd" ] || { note "btd: binary missing"; return 1; }
@@ -295,10 +319,11 @@ start_app() {
 stop_all_cyberslate() {
 	kill_pidfile "$GUARD_PID" ""
 	kill_pidfile "$APP_PID" cyberslate
+	kill_pidfile "$TAILSCALED_PID" tailscaled
 	kill_pidfile "$BTD_PID" cyberslate-btd
 	kill_pidfile "$NETD_PID" cyberslate-netd
 	kill_pidfile "$POWERD_PID" cyberslate-powerd
-	rm -f "$POWERD_SOCK" "$NETD_SOCK" "$BTD_SOCK" "$BTD_PCM"
+	rm -f "$POWERD_SOCK" "$NETD_SOCK" "$BTD_SOCK" "$BTD_PCM" "$TAILSCALED_SOCK"
 }
 
 mute_nickel_fifo() {
@@ -561,6 +586,7 @@ do_launch() {
 	start_kmdns
 	start_powerd
 	start_netd
+	start_tailscale
 	start_btd
 	start_app
 	kill_pidfile "$GUARD_PID" ""
@@ -626,6 +652,7 @@ do_status() {
 	echo "arming=$([ -f "$ARMING" ] && echo yes || echo no)"
 	echo "powerd=$([ -S "$POWERD_SOCK" ] && echo up || echo down)"
 	echo "netd=$([ -S "$NETD_SOCK" ] && echo up || echo down)"
+	echo "tailscale=$([ -S "$TAILSCALED_SOCK" ] && echo up || echo down)"
 	echo "btd=$([ -S "$BTD_SOCK" ] && echo up || echo down)"
 	echo "cyberslate=$(pidof cyberslate 2>/dev/null || echo down)"
 	echo "nickel=$(pidof nickel 2>/dev/null || echo down)"
@@ -685,6 +712,11 @@ btd-restart)
 	kill_pidfile "$BTD_PID" cyberslate-btd
 	rm -f "$BTD_SOCK" "$BTD_PCM"
 	start_btd
+	;;
+tailscale-restart)
+	kill_pidfile "$TAILSCALED_PID" tailscaled
+	rm -f "$TAILSCALED_SOCK"
+	start_tailscale
 	;;
 guard-restart)
 	kill_pidfile "$GUARD_PID" ""

@@ -91,8 +91,7 @@ class FilesStore:
             os.makedirs(self.root(d) if d else self.root(), exist_ok=True)
 
     def base_url(self) -> str:
-        u = (self.app.secret_env("llm.env", "STUDIO_URL") or "").strip().rstrip("/")
-        return u or DEFAULT_STUDIO
+        return self.app.studio_origin(DEFAULT_STUDIO)
 
     def md_path(self, did: str) -> str:
         return self.root("md", did + ".md")

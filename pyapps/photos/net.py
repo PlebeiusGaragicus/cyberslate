@@ -63,7 +63,7 @@ class Net:
         if not u:
             s = self.app.secret_env("storytime.env", "STORY_URL")
             if s: u = s[:-len("/storytime")] + "/photos" if s.endswith("/storytime") else s.rstrip("/") + "/photos"
-        self._base = (u or "https://api.abvstudio.net/photos").rstrip("/")
+        self._base = (u or (self.app.studio_origin() + "/photos")).rstrip("/")
         return self._base
 
     # ---- direct JSON/file Studio calls (independent of album prefetch queue) ----

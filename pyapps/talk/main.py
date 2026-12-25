@@ -785,7 +785,7 @@ class Talk(kit.App):
         except (OSError, ValueError, AttributeError): pass
 
     # ---- the list ----
-    def url(self, more: str = "") -> str: return (self.secret_env("voice.env", "CALLS_LIST_URL") or API) + more
+    def url(self, more: str = "") -> str: return (self.secret_env("voice.env", "CALLS_LIST_URL") or (self.studio_origin() + "/v1/calls")) + more
     def contact(self, cid: str) -> "Contact | None": return next((c for c in self.contacts if c["id"] == cid), None)
     def group_label(self, gid: str) -> str: return next((str(g.get("label")) for g in self.studio["groups"] if g.get("id") == gid), "Who to call")
 

@@ -24,7 +24,11 @@ int studio_here(void) {
 	if (st_known >= 0) return st_known && speak_cmd;
 	st_url[0] = st_key[0] = 0;
 	abv_studio_key(st_key, sizeof(st_key));
-	if (!secret_get("voice.env", "VOICE_URL", st_url, sizeof(st_url))) snprintf(st_url, sizeof(st_url), "https://api.abvstudio.net/v1/audio/speech");
+	if (!secret_get("voice.env", "VOICE_URL", st_url, sizeof(st_url))) {
+		char orig[220];
+		abv_studio_origin(orig, sizeof(orig));
+		snprintf(st_url, sizeof(st_url), "%s/v1/audio/speech", orig);
+	}
 	st_known = st_key[0] != 0;
 	if (getenv("CYBERSLATE_READER_STUDIO")) st_known = atoi(getenv("CYBERSLATE_READER_STUDIO"));
 	return st_known && speak_cmd;

@@ -64,8 +64,11 @@ int stt_ws_config(char *ws_url, size_t un, char *api_key, size_t kn)
 	secret_abv_key(api_key, kn);
 	if (!api_key[0])
 		return -1;
-	if (!secret_env_get("voice.env", "TRANSCRIBE_URL", stt_url, sizeof stt_url))
-		snprintf(stt_url, sizeof stt_url, "https://api.abvstudio.net/v1/audio/transcriptions");
+	if (!secret_env_get("voice.env", "TRANSCRIBE_URL", stt_url, sizeof stt_url)) {
+		char orig[220];
+		secret_abv_origin(orig, sizeof orig);
+		snprintf(stt_url, sizeof stt_url, "%s/v1/audio/transcriptions", orig);
+	}
 	if (!secret_env_get("voice.env", "TRANSCRIBE_WS_URL", ws_url, un)) {
 		if (!strncmp(stt_url, "https://", 8))
 			snprintf(ws_url, un, "wss://%s/stream", stt_url + 8);

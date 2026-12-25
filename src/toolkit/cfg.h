@@ -20,7 +20,8 @@ int cfg_has_keys(const char *path);                                      /* file
 #define SECRET_FILES "llm.env voice.env storytime.env photos.env add-event.env calendars.txt"
 void secret_path(char *p, size_t n, const char *name);
 int secret_get(const char *file, const char *key, char *out, size_t n);  /* KEY=value from secret FILE */
-int abv_studio_key(char *out, size_t n);                                 /* voice.env API_KEY, else llm.env if ABVStudio */
+int abv_studio_key(char *out, size_t n);                                 /* voice.env API_KEY, else llm.env if Cyberstudio */
+int abv_studio_origin(char *out, size_t n);                              /* scheme://host[:port] of Studio, else https://api.abvstudio.net */
 const char *secrets_dir(void);
 void secrets_move_all(void);
 #endif

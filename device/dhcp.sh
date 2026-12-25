@@ -115,17 +115,26 @@ bound|renew)
 		fi
 	fi
 
-	# Atomic resolv.conf write to BOTH /var/run/resolv.conf (/etc/resolv.conf symlink) and /tmp/resolv.conf
+	# Atomic resolv.conf write to BOTH /var/run/resolv.conf (/etc/resolv.conf symlink) and /tmp/resolv.conf.
+	# When Tailscale MagicDNS (100.100.100.100) is active, keep it first so *.ts.net keeps resolving across
+	# Wi-Fi reconnects and wakes while still recording the router's DHCP resolvers after it.
 	tmpf="${RESOLV_RUN}.tmp.$$"
 	mkdir -p "$(dirname "$RESOLV_RUN")" "$(dirname "$RESOLV_TMP")" 2>/dev/null || true
 	: > "$tmpf"
-	[ -n "$domain" ] && echo "domain $domain" >> "$tmpf"
+	ts_dns=0
+	if [ -S /var/run/cyberslate/tailscaled.sock ] && pidof tailscaled >/dev/null 2>&1; then
+		ts_search=$(awk '/^search[[:space:]].*\.ts\.net/{print; exit}' "$RESOLV_RUN" 2>/dev/null || true)
+		echo "nameserver 100.100.100.100" >> "$tmpf"
+		[ -n "$ts_search" ] && echo "$ts_search" >> "$tmpf"
+		ts_dns=1
+	fi
+	[ "$ts_dns" = 0 ] && [ -n "$domain" ] && echo "domain $domain" >> "$tmpf"
 	got_dns=0
 	for d in $dns; do
 		echo "nameserver $d" >> "$tmpf"
 		got_dns=1
 	done
-	[ "$got_dns" = 0 ] && echo "nameserver 1.1.1.1" >> "$tmpf"
+	[ "$got_dns" = 0 ] && [ "$ts_dns" = 0 ] && echo "nameserver 1.1.1.1" >> "$tmpf"
 	chmod 644 "$tmpf" 2>/dev/null || true
 	cp "$tmpf" "$RESOLV_TMP.tmp.$$" 2>/dev/null && chmod 644 "$RESOLV_TMP.tmp.$$" 2>/dev/null && mv "$RESOLV_TMP.tmp.$$" "$RESOLV_TMP" 2>/dev/null || true
 	mv "$tmpf" "$RESOLV_RUN" 2>/dev/null || rm -f "$tmpf"

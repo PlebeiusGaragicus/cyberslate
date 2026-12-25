@@ -33,8 +33,11 @@ int voice_mic_start(struct Helper *h, char *const av[], const char *const *env, 
 
 int transcribe_endpoint(char *url, size_t un, char *key, size_t kn) {
 	abv_studio_key(key, kn);
-	if (!secret_get("voice.env", "TRANSCRIBE_URL", url, un))
-		snprintf(url, un, "https://api.abvstudio.net/v1/audio/transcriptions");
+	if (!secret_get("voice.env", "TRANSCRIBE_URL", url, un)) {
+		char orig[220];
+		abv_studio_origin(orig, sizeof(orig));
+		snprintf(url, un, "%s/v1/audio/transcriptions", orig);
+	}
 	return key[0] != 0 && !strchr(url, '\'');
 }
 

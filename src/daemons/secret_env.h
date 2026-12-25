@@ -43,6 +43,50 @@ static int secret_env_get(const char *file, const char *key, char *out, size_t n
 	return found;
 }
 
+static int secret_is_studio_url(const char *u)
+{
+	const char *p = strstr(u, "://");
+	if (!p)
+		return 0;
+	p += 3;
+	size_t hl = strcspn(p, ":/?");
+	if (hl == 17 && !strncasecmp(p, "api.abvstudio.net", 17))
+		return 1;
+	if (hl > 7 && !strncasecmp(p + hl - 7, ".ts.net", 7))
+		return 1;
+	return 0;
+}
+
+static int secret_extract_origin(const char *u, char *out, size_t n)
+{
+	const char *p = strstr(u, "://");
+	if (!p)
+		return 0;
+	const char *end = p + 3 + strcspn(p + 3, "/?#");
+	size_t l = (size_t)(end - u);
+	if (!l || l >= n)
+		return 0;
+	memcpy(out, u, l);
+	out[l] = 0;
+	return 1;
+}
+
+static int secret_abv_origin(char *out, size_t n)
+{
+	char u[320];
+	if (secret_env_get("llm.env", "STUDIO_URL", u, sizeof u) && secret_extract_origin(u, out, n))
+		return 1;
+	if (secret_env_get("voice.env", "STUDIO_URL", u, sizeof u) && secret_extract_origin(u, out, n))
+		return 1;
+	if ((secret_env_get("llm.env", "LLM_URL", u, sizeof u) || secret_env_get("llm.env", "URL", u, sizeof u)) &&
+	    secret_is_studio_url(u) && secret_extract_origin(u, out, n))
+		return 1;
+	if (secret_env_get("voice.env", "VOICE_URL", u, sizeof u) && secret_is_studio_url(u) && secret_extract_origin(u, out, n))
+		return 1;
+	snprintf(out, n, "https://api.abvstudio.net");
+	return 0;
+}
+
 static int secret_abv_key(char *out, size_t n)
 {
 	char u[300];
@@ -50,8 +94,9 @@ static int secret_abv_key(char *out, size_t n)
 		out[0] = 0;
 	if (secret_env_get("voice.env", "API_KEY", out, n))
 		return 1;
-	if ((secret_env_get("llm.env", "LLM_URL", u, sizeof u) || secret_env_get("llm.env", "URL", u, sizeof u)) &&
-	    strstr(u, "://api.abvstudio.net/"))
+	if (secret_env_get("llm.env", "STUDIO_URL", u, sizeof u) ||
+	    ((secret_env_get("llm.env", "LLM_URL", u, sizeof u) || secret_env_get("llm.env", "URL", u, sizeof u)) &&
+	     secret_is_studio_url(u)))
 		return secret_env_get("llm.env", "API_KEY", out, n) || secret_env_get("llm.env", "KEY", out, n);
 	return 0;
 }

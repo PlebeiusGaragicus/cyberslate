@@ -14,6 +14,7 @@
  * In tools/shots.sh (SHOT_NOW set) every value is a fixed sample.
  */
 #include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -235,6 +236,35 @@ static void normalize_llm_url(const char *in, char *out, size_t n) {
 	if (after && !strchr(after + 3, '/')) snprintf(out, n, "%s/v1/chat/completions", tmp);
 	else snprintf(out, n, "%s", tmp);
 }
+static void grant_add_studio_host(const char *url) {
+	char hp[200], h[200], gdir[700];
+	if (!url || !*url) return;
+	host_of(url, hp, sizeof(hp));
+	snprintf(h, sizeof(h), "%.*s", (int)strcspn(hp, ":"), hp);
+	if (!h[0] || !strcasecmp(h, "api.abvstudio.net") || strpbrk(h, " \t\r\n/")) return;
+	snprintf(gdir, sizeof(gdir), "%s/grants", secrets_dir());
+	DIR *d = opendir(gdir);
+	if (!d) return;
+	for (struct dirent *e; (e = readdir(d));) {
+		if (e->d_name[0] == '.') continue;
+		char gp[800], cur[400] = "", upd[520];
+		snprintf(gp, sizeof(gp), "%s/%s", gdir, e->d_name);
+		if (!cfg_get(gp, "host", cur, sizeof(cur)) || !strstr(cur, "api.abvstudio.net")) continue;
+		int listed = 0;
+		size_t hl = strlen(h);
+		for (const char *k = cur; *k;) {
+			while (*k == ' ') k++;
+			size_t l = strcspn(k, " ");
+			if (l == hl && !strncasecmp(k, h, l)) { listed = 1; break; }
+			k += l;
+		}
+		if (!listed && strlen(cur) + 1 + hl + 1 < sizeof(upd)) {
+			snprintf(upd, sizeof(upd), "%s %s", cur, h);
+			cfg_set(gp, "host", upd);
+		}
+	}
+	closedir(d);
+}
 static void save_abv_key(const char *v);
 static void save_abv_url(const char *v) {
 	if (!v || !*v) return;
@@ -243,10 +273,11 @@ static void save_abv_url(const char *v) {
 	if (!strcmp(v, "-")) u[0] = 0;
 	else normalize_llm_url(v, u, sizeof(u));
 	if (save_env("llm.env", "LLM_URL", u) == 0) {
+		if (u[0]) grant_add_studio_host(u);
 		gather();
 		health_check();
 		gather();
-		toast(u[0] ? "ABVStudio address saved" : "ABVStudio address cleared");
+		toast(u[0] ? "Studio address saved" : "Studio address cleared");
 	}
 }
 static void save_abv_key(const char *v) {
@@ -264,7 +295,7 @@ static void save_abv_key(const char *v) {
 		int ok = 0;
 		if (query_param(v + 9, "url", u, sizeof(u)) && u[0]) {
 			normalize_llm_url(u, nu, sizeof(nu));
-			if (save_env("llm.env", "LLM_URL", nu) == 0) ok = 1;
+			if (save_env("llm.env", "LLM_URL", nu) == 0) { grant_add_studio_host(nu); ok = 1; }
 		}
 		if (query_param(v + 9, "key", k, sizeof(k)) && k[0]) {
 			if (save_env("llm.env", "API_KEY", k) == 0) ok = 1;

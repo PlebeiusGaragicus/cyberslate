@@ -78,7 +78,7 @@ class VoiceOver:
             self.pending = set()
             done(True, "")
             return
-        url = self.app.secret_env("voice.env", "VOICE_URL") or URL
+        url = self.app.secret_env("voice.env", "VOICE_URL") or (self.app.studio_origin() + "/v1/audio/speech")
 
         def one(k):
             if k >= n: self.pending = set(); done(True, ""); return
@@ -124,7 +124,7 @@ class VoiceOver:
             for t in texts:
                 if t and t not in self.pending and t not in self.active and not self.have(t):
                     self.pending.add(t); self.queue.append(t)
-        url = self.app.secret_env("voice.env", "VOICE_URL") or URL
+        url = self.app.secret_env("voice.env", "VOICE_URL") or (self.app.studio_origin() + "/v1/audio/speech")
         while self.queue and self.flying < parallel:
             t = self.queue.pop(0)
             if t in self.active or self.have(t):

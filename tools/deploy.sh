@@ -47,6 +47,7 @@ manifest() {
 	[ -f "$B/bin/sshd/kmdns" ] && echo "$B/bin/sshd/kmdns bin/sshd/kmdns p"
 	if [ -f "$ROOT/../.build/kobo-kmod/bin/monza_sco.ko" ]; then echo "$ROOT/../.build/kobo-kmod/bin/monza_sco.ko bin/monza_sco.ko p"
 	elif [ -f "$ROOT/../.build/kobo-kmod/monza_sco.ko" ]; then echo "$ROOT/../.build/kobo-kmod/monza_sco.ko bin/monza_sco.ko p"; fi
+	if [ -f "$ROOT/../.build/tailscale-kobo/tailscaled" ]; then echo "$ROOT/../.build/tailscale-kobo/tailscaled bin/tailscaled p"; fi
 	for f in kobo-startup.sh kobo-ssh.sh dhcp.sh hostnet.sh transcribe.sh; do echo "device/$f $f p"; done
 	[ -f "device/whitenoise/wnkit.sh" ] && echo "device/whitenoise/wnkit.sh whitenoise/wnkit.sh p"
 	for f in device/icons/*.png; do case "$f" in */ssh.png) ;; *) echo "$f icons/${f##*/} p" ;; esac; done
@@ -229,6 +230,10 @@ if grep -q '^bin/cyberslate-netd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/cybe
 fi
 if grep -q '^bin/cyberslate-btd ' $S/MANIFEST 2>/dev/null && [ -S /var/run/cyberslate/btd.sock ] && [ -x "$D/kobo-startup.sh" ]; then
 	sh "$D/kobo-startup.sh" btd-restart >> $L 2>&1
+fi
+if grep -q '^bin/tailscaled ' $S/MANIFEST 2>/dev/null; then
+	ln -sf tailscaled "$D/bin/tailscale"
+	[ -S /var/run/cyberslate/tailscaled.sock ] && [ -x "$D/kobo-startup.sh" ] && sh "$D/kobo-startup.sh" tailscale-restart >> $L 2>&1
 fi
 if grep -q '^kobo-startup.sh ' $S/MANIFEST 2>/dev/null && [ -f /tmp/cyberslate/guard.pid ] && [ -x "$D/kobo-startup.sh" ]; then
 	sh "$D/kobo-startup.sh" guard-restart >> $L 2>&1
