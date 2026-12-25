@@ -65,7 +65,7 @@ static void manifest_load(PyApp *a) {
 	a->sleep_id[0] = a->parent[0] = 0;
 	free(a->icon_ops), a->icon_ops = NULL;
 	a->net = a->notile = a->online = a->core = a->sleep_face = a->sleep_sync = a->color_ref = a->flash_back = a->roles = 0;
-	a->nsw = a->nroutes = a->nset_sc = a->last = a->util = 0;
+	a->nsw = a->nroutes = a->nset_sc = a->first = a->last = a->util = 0;
 	int n = read_file(p, b, sizeof(b)), nt = n > 0 ? json_parse(b, (size_t)n, t, 4096) : -1;
 	if (n > 0 && (nt < 1 || t[0].type != J_OBJ)) logm("pyapp %s: its app.json isn't a JSON object: its folder's name stands for it", a->id);
 	else if (n > 0) {
@@ -92,6 +92,7 @@ static void manifest_load(PyApp *a) {
 		a->sleep_face = pa_mf_flag(b, t, "sleep", 0), a->sleep_sync = pa_mf_flag(b, t, "sleep_sync", 0);
 		a->color_ref = pa_mf_flag(b, t, "color_ref", 0);
 		a->flash_back = pa_mf_flag(b, t, "flash_back", 0);
+		a->first = !a->vibe && pa_mf_flag(b, t, "first", 0);
 		a->last = !a->vibe && pa_mf_flag(b, t, "last", 0), a->util = !a->vibe && pa_mf_flag(b, t, "util", 0);
 		if (!a->vibe) {
 			if (pa_mf_flag(b, t, "voice_memo", 0)) a->roles |= PA_ROLE_VOICE_MEMO;
@@ -242,7 +243,7 @@ int pyapp_rows(PyRow *out, int max) {   /* (cyberslate.h) the installed apps as 
 		PyApp *a = PA[i];
 		if (a->gone) continue;
 		out[n++] = (PyRow){a->id, a->name, a->what, a->settings[0] ? a->settings : NULL, a->after, a->icon, a->icon_ops, a->net,
-				   !a->notile, a->screen, a->vibe, a->last, a->icon_svg[0] ? a->icon_svg : NULL, a->making, a->unmade, a->util,
+				   !a->notile, a->screen, a->vibe, a->first, a->last, a->icon_svg[0] ? a->icon_svg : NULL, a->making, a->unmade, a->util,
 				   a->flash_back, a->core || a->sleep_sync};
 	}
 	return n;

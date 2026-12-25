@@ -1,0 +1,10 @@
+{
+  "name": "Assistant",
+  "what": "Ask anything",
+  "icon": "agent",
+  "first": 1,
+  "net": 1,
+  "routes": ["agent"],
+  "settings": "settings",
+  "settings_screens": ["chat_settings"]
+}

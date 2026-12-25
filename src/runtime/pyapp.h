@@ -14,7 +14,7 @@ typedef struct {
 	const char *icon_ops;   /* JSON draw ops for custom glyph, or NULL */
 	int net, tile;          /* turns Wi-Fi on when opened; shows a tile */
 	Screen *screen;
-	int vibe, last;         /* vibe-coded app (page 2+); Vibe code builder ("last": 1) */
+	int vibe, first, last;  /* vibe-coded app (page 2+); leading tile ("first": 1); Vibe code builder ("last": 1) */
 	const char *icon_svg;   /* path to icon.svg, or NULL */
 	double making;          /* build progress 0..1; < 0 if not building */
 	int unmade;             /* pending tile with no code yet */

@@ -438,4 +438,5 @@ static void books_enter(void) {
 Screen chat_picker_screen = {
 	.name = "chat_picker", .enter = books_enter, .draw = books_draw, .event = books_event, .leave = books_free,
 };
+void agent_setup(void) { os_chat_picker_register(&chat_picker_screen); }
 

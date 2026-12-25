@@ -34,7 +34,6 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
-	{"chat", "Assistant", "Ask anything", icon_agent, 0, &agent_home_screen, 1, .settings = agent_settings, .settings_tap = agent_settings_tap},
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap, .sync_open = 1},
 	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
@@ -214,6 +213,8 @@ static void apps_build(void) {
 		}
 	}
 	for (int i = 0; i < n; i++) placed[i] = apps_find(py[i].id) >= 0;   /* (a C row of that id: it stands) */
+	for (int i = 0, top = 0; i < n; i++)
+		if (!placed[i] && py[i].tile && !py[i].vibe && py[i].first) apps_insert(top++, &py[i]), placed[i] = 1;
 	while (moved) {   /* insert apps that specify an "after" target of the same kind (core vs vibe-coded), repeating
 			   * to resolve chains; a vibe-coded app targeting a core app falls through below so vibe-coded
 			   * apps never appear on first-party pages */

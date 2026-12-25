@@ -213,6 +213,33 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			json_put(&o, &ol, &oc, "]", 1);
 			ical_free(&evs);
 			continue;
+		} else if (!strcmp(f, "chat_home")) {   /* (core apps only) Assistant front page snapshot: status, default model, online, mtime, chats[] */
+			if (a->vibe) { json_put(&o, &ol, &oc, "null", 4); continue; }
+			if (x0 >= 0 && json_int(l, t, x0)) os_models_refresh();
+			char ast[160] = "", mdl[200] = "", p[700];
+			snprintf(p, sizeof(p), "%s/assistant/status.txt", cs_home);
+			if (read_file(p, ast, sizeof(ast)) > 0) ast[strcspn(ast, "\r\n")] = 0;
+			if (!os_model_default(mdl, sizeof(mdl))) mdl[0] = 0;
+			struct stat st;
+			snprintf(p, sizeof(p), "%s/%s/chats.tsv", cs_home, CHAT_APP);
+			long mt = stat(p, &st) == 0 ? (long)st.st_mtime : 0;
+			static ChatRef list[200];
+			int nc = chat_list(NULL, list, 200);
+			json_put(&o, &ol, &oc, "{\"status\":", 10), json_quote(&o, &ol, &oc, ast, strlen(ast));
+			json_put(&o, &ol, &oc, ",\"model\":", 9), json_quote(&o, &ol, &oc, mdl, strlen(mdl));
+			snprintf(num, sizeof(num), ",\"online\":%d,\"mtime\":%ld,\"chats\":[", os_net_online() ? 1 : 0, mt);
+			json_put(&o, &ol, &oc, num, strlen(num));
+			for (int k = 0; k < nc; k++) {
+				if (k) json_put(&o, &ol, &oc, ",", 1);
+				json_put(&o, &ol, &oc, "{\"id\":", 6), json_quote(&o, &ol, &oc, list[k].id, strlen(list[k].id));
+				json_put(&o, &ol, &oc, ",\"title\":", 9), json_quote(&o, &ol, &oc, list[k].title, strlen(list[k].title));
+				json_put(&o, &ol, &oc, ",\"about\":", 9), json_quote(&o, &ol, &oc, list[k].about, strlen(list[k].about));
+				snprintf(num, sizeof(num), ",\"when\":%ld,\"turns\":%d,\"pending\":%d,\"live\":%d}",
+					 list[k].when, list[k].turns, list[k].pending, list[k].live);
+				json_put(&o, &ol, &oc, num, strlen(num));
+			}
+			json_put(&o, &ol, &oc, "]}", 2);
+			continue;
 		} else if (!strcmp(f, "battery")) {   /* [percent, charging (1 charging, 2 full)], or null: no gauge */
 			int cap = 0, chg = 0;
 			if (battery_now(&cap, &chg)) snprintf(num, sizeof(num), "[%d,%d]", cap, chg);
@@ -517,14 +544,26 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "app_check")) pa_start_check(a, l, t);
 	else if (json_eq(l, t, c, "open_providers")) {   /* core apps: open Settings > Providers to enter/LocalSend API keys */
 		if (!a->vibe && a->visible && top_base() == a->screen) push(&providers_screen);
-	} else if (json_eq(l, t, c, "open_app")) {   /* {"c":"open_app","app":ID}: a builder (the Vibe code app), in front, opens an
-						   * app it wrote: the folders looked at again first (it may be minutes old) */
-		int ap = json_get(l, t, 0, "app");
-		char id[40] = "";
+	} else if (json_eq(l, t, c, "open_app")) {   /* {"c":"open_app","app":ID[,"at":SCREEN]}: core app opens another app */
+		int ap = json_get(l, t, 0, "app"), at = json_get(l, t, 0, "at");
+		char id[40] = "", dst[96] = "";
 		if (ap >= 0) json_str(l, t, ap, id, sizeof(id));
-		if (a->vibe || !pa_builder(a->id) || !pa_id_ok(id) || !a->visible || top_base() != a->screen) return;
-		pyapp_rescan();
-		if (pa_by_id(id)) cyberslate_open(id);
+		if (at >= 0) json_str(l, t, at, dst, sizeof(dst));
+		if (a->vibe || !pa_id_ok(id) || !a->visible || top_base() != a->screen) return;
+		if (dst[0]) {
+			if (!os_app_open(id, dst)) toast("That app isn't installed yet");
+		} else if (pa_builder(a->id)) {
+			pyapp_rescan();
+			if (pa_by_id(id)) cyberslate_open(id);
+		}
+	} else if (json_eq(l, t, c, "chat_open")) {   /* {"c":"chat_open"[,"id":SID]}: core app opens Blank Slate fresh or at SID */
+		if (a->vibe || !a->visible || top_base() != a->screen) return;
+		int sk = json_get(l, t, 0, "id");
+		char sid[48] = "";
+		if (sk >= 0 && t[sk].type == J_STR) json_str(l, t, sk, sid, sizeof(sid));
+		if (!(sid[0] ? chat_take(sid) : chat_new())) toast("Blank Slate isn't installed yet");
+	} else if (json_eq(l, t, c, "open_model_default")) {   /* core app opens the Default model picker */
+		if (!a->vibe && a->visible && top_base() == a->screen) os_model_default_open();
 	}
 	else if (json_eq(l, t, c, "settings")) pa_settings_keep(a, l, t);
 	else if (json_eq(l, t, c, "llm_turn")) pa_turn_start(a, l, t);

@@ -172,9 +172,26 @@ class _AppNetMixin:
         self._send({"c": "app_check", "id": j, "app": app_id, "taps": [[round(x), round(y)] for x, y in (taps or [])][:8]})
         return j
 
-    def open_app(self, app_id: str) -> None:
-        """(The app that writes apps only.) Open the vibe-coded app APP_ID, as a tap on its tile would."""
-        self._send({"c": "open_app", "app": app_id})
+    def open_app(self, app_id: str, at: str = "") -> None:
+        """(Core apps / builder only.) Open APP_ID (optionally at deep-link screen AT)."""
+        msg = {"c": "open_app", "app": app_id}
+        if at: msg["at"] = at
+        self._send(msg)
+
+    def chat_home(self, refresh: bool = False) -> dict:
+        """(Core apps only.) Assistant home snapshot: status, default model, online, chats.tsv mtime, and Blank Slate chats."""
+        r = self._ask("chat_home", [[1 if refresh else 0]])[0]
+        return r if isinstance(r, dict) else {"status": "", "model": "", "online": 0, "mtime": 0, "chats": []}
+
+    def chat_open(self, sid: str = "") -> None:
+        """(Core apps only.) Open Blank Slate on a fresh chat (sid empty) or take up kept chat SID."""
+        msg = {"c": "chat_open"}
+        if sid: msg["id"] = sid
+        self._send(msg)
+
+    def open_model_default(self) -> None:
+        """(Core apps only.) Open the system Default model picker."""
+        self._send({"c": "open_model_default"})
 
     def open_book(self, file: str = "", title: str = "", quote: str = "", chapter: str = "") -> None:
         """(Core apps only.) Open a DRM-free EPUB/ebook from the library in Books, jumping straight to
