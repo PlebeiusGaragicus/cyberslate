@@ -30,18 +30,18 @@ static int dev_keyboard(const BtDev *d) { return is_keyboard(d->cod) || d->hid; 
 /* ---- the screen ------------------------------------------------------------------------------------------------ */
 enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_CANCEL,
        HOT_ROUTE_BOTH, HOT_ROUTE_1, HOT_ROUTE_2, HOT_SWAP,
-       HOT_BTIDLE, HOT_BOON, HOT_NOEMIT,
+       HOT_BTIDLE, HOT_BOON, HOT_NOEMIT, HOT_PG_PREV, HOT_PG_NEXT,
        HOT_DEV0 = 100, HOT_DISC0 = 200, HOT_FORGET0 = 400, HOT_PIN0 = 500 };
 #define FORGET_W 56.0
 #define BTN_W 184.0
-#define BTN_H 56.0
+#define BTN_H 52.0
 #define ROW_BTNS (BTN_W + FORGET_W + 20)
-#define CARD_Y (HEADER_H + 12)
-#define CARD_H 114.0
-#define SEC_Y (CARD_Y + CARD_H + 14)
-#define SEC_H 68.0
-#define ROW_H 92.0
-static int shown = -1;
+#define CARD_Y (HEADER_H + 10)
+#define CARD_H 100.0
+#define SEC_Y (CARD_Y + CARD_H + 10)
+#define SEC_H 58.0
+#define ROW_H 74.0
+static int shown = -1, bt_page, bt_npages = 1;
 static int full_look(void) {
 	const BtView *bt = bt_view();
 	unsigned h = (unsigned)bt_look() * 7 + (unsigned)bt->nfound * 3 + (unsigned)bt_scanning() + (bt->pairing[0] ? 911u : 0u) +
@@ -192,15 +192,37 @@ static void bt_draw(void) {
 	if (bt->ndev > 0) snprintf(hdr, sizeof(hdr), "PAIRED \xc2\xb7 %d", bt->ndev);
 	else snprintf(hdr, sizeof(hdr), "PAIRED DEVICES");
 	double y = section_bar(sec_y, hdr, HOT_PAIRDEV, (s == 1 || s == 2) ? "+ Pair" : NULL);
-	const double RADIOS_H = 256.0;
+	const double RADIOS_H = 224.0;
+	double list_bottom = DH - 6 - RADIOS_H;
+	bt_npages = 1;
 	if (bt->ndev <= 0) {
 		text_box(SANS, 11.5, MARGIN, y + 12, DW - 2 * MARGIN, 52, LEFT, GRAY, on ? "None paired yet" : "Turn Bluetooth on to see them");
-		y += 80;
+		bt_page = 0;
 	} else {
-		double list_bottom = DH - 12 - RADIOS_H, rh = ROW_H;
-		if (y + bt->ndev * rh > list_bottom) rh = (list_bottom - y) / bt->ndev;
-		if (rh < 64) rh = 64;
-		for (int i = 0; i < bt->ndev && y + rh <= list_bottom + 0.5; i++, y += rh) {
+		/* Sort connected devices first so active / newly paired devices always appear on page 1. */
+		int order[32], n = bt->ndev < 32 ? bt->ndev : 32, no = 0;
+		for (int i = 0; i < n; i++) if (bt->dev[i].connected) order[no++] = i;
+		for (int i = 0; i < n; i++) if (!bt->dev[i].connected) order[no++] = i;
+		double rh = ROW_H;
+		int per = (int)((list_bottom - y) / rh);
+		if (per < 1) per = 1;
+		bt_npages = (no + per - 1) / per;
+		if (bt_page >= bt_npages) bt_page = bt_npages - 1;
+		if (bt_page < 0) bt_page = 0;
+		if (bt_npages > 1) {
+			/* Inline pager controls on the PAIRED section bar, left of + Pair. */
+			double px = DW - MARGIN - ((s == 1 || s == 2) ? 180.0 : 0.0) - 180.0;
+			double py = sec_y + 4.0;
+			small_button(HOT_PG_PREV, px, py, 50, 48, "\xe2\x80\xb9", 0);
+			char pg[16];
+			snprintf(pg, sizeof(pg), "%d/%d", bt_page + 1, bt_npages);
+			text_box(SEMI, 9.5, px + 52, py, 72, 48, CENTRE, DARK, pg);
+			small_button(HOT_PG_NEXT, px + 126, py, 50, 48, "\xe2\x80\xba", 0);
+		}
+		int i0 = bt_page * per, i1 = i0 + per;
+		if (i1 > no) i1 = no;
+		for (int k = i0; k < i1; k++, y += rh) {
+			int i = order[k];
 			const BtDev *d = &bt->dev[i];
 			int mine = bt->acting[0] && !strcmp(bt->acting, d->addr), kbd = dev_keyboard(d), audio = !kbd && ((d->cod >> 8) & 0x1f) == 4;
 			int slot_tag = d->slot ? d->slot : d->pin_slot;
@@ -228,14 +250,13 @@ static void bt_draw(void) {
 			char nm[64];
 			double tw = DW - MARGIN - left_x - ((s == 1 || s == 2) ? ROW_BTNS : 0);
 			snprintf(nm, sizeof(nm), "%s", d->name[0] ? d->name : d->addr);
-			fit_text(nm, sizeof(nm), d->connected ? SEMI : SANS, 12.5, tw);
-			if (sub[0]) fit_text(sub, sizeof(sub), SANS, 9.5, tw);
+			fit_text(nm, sizeof(nm), d->connected ? SEMI : SANS, 12.0, tw);
+			if (sub[0]) fit_text(sub, sizeof(sub), SANS, 9.0, tw);
 			if (sub[0]) {
-				double gap = rh < 80 ? 2 : rh < 86 ? 4 : 8;
-				text_box(d->connected ? SEMI : SANS, 12.5, left_x, y + gap, tw, 40, LEFT, BLACK, nm);
-				text_box(SANS, 9.5, left_x, y + gap + 34, tw, 30, LEFT, d->connected ? BLACK : DARK, sub);
+				text_box(d->connected ? SEMI : SANS, 12.0, left_x, y + 4, tw, 36, LEFT, BLACK, nm);
+				text_box(SANS, 9.0, left_x, y + 40, tw, 28, LEFT, d->connected ? BLACK : DARK, sub);
 			} else {
-				text_box(SANS, 12.5, left_x, y + (rh - 42) / 2, tw, 42, LEFT, BLACK, nm);
+				text_box(SANS, 12.0, left_x, y + (rh - 38) / 2, tw, 38, LEFT, BLACK, nm);
 			}
 			if (!kbd && (s == 1 || s == 2))
 				hot_plain(HOT_PIN0 + i, MARGIN, y, DW - MARGIN - ROW_BTNS - MARGIN, rh);
@@ -250,11 +271,11 @@ static void bt_draw(void) {
 			hline(MARGIN, DW - MARGIN, y + rh - 2, 1, LIGHT);
 		}
 	}
-	double ry = y + 4;
-	text_box(SEMI, 9, MARGIN, ry + 6, DW - 2 * MARGIN, 32, LEFT, DARK, "POWER & RADIOS");
-	hline(MARGIN, DW - MARGIN, ry + 40, 1.5, LIGHT);
-	ry += 42;
-	static const double sh_row = 70.0;
+	double ry = list_bottom + 2;
+	text_box(SEMI, 9, MARGIN, ry + 2, DW - 2 * MARGIN, 30, LEFT, DARK, "POWER & RADIOS");
+	hline(MARGIN, DW - MARGIN, ry + 34, 1.5, LIGHT);
+	ry += 36;
+	static const double sh_row = 60.0;
 	int rm = radio_mode();
 	char boon_sub[120];
 	if (rm == RADIO_BOONDOCKING) {
@@ -272,13 +293,14 @@ static void bt_draw(void) {
 	};
 	for (int k = 0; k < 3; k++) {
 		double sx = DW - MARGIN - SWITCH_W, sy = ry + (sh_row - SWITCH_H) / 2;
-		text_box(SEMI, 10.5, MARGIN, ry + 4, sx - MARGIN - 16, 36, LEFT, BLACK, rows[k].name);
-		text_box(SANS, 9, MARGIN, ry + 36, sx - MARGIN - 16, 30, LEFT, GRAY, rows[k].sub);
+		text_box(SEMI, 10.2, MARGIN, ry + 2, sx - MARGIN - 16, 30, LEFT, BLACK, rows[k].name);
+		text_box(SANS, 8.8, MARGIN, ry + 31, sx - MARGIN - 16, 26, LEFT, GRAY, rows[k].sub);
 		switch_pill(sx, sy, rows[k].on, BLACK);
 		hot_shape(rows[k].hot, sx - 8, sy - 6, SWITCH_W + 16, SWITCH_H + 12, sx, sy, SWITCH_W, SWITCH_H, SWITCH_H / 2);
 		if (k < 2) hline(MARGIN, DW - MARGIN, ry + sh_row - 1, 1.5, LIGHT);
 		ry += sh_row;
 	}
+	if (bt_npages > 1) dock_pages(bt_page, bt_npages, NULL);
 }
 static void bt_forget_yes(void *ctx) {
 	const BtView *bt = bt_view();
@@ -290,7 +312,13 @@ static void bt_forget_yes(void *ctx) {
 static void bt_event(const Ev *e) {
 	const BtView *bt = bt_view();
 	if (e->type == EV_TAP && e->hot == HOT_BACK) { return_at = 0; pop(); return; }
+	if (!bt->adding && bt_npages > 1 && pager_event(e, &bt_page, bt_npages, PG_WRAP)) {
+		redraw(RD_FAST);
+		return;
+	}
 	if (e->type != EV_TAP) return;
+	if (e->hot == HOT_PG_PREV && bt_npages > 1) { bt_page = (bt_page + bt_npages - 1) % bt_npages; redraw(RD_FAST); return; }
+	if (e->hot == HOT_PG_NEXT && bt_npages > 1) { bt_page = (bt_page + 1) % bt_npages; redraw(RD_FAST); return; }
 	int s = bt_state(), on = s == 1 || s == 2;
 	if (e->hot == HOT_BTIDLE) {
 		bt_idle_set(!bt_idle_on());
@@ -363,6 +391,7 @@ void bt_listen_open(void) {
 	push(&bluetooth_screen);
 }
 static void bt_enter(void) {
+	bt_page = 0;
 	bt_scan_end();
 	bt_ask();
 }

@@ -13,6 +13,7 @@
  */
 #ifndef CYBERSLATE_KEYBOARD_H
 #define CYBERSLATE_KEYBOARD_H
+#include <stdio.h>
 #include "ui.h"
 
 #define KB_H (DH < 900 ? 284.0 : 398.0)     /* design units, at the bottom of the canvas */
@@ -75,6 +76,7 @@ void kb_offset(double dx, double dy);
 void kb_layout(int numpad, int strip);
 void kb_reset(int cap);              /* the first page (letters, or the pad); shift on for the first letter if cap (no drawing) */
 void kb_draw(void);                  /* the whole keyboard (no refresh) */
+void kb_seen(FILE *f);               /* write keyboard key rects/ids to `seen` output when visible */
 /* a touch event: 1 if it was the keyboard's; OUT = the first keystroke it made (KB_NONE if none),
  * kb_next() the others (a glide can make two) */
 int kb_event(const Ev *e, KbOut *out);

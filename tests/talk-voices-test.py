@@ -221,7 +221,7 @@ def reqs(method, prefix):
 
 
 # 1. Open Voices from Home header
-s.tap(420, 44, 2.5)  # "Voices" pill in Home header
+s.press("Voices", 2.5)
 wait(lambda: bool(reqs("GET", "/voices/mine")))
 check(
     "1. Home › Voices fetches GET /voices/mine with system key, caches voices.json and syncs studio.voices",
@@ -236,11 +236,11 @@ check(
     KEY not in "".join(open(p, errors="replace").read() for p in glob.glob(f"{s.home}/talk/**", recursive=True) if os.path.isfile(p)),
 )
 
-# 2. Tap Grandpa Joe (row 0: y 96..204) -> VoiceDetailScreen
-s.tap(300, 150, 2.0)
+# 2. Tap Grandpa Joe -> VoiceDetailScreen
+s.press("Grandpa Joe", 2.0)
 
-# 2a. Hear clone (Qwen3-TTS) at y 816..900
-s.tap(379, 858, 2.5)
+# 2a. Hear clone (Qwen3-TTS)
+s.press("Hear clone", 2.5)
 wait(lambda: bool(reqs("POST", "/voices/mine/v001/audition")))
 aud_file = f"{s.home}/talk/voices-cache/audition-v001.mp3"
 check(
@@ -251,8 +251,8 @@ check(
     (seen, os.path.exists(aud_file)),
 )
 
-# 2b. Play original recording at (300, 950)
-s.tap(300, 950, 2.5)
+# 2b. Play original recording
+s.press("Play original", 2.5)
 wait(lambda: bool(reqs("GET", "/voices/mine/v001/audio")))
 orig_file = f"{s.home}/talk/voices-cache/orig-v001.wav"
 check(
@@ -263,10 +263,10 @@ check(
     (seen, os.path.exists(orig_file)),
 )
 
-# 2c. Rename voice via Name row (y 144..222)
-s.tap(300, 183, 2.0)
+# 2c. Rename voice via Name row
+s.press("Name", 2.0)
 s.type(" Sr")
-s.tap(509, 44, 2.5)  # Field's Done
+s.press("Done", 2.5)
 wait(lambda: bool(reqs("PATCH", "/voices/mine/v001")))
 patches = reqs("PATCH", "/voices/mine/v001")
 check(
@@ -279,9 +279,9 @@ check(
 )
 
 # 3. Safe delete: trash button opens Confirm without deleting; confirming sends DELETE
-s.tap(684, 950, 1.5)  # Trash button
+s.press_id(6112, 1.5)  # HOT_V_DEL trash button
 check("3a. Trash button asks first (no single-tap DELETE)", not reqs("DELETE", "/voices/mine/"))
-s.tap(519, 502, 2.5)  # Confirm card's Delete
+s.press("Delete", 2.5)  # Confirm card's Delete
 wait(lambda: bool(reqs("DELETE", "/voices/mine/v001")))
 check(
     "3b. Confirming sends DELETE /voices/mine/v001 and removes voice from cache & studio.voices",
@@ -292,13 +292,12 @@ check(
 )
 
 # 4. Clone a new voice via From phone (LocalSend)
-s.tap(534, 44, 2.0)   # "+" in VoicesScreen header -> CloneVoiceScreen
-s.tap(550, 133, 1.5)  # "From phone" segment
-sw_x = 930 if int(s.env.get("CYBERSLATE_SCREEN", "1680x1264").split("x")[0]) > 1400 else 666
-s.tap(sw_x, 648, 1.0)  # Toggle "Reduce background noise" switch_pill ON
+s.press_id(6100, 2.0)   # "+" (HOT_V_NEW) -> CloneVoiceScreen
+s.press("From phone", 1.5)
+s.press_id(6130, 1.0)   # Toggle "Reduce background noise" (HOT_V_FIELD_DENOISE)
 
 # Open LocalSend sheet
-s.tap(379, 322, 2.0)  # "Receive via LocalSend"
+s.press("Receive via LocalSend", 2.0)
 
 
 def serving():
@@ -333,18 +332,18 @@ def send_prep():
 th = threading.Thread(target=send_prep)
 th.start()
 wait(lambda: "asks to send 1 file" in s.logtext(), 8.0)
-s.tap(516, 720, 1.0)  # Accept
+s.press("Accept", 1.0)
 th.join(8)
 st, body = res.get("r", (0, b""))
 ses = json.loads(body) if st == 200 else {}
 up_st = [ls_req("upload?sessionId=%s&fileId=%s&token=%s" % (ses.get("sessionId"), k, t), SAMPLE_WAV)[0]
          for k, t in ses.get("files", {}).items()]
 wait(lambda: "is in (1 file" in s.logtext(), 8.0)
-s.tap(379, 773, 2.0)  # Done on LocalSend sheet
+s.press("Done", 2.0)
 check("4b. Audio clip received via LocalSend", st == 200 and up_st == [200], (st, up_st, s.logtext()[-400:]))
 
 # Save in CloneVoiceScreen header (voice name auto-filled as "grandma clip")
-s.tap(509, 44, 3.0)
+s.press("Save", 3.0)
 wait(lambda: bool(reqs("POST", "/voices/mine?")), 10.0)
 posts = reqs("POST", "/voices/mine?")
 qs = urllib.parse.parse_qs(urllib.parse.urlsplit(posts[0][1]).query) if posts else {}

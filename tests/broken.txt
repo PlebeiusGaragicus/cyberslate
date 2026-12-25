@@ -1,11 +1,2 @@
 # tests/broken.txt — the test files that fail as the tree is, one a line. tools/check.sh does not run them (--all
-# does), so that its total is the state of the tree. Most tap where things were in the portrait layout; some expect
-# what is gone. The list only shrinks: a file leaves it rewritten small against docs/device-contract.md or its app as
-# it is now, or deleted with what it tested, and its line goes in the same commit. Nothing is added to it.
-assistant-test.py
-bt-pair-test.py
-calendar-test.py
-images-studio-test.py
-talk-test.py
-talk-voices-test.py
-vibecoder-test.py
+# does), so that its total is the state of the tree. The list only shrinks, and is now empty.

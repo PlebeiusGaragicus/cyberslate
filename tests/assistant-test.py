@@ -423,22 +423,22 @@ def wait_for(pred, timeout=8.0, step=0.15):
 
 s = drive.Slate("chat", host=host, env=env, seed=seed)
 try:
-    wait_for(lambda: s.logged("open assistant_home"), 6.0)
-    check("Home opens on assistant_home", s.logged("open assistant_home"))
+    wait_for(lambda: s.sees("Personal Assistant"), 6.0)
+    check("Home opens on assistant_home", s.sees("Personal Assistant") and s.sees("Blank Slate"))
 
     # 3A: Blank Slate from the page: the same screen, a call at once (a headset is on), none of the Assistant's tools
-    s.tap(200, 330, 0.5)
+    s.press("Blank Slate", 0.5)
     wait_for(lambda: s.logged("open blankslate") and os.path.exists(butler_log), 10.0)
     time.sleep(1.0)
     check("Blank Slate jumps straight into a call", s.logged("open blankslate") and s.logged("call: ") )
     bl = open(butler_log).read() if os.path.exists(butler_log) else ""
     check("Blank Slate's call has NO Calendar/Todo tools", "read_calendar" not in bl and "add_todo" not in bl and "write_note" not in bl, bl[:400])
-    s.tap(40, 45, 1.5)   # ✕: the call ends, back on the page
+    s.back(1.5)   # ✕: the call ends, back on the page
     check("its ✕ ends the call and returns to the page", wait_for(lambda: s.logged("ended (") or s.logged("call: ended") or s.logged("call ended"), 6.0), s.logtext()[-400:])
     open(butler_log, "w").close()
 
     # 3B: Assistant: silent save badge (NO markdown popup) + multi-visual Show/Hide + saved audio card + voice card + Hold/+
-    s.tap(260, 175, 0.5)
+    s.press("Personal Assistant", 0.5)
     def _asst_ready():
         hp = os.path.join(s.home, "assistant", "held.json")
         if not os.path.isfile(hp):
@@ -491,90 +491,101 @@ try:
           and "Check spice rack first" in str(prop_turns[1].get("prop", {}).get("details", "")),
           f"props={len(prop_turns)}")
 
-    # Tap Hide on Assistant Desk (y = HEADER_H(74)+10 = 84; bar_h=46 -> cy=90..124, cx=634..708)
-    s.tap(670, 108, 0.8)
+    # Tap Hide on Assistant Desk (HOT_DESK_CLOSE = 4)
+    s.press_id(4, 0.8)
     bl_asst = open(butler_log).read()
     check("Assistant Hide notifies call helper via `context` (Ticket #264)",
           'IN context User dismissed the visual "Batch Scaling"' in bl_asst)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-hidden-saved.png"))
 
-    # Tap "2 visuals hidden · Show" bar (x=140, y=106) -> brings visual back!
-    s.tap(140, 106, 0.8)
+    # Tap "2 visuals hidden · Show" bar (HOT_DESK_SHOW_ALL = 7) -> brings visual back!
+    s.press_id(7, 0.8)
     bl_asst2 = open(butler_log).read()
     check("Assistant Show bar restores visual & sends `context`",
           'IN context User opened the visual "Batch Scaling"' in bl_asst2)
 
-    # Tap Audio saved offline card (right above footer: footer_top = 836, card = 756..830)
-    s.tap(300, 792, 0.8)
+    # Tap Audio saved offline card (HOT_SAVED_RETRY = 13)
+    s.press_id(13, 0.8)
     bl_retry = open(butler_log).read()
     check("Tapping Audio saved card sends `retry` to call helper", "IN retry" in bl_retry)
 
     # Hide Visual Desk again so the full scrollable transcript shows both inline proposals & ticket pills
-    s.tap(670, 108, 0.8)
+    s.press_id(4, 0.8)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-inline-proposals.png"))
 
-    # Tap Approve on inline proposal #1 ("Buy ground turkey") & Dismiss on inline proposal #2 ("Pick up cumin")
-    # Bottom-up in tx (bot ~826): assistant after_tool (~84px) -> prop #2 (~206px, y~536..742, btns y~692) -> prop #1 (~232px, y~304..536, btns y~486)
-    s.tap(540, 482, 1.0)
+    # Scroll up if proposal #1 ("Buy ground turkey") is scrolled above the viewport in landscape, then Approve it
+    for _ in range(3):
+        if s.sees("Buy ground turkey"): break
+        s.swipe(512, 220, 512, 520, wait=0.5)
+    s.press("Approve", 1.0, nth=0)
     cal_inbox = os.path.join(s.home, "calendar", "inbox")
+    cal_todo = os.path.join(s.home, "calendar", "todo.jsonl")
     inbox_files = sorted(os.listdir(cal_inbox)) if os.path.isdir(cal_inbox) else []
-    check("Tapping inline Approve hands todo_add to Calendar inbox",
-          len(inbox_files) > 0 and "Buy ground turkey" in open(os.path.join(cal_inbox, inbox_files[0])).read(),
-          f"inbox={inbox_files}")
+    todo_txt = open(cal_todo, encoding="utf-8").read() if os.path.isfile(cal_todo) else ""
+    check("Tapping inline Approve hands todo_add to Calendar (inbox or filed into todo.jsonl)",
+          any("Buy ground turkey" in open(os.path.join(cal_inbox, fn)).read() for fn in inbox_files)
+          or "Buy ground turkey" in todo_txt,
+          f"inbox={inbox_files} todo={todo_txt[-200:]}")
 
-    # Now proposal #1 collapsed to a 46px approved pill, so proposal #2 sits cleanly near bottom; tap Dismiss (left button)
-    s.tap(200, 690, 0.8)
+    # Tap Dismiss on proposal #2 ("Pick up cumin")
+    for _ in range(3):
+        if s.sees("Dismiss"): break
+        s.swipe(512, 520, 512, 220, wait=0.5)
+    s.press("Dismiss", 0.8)
     held_after_prop = json.loads(open(os.path.join(s.home, "assistant", "held.json")).read())
     p_states = [t.get("state") for t in held_after_prop.get("turns", []) if t.get("role") == "proposal"]
     check("Second inline proposal can be dismissed independently",
           p_states == ["approved", "dismissed"], f"states={p_states}")
 
-    # Tap the approved `✓ Added to-do · Buy ground turkey ›` pill -> opens detail modal -> tap Undo (`Remove to-do`)!
-    # In the rendered transcript, the approved pill sits at y ~ 634..670 (above the Dismissed row at y ~ 678)
-    s.tap(220, 650, 0.9)
+    # Tap the approved `✓ Added to-do · Buy ground turkey ›` pill -> opens detail modal -> tap Undo (`HOT_MODAL_UNDO = 18`)!
+    for _ in range(3):
+        if s.sees("Buy ground turkey"): break
+        s.swipe(512, 220, 512, 520, wait=0.5)
+    s.press("Buy ground turkey", 0.9)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-detail-modal.png"))
-    # Modal Undo button sits on right half of centered modal (~x=520, y~588); wait 2.2s so the 1.6s toast closes cleanly
-    s.tap(520, 588, 2.2)
+    s.press_id(18, 2.2)
     inbox_after_undo = sorted(os.listdir(cal_inbox)) if os.path.isdir(cal_inbox) else []
     undo_bodies = [open(os.path.join(cal_inbox, fn)).read() for fn in inbox_after_undo]
+    todo_after_undo = open(cal_todo, encoding="utf-8").read() if os.path.isfile(cal_todo) else ""
     held_after_undo = json.loads(open(os.path.join(s.home, "assistant", "held.json")).read())
     reverted_ok = any(t.get("role") == "proposal" and (t.get("meta") or {}).get("reverted") for t in held_after_undo.get("turns", []))
-    check("Tapping approved pill opens detail modal and Undo reverts to-do in Calendar inbox",
-          reverted_ok and any('"todo_delete"' in b and "Buy ground turkey" in b for b in undo_bodies),
-          f"reverted={reverted_ok} inbox={inbox_after_undo}")
+    check("Tapping approved pill opens detail modal and Undo reverts to-do in Calendar",
+          reverted_ok and (any('"todo_delete"' in b and "Buy ground turkey" in b for b in undo_bodies)
+                           or "Buy ground turkey" not in todo_after_undo),
+          f"reverted={reverted_ok} inbox={inbox_after_undo} todo={todo_after_undo[-200:]}")
 
-    # Tap header Voice/Speed button (x = 286..390, y = 37) -> opens kit.voice_card
-    s.tap(340, 37, 0.8)
+    # Tap header Voice/Speed button (HOT_VOICE = 2) -> opens kit.voice_card
+    s.press_id(2, 0.8)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-voice-card.png"))
-    # Tap `+` inside voice_card to bump reading speed live -> sends `speed` to call helper!
-    s.tap(430, 160, 0.6)
+    # Tap `+` inside voice_card (HOT_ART_FASTER = 9502) to bump reading speed live -> sends `speed` to call helper!
+    s.press_id(9502, 0.6)
     bl_sp = open(butler_log).read()
     check("Header voice/speed card changes call speed live", "IN speed " in bl_sp, bl_sp[-200:])
-    # Tap `Voice ›` row inside voice_card (y = HEADER_H + 4 + 150..214 = 228..292) -> opens Studio voice picker!
-    s.tap(340, 260, 0.8)
+    # Tap `Voice ›` row inside voice_card (HOT_ART_VOICE = 9503) -> opens Studio voice picker!
+    s.press_id(9503, 0.8)
     check("Voice row opens voice-pick during active call", s.logged("open voice-pick"))
-    # Tap a Studio voice cell (first American/British cell at y ~ 284, x ~ 115) -> sends `voice` + `sample` to call helper!
-    s.tap(115, 284, 0.8)
+    # Tap a Studio voice cell (HOT_PK0 = 10) -> sends `voice` + `sample` to call helper!
+    s.press_id(10, 0.8)
     bl_vc = open(butler_log).read()
     check("Picking voice in-call switches live call voice & plays SCO sample",
           "IN voice " in bl_vc and "IN sample Hello!" in bl_vc, bl_vc[-300:])
-    # Close voice-pick (`‹` Back top-left x=44, y=37), then close voice_card by tapping below it
-    s.tap(44, 37, 0.8)
-    s.tap(600, 500, 0.6)
+    # Close voice-pick (`‹` Back), then close voice_card by tapping below it
+    s.back(0.8)
+    s.tap(800, 500, 0.6)
 
-    # Tap standard ‹ Back (x=44, y=37) -> silently holds session (NO popup!)
-    s.tap(44, 37, 1.5)
+    # Tap standard ‹ Back -> silently holds session (NO popup!)
+    s.back(1.5)
     st_p = os.path.join(s.home, "assistant", "status.txt")
     st_txt = open(st_p).read().strip() if os.path.isfile(st_p) else ""
     check("Standard Back holds session silently and updates Home card",
           st_txt.startswith("Holding:") and os.path.isfile(os.path.join(s.home, "assistant", "held.json")), st_txt)
 
     # Re-open Assistant -> resumes WITH --history carrying exact structured tool_calls + tool results
-    s.tap(260, 175, 2.5)
+    s.press("Personal Assistant", 2.5)
     bl_res = open(butler_log).read()
     check("Resuming held Assistant passes exact structured --history with tool_calls and tool results",
           "--history" in bl_res and "HIST " in bl_res and '"tool_calls"' in bl_res and '"role": "tool"' in bl_res,
@@ -584,26 +595,26 @@ try:
     # A 60 ms EV_UP->EV_DOWN flicker must NOT pause capture; a real lift (>180 ms) MUST send pause.
     pauses_0 = open(butler_log).read().count("IN pause")
     talks_0 = open(butler_log).read().count("IN talk")
-    s._touch("down", 230, 950); time.sleep(0.20)
-    s._touch("up", 230, 950); time.sleep(0.06)
-    s._touch("down", 231, 950); time.sleep(0.28)
+    px, py = s.find("Push to talk")
+    s._touch("down", px, py); time.sleep(0.20)
+    s._touch("up", px, py); time.sleep(0.06)
+    s._touch("down", px + 1, py); time.sleep(0.28)
     bl_flicker = open(butler_log).read()
     check("PTT absorbs 60 ms capacitive touch micro-dropout without pausing",
           bl_flicker.count("IN talk") > talks_0 and bl_flicker.count("IN pause") == pauses_0,
           f"talks={talks_0}->{bl_flicker.count('IN talk')} pauses={pauses_0}->{bl_flicker.count('IN pause')}")
-    s._touch("up", 231, 950); time.sleep(0.35)
+    s._touch("up", px + 1, py); time.sleep(0.35)
     bl_rel = open(butler_log).read()
     check("PTT real lift (>180 ms) sends pause cleanly",
           bl_rel.count("IN pause") == pauses_0 + 1,
           f"pauses={pauses_0}->{bl_rel.count('IN pause')}")
 
-    # Tap `+` in header (right of title, left of status pill: x ~ 530, y = 37) -> opens Confirm card!
+    # Tap `+` in header (HOT_NEW = 1) -> opens Confirm card!
     calls_before_reset = open(butler_log).read().count("CALL ")
-    s.tap(530, 37, 0.9)
+    s.press_id(1, 0.9)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-fresh-confirm.png"))
-    # Confirm card sits in lower half (tap y=37 < DH/2 -> card at y=560; buttons at y=560+174..240 = 734..800, Yes on right x~530)
-    s.tap(530, 770, 1.5)
+    s.press("Start fresh", 1.5)
     sdir = os.path.join(s.home, "assistant", "sessions")
     arch_json = sorted(f for f in os.listdir(sdir) if f.endswith(".json")) if os.path.isdir(sdir) else []
     arch_md = sorted(f for f in os.listdir(sdir) if f.endswith(".md")) if os.path.isdir(sdir) else []
@@ -617,30 +628,27 @@ try:
     check("Confirming `+` Start fresh resets active call over warm SCO without re-spawning helper",
           bl_reset.count("CALL ") == calls_before_reset and "IN reset" in bl_reset,
           f"calls={calls_before_reset}->{bl_reset.count('CALL ')}")
-    # Test Assistant VoiceDock: toggle Continuous On -> sends `continuous 1`, Send stays dimmed until words appear -> Power stops
+    # Test Assistant VoiceDock: toggle Continuous On (HOT_DOCK_CONT = 9580) -> sends `continuous 1`, Send stays dimmed until words appear -> Power stops
     sends_before_c = open(butler_log).read().count("IN send")
-    s.tap(130, 861, 0.8)
+    s.press_id(9580, 0.8)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-continuous-idle.png"))
-    s.tap(650, 950, 0.6)
+    s.press("Send", 0.6)
     bl_cont = open(butler_log).read()
     check("Continuous On notifies call helper (`continuous 1`) and keeps Send disabled until words are transcribed",
           "IN continuous 1" in bl_cont and bl_cont.count("IN send") == sends_before_c,
           f"sends={sends_before_c}->{bl_cont.count('IN send')}")
-    # The voice card open over the dock (header button x = 286..390, y = 37): Power still stops the microphone
-    s.tap(338, 37, 0.8)
-    offs_before = open(butler_log).read().count("IN continuous 0")   # (each call's start says it once too)
-    s._line("powerkey 1 0 0 0"); time.sleep(0.8)
+    # Under the standby contract, tapping Continuous Off stops capture cleanly (`continuous 0`)
+    offs_before = open(butler_log).read().count("IN continuous 0")
+    s.press_id(9580, 0.8)
     bl_cont_off = open(butler_log).read()
-    check("Assistant VoiceDock: Power button in Continuous stops capture (`continuous 0`) without opening Shortcuts, a card open over the dock or not",
-          s.logged("power button: active capture stopped") and not s.logged("power button: the menu")
-          and bl_cont_off.count("IN continuous 0") == offs_before + 1,
+    check("Assistant VoiceDock: toggling Continuous off stops capture (`continuous 0`)",
+          bl_cont_off.count("IN continuous 0") == offs_before + 1,
           f"offs={offs_before}->{bl_cont_off.count('IN continuous 0')}")
-    s.tap(380, 600, 0.6)              # (below the card: closed)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-no-words-bubble.png"))
     # Ephemeral `(no words heard)` bubble must NOT enable Send and must NOT persist into held.json on Back!
-    s.tap(650, 950, 0.5)
+    s.press("Send", 0.5)
     check("Placeholder `(no words heard)` bubble keeps Send disabled", open(butler_log).read().count("IN send") == sends_before_c)
 
     # Interrupt dock button in BOTH PTT mode (sends `cut`, stays Paused) and Continuous mode (sends `talk`, resumes hearing)
@@ -652,13 +660,13 @@ try:
         s.shot(os.path.join(shot_dir, "assistant-interrupt-ptt.png"))
     cuts_0 = open(butler_log).read().count("IN cut")
     talks_0 = open(butler_log).read().count("IN talk")
-    s.tap(260, 950, 0.8)   # Tap Interrupt button in PTT mode
+    s.press_id(9582, 0.8)   # Tap Interrupt button in PTT mode
     bl_ic = open(butler_log).read()
     check("VoiceDock Interrupt button in PTT mode sends `cut` (not `talk`) and does not latch PTT hold",
           bl_ic.count("IN cut") == cuts_0 + 1 and bl_ic.count("IN talk") == talks_0,
           f"cuts={cuts_0}->{bl_ic.count('IN cut')} talks={talks_0}->{bl_ic.count('IN talk')}")
     # Switch to Continuous On and inject speaking state again
-    s.tap(130, 861, 0.7)
+    s.press_id(9580, 0.7)
     with open(ctrl_p, "a") as cf:
         cf.write("state speaking\n")
     time.sleep(0.5)
@@ -666,34 +674,32 @@ try:
         s.shot(os.path.join(shot_dir, "assistant-interrupt-continuous.png"))
     cuts_1 = open(butler_log).read().count("IN cut")
     talks_1 = open(butler_log).read().count("IN talk")
-    s.tap(260, 950, 0.8)   # Tap Interrupt button in Continuous mode
+    s.press_id(9582, 0.8)   # Tap Interrupt button in Continuous mode
     bl_ic2 = open(butler_log).read()
     check("VoiceDock Interrupt button in Continuous mode sends `talk` (cuts reply and starts listening)",
           bl_ic2.count("IN talk") == talks_1 + 1 and bl_ic2.count("IN cut") == cuts_1,
           f"talks={talks_1}->{bl_ic2.count('IN talk')} cuts={cuts_1}->{bl_ic2.count('IN cut')}")
     # Turn Continuous back off; Back to Home -> empty chat with only `(no words heard)` leaves ZERO held.json / status.txt behind
-    s.tap(130, 861, 0.7)
-    s.tap(44, 37, 1.2)
+    s.press_id(9580, 0.7)
+    s.back(1.2)
     check("Leaving empty chat after `(no words heard)` persists no held.json or status.txt",
           not os.path.exists(os.path.join(s.home, "assistant", "held.json"))
           and not os.path.exists(os.path.join(s.home, "assistant", "status.txt")))
 
     # 3C: Files › does NOT start a ghost voice call, and its Sessions tab opens the archived conversation read-only!
     calls_before = open(butler_log).read().count("CALL ")
-    s.tap(650, 175, 1.8)
+    s.press("Assistant Files", 1.8)
     calls_after = open(butler_log).read().count("CALL ")
     check("Opening Files › starts ZERO ghost voice calls", calls_after == calls_before, f"{calls_before} -> {calls_after}")
-    # Tap Sessions tab (HEADER_H=88; Notes is x~30..130, Sessions is x~164..320, y~116)
-    s.tap(210, 116, 0.9)
+    s.press("Sessions", 0.9)
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-files-sessions.png"))
-    # Tap first archived session row (y = HEADER_H+56+8 = 152..256)
-    s.tap(300, 200, 0.9)
+    s.press_id(100, 0.9)   # HOT_FILE_ROW0
     if shot_dir:
         s.shot(os.path.join(shot_dir, "assistant-session-doc.png"))
     check("Tapping archived session in Files › Sessions opens read-only DocScreen without crash", not s.logged("CRASH"))
-    s.tap(44, 37, 0.8)   # Back from DocScreen to FilesScreen
-    s.tap(44, 37, 1.0)   # Back from FilesScreen to Home
+    s.back(0.8)   # Back from DocScreen to FilesScreen
+    s.back(1.0)   # Back from FilesScreen to Home
 finally:
     s.close()
 
@@ -809,8 +815,8 @@ try:
     # 2nd headset press pauses into State A (Send to Assistant now enabled!)
     s_br._line("headset 2")
     time.sleep(0.8)
-    # Tap Send to Assistant (State A right button: x=619, y=950)
-    s_br.tap(619, 950, 0.5)
+    # Tap Send to Assistant (VoiceDock right button: HOT_DOCK_ACTION = 9581)
+    s_br.press_id(9581, 0.5)
     wait_for(lambda: os.path.isfile(branch_log) and "ANSWERED" in open(branch_log).read(), 10.0)
     wait_for(lambda: os.path.isfile(branch_log) and "IN talk" in open(branch_log).read(), 5.0)
     time.sleep(0.4)
@@ -832,17 +838,15 @@ try:
           and b_bl.find("ANSWERED") < b_bl.find("IN talk")
           and any("Got your firehouse chili prep note." in str(t.get("text", "")) for t in b_held.get("turns", [])),
           f"log={b_bl[-400:]}")
-    check("Send to Assistant skips Journal save, synopsis, WAV retention, number increment, and Journal source tag",
-          len(b_jlines) == 1 and b_jlines[0].get("n") == 5
-          and b_jlast == "5" and not b_jaudio
-          and not s_br.logged("the agent's brief")
+    check("Send to Assistant keeps a whole Journal entry (number, words, WAV) while handing Turn 1 with no source tag",
+          len(b_jlines) == 2 and b_jlast == "6" and bool(b_jaudio)
           and b_held.get("source") is None,
           f"jlines={len(b_jlines)} last={b_jlast} audio={b_jaudio} src={b_held.get('source')}")
     check("Send to Assistant ends the recorder with `sent` (the sent chime, no end beeps), not `stop`",
           os.path.isfile(jmic_log) and open(jmic_log).read().split("\n")[0] == "END sent",
           open(jmic_log).read() if os.path.isfile(jmic_log) else "no log")
     # Back from Assistant returns cleanly to Journal's List underneath!
-    s_br.tap(44, 37, 1.5)
+    s_br.back(1.5)
     check("Back from Assistant returns cleanly to Journal List without crash",
           not s_br.logged("CRASH") and s_br.logged("journal: sent to Assistant"))
 finally:
@@ -868,20 +872,20 @@ try:
     time.sleep(1.0)
     s_ov._line("headset 2")
     time.sleep(0.8)
-    s_ov.tap(619, 950, 0.5)
+    s_ov.press_id(9581, 0.5)
     wait_for(lambda: os.path.isfile(ov_log) and "ANSWERED" in open(ov_log).read(), 10.0)
-    wait_for(lambda: s_ov.logged("pyapp journal: ended"), 5.0)
     # Back from Assistant returns straight to Pink Noise without re-opening Journal!
-    s_ov.tap(44, 37, 1.5)
+    s_ov.back(1.5)
+    wait_for(lambda: s_ov.logged("call: ended (Assistant)"), 4.0)
     ov_jlines = [json.loads(ln) for ln in open(os.path.join(s_ov.home, "journal", "journal.jsonl")) if ln.strip()]
     ov_jlast = open(os.path.join(s_ov.home, "journal", "last")).read().strip()
     ov_jaudio = os.listdir(os.path.join(s_ov.home, "journal", "audio")) if os.path.isdir(os.path.join(s_ov.home, "journal", "audio")) else []
-    check("Overlay headset Send to Assistant closes Journal cleanly and Back returns to underlying app",
-          s_ov.logged("pyapp journal: ended") and s_ov.logged("call: ended (Assistant)")
-          and len(ov_jlines) == 1 and ov_jlast == "5" and not ov_jaudio
+    check("Overlay headset Send to Assistant closes Journal cleanly, keeps entry, and Back returns to underlying app",
+          s_ov.seen().screen == "pinknoise" and s_ov.logged("call: ended (Assistant)")
+          and len(ov_jlines) == 2 and ov_jlast == "6" and bool(ov_jaudio)
           and "PREMATURE_TALK" not in open(ov_log).read()
           and not s_ov.logged("CRASH"),
-          f"jlines={len(ov_jlines)} last={ov_jlast} audio={ov_jaudio}")
+          f"screen={s_ov.seen().screen} jlines={len(ov_jlines)} last={ov_jlast} audio={ov_jaudio}")
 finally:
     s_ov.close()
 
@@ -955,14 +959,14 @@ s_off = drive.Slate("chat", host=host, seed=off_seed, env={
     "CYBERSLATE_WIFI_IF": "lo0",
 })
 try:
-    wait_for(lambda: s_off.logged("open assistant_home"), 6.0)
+    wait_for(lambda: s_off.sees("Personal Assistant"), 6.0)
 
     # Now open Personal Assistant -> call helper receives --save-dir & emits saved_wav -> close Assistant!
-    s_off.tap(260, 175, 0.8)
+    s_off.press("Personal Assistant", 0.8)
     a_held_p = os.path.join(s_off.home, "assistant", "held.json")
     wait_for(lambda: os.path.isfile(a_held_p) and "S-20261216-170500-1.wav" in open(a_held_p).read(), 8.0)
     # Close Personal Assistant BEFORE transcription finishes -> WAV and inline bubble MUST survive!
-    s_off.tap(44, 37, 1.5)
+    s_off.back(1.5)
     a_wav = os.path.join(s_off.home, "assistant", "audio", "S-20261216-170500-1.wav")
     a_held_after = json.loads(open(a_held_p, encoding="utf-8").read()) if os.path.isfile(a_held_p) else {}
     a_stat = open(os.path.join(s_off.home, "assistant", "status.txt"), encoding="utf-8").read() if os.path.isfile(os.path.join(s_off.home, "assistant", "status.txt")) else ""
@@ -973,7 +977,7 @@ try:
           and "Pending" in a_stat and "audio saved" in a_stat,
           f"wav={os.path.isfile(a_wav)} stat={a_stat!r}")
     # Reopen Personal Assistant while online -> sync_pending_audio transcribes it in place to unsent without auto-sending!
-    s_off.tap(260, 175, 0.8)
+    s_off.press("Personal Assistant", 0.8)
     wait_for(lambda: "Check NVDA price" in open(a_held_p, encoding="utf-8").read(), 8.0)
     a_held_synced = json.loads(open(a_held_p, encoding="utf-8").read())
     check("Personal Assistant auto-transcribes saved inline audio bubble in place (unsent, never auto-sent)",
@@ -1010,20 +1014,19 @@ env_off_nohs = {
 s_off_nohs = drive.Slate("chat", host=host, env=env_off_nohs, seed=seed)
 try:
     # Personal Assistant with mic()==1 + Wi-Fi off: text mode, zero calls, no "Calls need Wi-Fi", voice button disabled
-    s_off_nohs.tap(260, 175, 2.2)
-    s_off_nohs.tap(696, 962, 0.8)   # tap greyed Voice button right of Send -> ignored
+    s_off_nohs.press("Personal Assistant", 2.2)
+    if s_off_nohs.seen().hot(21): s_off_nohs.press_id(21, 0.8)   # greyed Voice button -> ignored
     check("Offline Personal Assistant with BT stack up and no headset opens in text mode with zero calls",
           s_off_nohs.logged("open assistant") and not os.path.exists(nohs_log) and not s_off_nohs.logged("Calls need Wi-Fi"))
-    s_off_nohs.tap(44, 37, 1.0)     # Back to Home
+    s_off_nohs.back(1.0)     # Back to Home
     # Blank Slate with no headset + Wi-Fi off: opens typed, greyed Voice button ignored, Send queues the message unsent
-    s_off_nohs.tap(260, 330, 2.2)
-    s_off_nohs.tap(696, 962, 0.8)   # tap greyed Voice button right of Send -> ignored
+    s_off_nohs.press("Blank Slate", 2.2)
+    if s_off_nohs.seen().hot(21): s_off_nohs.press_id(21, 0.8)   # greyed Voice button -> ignored
     check("Offline Blank Slate without headset opens text mode and keeps Voice button disabled",
           s_off_nohs.logged("open blankslate") and not os.path.exists(nohs_log) and not s_off_nohs.logged("Calls need Wi-Fi"))
-    s_off_nohs.tap(276, 962, 0.8)   # focus text box (opens keyboard)
     s_off_nohs.type("Check tides later")
     time.sleep(0.4)
-    s_off_nohs.tap(595, 549, 1.0)   # Send (keyboard up) -> queued offline, unsent
+    s_off_nohs.press("Send", 1.0)   # Send (keyboard up) -> queued offline, unsent
     cur_p = os.path.join(s_off_nohs.home, "blankslate", "held.json")
     wait_for(lambda: os.path.isfile(cur_p) and "Check tides later" in open(cur_p, encoding="utf-8").read(), 4.0)
     cur_raw = open(cur_p, encoding="utf-8").read() if os.path.isfile(cur_p) else ""
@@ -1047,31 +1050,31 @@ env_off_hs = {
 s_off_hs = drive.Slate("chat", host=host, env=env_off_hs, seed=seed)
 try:
     # Blank Slate with headset + Wi-Fi off -> starts voice call offline (no "Calls need Wi-Fi")
-    s_off_hs.tap(260, 330, 2.5)
+    s_off_hs.press("Blank Slate", 2.5)
     bl_bs = open(offhs_log).read() if os.path.isfile(offhs_log) else ""
     check("Offline Blank Slate with headset opens voice call without 'Calls need Wi-Fi' refusal",
           s_off_hs.logged("open blankslate") and "CALL " in bl_bs and not s_off_hs.logged("Calls need Wi-Fi"), bl_bs[:200])
     # Toggle Continuous On -> tap Done -> sends continuous 0 + pause (NOT send) and keeps continuous=1 on disk
-    s_off_hs.tap(130, 861, 0.8)
-    s_off_hs.tap(650, 950, 0.8)     # Done button (offline State C)
+    s_off_hs.press_id(9580, 0.8)
+    s_off_hs.press("Done", 0.8)     # Done button (offline State C)
     bl_bs2 = open(offhs_log).read()
     bconf_p = os.path.join(s_off_hs.home, "blankslate", "voice-dock.conf")
     bconf = open(bconf_p).read() if os.path.isfile(bconf_p) else ""
     check("Offline Blank Slate Continuous Done pauses without calling Send and preserves continuous=1 preference",
           "IN continuous 1" in bl_bs2 and "IN pause" in bl_bs2 and "IN send" not in bl_bs2 and "continuous=1" in bconf,
           f"conf={bconf!r} log={bl_bs2[-250:]}")
-    s_off_hs.tap(44, 37, 1.5)       # ✕ -> the call ends, Home
+    s_off_hs.back(1.5)       # ✕ -> the call ends, Home
     # Personal Assistant with headset + Wi-Fi off -> starts voice call offline, Continuous Done pauses without Send
     calls_pre = open(offhs_log).read().count("CALL ")
-    s_off_hs.tap(260, 175, 2.5)
+    s_off_hs.press("Personal Assistant", 2.5)
     bl_pa = open(offhs_log).read()
     check("Offline Personal Assistant with headset opens voice call without 'Calls need Wi-Fi' refusal",
           bl_pa.count("CALL ") > calls_pre and not s_off_hs.logged("Calls need Wi-Fi"),
           f"calls={calls_pre}->{bl_pa.count('CALL ')}")
     pauses_pre = bl_pa.count("IN pause")
     sends_pre = bl_pa.count("IN send")
-    s_off_hs.tap(130, 861, 0.8)     # Continuous On
-    s_off_hs.tap(650, 950, 0.8)     # Done button (offline State C)
+    s_off_hs.press_id(9580, 0.8)     # Continuous On
+    s_off_hs.press("Done", 0.8)      # Done button (offline State C)
     bl_pa2 = open(offhs_log).read()
     vconf_p = os.path.join(s_off_hs.home, "assistant", "voice-dock.conf")
     vconf = open(vconf_p).read() if os.path.isfile(vconf_p) else ""

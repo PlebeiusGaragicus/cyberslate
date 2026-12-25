@@ -1944,55 +1944,56 @@ class CreateScreen(Screen):
         d.header(hdr, "Options", HOT_RIGHT)
 
         # ---- Row 1: Side-by-side Idea Card (left) + Live Vector Sketch Card (right) ----
-        y = HEADER_H + 16
-        row1_h = 360.0
+        y = HEADER_H + 10
+        row1_h = 220.0
         gap = 12.0
-        idea_w = 398.0
+        idea_w = 430.0
         sk_w = w - idea_w - gap
         sk_x = MARGIN + idea_w + gap
 
         # Left: Idea card
-        d.round_rect(MARGIN, y, idea_w, row1_h, 16, WHITE)
-        d.round_frame(MARGIN, y, idea_w, row1_h, 16, 2.0, BLACK)
+        d.round_rect(MARGIN, y, idea_w, row1_h, 14, WHITE)
+        d.round_frame(MARGIN, y, idea_w, row1_h, 14, 2.0, BLACK)
         if self.rec_state == "listening":
-            d.vglyph(MARGIN + 22, y + 60, rows=3, cols=13)
-            d.text_box(SANS, 9.5, MARGIN + 14, y + 216, idea_w - 28, 34, CENTRE, DARK, "Listening… tap Done")
+            d.vglyph(MARGIN + 22, y + 26, rows=3, cols=13)
+            d.text_box(SANS, 9.5, MARGIN + 14, y + 128, idea_w - 28, 30, CENTRE, DARK, "Listening… tap Done")
         else:
             ph = (
                 "Speak or tap to describe how to refine this image…"
                 if dr.parent_take_id else
                 "Speak or tap your idea — subjects, lighting, camera & mood."
             )
-            d.text_wrap(SERIF if dr.intent else SANS, 10.8, MARGIN + 16, y + 16, idea_w - 32, 9, 0, LEFT,
+            d.text_wrap(SERIF if dr.intent else SANS, 10.5, MARGIN + 16, y + 12, idea_w - 32, 5, 0, LEFT,
                         BLACK if dr.intent else GRAY, dr.intent or ph)
-            d.hot_plain(2, MARGIN + 6, y + 6, idea_w - 12, row1_h - 76)
+            d.hot_plain(2, MARGIN + 6, y + 6, idea_w - 12, row1_h - 62)
         spk_lab = "■ Done" if self.rec_state == "listening" else ("Transcribing…" if self.rec_state == "transcribing" else "● Speak")
-        pill(d, 1, MARGIN + 14, y + row1_h - 68, idea_w - 28, 54, spk_lab,
-             self.rec_state == "listening", enabled=self.rec_state != "transcribing" and not self.busy_msg, pt=10.5)
+        pill(d, 1, MARGIN + 14, y + row1_h - 54, idea_w - 28, 44, spk_lab,
+             self.rec_state == "listening", enabled=self.rec_state != "transcribing" and not self.busy_msg, pt=10.0)
 
         # Right: Live Vector Sketch Card
         sk_on = dr.has_sketch()
-        d.round_rect(sk_x, y, sk_w, row1_h, 16, WHITE if sk_on else PALE)
-        d.round_frame(sk_x, y, sk_w, row1_h, 16, 2.0, BLACK)
+        d.round_rect(sk_x, y, sk_w, row1_h, 14, WHITE if sk_on else PALE)
+        d.round_frame(sk_x, y, sk_w, row1_h, 14, 2.0, BLACK)
         if sk_on:
-            draw_mini_sketch(d, sk_x + sk_w / 2.0, y + 148.0, sk_w - 26.0, 256.0,
+            draw_mini_sketch(d, sk_x + sk_w / 2.0, y + 86.0, sk_w - 26.0, 146.0,
                              dr.width, dr.height, dr.sketch_strokes, dr.sketch_pins)
-            d.hot_plain(11, sk_x + 4, y + 4, sk_w - 8, row1_h - 72)
+            d.hot_plain(11, sk_x + 4, y + 4, sk_w - 8, row1_h - 58)
             # Top-left ✕ clear button (matching Style card below)
-            pill(d, 12, sk_x + 10, y + 10, 38, 38, "✕", False, pt=10.0)
+            pill(d, 12, sk_x + 10, y + 10, 36, 36, "✕", False, pt=9.5)
             # Bottom Loose | Med | Strict bar
             adh = dr.sketch_adherence()
-            by = y + row1_h - 62
-            pill(d, 80, sk_x + 10, by, 84, 48, "Loose", adh == "loose", pt=8.8)
-            pill(d, 81, sk_x + 100, by, 84, 48, "Med", adh == "medium", pt=8.8)
-            pill(d, 82, sk_x + 190, by, 88, 48, "Strict", adh == "strict", pt=8.8)
+            by = y + row1_h - 52
+            bw = (sk_w - 36.0) / 3.0
+            pill(d, 80, sk_x + 10, by, bw, 42, "Loose", adh == "loose", pt=8.8)
+            pill(d, 81, sk_x + 18 + bw, by, bw, 42, "Med", adh == "medium", pt=8.8)
+            pill(d, 82, sk_x + 26 + 2 * bw, by, bw, 42, "Strict", adh == "strict", pt=8.8)
         else:
-            bx, by_, brw, brh = draw_aspect_box(d, sk_x + sk_w / 2.0, y + 142.0, sk_w - 58.0, 210.0,
+            bx, by_, brw, brh = draw_aspect_box(d, sk_x + sk_w / 2.0, y + 88.0, sk_w - 58.0, 132.0,
                                                 dr.width, dr.height, filled=False, stroke=1.8, fill_g=WHITE)
-            d.text_box(SEMI, 11.5, bx + 4, by_ + brh / 2.0 - 16, brw - 8, 32, CENTRE, BLACK, "+ Sketch")
-            d.text_box(SANS, 8.8, sk_x + 12, y + row1_h - 62, sk_w - 24, 36, CENTRE, DARK, "Sketch or narrate")
-            d.hot(11, sk_x, y, sk_w, row1_h, 16)
-        y += row1_h + 16
+            d.text_box(SEMI, 10.5, sk_x + 8, by_ + brh / 2.0 - 15, sk_w - 16, 30, CENTRE, BLACK, "+ Sketch")
+            d.text_box(SANS, 8.8, sk_x + 12, y + row1_h - 44, sk_w - 24, 30, CENTRE, DARK, "Sketch or narrate")
+            d.hot(11, sk_x, y, sk_w, row1_h, 14)
+        y += row1_h + 10
 
         # ---- Row 2: Assets Strip + Template pill on right ----
         tpl_w = 186.0 if not dr.parent_take_id else 0.0
@@ -2017,10 +2018,10 @@ class CreateScreen(Screen):
         if tpl_w:
             tpl_lbl = self.app.fit_text(tpl["label"], SEMI, 9.0, tpl_w - 30) + " ▾"
             pill(d, 9, DW - MARGIN - tpl_w, y, tpl_w, 44, tpl_lbl, dr.template != "freeform", enabled=not self.busy_msg, pt=9.0)
-        y += 60
+        y += 54
 
         # ---- Row 3: Side-by-side Style Card + Visual Aspect Ratio Card ----
-        card_h = 212.0
+        card_h = 156.0
         card_gap = 14.0
         card_w = (w - card_gap) / 2.0
 
@@ -2029,40 +2030,40 @@ class CreateScreen(Screen):
         d.round_rect(sx, y, card_w, card_h, 14, WHITE)
         d.round_frame(sx, y, card_w, card_h, 14, 1.8, BLACK)
         sp = os.path.join(L.pdir("styles"), sty["id"] + ".jpg")
-        img_w, img_h = 196.0, 142.0
-        ix, iy = sx + (card_w - img_w) / 2.0, y + 12.0
+        img_w, img_h = 180.0, 98.0
+        ix, iy = sx + (card_w - img_w) / 2.0, y + 10.0
         if has_sty and os.path.exists(sp) and os.path.getsize(sp) > 0:
             d.image(sp, ix, iy, img_w, img_h, 0, None)
         else:
             d.round_rect(ix, iy, img_w, img_h, 8, PALE)
-            d.text_box(SEMI, 10.5, ix + 8, iy, img_w - 16, img_h, CENTRE, DARK, sty["label"] if has_sty else "No Style")
+            d.text_box(SEMI, 10.0, ix + 8, iy, img_w - 16, img_h, CENTRE, DARK, sty["label"] if has_sty else "No Style")
         s_lbl = (sty["label"] + " ›") if has_sty else "Choose Style ›"
-        d.text_box(SEMI, 10.5, sx + 10, y + card_h - 42, card_w - 20, 32, CENTRE, BLACK, s_lbl)
+        d.text_box(SEMI, 10.0, sx + 10, y + card_h - 36, card_w - 20, 28, CENTRE, BLACK, s_lbl)
         d.hot(6, sx, y, card_w, card_h, 14)
         if has_sty:
-            pill(d, 7, sx + 10, y + 10, 38, 38, "✕", False, pt=10.0)
+            pill(d, 7, sx + 10, y + 10, 36, 36, "✕", False, pt=9.5)
 
         ax2 = MARGIN + card_w + card_gap
         d.round_rect(ax2, y, card_w, card_h, 14, WHITE)
         d.round_frame(ax2, y, card_w, card_h, 14, 1.8, BLACK)
-        bx, by_, brw, brh = draw_aspect_box(d, ax2 + card_w / 2.0, y + 84.0, 200.0, 118.0,
-                                            dr.width, dr.height, filled=False, stroke=2.6, fill_g=PALE)
+        bx, by_, brw, brh = draw_aspect_box(d, ax2 + card_w / 2.0, y + 60.0, 180.0, 90.0,
+                                            dr.width, dr.height, filled=False, stroke=2.4, fill_g=PALE)
         ar_lbl = aspect_label(dr.width, dr.height)
         if brw >= 54 and brh >= 34:
-            d.text_box(SEMI, 10.5, bx + 2, by_, brw - 4, brh, CENTRE, BLACK, ar_lbl)
-        d.disc(bx + brw, by_ + brh, 6.0, BLACK)
-        d.text_box(SEMI, 10.0, ax2 + 10, y + card_h - 42, card_w - 20, 32, CENTRE, BLACK,
+            d.text_box(SEMI, 10.0, bx + 2, by_, brw - 4, brh, CENTRE, BLACK, ar_lbl)
+        d.disc(bx + brw, by_ + brh, 5.5, BLACK)
+        d.text_box(SEMI, 9.8, ax2 + 10, y + card_h - 36, card_w - 20, 28, CENTRE, BLACK,
                    "%s · %d×%d ›" % (ar_lbl, dr.width, dr.height))
         d.hot(8, ax2, y, card_w, card_h, 14)
-        y += card_h + 18
+        y += card_h + 10
 
         # ---- Subtle Options summary strip (tappable -> Options) ----
         q_lbl = "Fast Drafts" if dr.fast else "Full Quality"
         canv_lbl = dr.project_name[:22] if dr.project_name else "New canvas"
         meta = "Model: %s · %s · %s" % (engine_label(dr.engine), q_lbl, canv_lbl)
-        d.text_box(SANS, 8.8, MARGIN, y, w, 32, CENTRE, DARK, self.app.fit_text(meta, SANS, 8.8, w))
-        d.hot_plain(HOT_RIGHT, MARGIN, y, w, 34)
-        y += 42
+        d.text_box(SANS, 8.8, MARGIN, y, w, 28, CENTRE, DARK, self.app.fit_text(meta, SANS, 8.8, w))
+        d.hot_plain(HOT_RIGHT, MARGIN, y, w, 30)
+        y += 34
 
         # ---- Row 4: Speakable Vary by… steering / exact-scene summary ----
         is_cmp = dr.has_sketch() and dr.engine == "compare_all"
@@ -2073,10 +2074,10 @@ class CreateScreen(Screen):
                     preset_lbl = next((lbl for lbl, txt in VARY_PRESETS if txt == vd), "")
                     shown_vd = preset_lbl or (vd[5:].strip() if vd.lower().startswith("vary ") else vd)
                     vlab = "Vary by: " + self.app.fit_text(shown_vd, SEMI, 9.2, w - 150)
-                    pill(d, 92, MARGIN, y, w - 54, 50.0, vlab, True, enabled=not self.busy_msg, pt=9.2)
-                    pill(d, 93, MARGIN + w - 46, y + 3, 46.0, 44.0, "✕", False, enabled=not self.busy_msg, pt=9.5)
+                    pill(d, 92, MARGIN, y, w - 54, 46.0, vlab, True, enabled=not self.busy_msg, pt=9.2)
+                    pill(d, 93, MARGIN + w - 46, y + 2, 46.0, 42.0, "✕", False, enabled=not self.busy_msg, pt=9.5)
                 else:
-                    pill(d, 92, MARGIN, y, w, 50.0, "● Vary by… (camera angles, lighting, or speak)", False, enabled=not self.busy_msg, pt=9.2)
+                    pill(d, 92, MARGIN, y, w, 46.0, "● Vary by… (camera angles, lighting, or speak)", False, enabled=not self.busy_msg, pt=9.2)
             else:
                 note = (
                     "%d phrasings of your exact scene" % dr.attempts
@@ -2084,19 +2085,19 @@ class CreateScreen(Screen):
                     "1 direct prompt of your exact scene"
                 )
                 vw_btn = 196.0
-                d.text_box(SANS, 8.8, MARGIN + 2, y, w - vw_btn - 12, 50.0, LEFT, DARK,
+                d.text_box(SANS, 8.8, MARGIN + 2, y, w - vw_btn - 12, 46.0, LEFT, DARK,
                            self.app.fit_text(note, SANS, 8.8, w - vw_btn - 12))
-                pill(d, 92, DW - MARGIN - vw_btn, y, vw_btn, 50.0, "● Vary by…", False, enabled=not self.busy_msg, pt=9.2)
-            y += 60
+                pill(d, 92, DW - MARGIN - vw_btn, y, vw_btn, 46.0, "● Vary by…", False, enabled=not self.busy_msg, pt=9.2)
+            y += 52
 
         if self.err:
-            d.text_box(SANS, 9.5, MARGIN, y, w, 30, CENTRE, BLACK, self.err)
+            d.text_box(SANS, 9.2, MARGIN, y, w, 26, CENTRE, BLACK, self.err)
         elif self.busy_msg:
-            d.text_box(SEMI, 10.0, MARGIN, y, w, 30, CENTRE, BLACK, self.busy_msg)
+            d.text_box(SEMI, 9.5, MARGIN, y, w, 26, CENTRE, BLACK, self.busy_msg)
 
         # ---- Bottom Bar: [ n attempts ▾ ] × [ m variations ▾ ] × [ s seeds ▾ ] = b   [ Queue ] ----
         draw_batch_bar(
-            d, DH - 92, dr.attempts, dr.variations, dr.seeds, dr.total_drafts,
+            d, DH - 84, dr.attempts, dr.variations, dr.seeds, dr.total_drafts,
             busy_msg=self.busy_msg,
             enabled=self.rec_state == "off",
             compare_all=is_cmp,

@@ -122,35 +122,50 @@ class Seen:
 
     def has(self, words): return any(words in t[4] for t in self.texts)
 
+    def _in_hot(self, cx, cy):
+        return any(hx <= cx <= hx + hw and hy <= cy <= hy + hh for _, hx, hy, hw, hh, _ in self.hots)
+
     def where(self, words, nth=0):
-        """The middle of the NTH text that is WORDS (or, if none is, that has them in it); None: not on the screen"""
+        """The middle of the NTH text that is WORDS (or, if none is, that has them in it), preferring texts inside a
+        control over bare hints; None: not on the screen"""
         hit = [t for t in self.texts if t[4] == words] or [t for t in self.texts if words in t[4]]
-        if nth >= len(hit): return None
-        x, y, w, h, _ = hit[nth]
+        if not hit: return None
+        in_ctl = [t for t in hit if self._in_hot(t[0] + t[2] / 2, t[1] + t[3] / 2)]
+        pool = in_ctl if len(in_ctl) > nth else hit
+        if nth >= len(pool): return None
+        x, y, w, h, _ = pool[nth]
         return x + w / 2, y + h / 2
 
-    def hot(self, id):
-        """The middle of the control ID, the one drawn last (on top); None: not on the screen"""
-        for i, x, y, w, h, _ in reversed(self.hots):
-            if i == id: return x + w / 2, y + h / 2
-        return None
+    def rect(self, id, nth=-1):
+        """The (x, y, w, h) rect of control ID (nth=-1: the one drawn last / on top; 0..: in draw order); None: absent"""
+        hit = [(x, y, w, h) for i, x, y, w, h, _ in self.hots if i == id]
+        if not hit: return None
+        try: return hit[nth]
+        except IndexError: return None
+
+    def hot(self, id, nth=-1):
+        """The middle of the control ID (nth=-1: drawn last / on top); None: not on the screen"""
+        r = self.rect(id, nth)
+        return (r[0] + r[2] / 2, r[1] + r[3] / 2) if r else None
 
 
 class Slate:
     def __init__(self, app, host=None, env=None, seed=None, wait=2.0, world=False, powerd=None, powerd_env=None,
-                 daemons=None, evdev=False, files=None):
+                 netd=None, netd_env=None, daemons=None, evdev=False, files=None):
         """world=True: everything tools/shots.sh gives a screen (its `--env`): stand-in daemons (Wi-Fi connected, a
         battery, no network), the fixed clock (2026-11-12 10:30 Pacific, the seed's today) and the seed's file times.
         For the guide's pictures. Without it: the bare seed and the real clock (the tests).
         With world, SEED is a folder laid over that home (overlay: tools/guide-seeds/).
-        powerd="real": the real power daemon (powerd_fixture.Powerd, with POWERD_ENV), as self.d. daemons={…}:
-        mock_daemons.MockDaemons with those arguments, as self.md. evdev=True: touches as the touchscreen's events.
-        files={"config/x.conf": "…"}: written into the home before the app starts."""
+        powerd="real": the real power daemon (powerd_fixture.Powerd, with POWERD_ENV), as self.d.
+        netd="real": the real Wi-Fi daemon (netd_fixture.MockNetd, with NETD_ENV), as self.nd.
+        daemons={…}: mock_daemons.MockDaemons with those arguments, as self.md.
+        evdev=True: touches as the touchscreen's events.
+        files={"config/x.conf": "…"}: written into the home before the app starts (str or bytes)."""
         self.host = host or os.environ.get("CYBERSLATE_HOST") or f"{ROOT}/.build/cyberslate/cyberslate-host"
         self.app = app
         self.tmp = tempfile.mkdtemp(prefix="slate-")
         self.home = f"{self.tmp}/home"
-        self.d = self.md = self._tfd = None
+        self.d = self.nd = self.md = self._tfd = None
         self._mark = 0
         w = {}
         if world:
@@ -184,9 +199,18 @@ class Slate:
             from powerd_fixture import Powerd
             self.d = Powerd(extra_env=dict(powerd_env or {}, CYBERSLATE_RUN_DIR=w.get("CYBERSLATE_RUN_DIR", f"{self.tmp}/run")))
             w["CYBERSLATE_POWERD_SOCK"] = self.d.sock_path
-        for rel, text in (files or {}).items():
+        if netd == "real":
+            sys.argv = [sys.argv[0], self.host]
+            from netd_fixture import MockNetd
+            self.nd = MockNetd(extra_env=dict(netd_env or {}, CYBERSLATE_HOME=self.home))
+            if self.d:
+                if os.path.lexists(self.nd.powerd_sock): os.unlink(self.nd.powerd_sock)
+                os.symlink(self.d.sock_path, self.nd.powerd_sock)
+            w["CYBERSLATE_NETD_SOCK"] = self.nd.sock_path
+        for rel, data in (files or {}).items():
             os.makedirs(os.path.dirname(f"{self.home}/{rel}"), exist_ok=True)
-            with open(f"{self.home}/{rel}", "w") as f: f.write(text)
+            mode = "wb" if isinstance(data, (bytes, bytearray)) else "w"
+            with open(f"{self.home}/{rel}", mode) as f: f.write(data)
         self.fifo, self.log = f"{self.tmp}/in", f"{self.home}/logs/cyberslate.txt"
         os.mkfifo(self.fifo)
         e = dict(os.environ, **w)
@@ -356,11 +380,34 @@ class Slate:
         """A finger on WORDS: a button's label, a row's name, a tile's"""
         self.tap(*self.find(words, nth), wait)
 
-    def press_id(self, id, wait=0.6):
-        """A finger on the control with that id: for one that has no words (an icon)"""
-        at = self.seen().hot(id)
+    def press_id(self, id, wait=0.6, nth=-1):
+        """A finger on the control with that id (nth=-1: topmost/last; 0..: in draw order)"""
+        at = self.seen().hot(id, nth)
         if not at: raise AssertionError(f"drive.py: no control {id} on the screen")
         self.tap(*at, wait)
+
+    def press_near(self, words, id=None, wait=0.6, nth=0):
+        """A finger on the control (optionally with id ID) closest to WORDS on the screen"""
+        wx, wy = self.find(words, nth)
+        seen = self.seen()
+        cands = [h for h in seen.hots if id is None or h[0] == id]
+        if not cands: raise AssertionError(f"drive.py: no control {id} near {words!r}")
+        best = min(cands, key=lambda h: (h[1] + h[3] / 2 - wx) ** 2 + (h[2] + h[4] / 2 - wy) ** 2)
+        self.tap(best[1] + best[3] / 2, best[2] + best[4] / 2, wait)
+
+    def press_row(self, words, id=None, wait=0.6, nth=0):
+        """A finger on the control sharing the row of WORDS (preferring a switch/action on its right)"""
+        wx, wy = self.find(words, nth)
+        seen = self.seen()
+        cands = [h for h in seen.hots if (id is None or h[0] == id) and h[2] <= wy <= h[2] + h[4]]
+        if not cands:
+            cands = [h for h in seen.hots if (id is None or h[0] == id) and abs((h[2] + h[4] / 2) - wy) <= 36]
+        if not cands: raise AssertionError(f"drive.py: no control on the row of {words!r}")
+        best = max(cands, key=lambda h: h[1] + h[3] / 2)
+        self.tap(best[1] + best[3] / 2, best[2] + best[4] / 2, wait)
+
+    def __enter__(self): return self
+    def __exit__(self, *a): self.close()
 
     def back(self, wait=0.8): self.press_id(HOT_BACK, wait)   # the header's ‹ (or ✕)
 
@@ -409,9 +456,9 @@ class Slate:
         self.p.terminate()
         try: self.p.wait(5)
         except subprocess.TimeoutExpired: self.p.kill()
-        for x in (self.md, self.d):
+        for x in (self.md, self.nd, self.d):
             if x: x.close()
-        self.md = self.d = None
+        self.md = self.nd = self.d = None
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 
@@ -430,6 +477,7 @@ def main(a):
             c = a.pop(0)
             if c == "tap": s.tap(float(a.pop(0)), float(a.pop(0)))
             elif c == "press": s.press(a.pop(0))
+            elif c == "press_id": s.press_id(int(a.pop(0)))
             elif c == "back": s.back()
             elif c == "seen":
                 v = s.seen()

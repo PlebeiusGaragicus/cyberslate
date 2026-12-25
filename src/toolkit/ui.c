@@ -32,6 +32,7 @@
 #include "fbink.h"
 #include "helper.h"
 #include "icons.h"
+#include "keyboard.h"
 #include "blur.h"
 #include "ui.h"
 
@@ -1375,6 +1376,7 @@ static void seen_write(const char *path) {
 	for (int i = 0; i < nhot; i++)
 		fprintf(seen_f, "hot\t%d\t%.1f\t%.1f\t%.1f\t%.1f\t%s\n", hots[i].id, (hots[i].r.x - OX) / U, (hots[i].r.y - OY) / U,
 			hots[i].r.w / U, hots[i].r.h / U, hots[i].owner && hots[i].owner->name ? hots[i].owner->name : "");
+	kb_seen(seen_f);
 	fclose(seen_f), seen_f = NULL;
 	rename(tmp, path);
 }

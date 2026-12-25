@@ -232,6 +232,7 @@ void clear_screen(int g) {
 
 void fill_rect(double x, double y, double w, double h, int g) {
 	Rect r = drect(x, y, w, h);
+	if (x <= 0 && y <= 0 && x + w >= DW && y + h >= DH) r = (Rect){0, 0, W, H};
 	for (int j = r.y; j < r.y + r.h; j++) span(j, r.x, r.x + r.w, g);
 }
 void hline(double x0, double x1, double y, double t, int g) {

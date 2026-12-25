@@ -1023,19 +1023,24 @@ void pa_hand(PyApp *a, const char *l, const jtok *t) {	int ti = json_get(l, t, 0
 	if (oi >= 0) json_str(l, t, oi, op, sizeof(op));
 	if (!word_ok(to) || ii < 0 || t[ii].type != J_OBJ || (op[0] && !word_ok(op)) || !strcmp(to, a->id)) { pa_log(a, "hand: refused (%s)", to); return; }
 	int kp = json_get(l, t, 0, "keep");
-	if (op[0] && !(kp >= 0 && json_int(l, t, kp)) && a->visible && a->over && top() == a->screen) a->over = 0, pop();   /* (it was
+	int keep = kp >= 0 && json_int(l, t, kp);
+	/* Copy payload before pop(), which may tear down `a` and free its line buffer `l`. */
+	char *it = strndup(l + t[ii].start, (size_t)(t[ii].end - t[ii].start));
+	char *chat_s = NULL;
+	if (!strcmp(to, "voice") || !strcmp(to, "chat")) {
+		int x = json_get(l, t, ii, "text");
+		chat_s = x >= 0 && t[x].type == J_STR ? json_strdup(l, t, x) : NULL;
+	}
+	if (op[0] && !keep && a->visible && a->over && top() == a->screen) a->over = 0, pop();   /* (it was
 		over something: the new one over that. Nothing opens, or "keep": it stays, the new one over it: a chat that goes on) */
 	if (!strcmp(to, "voice") || !strcmp(to, "chat")) {   /* a new chat in Blank Slate, TEXT its first message (spoken with a
 		headset, typed without: the one screen decides) */
-		int x = json_get(l, t, ii, "text");
-		char *s = x >= 0 && t[x].type == J_STR ? json_strdup(l, t, x) : NULL;
-		if (s && *s) pa_log(a, "hand: a new chat in Blank Slate"), chat_start(s);
-		free(s);
+		if (chat_s && *chat_s) pa_log(a, "hand: a new chat in Blank Slate"), chat_start(chat_s);
+		free(chat_s), free(it);
 		return;
 	}
 	Screen *s = pyapp_screen(to);
-	if (!s) { pa_log(a, "hand: %s isn't here", to); return; }
-	char *it = strndup(l + t[ii].start, (size_t)(t[ii].end - t[ii].start));
+	if (!s) { pa_log(a, "hand: %s isn't here", to); free(it); return; }
 	if (it) pyapp_inbox(to, it), free(it);
 	pa_log(a, "hand: to %s%s%s", to, op[0] ? ", at " : "", op);
 	if (op[0]) pyapp_push_at(s, op);

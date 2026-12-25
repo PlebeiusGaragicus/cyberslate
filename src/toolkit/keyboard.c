@@ -307,6 +307,26 @@ void kb_draw(void) {
 	hline(0, DW, KB_Y, 2, BLACK);
 	for (int i = 0; i < nkeys; i++) draw_key(i, i == down);
 }
+void kb_seen(FILE *f) {
+	if (!f || !kb_shown || !ui_kb_up) return;
+	for (int i = 0; i < nkeys; i++) {
+		const Key *k = &keys[i];
+		int id = 9700 + i;
+		switch (k->code) {
+		case K_SHIFT: id = 9701; break;
+		case K_BACK:  id = 9702; break;
+		case K_ENTER: id = 9703; break;
+		case K_SPACE: id = 9704; break;
+		case K_P_ABC: id = 9705; break;
+		case K_P_NUM: id = 9706; break;
+		case K_P_SYM: id = 9707; break;
+		case K_MODE:  id = 9708; break;
+		case K_MIC:   id = 9709; break;
+		default:      id = 9710 + i; break;
+		}
+		fprintf(f, "hot\t%d\t%.1f\t%.1f\t%.1f\t%.1f\tkeyboard\n", id, k->x, k->y, k->w, k->h);
+	}
+}
 int kb_letter_xy(char c, double *x, double *y) {
 	static const char *const rows[] = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
 	static const double off[] = {0, 0.5, 1.5};

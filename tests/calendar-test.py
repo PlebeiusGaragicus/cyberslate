@@ -112,10 +112,13 @@ s.close()
 got.clear()
 s = Slate("calendar:settings", host=host, seed=SEED, env=dict(ENV, CYBERSLATE_PAGEKEYS="1"), wait=2.5)
 D = f"{s.home}/calendar"
-s._line("pagebtn right 1 0 0"); time.sleep(0.1); s._line("pagebtn right 0 0 0"); time.sleep(1.0)   # (the list's second page, by the right button: the calendars)
-s.tap(941, 359, wait=0.8)   # Work's switch
+if not s.sees("Work"):
+    s.button("right", wait=1.0)
+s.press_row("Work", wait=0.8)   # Work's switch
 check("4 a calendar hidden: kept", [c.get("hidden") for c in cals(s)] == [None, 1, None], cals(s))
-s.tap(300, 493, wait=1.0)   # Add a calendar
+if not s.sees("Add a calendar"):
+    s.button("right", wait=0.8)
+s.press("Add a calendar", wait=1.0)
 typed(s, "Dock %s/secret-d/dock.ics" % U)
 s.key("enter", wait=1.5)
 wait(lambda: os.path.exists(f"{D}/feeds/c4.ics"))
@@ -132,12 +135,12 @@ posts.clear()
 s = Slate("calendar", host=host, seed=SEED, env=ENV, wait=3.0)
 D = f"{s.home}/calendar"
 wait(lambda: "calendars fetched" in plog(s) + s.logtext())
-time.sleep(1.0)
-s.tap(465, 44, wait=1.2)                # +
+time.sleep(0.5)
+s.press_id(2, wait=1.2)                 # + (HOT_ADD)
 s.type("Tea with Ada", wait=0.6)
-s.tap(510, 44, wait=0.5)                # Save
+s.press("Save", wait=0.5)
 wait(lambda: any("title" in p for p in posts))
-time.sleep(1.5)
+time.sleep(1.0)
 new = next((p for p in posts if p.get("title")), {})
 check("6 New event: sent with the granted token in the body", new.get("token") == "tok-script-1" and new.get("title") == "Tea with Ada"
       and isinstance(new.get("start"), int) and new.get("end", 0) - new.get("start", 0) == 3600, posts)
@@ -156,10 +159,10 @@ with open(f"{SEED7}/calendar/feeds/synced", "w") as f: f.write("%d\n" % time.tim
 with open(f"{SEED7}/calendar/basil-events.txt", "w") as f: f.write("f-1\n")
 posts.clear()
 s = Slate("calendar:event:f-1", host=host, seed=SEED7, env=ENV, wait=3.0)
-s.tap(510, 44, wait=1.2)                # Edit
-s.tap(300, 130, wait=0.8)               # its title: the keyboard
-s.type("again", wait=0.6)
-s.tap(510, 44, wait=0.5)                # Save
+s.press("Edit", wait=1.2)
+s.press("Edit me", wait=0.8)            # its title: the keyboard
+s.key("end", wait=0.2); s.type(" again", wait=0.6)
+s.press("Save", wait=0.5)
 wait(lambda: any(p.get("id") == "f-1" for p in posts))
 ed = next((p for p in posts if p.get("id") == "f-1"), {})
 check("7 Edit: only what changed is sent, by its id", ed.get("token") == "tok-script-1" and list(ed.get("set", {})) == ["title"]
@@ -168,12 +171,12 @@ s.close()
 posts.clear()
 s = Slate("calendar:event:f-1", host=host, seed=SEED7, env=ENV, wait=3.0)
 D = f"{s.home}/calendar"
-s.tap(510, 44, wait=1.2)                # Edit
-s.tap(380, 945, wait=0.8)               # Delete this event -> confirm card in upper half
+s.press("Edit", wait=1.2)
+s.press_id(6, wait=0.8)                 # HOT_DELETE trash button -> confirm card
 check("7 Delete once: nothing sent", not posts, posts)
-s.tap(519, 502, wait=0.5)               # confirm card's Delete
+s.press("Delete", wait=0.5)             # confirm card's Delete
 wait(lambda: any(p.get("action") == "delete" for p in posts))
-time.sleep(1.0)
+time.sleep(0.8)
 added = open(f"{D}/added-events.jsonl").read() if os.path.exists(f"{D}/added-events.jsonl") else ""
 check("7 Delete confirm: sent, hidden at once", any(p == {"token": "tok-script-1", "id": "f-1", "action": "delete"} for p in posts)
       and '"deleted":1' in added, (posts, added))
@@ -188,8 +191,8 @@ for name, want in (("todo", "todo"), ("day", "calendar"), ("today", "today"), ("
     check(f"8 `cyberslate {name}`: Calendar's own screen", "first frame" in lg and "CRASH" not in lg and "no screen" not in lg, lg[-300:])
     s.close()
 s = Slate("calendar", host=host, wait=2.5)
-s.tap(112, 125, wait=1.0)   # the To-do tab
-s.tap(468, 125, wait=1.0)   # Week
+s.press("To-do", wait=1.0)
+s.press("Week", wait=1.0)
 lg = plog(s)
 check("8 the tabs: To-do and back, one process", lg.count("started ") == 1 and "CRASH" not in lg and lg.count("events in") >= 2, lg[-400:])
 s.close()

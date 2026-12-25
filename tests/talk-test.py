@@ -144,10 +144,14 @@ def kept(): return json.load(open(f"{s.home}/talk/contacts.json"))["contacts"] i
 
 def studio(): return json.load(open(f"{s.home}/talk/contacts.json")).get("studio", {}) if os.path.exists(f"{s.home}/talk/contacts.json") else {}
 def reqs(method, path): return [r for r in seen if r[0] == method and r[1] == path]
-INFO = 698   # a row's ⓘ
+def ensure_sees(words, pages=4):
+    for _ in range(pages):
+        if s.sees(words): return
+        s.swipe(512, 620, 512, 220, wait=0.7)
+def info_row(words):
+    ensure_sees(words)
+    s.press_row(words, wait=2.0)
 
-# Rows (design units): the list starts at 96; a heading is 48, a row 104. Yours: Uncle Bo 144–248. People: Haru
-# 296–400, Aria 400–504. Places to call: Tony's Pizza 552–656. Other languages: Lucía 704–808.
 check("Home asks the Studio with the system's key", seen and seen[0][:3] == ("GET", "/v1/calls", "Bearer " + KEY))
 K = kept()
 check("…and keeps who can be called, the person's own first, with what the Studio said of each and of itself",
@@ -155,7 +159,8 @@ check("…and keeps who can be called, the person's own first, with what the Stu
       and [g["id"] for g in studio()["groups"]] == ["people", "places", "languages"] and len(studio()["engines"]) == 4)
 check("the key is nowhere in the app's folder", KEY not in "".join(open(p, errors="replace").read() for p in glob.glob(f"{s.home}/talk/**", recursive=True) if os.path.isfile(p)))
 shot("talk-home")
-s.tap(300, 604, 3.0)                      # Tony's Pizza, under "Places to call"
+ensure_sees("Tony's Pizza")
+s.press("Tony's Pizza", 3.0)
 check("a row: a call with that contact, answered by its own model (`cyberslate-duplex call pizza`)", dl().startswith("args call pizza\n"))
 check("…as the system's one call", s.logged("call: Talk (the Studio's pizza)"))
 ses = sorted(glob.glob(f"{s.home}/talk/sessions/*.jsonl"))
@@ -163,61 +168,63 @@ L = [json.loads(l) for l in open(ses[0])] if ses else []
 check("the model's words in the session's file, a run of them a line",
       len(L) >= 2 and L[0].get("contact") == "pizza" and L[0].get("name") == "Tony's Pizza" and L[1] == {"who": "agent", "text": "Hi there, welcome to Tony's Pizza! How can I help you today?"})
 shot("talk-call")
-s.tap(618, 968, 1.5)                      # Mute (at the foot)
+s.press("Mute", 1.5)
 check("Mute: silence instead of the mic", "in mute 1" in dl())
 shot("talk-muted")
-s.tap(618, 968, 1.5)
+s.press("Muted", 1.5)
 check("…and back", "in mute 0" in dl())
 STUDIO["gpu"] = "a picture"               # the Studio's GPU in use by the time the call is over
-s.tap(60, 44, 3.0)                        # ‹ End
+s.back(3.0)                               # ‹ End
 check("‹ End ends the call", "in end" in dl() and s.logged("call: ended (Talk)"))
-s.tap(40, 44, 3.0)                        # ‹ (out of the call: Home)
+s.back(3.0)                               # ‹ (out of the call: Home)
 check("the helper's own account of the call's sound is in the log, not on the screen or in the session",
       s.logged("call: call over: hung up here; 12 s live, 0 gaps") and "call over" not in open(ses[0]).read())
 check("…and Home asks again (the line may be taken now)", len(reqs("GET", "/v1/calls")) >= 2)
 
 # What stops a call: said at the foot, the Studio asked again.
 n = dl().count("args ")
-s.tap(300, 348, 2.5)                      # Haru
+if not s.sees("Haru"): s.swipe(512, 220, 512, 620, wait=0.7)
+s.press("Haru", 2.5)
 check("the Studio's GPU in use: said at the foot, and no call placed", dl().count("args ") == n)
 check("…and the Studio is asked again at that tap", len(reqs("GET", "/v1/calls")) >= 3)
 shot("talk-gpu-busy")
 STUDIO["gpu"] = None
-s.tap(300, 348, 2.5)                      # Haru: still what it knew (busy); it asks again and hears the GPU is free
+s.press("Haru", 2.5)                      # Haru: still what it knew (busy); it asks again and hears the GPU is free
 open(f"{tmp}/duplex.log.busy", "w").close()   # free when asked, taken when called: the helper's busy line
-s.tap(300, 348, 3.0)                      # Haru
+s.press("Haru", 3.0)
 check("a busy line: the call is tried and ends by itself", dl().count("args call haru") == 1 and s.logtext().count("call: ended (Talk)") == 2)
 shot("talk-busy-line")
 os.unlink(f"{tmp}/duplex.log.busy")
 STUDIO["status"] = 503                    # the Studio not reachable: the list it gave last, still callable
-s.tap(40, 44, 3.0)                        # ‹ (Home asks again: 503)
+s.back(3.0)                               # ‹ (Home asks again: 503)
 check("the Studio down: the kept list stays", [c["id"] for c in kept()][:2] == ["0123456789ab", "haru"] and s.logged("talk: The Studio answered 503"))
 shot("talk-kept-list")
-s.tap(300, 196, 3.0)                      # Uncle Bo (one's own: twelve hex digits)
+if not s.sees("Uncle Bo"): s.swipe(512, 220, 512, 620, wait=0.7)
+s.press("Uncle Bo", 3.0)                  # Uncle Bo (one's own: twelve hex digits)
 check("…and one of the person's own can be called from it", "args call 0123456789ab" in dl())
 STUDIO["status"] = 200
-s.tap(60, 44, 2.0); s.tap(40, 44, 3.0)    # ‹ End, then ‹ (Home asks again: the Studio is back)
+s.back(2.0); s.back(3.0)                  # ‹ End, then ‹ (Home asks again: the Studio is back)
 
 # A contact's page: who answers, chosen there and kept.
-s.tap(INFO, 604, 2.0)                     # Tony's Pizza's ⓘ
+info_row("Tony's Pizza")
 shot("talk-contact")
 def answers(): return json.load(open(f"{s.home}/talk/answers.json")) if os.path.exists(f"{s.home}/talk/answers.json") else {}
-s.tap(205, 240, 1.5)                      # Answered by: Haru-4B
+s.press("Haru-4B", 1.5)
 check("a contact's page: who answers is chosen there, and kept", answers() == {"pizza": "haru"})
-s.tap(379, 846, 3.0)                      # Call
+s.press("Call", 3.0)
 check("…and a call from it is answered by that one (`--engine haru`)", "args call pizza --engine haru\n" in dl())
-s.tap(60, 44, 2.0); s.tap(40, 44, 2.5)    # ‹ End (the call ends), ‹ (its page again)
-s.tap(553, 240, 1.5)                      # PersonaPlex-7B: its own again
+s.back(2.0); s.back(2.5)                  # ‹ End (the call ends), ‹ (its page again)
+s.press("PersonaPlex-7B", 1.5)
 check("…its own model chosen again: nothing kept", answers() == {})
 
 # One of the Studio's contacts made one's own: the editor, the kind's rows.
-s.tap(379, 952, 2.0)                      # Make my own from this
+s.press("Make my own from this", 2.0)
 shot("talk-edit")
-s.tap(379, 223, 2.0)                      # The place's name
+s.press("The place's name", 2.0)
 shot("talk-field")
 s.type(" Two")
-s.tap(509, 44, 2.0)                       # Done
-s.tap(509, 44, 3.0)                       # Save
+s.press("Done", 2.0)
+s.press("Save", 3.0)
 made = reqs("POST", "/v1/calls/characters")
 B = made[0][3] if made else {}
 check("Make my own from this, a name typed, Save: a new contact goes to the Studio with the system's key, listed by the place's name",
@@ -228,33 +235,34 @@ check("…with the card it was made from, and no text for PersonaPlex left from 
 K = kept()
 check("…and it is the first of the person's own, its page in front", K[0]["id"] == "abc000000001" and K[0]["own"] and K[0]["name"] == "Tony's Pizza Two")
 shot("talk-contact-own")
-s.tap(379, 856, 2.0)                      # Edit
-s.tap(612, 678, 1.5)                      # They are: A man
-s.tap(509, 44, 3.0)                       # Save
+s.press("Edit", 2.0)
+ensure_sees("A man")
+s.press("A man", 1.5)
+s.press("Save", 3.0)
 put = reqs("PUT", "/v1/calls/characters/abc000000001")
 check("Edit, a choice changed, Save: the contact is changed at the Studio", len(put) == 1 and put[0][3]["card"]["gender"] == "male" and put[0][3]["business"] == "Tony's Pizza Two"
       and kept()[0]["raw"]["card"]["gender"] == "male")
-s.tap(379, 956, 1.5)                      # Delete this contact -> confirm card in upper half
+s.press("Delete this contact", 1.5)
 shot("talk-delete-armed")
 check("Delete: one tap deletes nothing", not [r for r in seen if r[0] == "DELETE"])
-s.tap(379, 956, 1.5)                      # second tap in same spot (outside card): cancels
-s.tap(379, 956, 1.5)                      # open confirm card again
-s.tap(519, 502, 3.0)                      # confirm card's Delete
+s.press("Cancel", 1.5)
+s.press("Delete this contact", 1.5)
+s.press("Delete", 3.0)
 check("…confirm card deletes: gone at the Studio and from the list, Home in front", len(reqs("DELETE", "/v1/calls/characters/abc000000001")) == 1 and [c["id"] for c in kept()][:2] == ["0123456789ab", "haru"])
 
 # A new contact, said in a line: the Studio's language model writes it.
-s.tap(534, 44, 2.0)                       # +
+s.press_id(30, 2.0)                       # + (HOT_NEW)
 shot("talk-new")
 STUDIO["draft"] = 503
 s.type("a bakery that takes cake orders")
-s.tap(509, 44, 3.0)                       # Write it: the Studio's writer is away
+s.press("Write it", 3.0)                  # Write it: the Studio's writer is away
 drafts = reqs("POST", "/v1/calls/characters/draft")
 check("New, a line typed, Write it: the Studio is asked to write the contact", len(drafts) == 1 and drafts[0][3] == {"about": "a bakery that takes cake orders", "language": "en"})
 check("…its writer away: said, the line still there, nothing made", len(reqs("POST", "/v1/calls/characters")) == 1)
 STUDIO["draft"] = 200
-s.tap(509, 44, 3.0)                       # Write it
+s.press("Write it", 3.0)
 shot("talk-drafted")
-s.tap(509, 44, 3.0)                       # Save
+s.press("Save", 3.0)
 made = reqs("POST", "/v1/calls/characters")
 B = made[-1][3] if len(made) == 2 else {}
 check("…written: the editor opens on it, and Save keeps it as it was written, PersonaPlex's text in its trained shape",
@@ -263,28 +271,32 @@ check("…written: the editor opens on it, and Save keeps it as it was written, 
 shot("talk-home-own")
 
 # An editor's "Have the Studio write what is empty": what is there is sent, what was empty takes its words.
-s.tap(INFO, 300, 2.0)                     # Uncle Bo's ⓘ (Yours: Betty's Bakery 144–248, Uncle Bo 248–352)
-s.tap(379, 856, 2.0)                      # Edit
-s.tap(612, 136, 1.5)                      # the kind: A teacher (what PersonaPlex was told is written again)
+info_row("Uncle Bo")
+s.press("Edit", 2.0)
+s.press("A teacher", 1.5)                 # the kind: A teacher (what PersonaPlex was told is written again)
 shot("talk-edit-teacher")
-s.tap(379, 926, 3.0)                      # Have the Studio write what is empty
+ensure_sees("Have the Studio write what is empty")
+s.press("Have the Studio write what is empty", 3.0)
 fills = reqs("POST", "/v1/calls/characters/draft")
 check("the editor's \"Have the Studio write what is empty\": the contact so far is sent", len(fills) == 3 and fills[-1][3].get("so_far", {}).get("kind") == "teacher"
       and fills[-1][3]["so_far"]["label"] == "Uncle Bo" and fills[-1][3]["so_far"]["personaplex"] == "")
-s.tap(379, 835, 2.0)                      # Voice (answered by PersonaPlex: its own voices)
+ensure_sees("Voice")
+s.press("Voice", 2.0)                     # Voice (answered by PersonaPlex: its own voices)
 shot("talk-voice")
-s.tap(379, 354, 2.0)                      # Natural male 2
-s.tap(205, 750, 1.5)                      # Answered by: Haru-4B
-s.tap(379, 835, 2.0)                      # Voice (answered by Haru: the speech server's, in the contact's language)
-s.tap(379, 486, 2.0)                      # George (British)
-s.tap(509, 44, 3.0)                       # Save
+s.press("Natural male 2", 2.0)
+ensure_sees("Haru-4B")
+s.press("Haru-4B", 1.5)                   # Answered by: Haru-4B
+ensure_sees("Voice")
+s.press("Voice", 2.0)                     # Voice (answered by Haru: the speech server's, in the contact's language)
+s.press("George", 2.0)                    # George (British)
+s.press("Save", 3.0)
 put = reqs("PUT", "/v1/calls/characters/0123456789ab")
 P = put[0][3] if put else {}
 check("…and only what was empty takes the Studio's words", len(put) == 1 and P["hint"] == "Tells terrible jokes, loves fishing" and P["card"]["persona"] == "Bo is 52 and lives by a lake."
       and P["personaplex"].startswith("You work for Betty's Bakery") and P["kind"] == "teacher")
 check("a voice is chosen from those of who answers: PersonaPlex's own, then with Haru one of the speech server's in the contact's language",
       (P.get("engine"), P.get("own_voice"), P.get("voice_preset"), P.get("voice")) == ("haru", "bm_george", None, None))
-s.tap(40, 44, 2.0)
+s.back(2.0)
 if os.environ.get("TALK_TEST_LOG"): print(s.logtext()[-int(os.environ["TALK_TEST_LOG"]):])
 if not all(ok): print(s.logtext()[-3000:], dl(), seen)
 s.close()
