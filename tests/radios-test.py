@@ -153,10 +153,10 @@ try:
           s.wait_log("power 0: awake", 4.0, since=True) and s.wait_state("active") and wifi_is(s, "joined")
           and bt_is(s, 1) and s.wait_log("charger: plugged in: Wi-Fi on while it charges, a sync", 8.0, since=True),
           wifi(s) + s.b.status() + s.since()[-300:])
-    check("1d2. … on the power daemon's word alone: the gauge the shell could read says Discharging",
-          "hold: charger on (plugged in at 80%)" in s.logtext() and rfile(f"{s.n.tmp}/batt/status") == "Discharging", s.logtext()[-300:])
+    check("1d2. … on the power daemon's word alone: the gauge the shell could read says Discharging (80%), powerd says 85%",
+          "hold: charger on (plugged in at 85%)" in s.logtext() and rfile(f"{s.n.tmp}/batt/status") == "Discharging", s.logtext()[-300:])
     s.mark(); plug(s, 0)
-    check("1e. pulled out: the daemon says so, and the hold ends", s.wait_log("hold: charger off (unplugged at 80%", 8.0, since=True), s.since()[-300:])
+    check("1e. pulled out: the daemon says so, and the hold ends", s.wait_log("hold: charger off (unplugged at 85%", 8.0, since=True), s.since()[-300:])
 finally:
     end(s)
 
@@ -375,7 +375,7 @@ wfile(ac, "1\n")
 s = slate(powerd_env={"CYBERSLATE_POWERD_AC_ONLINE": ac})
 try:
     check("9. started on the charger: the hold is found on by the daemon's status, and no join or sync is begun for it",
-          s.up and "chg=1 " in s.d.cmd("status") and s.wait_log("hold: charger on (plugged in at 80%; already as the app starts)", 6.0)
+          s.up and "chg=1 " in s.d.cmd("status") and s.wait_log("hold: charger on (plugged in at 85%; already as the app starts)", 6.0)
           and not s.wait_log("charger: plugged in", 3.0), s.logtext()[-400:])
 finally:
     end(s); os.unlink(ac); os.rmdir(os.path.dirname(ac))
