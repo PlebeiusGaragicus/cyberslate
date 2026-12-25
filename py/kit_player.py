@@ -307,6 +307,13 @@ class AudioPlayerEngine:
         self._last_save_t = time.monotonic()
         self.app.logm(f"audiobooks: playing {self.book.get('title', '')}")
         if not same:
+            # Release any temporary cued player_pyapp slot (state=0) BEFORE ab_play_start claims pa_audio_player,
+            # otherwise audio_claim(&pa_audio_player) fires pyapp_sound_quiet() -> on_button(-1) -> self.stop()!
+            self.app.now_playing(
+                self.kind, self.book["id"], self.book.get("title") or "",
+                self.book.get("author") or "", self.book.get("cover") or "",
+                state=0, clear=False, on_button=None,
+            )
             self.helper_up = True
             self.helper_ready = False
             self._got_file = False
