@@ -71,6 +71,14 @@ HOT_AI_CHAT0 = 100
 # Transcript read-along sentences
 HOT_TR_SENT0 = 500
 
+# Inline Player right-pane controls (Artwork | Show notes | Transcription)
+HOT_PANE_TAB0 = 310          # 310 Artwork, 311 Show notes, 312 Transcription
+HOT_PANE_TRANS = 315         # inline Transcribe button
+HOT_PANE_UP = 316
+HOT_PANE_DN = 317
+HOT_PANE_LIVE = 318
+HOT_PANE_SENT0 = 400         # 400..499 clickable live-transcript sentences in window
+
 # Player dock front-button hot IDs (matching ui.h HOT_DOCK0)
 HOT_DOCK_PAUSE = 9010
 HOT_DOCK_BACK = 9011
@@ -1118,11 +1126,81 @@ class PlayerScreen(Screen):
     def __init__(self, app: App, eng: AudioPlayerEngine):
         super().__init__(app)
         self.eng = eng
-        self.tick_ms = 1000
+        self.tick_ms = 800
+        self.pane_tab = 2            # 0 Artwork, 1 Show notes, 2 Transcription
+        self._book_id = ""
+        self._tinfo: dict[str, Any] = {}
+        self._sents: list[tuple[float, str]] = []
+        self._notes_text = ""
+        self._notes_y = 0.0
+        self._notes_h = 0.0
+        self._follow_live = True
+        self._browse_idx = 0
+        self._last_active_idx = -1
+        self._last_pos_s = -1
+        self._sent_hits: list[float] = []   # maps HOT_PANE_SENT0 + k -> timestamp seconds
+
+    def _tkey(self) -> str:
+        b = self.eng.book or {}
+        pfx = "podcast" if self.eng.kind == "podcasts" else "audiobook"
+        return f"{pfx}:{b.get('id', '')}"
+
+    def _files_arg(self) -> list[list[Any]]:
+        b = self.eng.book or {}
+        return [[str(f[0]), float(f[2] or 0) / 1000.0] for f in (b.get("files") or []) if f and f[0]]
+
+    def _sync_book_data(self, force: bool = False) -> None:
+        b = self.eng.book or {}
+        bid = str(b.get("id") or "")
+        if not force and bid == self._book_id:
+            return
+        self._book_id = bid
+        self._follow_live = True
+        self._browse_idx = 0
+        self._notes_y = 0.0
+        self._notes_h = 0.0
+        self._last_active_idx = -1
+        self._tinfo = self.app.transcript_info(self._tkey()) if bid else {}
+        if int(self._tinfo.get("state") or 0) == 2:
+            self._sents = _parse_transcript_sentences(
+                self._tinfo.get("paper") or "", self._tinfo.get("sents") or ""
+            )
+        else:
+            self._sents = []
+        # Load show notes (podcasts) or details/chapters summary (audiobooks)
+        if self.eng.kind == "podcasts" and b.get("sid") and bid:
+            self._notes_text = (self.app.pod_notes(str(b["sid"]), bid) or "").strip()
+        else:
+            lines = []
+            if b.get("author"):
+                lines.append(f"**{b['author']}**")
+            chs = b.get("chs") or []
+            if chs:
+                lines.append(f"{len(chs)} chapters")
+                for ci, ch in enumerate(chs[:24]):
+                    lines.append(f"{ci + 1}. {ch[0]}  ({fmt_clock(float(ch[1] or 0))})")
+            self._notes_text = "\n\n".join(lines)
+
+    def _active_sent_idx(self) -> int:
+        if not self._sents:
+            return -1
+        cur_s = self.eng.total_elapsed_ms() / 1000.0
+        # Binary search last sentence with start <= cur_s
+        lo, hi = 0, len(self._sents) - 1
+        ans = 0
+        while lo <= hi:
+            mid = (lo + hi) >> 1
+            if self._sents[mid][0] <= cur_s + 0.15:
+                ans = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return ans
 
     def enter(self) -> None:
         self.app.logm("open audiobook")
         self.eng.on_change = self._changed
+        self._sync_book_data(force=True)
         self._update_standby()
         if os.environ.get("CYBERSLATE_AB_RET"):
             self.eng.ret_file = 0
@@ -1130,10 +1208,15 @@ class PlayerScreen(Screen):
             self.eng.ret_kept = bool(os.environ.get("CYBERSLATE_AB_KEPT"))
             self.eng.ret_landed = time.monotonic()
 
+    def resume(self) -> None:
+        # Refresh transcript state if user just started transcription via Chat/AI card
+        self._sync_book_data(force=True)
+
     def leave(self) -> None:
         self.app.standby_face(None)
 
     def _changed(self) -> None:
+        self._sync_book_data(force=False)
         self._update_standby()
         if self.app.top() is self:
             self.app.redraw(RD_FAST)
@@ -1148,7 +1231,7 @@ class PlayerScreen(Screen):
             d.clear(WHITE)
             cov = b.get("cover_big") or b.get("cover") or ""
             if cov:
-                d.image(cov, (dw - 300) / 2, 40, 300, 300, 0, None)
+                d.image(cov, (dw - 300) / 2, 40, 300, 300, 4, None)
             d.text_box(BOLD, 15, MARGIN, 360, dw - 2 * MARGIN, 50, CENTRE, BLACK,
                        self.app.fit_text(b.get("title") or "", BOLD, 15, dw - 2 * MARGIN))
             d.text_box(SANS, 10.5, MARGIN, 416, dw - 2 * MARGIN, 38, CENTRE, DARK,
@@ -1161,85 +1244,338 @@ class PlayerScreen(Screen):
 
     def tick(self) -> None:
         self.eng.tick_sleep()
+        # Poll transcription progress when running
+        if int(self._tinfo.get("state") or 0) == 1:
+            ni = self.app.transcript_info(self._tkey())
+            if ni.get("state") != self._tinfo.get("state") or ni.get("pct") != self._tinfo.get("pct"):
+                self._tinfo = ni
+                if int(ni.get("state") or 0) == 2:
+                    self._sents = _parse_transcript_sentences(ni.get("paper") or "", ni.get("sents") or "")
+                if self.app.top() is self:
+                    self.app.redraw(RD_FAST)
+        # Keep live transcript underline advancing smoothly while playing
+        if self.pane_tab == 2 and self._sents and self.eng.playing == 1:
+            cur_i = self._active_sent_idx()
+            if cur_i != self._last_active_idx and self.app.top() is self:
+                self._last_active_idx = cur_i
+                self.app.redraw(RD_FAST)
+
+    def _draw_live_transcript(self, d: Draw, x: float, y: float, w: float, h: float) -> None:
+        """Flowing book-style live transcript window with sentence underlining & tap-to-jump."""
+        self._sent_hits = []
+        d.round_rect(x, y, w, h, 14.0, WHITE)
+        d.round_frame(x, y, w, h, 14.0, 1.5, LIGHT)
+
+        st = int(self._tinfo.get("state") or 0)
+        pct = int(self._tinfo.get("pct") or 0)
+        why = str(self._tinfo.get("why") or "")
+
+        if st == 1:
+            d.text_box(SEMI, 10.5, x + 24, y + h / 2 - 36, w - 48, 34, CENTRE, BLACK, f"Transcribing… {pct}%")
+            d.progress_bar(x + 48, y + h / 2 + 8, w - 96, 14.0, max(0.0, min(1.0, pct / 100.0)))
+            if why:
+                d.text_box(SANS, 8.5, x + 24, y + h / 2 + 30, w - 48, 26, CENTRE, DARK, why)
+            return
+
+        if not self._sents:
+            d.text_box(SEMI, 10.5, x + 24, y + h / 2 - 64, w - 48, 34, CENTRE, DARK,
+                       "Follow along with live transcription")
+            d.text_box(SANS, 8.8, x + 24, y + h / 2 - 30, w - 48, 26, CENTRE, GRAY,
+                       "Sentences underline as they play · tap any line to jump")
+            bw = 230.0
+            d.button(HOT_PANE_TRANS, x + (w - bw) / 2.0, y + h / 2 + 12, bw, 56.0, "Transcribe", 1)
+            if st == 3 and why:
+                d.text_box(SANS, 8.2, x + 20, y + h - 38, w - 40, 26, CENTRE, DARK,
+                           self.app.fit_text(why, SANS, 8.2, w - 40))
+            return
+
+        cur_i = self._active_sent_idx()
+        self._last_active_idx = cur_i
+        center = cur_i if self._follow_live else max(0, min(len(self._sents) - 1, self._browse_idx))
+        lo = max(0, center - 12)
+        hi = min(len(self._sents), center + 26)
+
+        px, py = x + 18.0, y + 12.0
+        pw = w - 36.0
+        ph = h - 52.0   # reserve subtle bottom bar inside window for scroll / Live indicator
+        pt = 9.0
+        lh_reg = self.app.line_h(SERIF, pt)
+        lh_act = self.app.line_h(SEMI, pt)
+        lh = max(lh_reg, lh_act) + 5.0
+        para_gap = 10.0
+
+        # Batch-measure unique tokens in this local ~38-sentence window in ONE IPC round-trip
+        uniq: dict[str, None] = {" ": None}
+        sent_words: list[tuple[int, float, list[str]]] = []
+        for idx in range(lo, hi):
+            ts, txt = self._sents[idx]
+            ws = txt.split()
+            if ws:
+                sent_words.append((idx, ts, ws))
+                for wd in ws:
+                    uniq[wd] = None
+        wlist = list(uniq.keys())
+        w_map_reg = dict(zip(wlist, self.app.text_w_many([(SERIF, pt, wd) for wd in wlist])))
+        w_map_act = dict(zip(wlist, self.app.text_w_many([(SEMI, pt, wd) for wd in wlist])))
+        sp_reg = w_map_reg.get(" ", 6.0)
+        sp_act = w_map_act.get(" ", 6.0)
+
+        # Flow sentences into natural paragraphs; record per-sentence wrapped segments
+        # seg = (rel_y, sx0, sx1, text_str, sent_idx, ts)
+        segs: list[tuple[float, float, float, str, int, float]] = []
+        cy = 0.0
+        cx = 0.0
+        in_para = 0
+        prev_ts = -1e9
+        target_y = 0.0
+        found_target = False
+
+        for idx, ts, ws in sent_words:
+            # Start a fresh paragraph every 3-4 sentences or after a long pause
+            if in_para > 0 and (in_para >= 4 or (prev_ts > -1e8 and ts - prev_ts > 7.0)):
+                cy += lh + para_gap
+                cx = 0.0
+                in_para = 0
+            is_act = (idx == cur_i)
+            wm = w_map_act if is_act else w_map_reg
+            sp = sp_act if is_act else sp_reg
+
+            if idx == center and not found_target:
+                target_y = cy
+                found_target = True
+
+            # Emit words of this sentence into wrapped line segments
+            seg_words: list[str] = []
+            seg_x0 = cx
+            seg_w = 0.0
+            for wi, wd in enumerate(ws):
+                ww = wm.get(wd, 20.0)
+                need_sp = sp if (cx > 0.0 or seg_words) else 0.0
+                if seg_words and seg_x0 + seg_w + need_sp + ww > pw:
+                    segs.append((cy, seg_x0, seg_x0 + seg_w, " ".join(seg_words), idx, ts))
+                    cy += lh
+                    cx = 0.0
+                    seg_x0 = 0.0
+                    seg_words = [wd]
+                    seg_w = ww
+                elif not seg_words and cx > 0.0 and cx + need_sp + ww > pw:
+                    cy += lh
+                    cx = 0.0
+                    seg_x0 = 0.0
+                    seg_words = [wd]
+                    seg_w = ww
+                else:
+                    if not seg_words:
+                        seg_x0 = cx + (sp if cx > 0.0 else 0.0)
+                        seg_words = [wd]
+                        seg_w = ww
+                    else:
+                        seg_words.append(wd)
+                        seg_w += sp + ww
+            if seg_words:
+                segs.append((cy, seg_x0, seg_x0 + seg_w, " ".join(seg_words), idx, ts))
+                cx = seg_x0 + seg_w
+            in_para += 1
+            prev_ts = ts
+
+        tot_h = cy + lh
+        # Snap scroll_y to an exact line top so the top visible line is NEVER half-clipped!
+        raw_scroll = max(0.0, min(max(0.0, tot_h - ph), target_y - ph * 0.25))
+        line_ys = sorted({seg[0] for seg in segs})
+        scroll_y = 0.0
+        for ly_cand in line_ys:
+            if ly_cand <= raw_scroll + 2.0:
+                scroll_y = ly_cand
+            else:
+                break
+
+        # Draw clipped flowing transcript with live sentence underlining & tap-to-jump hotspots
+        seen_slots: dict[int, int] = {}
+        ul_off = lh_act - 2.0
+        with d.clip(px - 2.0, py - 2.0, pw + 4.0, ph + 4.0):
+            for ry, sx0, sx1, txt, idx, ts in segs:
+                sy = py + ry - scroll_y
+                if sy < py - 1.0 or sy + lh_act > py + ph + 2.0:
+                    continue
+                is_act = (idx == cur_i)
+                d.text(SEMI if is_act else SERIF, pt, px + sx0, sy, BLACK if is_act else DARK, txt)
+                if is_act:
+                    # Crisp live sentence underline cleanly BELOW the baseline of every wrapped line!
+                    d.hline(px + sx0, px + sx1, sy + ul_off, 2.5, BLACK)
+                # Register tap-to-jump hotspot on every visible line of every sentence
+                if idx not in seen_slots:
+                    if len(self._sent_hits) < 95:
+                        seen_slots[idx] = len(self._sent_hits)
+                        self._sent_hits.append(ts)
+                slot = seen_slots.get(idx)
+                if slot is not None:
+                    d.hot_plain(HOT_PANE_SENT0 + slot, px + sx0, max(py, sy), max(24.0, sx1 - sx0), min(lh, py + ph - max(py, sy)))
+
+        # Quiet bottom mini-bar inside the transcript window: timestamp + scroll ▲ ▼ + Follow/Live chip
+        fy = y + h - 38.0
+        d.hline(x + 14.0, x + w - 14.0, fy - 4.0, 1.0, PALE)
+        cur_ts = self._sents[cur_i][0] if 0 <= cur_i < len(self._sents) else 0.0
+        d.text_box(SANS, 7.8, x + 18.0, fy, w - 210.0, 32.0, LEFT, GRAY,
+                   f"Tap any sentence to jump · {fmt_clock(cur_ts * 1000.0)}")
+        if not self._follow_live:
+            d.small_button(HOT_PANE_LIVE, x + w - 208.0, fy, 84.0, 32.0, "Live", 1)
+        d.small_button(HOT_PANE_UP, x + w - 114.0, fy, 46.0, 32.0, "▲", 0)
+        d.small_button(HOT_PANE_DN, x + w - 62.0, fy, 46.0, 32.0, "▼", 0)
+
+    def _draw_notes_pane(self, d: Draw, x: float, y: float, w: float, h: float) -> None:
+        """Scrollable Show notes / Book details window on the right."""
+        d.round_rect(x, y, w, h, 14.0, WHITE)
+        d.round_frame(x, y, w, h, 14.0, 1.5, LIGHT)
+        px, py = x + 18.0, y + 14.0
+        pw, ph = w - 36.0, h - 54.0
+        txt = self._notes_text or "No show notes for this episode."
+        self._notes_h = self.app.rich_h(pw, txt, 9.5, 1)
+        self._notes_y = max(0.0, min(max(0.0, self._notes_h - ph), self._notes_y))
+        with d.clip(px, py, pw, ph):
+            d.rich(px, py, pw, txt, pt=9.5, y0=self._notes_y, y1=self._notes_y + ph, style=1)
+        if self._notes_h > ph + 4.0:
+            fy = y + h - 38.0
+            d.hline(x + 14.0, x + w - 14.0, fy - 4.0, 1.0, PALE)
+            pg = int(self._notes_y / max(1.0, ph * 0.85)) + 1
+            np = max(1, int(math.ceil(self._notes_h / max(1.0, ph * 0.85))))
+            d.text_box(SANS, 7.8, x + 18.0, fy, w - 150.0, 32.0, LEFT, GRAY, f"Page {pg} of {np}")
+            d.small_button(HOT_PANE_UP, x + w - 114.0, fy, 46.0, 32.0, "▲", 0)
+            d.small_button(HOT_PANE_DN, x + w - 62.0, fy, 46.0, 32.0, "▼", 0)
+
+    def _draw_artwork_info_pane(self, d: Draw, x: float, y: float, w: float, h: float, b: dict[str, Any]) -> None:
+        """Serene Artwork-mode right pane showing full title, show/author, chapter & return chip."""
+        cy = y + 18.0
+        end_y = d.text_wrap(BOLD, 14.5, x + 6.0, cy, w - 12.0, 4, 0, LEFT, BLACK, b.get("title") or "")
+        cy = max(cy + 48.0, end_y + 10.0)
+        if b.get("author"):
+            d.text_box(SEMI, 10.5, x + 6.0, cy, w - 12.0, 34.0, LEFT, DARK,
+                       self.app.fit_text(b["author"], SEMI, 10.5, w - 12.0))
+            cy += 40.0
+        chs = b.get("chs") or []
+        if chs:
+            cur_ch = ""
+            for nm, st_ms in chs:
+                if float(st_ms or 0) <= self.eng.pos_ms + 500:
+                    cur_ch = str(nm)
+            if cur_ch:
+                d.text_box(SANS, 9.5, x + 6.0, cy, w - 12.0, 30.0, LEFT, GRAY,
+                           self.app.fit_text(cur_ch, SANS, 9.5, w - 12.0))
+                cy += 36.0
+        if self.eng.note and time.monotonic() < self.eng.note_until:
+            d.text_box(SEMI, 9.5, x + 6.0, cy + 8.0, w - 12.0, 34.0, LEFT, DARK,
+                       self.app.fit_text(self.eng.note, SEMI, 9.5, w - 12.0))
+            cy += 44.0
+        if self.eng.ret_file >= 0:
+            d.small_button(HOT_RET, x + 6.0, cy + 12.0, 240.0, 46.0, f"‹ Back to {fmt_clock(self.eng.ret_ms)}", 0)
 
     def draw(self, d: Draw) -> None:
+        self._sync_book_data(force=False)
         dw, dh = slate.DW, slate.DH
         d.clear(WHITE)
         b = self.eng.book or {}
-        d.header("Podcasts" if self.eng.kind == "podcasts" else "Audiobooks")
+        d.header(self.app.fit_text(
+            b.get("title") or ("Podcasts" if self.eng.kind == "podcasts" else "Audiobooks"),
+            SEMI, 12.5, dw - 290.0,
+        ))
 
-        # Portrait (1072x1448) vs Landscape (1024x758) cover & controls geometry
-        portrait = dw < dh
-        if portrait:
-            cs = 320.0
-            cx, cy = (dw - cs) / 2.0, HEADER_H + 36.0
-        else:
-            cx, cy, cs = MARGIN + 16.0, HEADER_H + 20.0, 310.0
-        cov = b.get("cover") or ""
+        # ---- Upper Split Stage: [Large Artwork + (Chat)]  |  [(Artwork | Show notes | Transcription) + Live Pane] ----
+        top_y = HEADER_H + 12.0
+        ctrl_ry = dh - 216.0          # 542 on 758h
+        stage_bot = ctrl_ry - 46.0    # 496 on 758h
+
+        lx = MARGIN
+        lw = 316.0
+        chat_h = 56.0
+        cov_h = min(lw, stage_bot - top_y - chat_h - 14.0)
+        cov = b.get("cover_big") or b.get("cover") or ""
         if cov:
-            d.image(cov, cx, cy, cs, cs, 0, None)
+            d.image(cov, lx, top_y, lw, cov_h, 4, None)
         else:
-            d.round_rect(cx, cy, cs, cs, 16, PALE)
-            d.round_frame(cx, cy, cs, cs, 16, 2.0, BLACK)
-            d.text_wrap(SERIF_B, 13, cx + 18, cy + 60, cs - 36, 5, 0, CENTRE, BLACK, b.get("title") or "")
+            d.round_rect(lx + 4, top_y + 5, lw, cov_h, 14, LIGHT)
+            d.round_rect(lx, top_y, lw, cov_h, 14, WHITE)
+            d.round_frame(lx, top_y, lw, cov_h, 14, 2.0, BLACK)
+            d.text_wrap(SERIF_B, 12.5, lx + 18, top_y + 44, lw - 36, 5, 0, CENTRE, BLACK, b.get("title") or "")
 
-        if portrait:
-            rx, rw = MARGIN, dw - 2 * MARGIN
-            ty = cy + cs + 28.0
-            iy = ty + 230.0
-            d.picon("contents", MARGIN + 44.0, iy, HOT_CONTENTS)
-            d.picon("bookmark", MARGIN + 122.0, iy, HOT_MARK)
-            d.small_button(HOT_AI, MARGIN + 170.0, iy - 24.0, 74.0, 48.0, "AI", 0)
-            if self.eng.on_notes:
-                d.small_button(HOT_NOTES, MARGIN + 252.0, iy - 24.0, 96.0, 48.0, "Notes", 0)
+        # (Chat) pill right beneath artwork (HOT_AI = 82)
+        chat_y = stage_bot - chat_h
+        d.round_rect(lx, chat_y, lw, chat_h, 16.0, WHITE)
+        d.round_frame(lx, chat_y, lw, chat_h, 16.0, 2.2, BLACK)
+        d.glyph("agent", lx + lw / 2.0 - 38.0, chat_y + chat_h / 2.0, 28.0, BLACK)
+        d.text_box(SEMI, 10.8, lx + lw / 2.0 - 14.0, chat_y, 88.0, chat_h, LEFT, BLACK, "Chat")
+        d.hot(HOT_AI, lx, chat_y, lw, chat_h, 16.0)
+
+        # Subtle vertical divider
+        d.line(lx + lw + 20.0, top_y + 4.0, lx + lw + 20.0, stage_bot - 4.0, 1.2, LIGHT)
+
+        # Right Column: 3-mode toggle pill + active view pane
+        rx = lx + lw + 40.0
+        rw = dw - MARGIN - rx
+        d.segmented_pill(HOT_PANE_TAB0, rx, top_y, rw, 44.0, ["Artwork", "Show notes", "Transcription"], self.pane_tab)
+
+        py = top_y + 54.0
+        ph = stage_bot - py
+        if self.pane_tab == 0:
+            self._draw_artwork_info_pane(d, rx, py, rw, ph, b)
+        elif self.pane_tab == 1:
+            self._draw_notes_pane(d, rx, py, rw, ph)
         else:
-            iy = cy + cs + 44.0
-            d.picon("contents", MARGIN + 44.0, iy, HOT_CONTENTS)
-            d.picon("bookmark", MARGIN + 122.0, iy, HOT_MARK)
-            d.small_button(HOT_AI, MARGIN + 170.0, iy - 24.0, 74.0, 48.0, "AI", 0)
-            if self.eng.on_notes:
-                d.small_button(HOT_NOTES, MARGIN + 252.0, iy - 24.0, 96.0, 48.0, "Notes", 0)
-            rx = MARGIN + 372.0
-            rw = dw - MARGIN - rx
-            ty = HEADER_H + 22.0
+            self._draw_live_transcript(d, rx, py, rw, ph)
 
-        d.text_wrap(BOLD, 13.5, rx, ty, rw, 2, 0, LEFT, BLACK, b.get("title") or "")
-        d.text_box(SANS, 10.2, rx, ty + 78.0, rw, 36.0, LEFT, DARK,
-                   self.app.fit_text(b.get("author") or "", SANS, 10.2, rw))
-        if self.eng.note and time.monotonic() < self.eng.note_until:
-            d.text_box(SEMI, 9.2, rx, ty + 124.0, rw, 34.0, LEFT, DARK,
-                       self.app.fit_text(self.eng.note, SEMI, 9.2, rw))
-        elif self.eng.ret_file >= 0:
-            d.small_button(HOT_RET, rx, ty + 122.0, 230.0, 42.0, f"‹ Back to {fmt_clock(self.eng.ret_ms)}", 0)
+        # Status/download banner overlay if active on notes/transcript tab
+        if self.pane_tab != 0 and self.eng.note and time.monotonic() < self.eng.note_until:
+            d.round_rect(rx + 12.0, py + 8.0, rw - 24.0, 34.0, 10.0, BLACK)
+            d.text_box(SEMI, 8.8, rx + 20.0, py + 8.0, rw - 40.0, 34.0, CENTRE, WHITE,
+                       self.app.fit_text(self.eng.note, SEMI, 8.8, rw - 40.0))
 
-        # Progress bar + timestamps
-        py = ty + 184.0
+        # ---- Unified 6-Control Strip: (chapters) (bookmark+) (volume) (speed) (fx) (sleep) ----
+        # Evenly spaced across x = MARGIN .. dw - MARGIN (964 du on 1024w)
+        avail_w = dw - 2 * MARGIN
+        vol_w = 250.0 if avail_w >= 900 else 190.0
+        spd_w = 190.0
+        fx_w = 96.0
+        ic_w = 56.0
+        gap = max(12.0, (avail_w - (ic_w + ic_w + vol_w + spd_w + fx_w + ic_w)) / 5.0)
+        cx = MARGIN
+        d.picon("contents", cx + ic_w / 2.0, ctrl_ry, HOT_CONTENTS)
+        cx += ic_w + gap
+        d.picon("bookmark", cx + ic_w / 2.0, ctrl_ry, HOT_MARK)
+        cx += ic_w + gap
+        d.pvolume(cx, ctrl_ry, vol_w, self.eng.conf.vol, HOT_VOLDOWN, HOT_VOLUP)
+        cx += vol_w + gap
+        d.pspeed(cx, ctrl_ry, self.eng.conf.rate, HOT_SLOWER, HOT_FASTER)
+        cx += spd_w + gap
+        d.small_button(HOT_FX, cx, ctrl_ry - 28.0, fx_w, 56.0, "FX",
+                       1 if (self.eng.conf.smart or self.eng.conf.boost) else 0)
+        cx += fx_w + gap
+        mx = min(dw - MARGIN - 28.0, cx + ic_w / 2.0)
+        d.picon("moon", mx, ctrl_ry, HOT_SLEEP, 34.0)
+        if self.eng.sleep_at > 0:
+            d.text_box(BOLD, 9.0, mx - 26.0, ctrl_ry + 16.0, 52.0, 24.0, CENTRE, BLACK, str(self.eng.sleep_mins_left()))
+
+        # ---- Full-Width Player Timeline RIGHT ABOVE Bottom Buttons:  20:21 <---|----------> 1:10:23 ----
+        tl_y = dh - 134.0   # 624 on 758h (cleanly above the 86 du bottom dock at y = 672!)
+        d.hline(MARGIN, dw - MARGIN, tl_y - 36.0, 1.0, PALE)
         dur = self.eng.file_ms or self.eng.total_ms or 600000.0
         frac = max(0.0, min(1.0, self.eng.pos_ms / max(1.0, dur)))
-        d.progress_bar(rx, py, rw, 16.0, frac)
-        d.hot_plain(HOT_SCRUB, rx - 8, py - 18, rw + 16, 52.0)
-        d.text_box(SEMI, 10.0, rx, py + 24.0, 140.0, 34.0, LEFT, BLACK, fmt_clock(self.eng.pos_ms))
-        d.text_box(SANS, 10.0, rx + rw - 140.0, py + 24.0, 140.0, 34.0, RIGHT, DARK,
-                   f"-{fmt_clock(max(0.0, dur - self.eng.pos_ms))}")
+        lbl_w = 124.0
+        tx0 = MARGIN + lbl_w + 10.0
+        tw = dw - MARGIN - lbl_w - 10.0 - tx0
+        d.text_box(SEMI, 9.8, MARGIN, tl_y - 18.0, lbl_w, 36.0, LEFT, BLACK, fmt_clock(self.eng.pos_ms))
+        d.text_box(SEMI, 9.8, dw - MARGIN - lbl_w, tl_y - 18.0, lbl_w, 36.0, RIGHT, DARK, fmt_clock(dur))
+        # Rounded timeline track + bold filled bar + chapter ticks + circular thumb knob
+        d.round_rect(tx0, tl_y - 4.0, tw, 8.0, 4.0, LIGHT)
+        if frac > 0.0:
+            d.round_rect(tx0, tl_y - 4.0, max(8.0, tw * frac), 8.0, 4.0, BLACK)
+        for _nm, ch_ms in (b.get("chs") or []):
+            cf = float(ch_ms or 0) / max(1.0, dur)
+            if 0.01 < cf < 0.99:
+                d.fill_rect(tx0 + tw * cf, tl_y - 7.0, 1.6, 14.0, WHITE if cf <= frac else GRAY)
+        kx = tx0 + tw * frac
+        d.disc(kx, tl_y, 11.0, WHITE)
+        d.ring(kx, tl_y, 10.0, 3.2, BLACK)
+        d.hot_plain(HOT_SCRUB, tx0 - 10.0, tl_y - 28.0, tw + 20.0, 56.0)
 
-        # Transport row
-        d.ptransport_small(rx, rx + rw, py + 130.0, 1 if self.eng.playing == 1 else 0,
-                           HOT_BACK_SK, HOT_PLAY, HOT_FWD_SK, self.eng.conf.back_s, self.eng.conf.fwd_s)
-
-        # Bottom controls row above the 86 px player dock: Volume, Speed, Effects, Sleep moon (HOT_SLEEP = 72)
-        ry = dh - 132.0
-        vw = 210.0
-        d.pvolume(rx, ry, vw, self.eng.conf.vol, HOT_VOLDOWN, HOT_VOLUP)
-        d.pspeed(rx + vw + 14.0, ry, self.eng.conf.rate, HOT_SLOWER, HOT_FASTER)
-        if self.eng.kind == "podcasts":
-            d.small_button(HOT_FX, dw - MARGIN - 156.0, ry - 26.0, 74.0, 52.0, "FX",
-                           1 if (self.eng.conf.smart or self.eng.conf.boost) else 0)
-        mx = dw - MARGIN - 38.0
-        d.picon("moon", mx, ry, HOT_SLEEP, 32.0)
-        if self.eng.sleep_at > 0:
-            d.text_box(BOLD, 9.5, mx - 24.0, ry + 14.0, 48.0, 26.0, CENTRE, BLACK, str(self.eng.sleep_mins_left()))
-
-        # Native spatial media dock at the foot (Pause · Play · 30s skips -> os_media_press)
+        # ---- Bottom Front-Button Media Dock: (● Journal) (15s | Pause) (Play | 15s) (✎ Scratch) ----
         d.dock_media(self.eng.playing == 1, self.eng.conf.back_s, self.eng.conf.fwd_s)
 
     def _add_bookmark(self) -> None:
@@ -1261,11 +1597,59 @@ class PlayerScreen(Screen):
             elif e.key == "pagedown":
                 self.eng.skip(self.eng.conf.fwd_s)
             return
+        if e.type == "swipe" and e.dir in ("u", "d"):
+            # Swipe up/down inside the right pane scrolls Show notes or Transcription!
+            if e.x >= MARGIN + 340.0 and HEADER_H < e.y < slate.DH - 220.0:
+                if self.pane_tab == 1:
+                    self._notes_y += 220.0 if e.dir == "u" else -220.0
+                    self.app.redraw(RD_FAST)
+                elif self.pane_tab == 2 and self._sents:
+                    if self._follow_live:
+                        self._browse_idx = max(0, self._active_sent_idx())
+                        self._follow_live = False
+                    self._browse_idx = max(0, min(len(self._sents) - 1, self._browse_idx + (6 if e.dir == "u" else -6)))
+                    self.app.redraw(RD_FAST)
+            return
         if e.type != "tap":
             return
         h = e.hot
         if h == HOT_BACK:
             self.app.pop()
+        elif HOT_PANE_TAB0 <= h < HOT_PANE_TAB0 + 3:
+            self.pane_tab = h - HOT_PANE_TAB0
+            if self.pane_tab == 2:
+                self._follow_live = True
+            self.app.redraw(RD_FAST)
+        elif h == HOT_PANE_TRANS:
+            b = self.eng.book or {}
+            self.app.transcript_cmd(
+                "start", key=self._tkey(), title=b.get("title") or "", author=b.get("author") or "",
+                app=self.eng.kind, url=b.get("url") or "", files=self._files_arg(),
+                secs=float(b.get("ms") or 0) / 1000.0,
+            )
+            self._tinfo = self.app.transcript_info(self._tkey())
+            self.app.redraw(RD_FAST)
+        elif h == HOT_PANE_LIVE:
+            self._follow_live = True
+            self.app.redraw(RD_FAST)
+        elif h in (HOT_PANE_UP, HOT_PANE_DN):
+            if self.pane_tab == 1:
+                self._notes_y += -220.0 if h == HOT_PANE_UP else 220.0
+                self.app.redraw(RD_FAST)
+            elif self.pane_tab == 2 and self._sents:
+                if self._follow_live:
+                    self._browse_idx = max(0, self._active_sent_idx())
+                    self._follow_live = False
+                self._browse_idx = max(0, min(len(self._sents) - 1, self._browse_idx + (-6 if h == HOT_PANE_UP else 6)))
+                self.app.redraw(RD_FAST)
+        elif HOT_PANE_SENT0 <= h < HOT_PANE_SENT0 + len(self._sent_hits):
+            st = self._sent_hits[h - HOT_PANE_SENT0]
+            self.app.logm(f"audiobooks: the transcript: from {int(round(st))} s")
+            self._follow_live = True
+            self.eng.go_global_s(st, keep_ret=True)
+            if self.eng.playing != 1:
+                self.eng.pause(False)
+            self.app.redraw(RD_FAST)
         elif h == HOT_PLAY:
             self.eng.toggle(tap_click=True)
         elif h in (HOT_BACK_SK, HOT_DOCK_BACK):
@@ -1286,10 +1670,11 @@ class PlayerScreen(Screen):
             self.eng.send_fx()
             self.app.redraw(RD_FAST)
         elif h == HOT_SCRUB:
-            rx = MARGIN if slate.DW < slate.DH else MARGIN + 372.0
-            rw = slate.DW - MARGIN - rx
+            lbl_w = 124.0
+            tx0 = MARGIN + lbl_w + 10.0
+            tw = slate.DW - MARGIN - lbl_w - 10.0 - tx0
             dur = self.eng.file_ms or self.eng.total_ms or 600000.0
-            frac = max(0.0, min(1.0, (e.x - rx) / max(1.0, rw)))
+            frac = max(0.0, min(1.0, (e.x - tx0) / max(1.0, tw)))
             self.eng.go(self.eng.file_idx, frac * dur)
         elif h == HOT_SLEEP:
             self.app.backdrop()

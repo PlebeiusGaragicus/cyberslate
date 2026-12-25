@@ -769,8 +769,20 @@ class AudioHomeScreen(Screen):
         dw, dh = slate.DW, slate.DH
         assert self.a.eng is not None
         if e.type == "hold":
-            # Hold on a show card -> podcast_actions
-            if self.mode == "podcasts" and self.a.pod_tab == 1 and HOT_CARD0 <= e.hot < HOT_CARD0 + 50:
+            # Hold on an episode row -> episode actions (Mark played/unplayed, Delete download, Show notes)
+            in_eps = (self.mode == "audio" and self.a.tab == 0 and self.a.pod_sub_tab == 0) or (self.mode == "podcasts" and self.a.pod_tab == 0)
+            if in_eps and HOT_ROW0 <= e.hot < HOT_ROW0 + 50:
+                eps = self.a.all_episodes()
+                list_y = 204.0 if self.mode == "audio" else (HEADER_H + 128.0)
+                per = max(1, int((dh - 76.0 - list_y) / 84.0))
+                idx = self.page * per + (e.hot - HOT_ROW0)
+                if 0 <= idx < len(eps):
+                    self.a.backdrop()
+                    self.a.push(PodcastActionsScreen, eps[idx][0], eps[idx][1])
+                return
+            # Hold on a show card -> show actions (Unsubscribe)
+            in_shows = (self.mode == "audio" and self.a.tab == 0 and self.a.pod_sub_tab == 1) or (self.mode == "podcasts" and self.a.pod_tab == 1)
+            if in_shows and HOT_CARD0 <= e.hot < HOT_CARD0 + 50:
                 cols = 3 if dw < 900 else 5
                 rows_n = 3 if dw < 900 else 2
                 idx = self.page * (cols * rows_n) + (e.hot - HOT_CARD0)
@@ -952,6 +964,7 @@ class AudioHomeScreen(Screen):
 class PodcastShowScreen(Screen):
     name = "podcast_show"
     seen_name = True
+    moves = True
 
     def __init__(self, app: AudioApp, show: dict[str, Any]):
         super().__init__(app)
@@ -1003,6 +1016,13 @@ class PodcastShowScreen(Screen):
         eps = self.show.get("eps") or []
         per = max(1, int((slate.DH - 76.0 - (HEADER_H + 14.0)) / 82.0))
         np = max(1, (len(eps) + per - 1) // per)
+        if e.type == "hold":
+            if HOT_ROW0 <= e.hot < HOT_ROW0 + per:
+                idx = self.page * per + (e.hot - HOT_ROW0)
+                if 0 <= idx < len(eps):
+                    self.a.backdrop()
+                    self.a.push(PodcastActionsScreen, self.show, eps[idx])
+            return
         res = pager_event(e, self.page, np, PG_WRAP | PG_POP)
         if res is not None:
             if res == -1:
@@ -1137,24 +1157,100 @@ class PodcastActionsScreen(Screen):
     def draw(self, d: Draw) -> None:
         dw, dh = slate.DW, slate.DH
         d.backdrop()
-        w, h = min(580.0, dw - 2 * MARGIN), 320.0
-        x, y = (dw - w) / 2.0, (dh - h) / 2.0
-        d.card_frame(x, y, w, h)
-        d.hot_plain(HOT_ACT_CARD, x, y, w, h)
-        d.text_wrap(BOLD, 13.5, x + 28, y + 24, w - 56, 2, 0, LEFT, BLACK,
-                    (self.ep or self.show).get("title") or "")
-        d.button(HOT_ACT_UNSUB, x + 28, y + h - 98, w - 56, 68, "Unsubscribe", 0)
+        if self.ep:
+            w = min(600.0, dw - 2 * MARGIN)
+            h = 430.0
+            x, y = (dw - w) / 2.0, (dh - h) / 2.0
+            d.card_frame(x, y, w, h)
+            d.hot_plain(HOT_ACT_CARD, x, y, w, h)
+            # Title + Show subtitle (positioned dynamically below wrapped title so zero overlap!)
+            ty_end = d.text_wrap(BOLD, 12.0, x + 26, y + 22, w - 52, 2, 0, LEFT, BLACK, self.ep.get("title") or "")
+            sub_y = max(y + 68.0, ty_end + 6.0)
+            sub = self.show.get("title") or ""
+            if self.ep.get("have"):
+                sub += " · Downloaded"
+            elif self.ep.get("played"):
+                sub += " · Played"
+            d.text_box(SANS, 9.0, x + 26, sub_y, w - 52, 28, LEFT, DARK, self.a.fit_text(sub, SANS, 9.0, w - 52))
+            by = y + h - 224.0
+            d.button(HOT_ACT_PLAY, x + 26, by, w - 52, 58, "Play from start", 1)
+            by += 70.0
+            played = bool(self.ep.get("played"))
+            hw = (w - 52 - 12.0) / 2.0
+            d.small_button(HOT_ACT_MARK, x + 26, by, hw, 56, "Mark unplayed" if played else "Mark as played", 0)
+            d.small_button(HOT_ACT_NOTES, x + 26 + hw + 12.0, by, hw, 56, "Show notes", 0)
+            by += 70.0
+            del_lbl = "Delete download" if self.ep.get("have") else "Remove from queue"
+            d.round_rect(x + 26, by, w - 52, 58, 16, WHITE)
+            d.round_frame(x + 26, by, w - 52, 58, 16, 2.0, BLACK)
+            kit.trash_icon(d, x + 64, by + 30, 30)
+            d.text_box(SEMI, 10.2, x + 88, by, w - 120, 58, LEFT, BLACK, del_lbl)
+            d.hot(HOT_ACT_DEL, x + 26, by, w - 52, 58, 16)
+        else:
+            w, h = min(580.0, dw - 2 * MARGIN), 280.0
+            x, y = (dw - w) / 2.0, (dh - h) / 2.0
+            d.card_frame(x, y, w, h)
+            d.hot_plain(HOT_ACT_CARD, x, y, w, h)
+            d.text_wrap(BOLD, 13.5, x + 28, y + 24, w - 56, 2, 0, LEFT, BLACK, self.show.get("title") or "")
+            if self.show.get("author"):
+                d.text_box(SANS, 9.5, x + 28, y + 96, w - 56, 30, LEFT, DARK,
+                           self.a.fit_text(self.show["author"], SANS, 9.5, w - 56))
+            d.button(HOT_ACT_UNSUB, x + 28, y + h - 94, w - 56, 64, "Unsubscribe", 0)
 
     def event(self, e: Ev) -> None:
         if e.type != "tap":
             return
-        if e.hot == HOT_ACT_UNSUB:
+        h = e.hot
+        if self.ep:
+            if h == HOT_ACT_PLAY:
+                self.a.pop()
+                self.a.play_episode(self.show, self.ep, open_player=True, at_s=0.0)
+                return
+            if h == HOT_ACT_MARK:
+                now_p = 0 if self.ep.get("played") else 1
+                self.ep["played"] = now_p
+                self.ep["at"] = 0.0
+                if now_p:
+                    self.ep["added"] = 0
+                self.a.pod_mutate("ep_state", sid=self.show["id"], eid=self.ep["id"],
+                                  played=now_p, at=0, added=0 if now_p else int(time.time()), when=int(time.time()))
+                self.a.pop()
+                self.a.redraw(RD_FAST)
+                return
+            if h == HOT_ACT_NOTES:
+                self.a.replace_top(PodcastNotesScreen, self.show, self.ep)
+                return
+            if h == HOT_ACT_DEL:
+                ep = self.ep
+                sh = self.show
+                if ep.get("have"):
+                    def do_del() -> None:
+                        self.a.pod_mutate("drop_file", sid=sh["id"], eid=ep["id"])
+                        ep["have"] = 0
+                        ep["at"] = 0.0
+                        ep["added"] = 0
+                        self.a.pod_mutate("ep_state", sid=sh["id"], eid=ep["id"], played=1, at=0, added=0, when=int(time.time()))
+                        ep["played"] = 1
+                        if self.a.eng and self.a.eng.book and self.a.eng.book.get("id") == ep["id"]:
+                            self.a.eng.stop()
+                        self.a.pop()
+                        self.a.redraw(RD_FAST)
+                    kit.Confirm.ask(self.a, e, "Delete download?", "Removes the downloaded audio file from this slate.", do_del)
+                else:
+                    ep["played"] = 1
+                    ep["at"] = 0.0
+                    ep["added"] = 0
+                    self.a.pod_mutate("ep_state", sid=sh["id"], eid=ep["id"], played=1, at=0, added=0, when=int(time.time()))
+                    self.a.pop()
+                    self.a.redraw(RD_FAST)
+                return
+        elif h == HOT_ACT_UNSUB:
             kit.Confirm.ask(
                 self.a, e, "Unsubscribe?", "Its downloaded episodes will be removed.",
                 lambda: (self.a.pod_mutate("remove", sid=self.show["id"]), self.a.reload_all(), self.a.pop()),
             )
             return
-        if e.hot != HOT_ACT_CARD:
+        if h != HOT_ACT_CARD:
             self.app.pop()
 
 
