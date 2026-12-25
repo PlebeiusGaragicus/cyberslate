@@ -446,4 +446,236 @@ void pa_paper_open(PyApp *a, const char *l, const jtok *t) {
 	if (!strcmp(mode, "chat")) chat_about(d, title[0] ? title : aid, 1);
 	else bookdirs_open_dir(d, 0);
 }
+
+/* ---- Chat picker catalog & choice (replaces src/apps/agent/chatpick.c; requires books=1 grant) ------------------ */
+static const char *const CP_MON[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+typedef struct { char *key, *name, *sub, *app, *path; int cached; long when; } CpItem;
+static int cp_by_when(const void *a, const void *b) {
+	long x = ((const CpItem *)a)->when, y = ((const CpItem *)b)->when;
+	return x < y ? 1 : x > y ? -1 : 0;
+}
+static void cp_emit_arr(char **o, size_t *ol, size_t *oc, const CpItem *v, int n) {
+	json_put(o, ol, oc, "[", 1);
+	for (int i = 0; i < n; i++) {
+		if (i) json_put(o, ol, oc, ",", 1);
+		json_put(o, ol, oc, "{\"id\":", 6), json_quote(o, ol, oc, v[i].key ? v[i].key : "", strlen(v[i].key ? v[i].key : ""));
+		json_put(o, ol, oc, ",\"name\":", 8), json_quote(o, ol, oc, v[i].name ? v[i].name : "", strlen(v[i].name ? v[i].name : ""));
+		json_put(o, ol, oc, ",\"sub\":", 7), json_quote(o, ol, oc, v[i].sub ? v[i].sub : "", strlen(v[i].sub ? v[i].sub : ""));
+		if (v[i].app && v[i].app[0]) json_put(o, ol, oc, ",\"app\":", 7), json_quote(o, ol, oc, v[i].app, strlen(v[i].app));
+		if (v[i].path && v[i].path[0]) json_put(o, ol, oc, ",\"path\":", 8), json_quote(o, ol, oc, v[i].path, strlen(v[i].path));
+		char num[48];
+		snprintf(num, sizeof(num), ",\"cached\":%d,\"when\":%ld}", v[i].cached, v[i].when);
+		json_put(o, ol, oc, num, strlen(num));
+	}
+	json_put(o, ol, oc, "]", 1);
+}
+static void cp_free_arr(CpItem *v, int n) {
+	for (int i = 0; i < n; i++) free(v[i].key), free(v[i].name), free(v[i].sub), free(v[i].app), free(v[i].path);
+	free(v);
+}
+static CpItem *cp_rec_buf;
+static int cp_rec_n, cp_rec_cap;
+static void cp_rec_add(const char *key, const char *title, const char *sub, long when) {
+	if (cp_rec_n == cp_rec_cap) {
+		int nc = cp_rec_cap ? cp_rec_cap * 2 : 32;
+		CpItem *nb = realloc(cp_rec_buf, (size_t)nc * sizeof(*nb));
+		if (!nb) return;
+		cp_rec_buf = nb, cp_rec_cap = nc;
+	}
+	CpItem *q = &cp_rec_buf[cp_rec_n++];
+	memset(q, 0, sizeof(*q));
+	q->key = strdup(key ? key : "");
+	q->name = strdup(title && *title ? title : "Recording");
+	q->sub = strdup(sub ? sub : "");
+	q->when = when;
+}
+void pa_about_catalog(PyApp *a, char **o, size_t *ol, size_t *oc) {
+	if (a->vibe || pa_sandboxed() || !pa_books_ok(a)) {
+		json_put(o, ol, oc, "{\"books\":[],\"papers\":[],\"articles\":[],\"listening\":[]}", 55);
+		return;
+	}
+	/* 1. Books (device books in books/documents) */
+	char roots[4][700];
+	int nr = pa_book_scan_roots(roots, 4);
+	DevBook *db = malloc(sizeof(DevBook) * 200);
+	int ndb = 0;
+	if (db) {
+		for (int r = 0; r < nr; r++) pa_scan_books_dir(roots[r], r, "", db, &ndb, 200, 0);
+		qsort(db, (size_t)ndb, sizeof(DevBook), pa_dev_book_cmp);
+	}
+	CpItem *books = calloc((size_t)(ndb ? ndb : 1), sizeof(CpItem));
+	int nb = 0;
+	for (int i = 0; db && books && i < ndb; i++) {
+		if (!reader_ext_ok(db[i].rel)) continue;
+		const char *base = strrchr(db[i].rel, '/');
+		char nm[320];
+		snprintf(nm, sizeof(nm), "%s", base ? base + 1 : db[i].rel);
+		char *dot = strrchr(nm, '.');
+		if (dot) *dot = 0;
+		for (char *c = nm; *c; c++) if (*c == '_') *c = ' ';
+		char *dd = strstr(nm, " -- ");
+		if (dd) *dd = 0;
+		books[nb].key = strdup(db[i].rel);
+		books[nb].name = strdup(nm);
+		books[nb].sub = strdup("");
+		nb++;
+	}
+	free(db);
+
+	/* 2. Papers & cached Articles in cache/books/ */
+	CpItem *papers = NULL, *arts = NULL;
+	int np = 0, cp_p = 0, na = 0, cp_a = 0;
+	char cbdir[700];
+	snprintf(cbdir, sizeof(cbdir), "%s/cache/books", cs_home);
+	DIR *dd = opendir(cbdir);
+	struct dirent *de;
+	while (dd && (de = readdir(dd))) {
+		if (de->d_name[0] == '.') continue;
+		char mp[960], mb[4096];
+		snprintf(mp, sizeof(mp), "%s/%s/meta", cbdir, de->d_name);
+		struct stat st;
+		if (stat(mp, &st) != 0 || read_file(mp, mb, sizeof(mb)) <= 0) continue;
+		char title[300] = "", au[300] = "", app[80] = "", sub[360] = "", when[40] = "";
+		book_meta_get(mb, "title", title, sizeof(title));
+		if (strstr(mb, "\nkind=paper")) {
+			book_meta_get(mb, "author", au, sizeof(au));
+			struct tm tm;
+			time_t mt = st.st_mtime;
+			localtime_r(&mt, &tm);
+			snprintf(when, sizeof(when), "%s %d", CP_MON[tm.tm_mon], tm.tm_mday);
+			char *c2 = strchr(au, ','), *c1 = c2 ? strchr(c2 + 1, ',') : NULL;
+			if (c1) snprintf(c2, sizeof(au) - (size_t)(c2 - au), " et al.");
+			snprintf(sub, sizeof(sub), "%s%s%s", au, au[0] ? " \xc2\xb7 " : "", when);
+			if (np == cp_p) cp_p = cp_p ? cp_p * 2 : 32, papers = realloc(papers, (size_t)cp_p * sizeof(CpItem));
+			if (papers) {
+				CpItem *q = &papers[np++];
+				memset(q, 0, sizeof(*q));
+				q->key = strdup(de->d_name);
+				q->name = strdup(title[0] ? title : de->d_name);
+				q->sub = strdup(sub);
+				q->cached = 1, q->when = (long)st.st_mtime;
+			}
+		} else if (!strncmp(de->d_name, "article-", 8) && strstr(mb, "\nkind=article")) {
+			book_meta_get(mb, "app", app, sizeof(app));
+			const char *an = rapp(app) ? rapp(app)->name : NULL;
+			snprintf(sub, sizeof(sub), "%s \xc2\xb7 asked about", an && *an ? an : app[0] ? app : "An app");
+			if (na == cp_a) cp_a = cp_a ? cp_a * 2 : 32, arts = realloc(arts, (size_t)cp_a * sizeof(CpItem));
+			if (arts) {
+				CpItem *q = &arts[na++];
+				memset(q, 0, sizeof(*q));
+				q->key = strdup(de->d_name);
+				q->name = strdup(title[0] ? title : "Article");
+				q->sub = strdup(sub);
+				q->cached = 1, q->when = (long)st.st_mtime;
+			}
+		}
+	}
+	if (dd) closedir(dd);
+	if (np > 1) qsort(papers, (size_t)np, sizeof(CpItem), cp_by_when);
+	if (na > 1) qsort(arts, (size_t)na, sizeof(CpItem), cp_by_when);
+
+	/* 3. Listening (via registered Audio recordings callback) */
+	cp_rec_buf = NULL, cp_rec_n = cp_rec_cap = 0;
+	bookdirs_recordings(cp_rec_add);
+	if (cp_rec_n > 1) qsort(cp_rec_buf, (size_t)cp_rec_n, sizeof(CpItem), cp_by_when);
+
+	json_put(o, ol, oc, "{\"books\":", 9), cp_emit_arr(o, ol, oc, books, nb);
+	json_put(o, ol, oc, ",\"papers\":", 10), cp_emit_arr(o, ol, oc, papers, np);
+	json_put(o, ol, oc, ",\"articles\":", 12), cp_emit_arr(o, ol, oc, arts, na);
+	json_put(o, ol, oc, ",\"listening\":", 13), cp_emit_arr(o, ol, oc, cp_rec_buf, cp_rec_n);
+	json_put(o, ol, oc, "}", 1);
+	cp_free_arr(books, nb), cp_free_arr(papers, np), cp_free_arr(arts, na), cp_free_arr(cp_rec_buf, cp_rec_n);
+	cp_rec_buf = NULL, cp_rec_n = cp_rec_cap = 0;
+}
+
+typedef struct { PyApp *a; long id; unsigned gen; char title[300]; } AboutBookJob;
+static void about_book_done(int st, const char *out, void *ctx) {
+	AboutBookJob *bj = ctx;
+	PyApp *a = bj->a;
+	const char *h = out ? strstr(out, "book_id=") : NULL;
+	char sha[65] = "";
+	if (h) snprintf(sha, sizeof(sha), "%.64s", h + 8);
+	if (st == 0 && strlen(sha) == 64 && bj->gen == a->jobs_gen && pa_alive(a)) {
+		char dir[800], mp[860], mb[2048] = "", ttl[300] = "";
+		snprintf(dir, sizeof(dir), "%s/cache/books/%s", cs_home, sha);
+		snprintf(mp, sizeof(mp), "%s/meta", dir);
+		if (read_file(mp, mb, sizeof(mb)) > 0) book_meta_get(mb, "title", ttl, sizeof(ttl));
+		chat_add(dir, ttl[0] ? ttl : bj->title[0] ? bj->title : "Untitled");
+	}
+	PaJob *j = malloc(sizeof(PaJob));
+	if (j) {
+		*j = (PaJob){a, bj->id, bj->gen, 0, ""};
+		const char *why = out ? strstr(out, "REFUSED: ") : NULL;
+		char msg[300] = "ok";
+		if (st != 0 || strlen(sha) != 64)
+			snprintf(msg, sizeof(msg), "Can't use this book: %.*s",
+				 why ? (int)strcspn(why + 9, "\n") : 20, why ? why + 9 : "it could not be read");
+		pa_llm_done(st == 0 && strlen(sha) == 64 ? 0 : 1, msg, j);
+	}
+	free(bj);
+}
+void pa_about_choose(PyApp *a, const char *l, const jtok *t) {
+	int jk = json_get(l, t, 0, "id"), kk = json_get(l, t, 0, "kind"), ik = json_get(l, t, 0, "item"), tk = json_get(l, t, 0, "title");
+	if (jk < 0 || kk < 0 || ik < 0) return;
+	long jid = (long)json_int(l, t, jk);
+	char kind[16] = "", item[400] = "", title[300] = "";
+	json_str(l, t, kk, kind, sizeof(kind));
+	json_str(l, t, ik, item, sizeof(item));
+	if (tk >= 0 && t[tk].type == J_STR) json_str(l, t, tk, title, sizeof(title));
+	PaJob *j = malloc(sizeof(PaJob));
+	if (!j) return;
+	*j = (PaJob){a, jid, a->jobs_gen, 0, ""};
+	if (a->vibe || pa_sandboxed() || !pa_books_ok(a) || !item[0] || strstr(item, "..")) {
+		pa_llm_done(1, "refused", j);
+		return;
+	}
+	if (!strcmp(kind, "paper") || !strcmp(kind, "article")) {
+		if (strchr(item, '/')) { pa_llm_done(1, "invalid", j); return; }
+		char dir[800];
+		snprintf(dir, sizeof(dir), "%s/cache/books/%s", cs_home, item);
+		chat_add(dir, title[0] ? title : item);
+		pa_llm_done(0, "ok", j);
+		return;
+	}
+	if (!strcmp(kind, "listen")) {
+		char dir[800];
+		if (!bookdirs_transcript_dir(item, dir, sizeof(dir))) {
+			pa_llm_done(1, "That recording isn't on the slate any more.", j);
+			return;
+		}
+		if (transcript_state(dir, NULL, NULL, 0) != TR_DONE && transcript_start(dir) == TR_START_NOKEY) {
+			pa_llm_done(1, "Transcripts need ABVStudio's key.", j);
+			return;
+		}
+		chat_add(dir, title[0] ? title : "Recording");
+		pa_llm_done(0, "ok", j);
+		return;
+	}
+	if (!strcmp(kind, "book")) {
+		if (item[0] == '/' || !reader_ext_ok(item)) { pa_llm_done(1, "invalid book", j); return; }
+		char roots[4][700], src[1100] = "";
+		int nr = pa_book_scan_roots(roots, 4);
+		struct stat st;
+		for (int r = 0; r < nr && !src[0]; r++) {
+			char cand[1100];
+			snprintf(cand, sizeof(cand), "%s/%s", roots[r], item);
+			if (!lstat(cand, &st) && S_ISREG(st.st_mode)) snprintf(src, sizeof(src), "%s", cand);
+		}
+		if (!src[0]) { pa_llm_done(1, "Book not found", j); return; }
+		free(j);
+		AboutBookJob *bj = malloc(sizeof(AboutBookJob));
+		if (!bj) return;
+		*bj = (AboutBookJob){a, jid, a->jobs_gen, ""};
+		snprintf(bj->title, sizeof(bj->title), "%s", title);
+		char cache[800], qexe[1100], qsrc[2300], qca[1700], cmd[5600];
+		snprintf(cache, sizeof(cache), "%s/cache/books", cs_home);
+		sh_quote(qexe, sizeof(qexe), self_exe);
+		sh_quote(qsrc, sizeof(qsrc), src);
+		sh_quote(qca, sizeof(qca), cache);
+		snprintf(cmd, sizeof(cmd), "mkdir -p %s && exec %s reader-ingest %s %s 2>&1", qca, qexe, qsrc, qca);
+		spawn(cmd, about_book_done, bj);
+		return;
+	}
+	pa_llm_done(1, "unknown kind", j);
+}
 /* root grant SECRETS/grants/ID "tickets=1": read all tickets and create new ones (never edit or delete) */

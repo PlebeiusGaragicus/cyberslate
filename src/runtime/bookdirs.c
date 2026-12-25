@@ -38,3 +38,15 @@ void bookdirs_open_file(const char *path, const char *title, const char *author,
 	if (reader_ops && reader_ops->open_file) reader_ops->open_file(path, title, author, cover, listen, failed);
 	else if (failed) failed("Books isn't available");
 }
+static void (*rec_list_fn)(void (*add)(const char *key, const char *title, const char *sub, long when));
+static int (*rec_dir_fn)(const char *key, char *dir, size_t n);
+void os_recordings_register(void (*list_fn)(void (*add)(const char *key, const char *title, const char *sub, long when)),
+			    int (*dir_fn)(const char *key, char *dir, size_t n)) {
+	rec_list_fn = list_fn, rec_dir_fn = dir_fn;
+}
+void bookdirs_recordings(void (*add)(const char *key, const char *title, const char *sub, long when)) {
+	if (rec_list_fn && add) rec_list_fn(add);
+}
+int bookdirs_transcript_dir(const char *key, char *dir, size_t n) {
+	return rec_dir_fn ? rec_dir_fn(key, dir, n) : 0;
+}

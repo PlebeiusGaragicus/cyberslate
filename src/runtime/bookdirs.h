@@ -25,4 +25,8 @@ void bookdirs_open_find(const char *path, const char *title, const char *quote, 
 			void (*failed)(const char *why));
 void bookdirs_open_file(const char *path, const char *title, const char *author, const char *cover,
 			int listen, void (*failed)(const char *why));
+void os_recordings_register(void (*list_fn)(void (*add)(const char *key, const char *title, const char *sub, long when)),
+			    int (*dir_fn)(const char *key, char *dir, size_t n));
+void bookdirs_recordings(void (*add)(const char *key, const char *title, const char *sub, long when));
+int bookdirs_transcript_dir(const char *key, char *dir, size_t n);
 #endif

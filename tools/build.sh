@@ -23,7 +23,7 @@ T=$R/toolkit
 D=$R/daemons
 A=$R/audio
 S=$R/sidecars
-SRC_DIRS="$T $R/boot $R/shell $R/shell/settings $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $D $A $S"
+SRC_DIRS="$T $R/boot $R/shell $R/shell/settings $R/runtime $R/apps $R/apps/audio $R/apps/books $D $A $S"
 w() {
 	for d in $SRC_DIRS; do [ -f "$d/$1" ] && { echo "$d/$1"; return 0; }; done
 	echo "build.sh: no source named $1" >&2; echo "/nonexistent/$1"
@@ -129,7 +129,7 @@ CYBERSLATE_FILES="
 	app_battery.c app_keyboard.c app_webconfig.c webconfig.c app_providers.c app_nightshift.c app_hidden.c app_about.c
 	pyapp.c pyapp_catalog.c pyapp_render.c pyapp_rpc.c pyapp_zygote.c pyapp_vault_bridge.c pyapp_books.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c cab_web.c localsend_serve.c localsend.c ownnet.c transcript.c voices.c bookdirs.c tickets.c
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
-	agentopts.c chatdoor.c chatpick.c models.c readaloud.c
+	agentopts.c chatdoor.c models.c readaloud.c
 	app_reader.c reader_store.c reader_tts.c reader_player.c app_books.c booktools.c bookctx.c speak.c
 	app_audio.c app_audiobooks.c ab_engine.c ab_ai.c ab_cards.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c
 	calsync.c ical.c"

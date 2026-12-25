@@ -273,6 +273,8 @@ void pa_open_book(PyApp *a, const char *l, const jtok *t);
 void pa_start_book_prepare(PyApp *a, const char *l, const jtok *t);
 void pa_start_paper_ingest(PyApp *a, const char *l, const jtok *t);
 void pa_paper_open(PyApp *a, const char *l, const jtok *t);
+void pa_about_catalog(PyApp *a, char **o, size_t *ol, size_t *oc);
+void pa_about_choose(PyApp *a, const char *l, const jtok *t);
 
 /* Media, audio, tone instrument, and call bridges (pyapp_media.c) */
 extern Helper pa_snd_mic;

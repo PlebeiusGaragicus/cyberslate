@@ -520,7 +520,8 @@ class BlankSlate(sessionkit.SessionScreen):
                 if h == HOT_ADD:
                     self._quiet()
                     self._paused_for_list = True
-                    self.a.about_pick()
+                    import kit_chatpick
+                    self.a.push(kit_chatpick.ChatPickerScreen)
                     return
                 if HOT_ITEM_X0 <= h < HOT_ITEM_X0 + 4:
                     items = self.items()

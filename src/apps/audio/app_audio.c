@@ -1235,5 +1235,6 @@ int audiobooks_settings_tap(const Ev *e) { return skip_settings_tap(e, "audioboo
 void audio_setup(void) {
 	audiobooks_play_cmd = os_program("play", "CYBERSLATE_PLAY_CMD");
 	os_on_audiobook_added(audiobooks_added);
+	os_recordings_register(audio_recordings, audio_transcript_dir);
 	os_player(&ab_player);
 }

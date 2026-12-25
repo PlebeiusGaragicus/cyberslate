@@ -184,10 +184,19 @@ class _AppAudioMixin:
         v = self._ask("about", [[[names] if isinstance(names, str) else list(names), 1 if voice else 0, 1 if whole else 0]])[0]
         return v if isinstance(v, dict) else None
 
-    def about_pick(self) -> None:
-        """The slate's picker of books, papers, articles and recordings over the app; the one chosen comes back as an
-        inbox item {"kind": "open", "add": NAME, "title"} with the app opened at "open" (sessionkit's apply_open)."""
-        self._send({"c": "about_pick"})
+    def about_catalog(self) -> dict:
+        """(Core apps with books=1 grant.) Return {'books', 'papers', 'articles', 'listening'} picker lists."""
+        r = self._ask("about_catalog", [[]])[0]
+        return r if isinstance(r, dict) else {"books": [], "papers": [], "articles": [], "listening": []}
+
+    def about_choose(self, kind: str, item: str, title: str, done: "Callable[[bool, str], None]") -> int:
+        """(Core apps with books=1 grant.) Prepare/resolve chosen item and hand it to the chat via chat_add."""
+        self._jid += 1
+        j = self._jid
+        self._jobs[j] = done
+        self._busy += 1
+        self._send({"c": "about_choose", "id": j, "kind": kind, "item": item, "title": title})
+        return j
 
     def about_tool(self, name: str, tool: str, args: dict[str, Any], done: "Callable[[str, bool], None]") -> int:
         """One of a book's tools (about(NAME)["tools"]: ls, read, grep, search) run on it with ARGS, in a process of

@@ -18,8 +18,6 @@ int chat_about(const char *dir, const char *title, int fresh);   /* about DIR: i
 int chat_about_pick(const char *dir, const char *title);         /* … its chats to choose from (a new one when there are none) */
 int chat_take(const char *id);                                   /* a kept chat taken up again */
 int chat_add(const char *dir, const char *title);                /* DIR added to the chat in front (the picker's choice) */
-void os_chat_picker_register(Screen *s);                         /* (agent_setup) Books, Papers, Articles, Listening picker */
-Screen *chat_picker_get(void);
 int chat_take_key(const char *key, const char *id);              /* … one with KEY (ID NULL: the newest); 0: there is none */
 /* a chat that has begun: USER sent to the model (SHOWN in its bubble, if given) and ANSWER its reply, tagged KEY */
 int chat_seed(const char *user, const char *shown, const char *answer, const char *key);

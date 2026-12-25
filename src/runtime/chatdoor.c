@@ -13,10 +13,6 @@
 #include "pyapp.h"
 #include "ui.h"
 
-static Screen *picker_sc;
-void os_chat_picker_register(Screen *s) { picker_sc = s; }
-Screen *chat_picker_get(void) { return picker_sc; }
-
 /* blankslate/chats.tsv, a chat a line, newest first: ID \t WHEN \t TURNS \t PENDING \t KEY \t ABOUT \t TITLE [\t LIVE] */
 int chat_list(const char *key, ChatRef *out, int max) {
 	char p[700];

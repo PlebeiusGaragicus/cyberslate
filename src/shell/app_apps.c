@@ -16,7 +16,6 @@
 #include "json.h"
 #include "apps_int.h"
 #include "abook.h"
-#include "agent.h"
 #include "app_audio.h"
 #include "app_books.h"
 #include "pod.h"
@@ -69,7 +68,7 @@ static const RApp C_APPS[] = {
 
 /* What the C apps give the system as it starts (os.h: players, Reader, chat picker). In this order a press of the
  * headset's is offered to the players when none has the audio */
-void apps_setup(void) { agent_setup(), audio_setup(), reader_setup(); }
+void apps_setup(void) { audio_setup(), reader_setup(); }
 /* The C apps' subcommands: work done in a child with no window (os.h: os_sub) */
 int (*apps_sub(const char *name))(int argc, char **argv) {
 	static const struct { const char *name; int (*run)(int argc, char **argv); } SUBS[] = {
