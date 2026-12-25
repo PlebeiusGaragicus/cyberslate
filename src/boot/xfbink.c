@@ -27,6 +27,7 @@
 #define KOBO_HWTCON_FLAG_USE_DITHERING  0x00000001u
 #define KOBO_HWTCON_FLAG_FORCE_A2_OUTPUT 0x00000010u
 #define KOBO_HWTCON_FLAG_CFA_SKIP       0x00008000u
+#define KOBO_DITHER_Y8_Y4_S             0x00000102
 #define KOBO_DITHER_Y8_Y1_S             0x00000302
 #define KOBO_UPD_PARTIAL                0u
 #define KOBO_UPD_FULL                   1u
@@ -318,6 +319,32 @@ int rb_dark_set(int on) {
 }
 
 #ifdef __linux__
+/* Mirror KoboScreenMTK::fbIsGray(QRect): returns 1 if ANY pixel inside (left,top,ww,hh) carries chromatic RGB
+ * (including untouched colored scribbles or highlights sitting inside a wet stroke's bounding box). */
+static int fb32_rect_has_color(uint32_t top, uint32_t left, uint32_t ww, uint32_t hh) {
+	if (!fb_rgb_on || !fb_rgb || !fb_rgb_tag || !fb_rgb_luma || !mem) return 0;
+	uint32_t x0 = left < (uint32_t)w ? left : (uint32_t)w;
+	uint32_t y0 = top < (uint32_t)h ? top : (uint32_t)h;
+	uint32_t x1 = left + ww < (uint32_t)w ? left + ww : (uint32_t)w;
+	uint32_t y1 = top + hh < (uint32_t)h ? top + hh : (uint32_t)h;
+	if (x0 >= x1 || y0 >= y1) return 0;
+	uint32_t n = x1 - x0;
+	for (uint32_t y = y0; y < y1; y++) {
+		size_t row_off = (size_t)y * (size_t)w + x0;
+		const unsigned char *tag = fb_rgb_tag + row_off;
+		if (!memchr(tag, 1, n)) continue;
+		const unsigned char *src = mem + row_off;
+		const unsigned char *lum = fb_rgb_luma + row_off;
+		const unsigned char *rgb = fb_rgb + row_off * 3u;
+		for (uint32_t x = 0; x < n; x++) {
+			if (!tag[x] || src[x] != lum[x]) continue;
+			const unsigned char *c = rgb + (size_t)x * 3u;
+			if (c[0] != c[1] || c[1] != c[2]) return 1;
+		}
+	}
+	return 0;
+}
+
 static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t hh,
 			       const FBInkConfig *c, int has_color) {
 	if (ww == 0) ww = (uint32_t)w;
@@ -330,6 +357,9 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 	if (hh == 1 && h > 1) { if ((int)top + 1 < h) hh = 2; else if (top > 0) { top--; hh = 2; } }
 	if (ww <= 1 || hh <= 1) return 0;
 
+	/* Full-rect color check (matching KoboScreenMTK::fbIsGray): never crush untouched nearby colors to 1-bit B&W! */
+	if (!has_color && fb_rgb_on) has_color = fb32_rect_has_color(top, left, ww, hh);
+
 	hwtcon_marker = hwtcon_marker >= 0x7ffffffeu ? 1u : hwtcon_marker + 1u;
 	struct kobo_hwtcon_update_data upd;
 	memset(&upd, 0, sizeof(upd));
@@ -340,37 +370,50 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 	upd.update_marker = hwtcon_marker;
 
 	int flash = c->is_flashing ? 1 : 0;
+	/* Match KoboScreenMTK::updateModeFromQt (0.85 full-panel threshold). */
+	int large = ((uint64_t)ww * (uint64_t)hh * 100ULL >= (uint64_t)w * (uint64_t)h * 85ULL);
 	WFM_MODE_INDEX_T req = c->wfm_mode;
 	if (req == WFM_A2 || req == WFM_DU) {
-		/* Fast 1-bit waveforms (A2: ~94 ms, DU: ~165 ms): skip Kaleido CFA pass, hardware-dither Y8 -> Y1,
-		 * and on A2 set FORCE_A2_OUTPUT (Kobo's hardware handwriting flag in hwtcon_core.c) so black ink
-		 * and white erases drive cleanly even over grey template dots or previous AA pixels. */
-		upd.waveform_mode = (req == WFM_A2) ? KOBO_WFM_A2 : KOBO_WFM_DU;
+		/* Match Kobo IInkNotePadWidget + KoboScreenMTK:
+		 * - Never pass HWTCON_FLAG_FORCE_A2_OUTPUT (hwtcon_a2_modify_wb() nukes neighboring strokes in wb_buffer).
+		 * - If ANY chromatic pixel exists inside this rect, preserve Kaleido 3 color via DU without CFA_SKIP
+		 *   and without 1-bit Y8_Y1_S bleaching (prevents yellow/color scribbles nearby from vanishing!).
+		 * - On pure monochrome rects: A2 uses Y8_Y1_S (94 ms crisp black pen); DU uses Y8_Y4_S (4-bit greyscale). */
 		upd.update_mode = KOBO_UPD_PARTIAL;
-		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP | KOBO_HWTCON_FLAG_USE_DITHERING |
-			    (req == WFM_A2 ? KOBO_HWTCON_FLAG_FORCE_A2_OUTPUT : 0u);
-		upd.dither_mode = KOBO_DITHER_Y8_Y1_S;
+		if (has_color) {
+			upd.waveform_mode = KOBO_WFM_DU;
+			upd.flags = 0;
+			upd.dither_mode = 0;
+		} else if (req == WFM_A2) {
+			upd.waveform_mode = KOBO_WFM_A2;
+			upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP | KOBO_HWTCON_FLAG_USE_DITHERING;
+			upd.dither_mode = KOBO_DITHER_Y8_Y1_S;
+		} else {
+			upd.waveform_mode = KOBO_WFM_DU;
+			upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP | KOBO_HWTCON_FLAG_USE_DITHERING;
+			upd.dither_mode = KOBO_DITHER_Y8_Y4_S;
+		}
 	} else if (has_color) {
-		/* Rect contains chromatic RGB pixels: run Kaleido 3 CFA color waveforms. */
+		/* Rect contains chromatic RGB pixels: run Kaleido 3 CFA color waveforms.
+		 * Crucial (hwtcon_core.c:1267): partial GLRC16 MUST use UPDATE_MODE_PARTIAL so collisions stay
+		 * non-flashing GLRC16 instead of auto-upgrading to flashing GCC16! */
 		upd.waveform_mode = flash ? KOBO_WFM_GCC16 : KOBO_WFM_GLRC16;
-		upd.update_mode = KOBO_UPD_FULL;
+		upd.update_mode = (flash || large) ? KOBO_UPD_FULL : KOBO_UPD_PARTIAL;
 		upd.flags = 0;
 	} else if (soft_dark) {
 		/* Software dark-mode monochrome rect: Eclipse dark waveforms without CFA overhead. */
 		upd.waveform_mode = flash ? KOBO_WFM_GCK16 : KOBO_WFM_GLKW16;
-		upd.update_mode = KOBO_UPD_FULL;
+		upd.update_mode = (flash || large) ? KOBO_UPD_FULL : KOBO_UPD_PARTIAL;
 		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP;
 	} else {
-		/* Pure monochrome rect: skip Kaleido CFA pass (eliminates cfa_color_mapping CPU pass and 529 ms GCC16
-		 * collision upgrades). Note: Kobo's kernel silently downgrades GC16+PARTIAL to GL16, so non-flashing
-		 * GC16 / REAGL uses GLR16+FULL (271 ms hardware Regal de-ghosting with zero black flash). */
+		/* Pure monochrome rect: skip Kaleido CFA pass (eliminates cfa_color_mapping CPU pass). */
 		upd.flags = KOBO_HWTCON_FLAG_CFA_SKIP;
 		if (flash) {
 			upd.waveform_mode = KOBO_WFM_GC16;
 			upd.update_mode = KOBO_UPD_FULL;
 		} else if (req == WFM_GC16 || req == WFM_REAGL) {
 			upd.waveform_mode = KOBO_WFM_GLR16;
-			upd.update_mode = KOBO_UPD_FULL;
+			upd.update_mode = large ? KOBO_UPD_FULL : KOBO_UPD_PARTIAL;
 		} else {
 			upd.waveform_mode = KOBO_WFM_GL16;
 			upd.update_mode = KOBO_UPD_PARTIAL;

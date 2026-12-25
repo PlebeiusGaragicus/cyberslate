@@ -395,6 +395,37 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 				line(gx + 74.0, gy + 2.0, gx + 74.0, gy + gh - 2.0, 1.4, LIGHT);
 				for (double y = gy + 52.0; y < gy + gh - 12.0; y += 36.0)
 					hline(gx + 2.0, gx + gw - 2.0, y, 1.2, LIGHT);
+			} else if (!strcmp(s1, "cornell")) {
+				double top_y = gy + 78.0, sum_y = gy + gh - 118.0, cue_x = gx + gw * 0.28;
+				hline(gx + 16.0, gx + gw - 16.0, top_y, 1.8, GRAY);
+				hline(gx + 16.0, gx + gw - 16.0, sum_y, 1.8, GRAY);
+				line(cue_x, top_y, cue_x, sum_y, 1.6, GRAY);
+				for (double y = top_y + 34.0; y < sum_y - 8.0; y += 34.0)
+					hline(cue_x + 10.0, gx + gw - 16.0, y, 1.0, LIGHT);
+				for (double y = sum_y + 34.0; y < gy + gh - 10.0; y += 34.0)
+					hline(gx + 16.0, gx + gw - 16.0, y, 1.0, LIGHT);
+			} else if (!strcmp(s1, "iso")) {
+				double dx = 32.0, dy = 27.7128;
+				int row = 0;
+				for (double y = gy + 24.0; y < gy + gh - 8.0; y += dy, row++) {
+					double ox = (row & 1) ? dx * 0.5 : 0.0;
+					for (double x = gx + 24.0 + ox; x < gx + gw - 8.0; x += dx)
+						disc(x, y, 1.4, LIGHT);
+				}
+			} else if (!strcmp(s1, "music")) {
+				double st_gap = 12.0, staff_h = st_gap * 4.0;
+				for (double sy = gy + 54.0; sy + staff_h < gy + gh - 24.0; sy += staff_h + 56.0)
+					for (int k = 0; k < 5; k++)
+						hline(gx + 32.0, gx + gw - 32.0, sy + k * st_gap, 1.2, GRAY);
+			} else if (!strcmp(s1, "daily")) {
+				double mid_x = gx + gw * 0.54, hdr_y = gy + 66.0;
+				hline(gx + 18.0, gx + gw - 18.0, hdr_y, 1.8, GRAY);
+				line(mid_x, hdr_y, mid_x, gy + gh - 18.0, 1.6, GRAY);
+				for (double y = hdr_y + 42.0; y < gy + gh - 18.0; y += 42.0) {
+					hline(gx + 18.0, mid_x - 14.0, y, 1.0, LIGHT);
+					hline(mid_x + 14.0, gx + gw - 18.0, y, 1.0, LIGHT);
+					round_frame(mid_x + 18.0, y - 28.0, 18.0, 18.0, 4.0, 1.3, GRAY);
+				}
 			}
 		} else if (!strcmp(op, "polygon")) {
 			int v = json_at(t, 0, 2);
@@ -432,7 +463,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		break;
 	case 's':
 		if (!strcmp(op, "standby_dock")) { standby_dock(S(1, s1), S(2, s2)); break; }   /* ["standby_dock", turn, act] (os.h) */
-		if (!strcmp(op, "stroke")) {   /* ["stroke", mode(0=ink,1=hl), r, g, b, [x0,y0,w0,...]] */
+		if (!strcmp(op, "stroke")) {   /* ["stroke", mode(0=ink,1=hl,2=pencil), r, g, b, [x0,y0,w0,...]] */
 			int mode = (int)N(1), rr = (int)N(2), gg = (int)N(3), bb = (int)N(4);
 			int pk = json_at(t, 0, 5);
 			if (pk < 0 || t[pk].type != J_ARR || t[pk].size < 3) break;
@@ -450,8 +481,15 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 				double w = strtod(l + t[ew].start, NULL);
 				if (w < 0.8) w = 0.8;
 				if (w > 80.0) w = 80.0;
-				if (i == 0 && np == 1) stroke_seg(x, y, w * 0.5, x, y, w * 0.5, ink_g);
-				else if (i > 0) stroke_seg(px0, py0, pw0 * 0.5, x, y, w * 0.5, ink_g);
+				if (mode == 2) {
+					/* Broad tilted side-shading strokes stay airy; crisp upright points catch richer graphite. */
+					double dens = w > 11.0 ? 0.54 : w > 6.5 ? 0.70 : 0.84;
+					if (i == 0 && np == 1) stroke_seg_pencil(x, y, w * 0.5, x, y, w * 0.5, ink_g, dens);
+					else if (i > 0) stroke_seg_pencil(px0, py0, pw0 * 0.5, x, y, w * 0.5, ink_g, dens);
+				} else {
+					if (i == 0 && np == 1) stroke_seg(x, y, w * 0.5, x, y, w * 0.5, ink_g);
+					else if (i > 0) stroke_seg(px0, py0, pw0 * 0.5, x, y, w * 0.5, ink_g);
+				}
 				px0 = x, py0 = y, pw0 = w;
 			}
 			if (mode == 1 || chroma) draw_tint_end();
@@ -846,16 +884,27 @@ static void send_ev(PyApp *a, const Ev *e, const char *type) {
 	if (o) pa_send_json(a, o);
 	free(o);
 }
-/* ---- native C fast-ink stylus paper surface (Kobo Libra Colour direct HWTCON A2 wet ink) ----------------------- */
+/* ---- native C fast-ink stylus paper surface (Kobo Libra Colour HWTCON A2/DU wet ink + color preservation) ---- */
 #define PEN_FLUSH_MS 14.0
 #define PEN_ERASE_MS 75.0
 #define PEN_MAX_PTS  8192
+#define PEN_TILE_MAX 48
+
+static int pa_in_ui_rects(const PyApp *a, double x, double y) {
+	for (int i = 0; i < a->pen_nui_rects; i++) {
+		double rx = a->pen_ui_rects[i][0], ry = a->pen_ui_rects[i][1];
+		double rw = a->pen_ui_rects[i][2], rh = a->pen_ui_rects[i][3];
+		if (x >= rx && x <= rx + rw && y >= ry && y <= ry + rh) return 1;
+	}
+	return 0;
+}
 
 void pa_pen_reset(PyApp *a) {
 	free(a->pen_pts);
 	a->pen_pts = NULL;
 	a->pen_npts = a->pen_cap = a->pen_active = a->pen_sent_erase = a->pen_has_mid = 0;
 	a->pen_dirty = (Rect){0, 0, 0, 0};
+	a->pen_wet_union = (Rect){0, 0, 0, 0};
 	if (a->screen) a->screen->tick_ms = 0;
 }
 
@@ -863,6 +912,7 @@ void pa_paper_cmd(PyApp *a, const char *l, const jtok *t) {
 	int rk = json_get(l, t, 0, "rect");
 	if (rk < 0 || t[rk].type != J_ARR || t[rk].size != 4) {
 		a->paper_on = 0;
+		a->pen_nui_rects = 0;
 		pa_pen_reset(a);
 		return;
 	}
@@ -874,11 +924,27 @@ void pa_paper_cmd(PyApp *a, const char *l, const jtok *t) {
 	a->paper_x = v[0], a->paper_y = v[1], a->paper_w = v[2], a->paper_h = v[3];
 	a->paper_on = (a->paper_w > 4 && a->paper_h > 4);
 
+	a->pen_nui_rects = 0;
+	int uk = json_get(l, t, 0, "ui_rects");
+	if (uk >= 0 && t[uk].type == J_ARR) {
+		for (int i = 0; i < t[uk].size && a->pen_nui_rects < 16; i++) {
+			int el = json_at(t, uk, i);
+			if (el < 0 || t[el].type != J_ARR || t[el].size != 4) continue;
+			for (int j = 0; j < 4; j++) {
+				int vj = json_at(t, el, j);
+				a->pen_ui_rects[a->pen_nui_rects][j] = vj >= 0 ? strtod(l + t[vj].start, NULL) : 0.0;
+			}
+			a->pen_nui_rects++;
+		}
+	}
+
 	int tk = json_get(l, t, 0, "tool"), sk = json_get(l, t, 0, "size"), ck = json_get(l, t, 0, "color");
-	int mk = json_get(l, t, 0, "min_p"), gk = json_get(l, t, 0, "gamma");
+	int mk = json_get(l, t, 0, "min_p"), gk = json_get(l, t, 0, "gamma"), cvk = json_get(l, t, 0, "curve");
 	int b1 = json_get(l, t, 0, "btn1"), b2 = json_get(l, t, 0, "btn2");
 	snprintf(a->pen_tool, sizeof(a->pen_tool), "fountain");
 	if (tk >= 0 && t[tk].type == J_STR) json_str(l, t, tk, a->pen_tool, sizeof(a->pen_tool));
+	snprintf(a->pen_curve, sizeof(a->pen_curve), "smooth");
+	if (cvk >= 0 && t[cvk].type == J_STR) json_str(l, t, cvk, a->pen_curve, sizeof(a->pen_curve));
 	a->pen_size = sk >= 0 ? strtod(l + t[sk].start, NULL) : 4.0;
 	if (a->pen_size < 1.0) a->pen_size = 1.0;
 	if (a->pen_size > 64.0) a->pen_size = 64.0;
@@ -901,14 +967,46 @@ void pa_paper_cmd(PyApp *a, const char *l, const jtok *t) {
 	if (b2 >= 0 && t[b2].type == J_STR) json_str(l, t, b2, a->pen_btn2, sizeof(a->pen_btn2));
 }
 
-static double pen_width(const PyApp *a, const char *tool, double size, double p) {
+static double pen_curve_eval(const char *curve, double p, double gamma) {
 	if (p < 0.0) p = 0.0;
 	if (p > 1.0) p = 1.0;
+	if (!strcmp(curve, "linear")) return p;
+	if (!strcmp(curve, "soft")) return sqrt(p);
+	if (!strcmp(curve, "firm")) return p * p;
+	/* smooth (default): Kobo-style smoothstep blended with gamma */
+	double s = p * p * (3.0 - 2.0 * p);
+	return 0.5 * s + 0.5 * pow(p, gamma);
+}
+
+static double pen_width_dir(const PyApp *a, const char *tool, double size, double p, double dx, double dy, int tilt_x, int tilt_y) {
+	if (p < 0.0) p = 0.0;
+	if (p > 1.0) p = 1.0;
+	if (!strcmp(tool, "lasso")) return 2.2;
 	if (!strcmp(tool, "highlighter") || !strcmp(tool, "erase_area") || !strcmp(tool, "erase_stroke")) return size;
-	if (!strcmp(tool, "pen")) return size * (0.80 + 0.35 * p);
+	double f = pen_curve_eval(a->pen_curve, p, a->pen_gamma);
+	if (!strcmp(tool, "pen")) return size * (0.82 + 0.36 * f);
+	if (!strcmp(tool, "brush")) return size * (0.30 + 1.55 * f);
 	if (!strcmp(tool, "marker")) return size * (0.72 + 0.56 * pow(p, 0.9));
-	/* fountain / default pressure pen: Kobo-style min_p floor + gamma curve */
-	double f = pow(p, a->pen_gamma);
+	if (!strcmp(tool, "pencil")) {
+		/* iPad-style graphite / colored pencil: upright = crisp toothy tip; tilted (>22 deg) = broad side shading! */
+		double tilt = hypot((double)tilt_x, (double)tilt_y);
+		double shade = tilt > 22.0 ? fmin(1.0, (tilt - 22.0) / 40.0) : 0.0;
+		double w = size * (0.72 + 0.45 * f) * (1.0 + 2.2 * shade);
+		return w > 34.0 ? 34.0 : w;
+	}
+	if (!strcmp(tool, "calligraphy")) {
+		/* Chisel nib: responds to stroke direction relative to nib angle (tilt-derived when pen is tilted, else 40 deg). */
+		double nib = 0.6981317;   /* 40 deg */
+		if (tilt_x * tilt_x + tilt_y * tilt_y >= 64) nib = atan2((double)tilt_y, (double)tilt_x);
+		double proj = 0.65;
+		double dlen = hypot(dx, dy);
+		if (dlen > 0.5) {
+			double ang = atan2(dy, dx);
+			proj = 0.24 + 0.76 * fabs(sin(ang - nib));
+		}
+		return size * proj * (0.68 + 0.55 * f);
+	}
+	/* fountain / default pressure pen: Kobo-style min_p floor + shaped curve */
 	return size * (a->pen_min_p + (1.45 - a->pen_min_p) * f);
 }
 
@@ -932,18 +1030,51 @@ static void pen_push_pt(PyApp *a, double x, double y, double w) {
 	if (y + pad > a->pen_maxy) a->pen_maxy = y + pad;
 }
 
+static int pen_wet_wfm(const PyApp *a) {
+	/* Match Kobo IInkNotePadWidget: pure-black crisp pens use A2 (94 ms; auto-promoted to color DU in xfbink.c
+	 * whenever the tile overlaps nearby colors), while colored/shaded/highlighter/brush/area-erase use DU. */
+	int chroma = (a->pen_eff_r != a->pen_eff_g || a->pen_eff_g != a->pen_eff_b);
+	int grey = (!chroma && a->pen_eff_r > 24 && a->pen_eff_r < 240);
+	if (chroma || grey || !strcmp(a->pen_eff_tool, "highlighter") || !strcmp(a->pen_eff_tool, "brush") ||
+	    !strcmp(a->pen_eff_tool, "pencil") || !strcmp(a->pen_eff_tool, "marker") || !strcmp(a->pen_eff_tool, "erase_area"))
+		return WF_DU;
+	return WF_A2;
+}
+
+void pa_pen_flush(PyApp *a, int force) {
+	if (!a->visible || top() != a->screen || rect_empty(a->pen_dirty)) return;
+	double now = now_ms();
+	if (!force && (now - a->pen_last_flush) < PEN_FLUSH_MS) return;
+	a->pen_wet_union = rect_empty(a->pen_wet_union) ? a->pen_dirty : rect_union(a->pen_wet_union, a->pen_dirty);
+	update(a->pen_dirty, pen_wet_wfm(a), 0);
+	a->pen_dirty = (Rect){0, 0, 0, 0};
+	a->pen_last_flush = now;
+}
+
 static void pen_wet_seg(PyApp *a, double x0, double y0, double w0, double x1, double y1, double w1) {
 	int is_hl = !strcmp(a->pen_eff_tool, "highlighter");
 	int is_er = !strcmp(a->pen_eff_tool, "erase_area");
+	int is_ls = !strcmp(a->pen_eff_tool, "lasso");
+	int is_pc = !strcmp(a->pen_eff_tool, "pencil");
 	Rect cl = rect_clamp(drect(a->paper_x, a->paper_y, a->paper_w, a->paper_h));
 	Rect old = current_clip();
 	set_clip(cl);
-	if (is_hl) {
+	if (is_ls) {
+		if ((a->pen_npts & 3) < 2) stroke_seg(x0, y0, 1.2, x1, y1, 1.2, DARK);
+	} else if (is_hl) {
 		draw_hl_begin(a->pen_eff_r, a->pen_eff_g, a->pen_eff_b);
 		stroke_seg(x0, y0, w0 * 0.5, x1, y1, w1 * 0.5, BLACK);
 		draw_tint_end();
 	} else if (is_er) {
 		stroke_seg(x0, y0, w0 * 0.5, x1, y1, w1 * 0.5, WHITE);
+	} else if (is_pc) {
+		int chroma = (a->pen_eff_r != a->pen_eff_g || a->pen_eff_g != a->pen_eff_b);
+		int g = chroma ? BLACK : a->pen_eff_r;
+		double wm = 0.5 * (w0 + w1);
+		double dens = wm > 11.0 ? 0.54 : wm > 6.5 ? 0.70 : 0.84;
+		if (chroma) draw_tint_begin(a->pen_eff_r, a->pen_eff_g, a->pen_eff_b);
+		stroke_seg_pencil(x0, y0, w0 * 0.5, x1, y1, w1 * 0.5, g, dens);
+		if (chroma) draw_tint_end();
 	} else {
 		int chroma = (a->pen_eff_r != a->pen_eff_g || a->pen_eff_g != a->pen_eff_b);
 		int g = chroma ? BLACK : a->pen_eff_r;
@@ -953,7 +1084,7 @@ static void pen_wet_seg(PyApp *a, double x0, double y0, double w0, double x1, do
 	}
 	set_clip(old);
 
-	double rmax = (w0 > w1 ? w0 : w1) * 0.5;
+	double rmax = is_ls ? 2.5 : (w0 > w1 ? w0 : w1) * 0.5;
 	double bx0 = (x0 < x1 ? x0 : x1) - rmax, by0 = (y0 < y1 ? y0 : y1) - rmax;
 	double bx1 = (x0 > x1 ? x0 : x1) + rmax, by1 = (y0 > y1 ? y0 : y1) + rmax;
 	Rect dr = drect(bx0, by0, bx1 - bx0, by1 - by0);
@@ -963,19 +1094,15 @@ static void pen_wet_seg(PyApp *a, double x0, double y0, double w0, double x1, do
 	int ry1 = (dr.y + dr.h) < (cl.y + cl.h) ? (dr.y + dr.h) : (cl.y + cl.h);
 	if (rx1 > rx0 && ry1 > ry0) {
 		Rect seg_r = {rx0, ry0, rx1 - rx0, ry1 - ry0};
+		if (!rect_empty(a->pen_dirty)) {
+			/* Keep wet-ink tiles tight around diagonal strokes so we never refresh huge empty squares over nearby art. */
+			Rect u = rect_union(a->pen_dirty, seg_r);
+			if (u.w > PEN_TILE_MAX && u.h > PEN_TILE_MAX &&
+			    (long)u.w * (long)u.h > ((long)a->pen_dirty.w * (long)a->pen_dirty.h + (long)seg_r.w * (long)seg_r.h) * 2L)
+				pa_pen_flush(a, 1);
+		}
 		a->pen_dirty = rect_empty(a->pen_dirty) ? seg_r : rect_union(a->pen_dirty, seg_r);
 	}
-}
-
-void pa_pen_flush(PyApp *a, int force) {
-	if (!a->visible || top() != a->screen || rect_empty(a->pen_dirty)) return;
-	double now = now_ms();
-	if (!force && (now - a->pen_last_flush) < PEN_FLUSH_MS) return;
-	/* Direct HWTCON A2 update (with FORCE_A2_OUTPUT in xfbink.c): lets HWTCON's 64 hardware LUTs pipeline
-	 * rapid overlapping handwriting strokes natively without update_free()'s 95 ms userspace cell deferrals. */
-	update(a->pen_dirty, WF_A2, 0);
-	a->pen_dirty = (Rect){0, 0, 0, 0};
-	a->pen_last_flush = now;
 }
 
 static void pen_send_erase_batch(PyApp *a) {
@@ -997,15 +1124,42 @@ static void pen_send_erase_batch(PyApp *a) {
 	a->pen_last_erase_ms = now_ms();
 }
 
+static void pen_send_lasso(PyApp *a) {
+	if (a->pen_npts <= 0) return;
+	char *o = NULL, hd[160];
+	size_t ol = 0, oc = 0;
+	int hl = snprintf(hd, sizeof(hd), "{\"ev\":\"pen_lasso\",\"bbox\":[%.1f,%.1f,%.1f,%.1f],\"pts\":[",
+			  a->pen_minx, a->pen_miny, a->pen_maxx, a->pen_maxy);
+	json_put(&o, &ol, &oc, hd, (size_t)hl);
+	for (int i = 0; i < a->pen_npts; i++) {
+		char num[48];
+		int nl = snprintf(num, sizeof(num), "%s%.1f,%.1f", i ? "," : "", a->pen_pts[i * 3], a->pen_pts[i * 3 + 1]);
+		json_put(&o, &ol, &oc, num, (size_t)nl);
+	}
+	json_put(&o, &ol, &oc, "]}", 2);
+	if (o) pa_send_json(a, o);
+	free(o);
+}
+
 static void pen_send_stroke(PyApp *a) {
 	if (a->pen_npts <= 0) return;
-	char *o = NULL, hd[256];
+	double wx0 = a->pen_minx, wy0 = a->pen_miny, wx1 = a->pen_maxx, wy1 = a->pen_maxy;
+	if (!rect_empty(a->pen_wet_union)) {
+		double u0 = ux(a->pen_wet_union.x), v0 = uy(a->pen_wet_union.y);
+		double u1 = ux(a->pen_wet_union.x + a->pen_wet_union.w), v1 = uy(a->pen_wet_union.y + a->pen_wet_union.h);
+		if (u0 < wx0) wx0 = u0;
+		if (v0 < wy0) wy0 = v0;
+		if (u1 > wx1) wx1 = u1;
+		if (v1 > wy1) wy1 = v1;
+	}
+	a->pen_wet_union = (Rect){0, 0, 0, 0};
+	char *o = NULL, hd[320];
 	size_t ol = 0, oc = 0;
 	int hl = snprintf(hd, sizeof(hd),
 		"{\"ev\":\"pen_stroke\",\"tool\":\"%s\",\"size\":%.2f,\"color\":[%d,%d,%d],\"btns\":%d,"
-		"\"bbox\":[%.1f,%.1f,%.1f,%.1f],\"pts\":[",
+		"\"bbox\":[%.1f,%.1f,%.1f,%.1f],\"wet_box\":[%.1f,%.1f,%.1f,%.1f],\"pts\":[",
 		a->pen_eff_tool, a->pen_eff_size, a->pen_eff_r, a->pen_eff_g, a->pen_eff_b, a->pen_eff_btns,
-		a->pen_minx, a->pen_miny, a->pen_maxx, a->pen_maxy);
+		a->pen_minx, a->pen_miny, a->pen_maxx, a->pen_maxy, wx0, wy0, wx1, wy1);
 	json_put(&o, &ol, &oc, hd, (size_t)hl);
 	for (int i = 0; i < a->pen_npts; i++) {
 		char num[64];
@@ -1039,10 +1193,12 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 	if (!a->paper_on) return;
 	if (e->type == EV_PEN_DOWN) {
 		if (e->x < a->paper_x || e->x > a->paper_x + a->paper_w ||
-		    e->y < a->paper_y || e->y > a->paper_y + a->paper_h) return;
+		    e->y < a->paper_y || e->y > a->paper_y + a->paper_h ||
+		    pa_in_ui_rects(a, e->x, e->y)) return;
 		a->pen_active = 1;
 		a->pen_npts = a->pen_sent_erase = a->pen_has_mid = 0;
 		a->pen_dirty = (Rect){0, 0, 0, 0};
+		a->pen_wet_union = (Rect){0, 0, 0, 0};
 		a->pen_eff_btns = e->pen_btns;
 		if ((e->pen_btns & 2) && a->pen_btn2[0]) {
 			snprintf(a->pen_eff_tool, sizeof(a->pen_eff_tool), "%s", a->pen_btn2);
@@ -1058,7 +1214,7 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 			a->pen_eff_r = a->pen_r, a->pen_eff_g = a->pen_g, a->pen_eff_b = a->pen_b;
 		}
 		a->pen_p_smooth = e->pressure;
-		double w = pen_width(a, a->pen_eff_tool, a->pen_eff_size, a->pen_p_smooth);
+		double w = pen_width_dir(a, a->pen_eff_tool, a->pen_eff_size, a->pen_p_smooth, 0.0, 0.0, e->tilt_x, e->tilt_y);
 		a->pen_minx = e->x - w, a->pen_miny = e->y - w;
 		a->pen_maxx = e->x + w, a->pen_maxy = e->y + w;
 		pen_push_pt(a, e->x, e->y, w);
@@ -1079,8 +1235,9 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 		double cx = e->x < a->paper_x ? a->paper_x : e->x > a->paper_x + a->paper_w ? a->paper_x + a->paper_w : e->x;
 		double cy = e->y < a->paper_y ? a->paper_y : e->y > a->paper_y + a->paper_h ? a->paper_y + a->paper_h : e->y;
 		a->pen_p_smooth = 0.6 * e->pressure + 0.4 * a->pen_p_smooth;
-		double w = pen_width(a, a->pen_eff_tool, a->pen_eff_size, a->pen_p_smooth);
-		if (hypot(cx - a->pen_last_x, cy - a->pen_last_y) < 1.1 && fabs(w - a->pen_last_w) < 0.4) return;
+		double dx = cx - a->pen_last_x, dy = cy - a->pen_last_y;
+		double w = pen_width_dir(a, a->pen_eff_tool, a->pen_eff_size, a->pen_p_smooth, dx, dy, e->tilt_x, e->tilt_y);
+		if (hypot(dx, dy) < 1.1 && fabs(w - a->pen_last_w) < 0.4) return;
 		if (strcmp(a->pen_eff_tool, "erase_stroke") != 0) {
 			double mx = 0.5 * (a->pen_last_x + cx);
 			double my = 0.5 * (a->pen_last_y + cy);
@@ -1105,7 +1262,10 @@ static void pa_pen_event(PyApp *a, const Ev *e) {
 	if (e->type == EV_PEN_UP) {
 		a->pen_active = 0;
 		if (a->screen) a->screen->tick_ms = 0;
-		if (strcmp(a->pen_eff_tool, "erase_stroke") != 0) {
+		if (!strcmp(a->pen_eff_tool, "lasso")) {
+			pa_pen_flush(a, 1);
+			pen_send_lasso(a);
+		} else if (strcmp(a->pen_eff_tool, "erase_stroke") != 0) {
 			if (a->pen_has_mid && hypot(a->pen_last_x - a->pen_mid_x, a->pen_last_y - a->pen_mid_y) > 0.3) {
 				pen_wet_seg(a, a->pen_mid_x, a->pen_mid_y, a->pen_mid_w,
 					    a->pen_last_x, a->pen_last_y, a->pen_last_w);
@@ -1280,7 +1440,7 @@ static void pa_s_flush(void) { PyApp *a = pa_cur_screen(); if (a) pa_flush(a); }
 static int pa_s_stylus_on_paper(double x, double y) {
 	PyApp *a = pa_by_screen(top());
 	return a && a->paper_on && x >= a->paper_x && x <= a->paper_x + a->paper_w &&
-	       y >= a->paper_y && y <= a->paper_y + a->paper_h;
+	       y >= a->paper_y && y <= a->paper_y + a->paper_h && !pa_in_ui_rects(a, x, y);
 }
 
 

@@ -13,7 +13,7 @@ import os
 import time
 
 
-TEMPLATES = ("blank", "dot", "grid", "lined")
+TEMPLATES = ("blank", "dot", "grid", "lined", "cornell", "iso", "music", "daily")
 
 
 def _atomic_write_json(path: str, obj) -> None:
@@ -69,6 +69,16 @@ class ScratchStore:
 
     def save_index(self) -> None:
         _atomic_write_json(self.index_path, self.index)
+
+    def prefs(self) -> dict:
+        p = self.index.get("prefs")
+        return p if isinstance(p, dict) else {}
+
+    def save_prefs(self, **kw) -> None:
+        p = dict(self.prefs())
+        p.update(kw)
+        self.index["prefs"] = p
+        self.save_index()
 
     def notebooks(self) -> list:
         return self.index["notebooks"]

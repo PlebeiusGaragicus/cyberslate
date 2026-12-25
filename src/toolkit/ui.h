@@ -100,6 +100,7 @@ void draw_hl_begin(int r, int g, int b);                          /* translucent
 void draw_ramp_begin(int r0, int g0, int b0, int r1, int g1, int b1);
 void draw_tint_end(void);
 void stroke_seg(double x0, double y0, double r0, double x1, double y1, double r1, int g); /* tapered round-capped segment */
+void stroke_seg_pencil(double x0, double y0, double r0, double x1, double y1, double r1, int g, double density); /* world-space paper-tooth graphite/colored pencil */
 void draw_tint_reset(void);                                            /* clear tint stack between screen draws */
 int draw_tint_active(void);
 int draw_ramp_get(int *r0, int *g0, int *b0, int *r1, int *g1, int *b1);

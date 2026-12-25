@@ -830,6 +830,19 @@ void pa_on_line(PyApp *a, char *l) {
 		if (rx1 > rx0 && ry1 > ry0) update_free((Rect){rx0, ry0, rx1 - rx0, ry1 - ry0}, WF_A2);
 	} else if (json_eq(l, t, c, "paper")) {
 		pa_paper_cmd(a, l, t);
+	} else if (json_eq(l, t, c, "save_png")) {
+		int nk = json_get(l, t, 0, "name");
+		if (!a->vibe && !pa_sandboxed() && a->visible && top() == a->screen && nk >= 0 && t[nk].type == J_STR) {
+			char nm[96] = "", dd[700], dir[760], fp[880];
+			json_str(l, t, nk, nm, sizeof(nm));
+			int bad = !nm[0] || nm[0] == '.' || strchr(nm, '/') != NULL || strstr(nm, "..") != NULL;
+			if (!bad) {
+				pa_data(a->id, dd, sizeof(dd));
+				snprintf(dir, sizeof(dir), "%s/exports", dd), mkdir(dir, 0755);
+				snprintf(fp, sizeof(fp), "%s/%s", dir, nm);
+				draw_write_png(fp);
+			}
+		}
 	} else if (json_eq(l, t, c, "kb")) {
 		int on = json_get(l, t, 0, "on");
 		if (a->ed_on && on >= 0) pa_kb_quiet = 1, ed_set_kb((int)json_int(l, t, on)), pa_kb_quiet = 0;

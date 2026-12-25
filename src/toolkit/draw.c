@@ -459,6 +459,114 @@ void stroke_seg(double x0, double y0, double r0, double x1, double y1, double r1
 		}
 	}
 }
+
+/* World-space-locked 64x64 seamless 2-octave paper tooth for realistic graphite & colored pencil shading. */
+static unsigned char pencil_tooth[64][64];
+static int pencil_tooth_ready;
+static void pencil_tooth_init(void) {
+	if (pencil_tooth_ready) return;
+	unsigned char coarse[8][8], mid[16][16];
+	uint32_t s = 0x51A7E2B1u;
+	for (int y = 0; y < 8; y++)
+		for (int x = 0; x < 8; x++) { s = s * 1664525u + 1013904223u; coarse[y][x] = (unsigned char)(s >> 24); }
+	for (int y = 0; y < 16; y++)
+		for (int x = 0; x < 16; x++) { s = s * 1664525u + 1013904223u; mid[y][x] = (unsigned char)(s >> 24); }
+	for (int y = 0; y < 64; y++) {
+		int cy0 = (y >> 3) & 7, cy1 = (cy0 + 1) & 7;
+		double fy = (y & 7) / 8.0;
+		int my0 = (y >> 2) & 15, my1 = (my0 + 1) & 15;
+		double gfy = (y & 3) / 4.0;
+		for (int x = 0; x < 64; x++) {
+			int cx0 = (x >> 3) & 7, cx1 = (cx0 + 1) & 7;
+			double fx = (x & 7) / 8.0;
+			double c0 = coarse[cy0][cx0] * (1.0 - fx) + coarse[cy0][cx1] * fx;
+			double c1 = coarse[cy1][cx0] * (1.0 - fx) + coarse[cy1][cx1] * fx;
+			double v_coarse = c0 * (1.0 - fy) + c1 * fy;
+
+			int mx0 = (x >> 2) & 15, mx1 = (mx0 + 1) & 15;
+			double gfx = (x & 3) / 4.0;
+			double m0 = mid[my0][mx0] * (1.0 - gfx) + mid[my0][mx1] * gfx;
+			double m1 = mid[my1][mx0] * (1.0 - gfx) + mid[my1][mx1] * gfx;
+			double v_mid = m0 * (1.0 - gfy) + m1 * gfy;
+
+			uint32_t h = (uint32_t)(x * 374761393u + y * 668265263u) ^ 0x9E3779B9u;
+			h = (h ^ (h >> 13)) * 1274126177u;
+			double v_fine = (double)((h >> 24) & 0xFFu);
+
+			double tooth = 0.34 * v_coarse + 0.36 * v_mid + 0.30 * v_fine;
+			int iv = (int)(tooth + 0.5);
+			pencil_tooth[y][x] = (unsigned char)(iv < 0 ? 0 : iv > 255 ? 255 : iv);
+		}
+	}
+	pencil_tooth_ready = 1;
+}
+
+void stroke_seg_pencil(double x0, double y0, double r0, double x1, double y1, double r1, int g, double density) {
+	pencil_tooth_init();
+	double ax = X(x0), ay = Y(y0), bx = X(x1), by = Y(y1);
+	double ra = r0 * U, rb = r1 * U;
+	if (ra < 0.8) ra = 0.8;
+	if (rb < 0.8) rb = 0.8;
+	if (density < 0.18) density = 0.18;
+	if (density > 1.0) density = 1.0;
+	double rmax = ra > rb ? ra : rb;
+	double bax = bx - ax, bay = by - ay;
+	double l2 = bax * bax + bay * bay;
+	double inv_l2 = l2 > 1e-6 ? 1.0 / l2 : 0.0;
+	double dr = rb - ra;
+
+	int iy0 = (int)floor(fmin(ay, by) - rmax - 1.5);
+	int iy1 = (int)ceil(fmax(ay, by) + rmax + 1.5);
+	int ix0 = (int)floor(fmin(ax, bx) - rmax - 1.5);
+	int ix1 = (int)ceil(fmax(ax, bx) + rmax + 1.5);
+	if (iy0 < clip.y) iy0 = clip.y;
+	if (iy1 > clip.y + clip.h) iy1 = clip.y + clip.h;
+	if (ix0 < clip.x) ix0 = clip.x;
+	if (ix1 > clip.x + clip.w) ix1 = clip.x + clip.w;
+	if (ix0 >= ix1 || iy0 >= iy1) return;
+
+	double L = l2 > 1e-6 ? sqrt(l2) : 0.0;
+	double Rrow = rmax + 2.0;
+	int use_row = fabs(bay) > 1e-4 && L > 0.0;
+
+	for (int y = iy0; y < iy1; y++) {
+		double yc = y + 0.5;
+		int xa = ix0, xb = ix1;
+		if (use_row) {
+			double a = ax + ((yc - ay) * bax - Rrow * L) / bay;
+			double b = ax + ((yc - ay) * bax + Rrow * L) / bay;
+			if (a > b) { double t = a; a = b; b = t; }
+			int ia = (int)floor(a - 1.5), ib = (int)ceil(b + 2.5);
+			if (ia > xa) xa = ia;
+			if (ib < xb) xb = ib;
+		}
+		const unsigned char *trow = pencil_tooth[y & 63];
+		double pay = yc - ay;
+		for (int x = xa; x < xb; x++) {
+			double pax = (x + 0.5) - ax;
+			double h = inv_l2 > 0.0 ? (pax * bax + pay * bay) * inv_l2 : 0.0;
+			if (h < 0.0) h = 0.0;
+			else if (h > 1.0) h = 1.0;
+			double dx = pax - bax * h, dy = pay - bay * h;
+			double d2 = dx * dx + dy * dy;
+			double r = ra + dr * h;
+			double ro = r + 0.8;
+			if (d2 >= ro * ro) continue;
+			double d = sqrt(d2);
+			double rad = 1.0 - d / ro;
+			if (rad <= 0.0) continue;
+			/* Soft feathered cross-section + world-space paper tooth catch:
+			 * peaks of the paper tooth grab pigment first; firmer pressure fills the valleys. */
+			double tooth = trow[x & 63] / 255.0;
+			double profile = sqrt(rad);
+			double cov = (profile * density - (1.0 - tooth) * 0.58) * 1.95;
+			if (cov <= 0.0) continue;
+			if (cov > 0.88) cov = 0.88;
+			int a = (int)(cov * 255.0 + 0.5);
+			if (a > 0) blend(x, y, g, a > 255 ? 255 : a);
+		}
+	}
+}
 void dashed_line(double x0, double y0, double x1, double y1, double t, double dash, int g) {
 	double L = hypot(x1 - x0, y1 - y0);
 	if (!(L > 0) || !(dash > 0) || !isfinite(L) || !isfinite(dash)) return;

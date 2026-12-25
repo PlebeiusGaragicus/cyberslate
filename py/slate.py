@@ -208,14 +208,14 @@ class App(_AppNetMixin, _AppAudioMixin):
 
     def paper(self, rect: "tuple[float, float, float, float] | None", tool: str = "fountain", size: float = 4.0,
               color: "tuple[int, int, int]" = (0, 0, 0), min_p: float = 0.30, gamma: float = 1.15,
-              btn1: str = "highlighter", btn2: str = "erase_stroke") -> None:
+              btn1: str = "highlighter", btn2: str = "erase_stroke",
+              curve: str = "smooth", ui_rects: "list[tuple[float, float, float, float]] | None" = None) -> None:
         """Configure the native C fast-ink stylus paper region (rect=(x,y,w,h) in design units, or None to disable).
-        Stylus contact inside RECT inks directly to /dev/fb0 in A2 with zero Python round-trip and emits 'pen_stroke'
-        on pen-up (and 'pen_erase' during stroke-eraser drags). Stylus touches outside RECT are ignored."""
+        UI_RECTS lists floating UI chrome rects over paper that answer both finger and stylus taps instead of inking."""
         if rect is None:
             self._send({"c": "paper"})
             return
-        self._send({
+        msg: dict[str, Any] = {
             "c": "paper",
             "rect": [round(float(v), 2) for v in rect],
             "tool": tool,
@@ -225,7 +225,17 @@ class App(_AppNetMixin, _AppAudioMixin):
             "gamma": round(float(gamma), 3),
             "btn1": btn1,
             "btn2": btn2,
-        })
+            "curve": str(curve or "smooth"),
+        }
+        if ui_rects:
+            msg["ui_rects"] = [[round(float(v), 1) for v in r] for r in ui_rects[:16]]
+        self._send(msg)
+
+    def save_png(self, name: str) -> str:
+        """(Core apps.) Save current framebuffer as app.data/exports/NAME (safe basename); returns full path."""
+        base = os.path.basename(name or "page.png")
+        self._send({"c": "save_png", "name": base})
+        return os.path.join(self.data, "exports", base)
 
     def update(self, x, y, w, h, wf="GC16", flash=False):
         """Refresh that part of the panel (design units), after the ink before it is done: wf "GC16" (clean),
@@ -818,7 +828,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             if fn: fn(d.get("line"), bool(d.get("eof")), bool(d.get("wiped")))
         elif ev in ("tap", "swipe", "hold", "key", "type", "kb", "down", "move", "up", "layer", "scroll", "date", "time",
                     "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "pen_down", "pen_stroke", "pen_erase",
-                    "localsend", "headset_press"):
+                    "pen_lasso", "localsend", "headset_press"):
             if ev == "localsend":   # (names → paths, in the app's own folder)
                 d["files"] = [os.path.join(self.inbox_dir(), "localsend", n) for n in d.get("files", []) if "/" not in n]
             e = Ev(d)

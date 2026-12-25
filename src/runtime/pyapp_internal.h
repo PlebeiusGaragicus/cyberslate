@@ -129,7 +129,9 @@ typedef struct {
 	int stylus_ui;            /* …allow real stylus tip contact outside paper to tap UI buttons (Scratch exception) */
 	int paper_on;             /* native C fast-ink paper rect configured by {"c":"paper", ...} */
 	double paper_x, paper_y, paper_w, paper_h;
-	char pen_tool[20], pen_btn1[20], pen_btn2[20];
+	double pen_ui_rects[16][4];
+	int pen_nui_rects;        /* floating UI chrome exclusion boxes over paper (tappable by finger & stylus!) */
+	char pen_tool[20], pen_btn1[20], pen_btn2[20], pen_curve[16];
 	double pen_size, pen_min_p, pen_gamma;
 	int pen_r, pen_g, pen_b;
 	int pen_active, pen_eff_btns, pen_eff_r, pen_eff_g, pen_eff_b;
@@ -141,7 +143,7 @@ typedef struct {
 	double pen_mid_x, pen_mid_y, pen_mid_w;   /* previous midpoint for quadratic Bezier smoothing */
 	int pen_has_mid;
 	double pen_minx, pen_miny, pen_maxx, pen_maxy;
-	Rect pen_dirty;
+	Rect pen_dirty, pen_wet_union;
 	double pen_last_flush, pen_last_erase_ms;
 	int capturing;            /* active voice capture (PTT held or Continuous): the LED blinks, a touch isn't waited on */
 	char screen_name[48];     /* the app's current top screen's name (from {"f":"end","screen":…}) */

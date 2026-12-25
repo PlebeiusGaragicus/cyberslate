@@ -1,16 +1,22 @@
 """
-main.py — Scratch: first-party freehand notebook for CyberSlate on Kobo Libra Colour.
+main.py — Scratch: Kobo-grade freehand drawing & notebook app for CyberSlate on Kobo Libra Colour.
 
-Design principles (informed by Kobo's firmware & CyberSlate's e-ink toolkit):
-  - Stylus input is strictly for writing/drawing on the paper rect; buttons & UI chrome respond to fingers only.
-  - Wet ink runs natively in C (app.paper() -> HWTCON A2 ~94 ms, zero Python round-trip during strokes).
-  - Dry ink settles ~650 ms after pen lift via a partial non-flashing REAGL refresh (GLR16 mono / GLRC16 color)
-    over only the dirty stroke bounding box, keeping crisp anti-aliased pressure taper and Kaleido 3 color.
-  - Metapen M1 / MPP barrel buttons work without touching the toolbar:
-      BTN_STYLUS  (side button)   -> instant translucent yellow highlighter
-      BTN_STYLUS2 (eraser button) -> instant whole-stroke eraser
+Architecture (aligned with Kobo Libra Colour's HWTCON pipeline + extended beyond stock):
+  - Full-bleed edge-to-edge paper canvas with minimal floating UI pills that duck away into a single tiny corner pill
+    (manually via ‹ or automatically while writing when Auto-hide UI is enabled).
+  - Floating UI rects are passed as ui_rects to app.paper(), so BOTH fingers and the stylus tip cleanly tap every
+    toolbar button, pill, and popover without ever leaking ink underneath.
+  - Native C wet ink (app.paper() -> HWTCON A2 for pure black mono tiles, color-preserving DU whenever a tile touches
+    any color/grey/pencil/highlighter, tight tile splitting on diagonals, zero FORCE_A2_OUTPUT working-buffer nukes).
+  - Cumulative dry-ink settle (~550 ms after lift) via non-flashing GLR16 (mono) or GLRC16+PARTIAL (color) across the
+    exact union of all wet-ink tiles touched during the burst.
+  - 6 expressive brushes: Fountain, Ballpoint, iPad-style Textured Pencil (world-space paper tooth + tilt shading for
+    graphite & colored pencil), Tilt-aware Calligraphy nib, Expressive Brush, and Translucent Highlighter.
+  - Lasso tool (circle strokes -> Move / Nudge / Recolor / Duplicate / Delete), Stroke & Area Erasers, 5 size steps,
+    4 pressure curves, Kobo Kaleido 3 color & shade palettes, 8 paper templates, and crisp PNG export to Images.
 """
 import math
+import os
 import time
 
 import kit
@@ -27,48 +33,105 @@ HOT_PREV_PG = 11
 HOT_NEXT_PG = 12
 HOT_ADD_PG = 13
 HOT_MENU = 14
-HOT_TOOL_BASE = 20     # 20..24: fountain, pen, marker, highlighter, eraser
-HOT_SIZE = 30
-HOT_COLOR = 31
+HOT_DUCK = 15
+HOT_TOOL_BASE = 20     # 20..26: fountain, pen, pencil, callig/brush, highlighter, eraser, lasso
+HOT_STYLE = 30         # combined size + color style pill -> opens BrushSheet
 HOT_UNDO = 32
 HOT_REDO = 33
-HOT_TPL_BASE = 40      # 40..43: blank, dot, grid, lined
-HOT_SWATCH_BASE = 60   # 60..69: color swatches
+HOT_TPL_BASE = 40      # 40..47: templates
+HOT_SWATCH_BASE = 60   # 60..79: color swatches
+HOT_BRUSH_BASE = 80    # 80..85: brushes in BrushSheet
+HOT_SIZE_BASE = 90     # 90..94: 5 sizes in BrushSheet
+HOT_CURVE_BASE = 95    # 95..98: 4 pressure curves in BrushSheet
 
-TOOLS = [
+# Lasso selection floating action bar
+HOT_LS_LEFT = 120
+HOT_LS_RIGHT = 121
+HOT_LS_UP = 122
+HOT_LS_DOWN = 123
+HOT_LS_COLOR = 124
+HOT_LS_COPY = 125
+HOT_LS_DEL = 126
+HOT_LS_DONE = 127
+
+# Left floating rail tools (Nib at y=126 & Pen at y=190 keep exact coordinates for scratch-stylus-test.py!)
+RAIL_TOOLS = [
     ("fountain", "Nib"),
     ("pen", "Pen"),
-    ("marker", "Bold"),
+    ("pencil", "Pencil"),
+    ("calligraphy", "Callig"),
     ("highlighter", "Hi-Lt"),
     ("erase_stroke", "Erase"),
+    ("lasso", "Lasso"),
 ]
 
-# Base design-unit widths per tool across S / M / L size steps
+ALL_BRUSHES = [
+    ("fountain", "Fountain"),
+    ("pen", "Ballpoint"),
+    ("pencil", "Pencil"),
+    ("calligraphy", "Callig"),
+    ("brush", "Brush"),
+    ("highlighter", "Hi-Lt"),
+]
+
+# 5 Kobo-matched size presets per tool (XS / S / M / L / XL)
 SIZE_PRESETS = {
-    "fountain": (2.8, 4.2, 6.2),
-    "pen": (2.2, 3.4, 5.0),
-    "marker": (5.5, 8.5, 13.0),
-    "highlighter": (18.0, 26.0, 36.0),
-    "erase_stroke": (14.0, 20.0, 28.0),
-    "erase_area": (18.0, 28.0, 42.0),
+    "fountain": (2.0, 3.0, 4.2, 5.8, 8.0),
+    "pen": (1.6, 2.4, 3.4, 4.6, 6.2),
+    "pencil": (2.8, 4.2, 5.8, 8.0, 11.0),
+    "calligraphy": (4.0, 6.0, 8.5, 11.5, 15.0),
+    "brush": (4.5, 7.0, 10.0, 14.0, 19.0),
+    "marker": (4.5, 7.0, 10.0, 14.0, 19.0),
+    "highlighter": (14.0, 20.0, 26.0, 34.0, 44.0),
+    "erase_stroke": (12.0, 16.0, 22.0, 28.0, 36.0),
+    "erase_area": (14.0, 22.0, 30.0, 42.0, 56.0),
+    "lasso": (2.2, 2.2, 2.2, 2.2, 2.2),
 }
 
-# Kaleido 3 tuned opaque ink colors (first 2 are pure mono -> fast GLR16 + CFA_SKIP!)
-INK_COLORS = [
-    ("Black", (0, 0, 0)),
-    ("Slate", (88, 88, 88)),
-    ("Blue", (22, 72, 178)),
-    ("Red", (184, 34, 38)),
-    ("Green", (24, 122, 58)),
-    ("Purple", (112, 46, 162)),
+PRESSURE_CURVES = [
+    ("smooth", "Smooth"),
+    ("linear", "Linear"),
+    ("soft", "Soft"),
+    ("firm", "Firm"),
 ]
 
-# Translucent multiply highlighter colors (Kaleido 3)
+# Kobo Libra Colour Kaleido 3 tuned monochrome shades + chromatic ink colors
+MONO_SHADES = [
+    ("Black", (0, 0, 0)),
+    ("Charcoal", (68, 68, 68)),
+    ("Graphite", (118, 118, 118)),
+    ("Slate", (158, 158, 158)),
+    ("Silver", (196, 196, 196)),
+]
+
+CHROMA_COLORS = [
+    ("Red", (198, 12, 48)),
+    ("Orange", (238, 120, 48)),
+    ("Blue", (0, 101, 189)),
+    ("Green", (36, 122, 58)),
+    ("Purple", (141, 76, 246)),
+    ("Pink", (217, 70, 143)),
+]
+
+INK_COLORS = MONO_SHADES + CHROMA_COLORS
+
 HL_COLORS = [
-    ("Yellow", (255, 232, 76)),
-    ("Cyan", (110, 224, 248)),
-    ("Pink", (255, 162, 204)),
-    ("Lime", (164, 236, 112)),
+    ("Yellow", (255, 212, 77)),
+    ("Cyan", (130, 221, 255)),
+    ("Pink", (255, 149, 200)),
+    ("Lime", (134, 255, 124)),
+    ("Violet", (200, 168, 255)),
+]
+
+TPL_LABELS = [
+    ("blank", "Blank"),
+    ("dot", "Dot"),
+    ("grid", "Grid"),
+    ("lined", "Lined"),
+    ("cornell", "Cornell"),
+    ("iso", "Iso"),
+    ("music", "Music"),
+    ("daily", "Planner"),
 ]
 
 
@@ -82,7 +145,7 @@ def _dist_seg_pt(ax, ay, bx, by, px, py):
 
 
 def _stroke_hit(stroke: dict, epts: list, erad: float) -> bool:
-    """True if eraser polyline epts ([x0,y0,x1,y1,...]) comes within erad + stroke_r of any segment."""
+    """True if eraser polyline epts ([x0,y0,...]) comes within erad + stroke_r of any segment."""
     if len(epts) < 2:
         return False
     b = stroke.get("b")
@@ -98,7 +161,6 @@ def _stroke_hit(stroke: dict, epts: list, erad: float) -> bool:
     if n <= 0:
         return False
     en = len(epts) // 2
-    # Sample eraser segments densely so fast swipes never jump over thin strokes
     samples = []
     if en == 1:
         samples.append((epts[0], epts[1]))
@@ -126,133 +188,305 @@ def _stroke_hit(stroke: dict, epts: list, erad: float) -> bool:
     return False
 
 
+def _pt_in_poly(px: float, py: float, poly: list) -> bool:
+    """Ray-casting point-in-polygon for flat [x0,y0,x1,y1,...] lasso loop."""
+    n = len(poly) // 2
+    if n < 3:
+        return False
+    inside = False
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i * 2], poly[i * 2 + 1]
+        xj, yj = poly[j * 2], poly[j * 2 + 1]
+        if ((yi > py) != (yj > py)) and (px < (xj - xi) * (py - yi) / ((yj - yi) or 1e-9) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _stroke_in_lasso(st: dict, poly: list, lb: list) -> bool:
+    b = st.get("b")
+    if b and len(b) == 4 and lb and len(lb) == 4:
+        if b[2] < lb[0] or b[0] > lb[2] or b[3] < lb[1] or b[1] > lb[3]:
+            return False
+    pts = st.get("p") or []
+    n = len(pts) // 3
+    if n <= 0:
+        return False
+    hits = 0
+    step = max(1, n // 16)
+    checked = 0
+    for i in range(0, n, step):
+        checked += 1
+        if _pt_in_poly(pts[i * 3], pts[i * 3 + 1], poly):
+            hits += 1
+    return hits > 0 and hits * 3 >= checked
+
+
+def _stroke_bbox(st: dict):
+    b = st.get("b")
+    if b and len(b) == 4:
+        return list(b)
+    pts = st.get("p") or []
+    if len(pts) < 3:
+        return None
+    xs = pts[0::3]
+    ys = pts[1::3]
+    mw = max(pts[2::3]) * 0.5 + 2.0
+    return [min(xs) - mw, min(ys) - mw, max(xs) + mw, max(ys) + mw]
+
+
 def _draw_tool_glyph(d, tool: str, cx: float, cy: float, fg: int) -> None:
-    """Crisp vector glyphs for the left tool rail."""
+    """Crisp vector glyphs for the floating tool rail."""
     if tool == "fountain":
-        # Fountain pen nib
-        d.polygon([cx, cy - 15, cx + 10, cy + 2, cx + 5, cy + 14, cx - 5, cy + 14, cx - 10, cy + 2], fg)
-        d.line(cx, cy - 14, cx, cy + 2, 2.2, WHITE if fg == BLACK else BLACK)
-        d.disc(cx, cy + 2, 2.4, WHITE if fg == BLACK else BLACK)
+        d.polygon([cx, cy - 14, cx + 9, cy + 2, cx + 4.5, cy + 13, cx - 4.5, cy + 13, cx - 9, cy + 2], fg)
+        d.line(cx, cy - 13, cx, cy + 2, 2.0, WHITE if fg == BLACK else BLACK)
+        d.disc(cx, cy + 2, 2.2, WHITE if fg == BLACK else BLACK)
     elif tool == "pen":
-        # Fine angled ballpoint tip
-        d.line(cx - 10, cy + 12, cx + 10, cy - 12, 4.0, fg)
-        d.disc(cx - 11, cy + 13, 2.2, fg)
-    elif tool == "marker":
-        # Broad marker chisel
-        d.line(cx - 9, cy + 10, cx + 9, cy - 10, 9.5, fg)
+        d.line(cx - 9, cy + 11, cx + 9, cy - 11, 3.6, fg)
+        d.disc(cx - 10, cy + 12, 2.0, fg)
+    elif tool == "pencil":
+        # Sharpened graphite pencil with wooden collar + lead tip
+        d.line(cx - 6, cy + 7, cx + 9, cy - 8, 6.2, fg)
+        d.polygon([cx - 11, cy + 12, cx - 4, cy + 10, cx - 9, cy + 5], fg)
+        d.line(cx + 4, cy - 7, cx + 8, cy - 3, 2.0, WHITE if fg == BLACK else BLACK)
+    elif tool in ("calligraphy", "brush", "marker"):
+        # Angled calligraphy chisel / expressive brush
+        d.line(cx - 9, cy + 9, cx + 9, cy - 9, 8.0, fg)
+        d.line(cx - 12, cy + 12, cx - 4, cy + 12, 2.6, fg)
     elif tool == "highlighter":
-        # Highlighter bar + slant
-        d.round_rect(cx - 13, cy + 6, 26, 7, 2.5, fg)
-        d.line(cx - 6, cy + 5, cx + 8, cy - 12, 6.0, fg)
+        d.round_rect(cx - 12, cy + 5, 24, 6.5, 2.2, fg)
+        d.line(cx - 5, cy + 4, cx + 7, cy - 11, 5.5, fg)
+    elif tool == "lasso":
+        # Dashed oval lasso loop
+        for k in range(8):
+            a0 = k * math.pi / 4.0
+            a1 = a0 + 0.42
+            d.line(cx + 11 * math.cos(a0), cy + 8 * math.sin(a0),
+                   cx + 11 * math.cos(a1), cy + 8 * math.sin(a1), 2.4, fg)
     else:
-        # Eraser block (tilted capsule)
-        d.round_frame(cx - 12, cy - 8, 24, 16, 4.0, 2.6, fg)
-        d.line(cx, cy - 8, cx, cy + 8, 2.2, fg)
-        d.fill_rect(cx - 11, cy - 6, 10, 12, fg)
+        # Eraser block
+        d.round_frame(cx - 11, cy - 7, 22, 14, 3.5, 2.4, fg)
+        d.line(cx, cy - 7, cx, cy + 7, 2.0, fg)
+        d.fill_rect(cx - 10, cy - 5, 9, 10, fg)
 
 
-class ColorSheet(Screen):
-    """Compact popover card to choose ink or highlighter color."""
-    name = "scratch-colors"
+class BrushSheet(Screen):
+    """Kobo-inspired floating popover for Brush type, 5 sizes, Kaleido 3 colors/shades, and Pressure curve."""
+    name = "scratch-style"
+    stylus = True
 
-    def __init__(self, app, is_hl: bool, current_rgb: tuple, on_pick):
+    def __init__(self, app, tool: str, size_idx: int, ink_rgb: tuple, hl_rgb: tuple, curve: str, on_apply):
         super().__init__(app)
-        self.is_hl = is_hl
-        self.current = tuple(current_rgb)
-        self.on_pick = on_pick
+        self.tool = tool if tool in dict(ALL_BRUSHES) else "fountain"
+        self.size_idx = max(0, min(4, int(size_idx)))
+        self.ink_rgb = tuple(ink_rgb)
+        self.hl_rgb = tuple(hl_rgb)
+        self.curve = curve if curve in dict(PRESSURE_CURVES) else "smooth"
+        self.on_apply = on_apply
 
     def _box(self):
-        w = 460.0 if self.is_hl else 560.0
-        h = 224.0
+        w = min(680.0, slate.DW - 48.0)
+        h = 516.0
         return (slate.DW - w) / 2.0, (slate.DH - h) / 2.0, w, h
+
+    def enter(self):
+        self.app.paper(None)
+
+    def _emit(self):
+        self.on_apply(self.tool, self.size_idx, self.ink_rgb, self.hl_rgb, self.curve)
 
     def draw(self, d):
         x, y, w, h = self._box()
         d.backdrop()
+        d.round_rect(x + 4, y + 6, w, h, 24, DARK)
         d.round_rect(x, y, w, h, 24, WHITE)
         d.round_frame(x, y, w, h, 24, 3.0, BLACK)
-        title = "Highlighter Color" if self.is_hl else "Ink Color"
-        d.text_box(BOLD, 12.5, x + 20, y + 18, w - 40, 42, CENTRE, BLACK, title)
+        d.text_box(BOLD, 13.0, x + 24, y + 14, w - 150, 40, LEFT, BLACK, "Brush, Color & Feel")
+        d.small_button(1, x + w - 128, y + 14, 106, 44, "Done", 1)
 
-        palette = HL_COLORS if self.is_hl else INK_COLORS
-        n = len(palette)
-        pad = 24.0
-        slot_w = (w - 2 * pad) / n
-        cy = y + 118.0
-        for i, (label, rgb) in enumerate(palette):
-            cx = x + pad + slot_w * (i + 0.5)
-            sel = tuple(rgb) == self.current
+        # Row 1: 6 Brushes (Fountain, Ballpoint, Pencil, Callig, Brush, Hi-Lt)
+        pad = 22.0
+        by = y + 66.0
+        gap = 8.0
+        bw = (w - 2 * pad - gap * 5) / 6.0
+        for i, (tid, lbl) in enumerate(ALL_BRUSHES):
+            bx = x + pad + i * (bw + gap)
+            on = (self.tool == tid)
+            fg = WHITE if on else BLACK
+            if on:
+                d.round_rect(bx, by, bw, 62.0, 14.0, BLACK)
+            else:
+                d.round_rect(bx, by, bw, 62.0, 14.0, WHITE)
+                d.round_frame(bx, by, bw, 62.0, 14.0, 2.0, LIGHT)
+            _draw_tool_glyph(d, tid, bx + bw / 2.0, by + 21.0, fg)
+            d.text_box(SEMI if on else SANS, 7.2, bx + 2, by + 39.0, bw - 4, 20.0, CENTRE, fg, lbl)
+            d.hot(HOT_BRUSH_BASE + i, bx, by, bw, 62.0, 14.0)
+
+        # Row 2: 5 Size Dots (XS / S / M / L / XL)
+        sy = by + 76.0
+        d.text_box(SEMI, 8.6, x + pad, sy, 96.0, 48.0, LEFT, DARK, "SIZE")
+        sw = (w - 2 * pad - 100.0) / 5.0
+        radii = (3.5, 6.0, 8.8, 12.0, 15.5)
+        for i in range(5):
+            cx = x + pad + 100.0 + sw * (i + 0.5)
+            cy = sy + 24.0
+            sel = (self.size_idx == i)
             if sel:
-                d.ring(cx, cy, 31.0, 3.5, BLACK)
-            with d.tint(rgb[0], rgb[1], rgb[2]):
-                d.disc(cx, cy, 24.0, BLACK)
-            d.ring(cx, cy, 24.0, 1.8, DARK if not sel else BLACK)
-            d.text_box(SEMI if sel else SANS, 8.2, cx - slot_w / 2.0, cy + 34.0, slot_w, 28, CENTRE, BLACK, label)
-            d.hot(HOT_SWATCH_BASE + i, cx - 34, cy - 34, 68, 92, 16)
+                d.ring(cx, cy, 22.0, 3.0, BLACK)
+            d.disc(cx, cy, radii[i], BLACK)
+            d.hot(HOT_SIZE_BASE + i, cx - 28, sy, 56, 48, 14)
+
+        # Row 3 & 4: Palette (Highlighter pastels OR 5 Mono Shades + 6 Kaleido 3 Colors)
+        cy0 = sy + 64.0
+        is_hl = (self.tool == "highlighter")
+        d.text_box(SEMI, 8.6, x + pad, cy0, w - 2 * pad, 24.0, LEFT, DARK,
+                   "HIGHLIGHTER COLOR" if is_hl else "SHADES & KALEIDO 3 COLORS")
+        if is_hl:
+            n = len(HL_COLORS)
+            cw = (w - 2 * pad) / n
+            cy = cy0 + 58.0
+            for i, (lbl, rgb) in enumerate(HL_COLORS):
+                cx = x + pad + cw * (i + 0.5)
+                sel = (tuple(rgb) == self.hl_rgb)
+                if sel:
+                    d.ring(cx, cy, 28.0, 3.2, BLACK)
+                with d.tint(rgb[0], rgb[1], rgb[2]):
+                    d.disc(cx, cy, 21.0, BLACK)
+                d.ring(cx, cy, 21.0, 1.6, DARK)
+                d.text_box(SEMI if sel else SANS, 7.8, cx - cw / 2.0, cy + 28.0, cw, 22.0, CENTRE, BLACK, lbl)
+                d.hot(HOT_SWATCH_BASE + i, cx - 32, cy - 30, 64, 82, 14)
+        else:
+            # 5 Mono shades on top row, 6 Chroma colors on bottom row
+            rows = [(MONO_SHADES, 0, cy0 + 52.0), (CHROMA_COLORS, len(MONO_SHADES), cy0 + 132.0)]
+            for pal, off, cy in rows:
+                cw = (w - 2 * pad) / len(pal)
+                for k, (lbl, rgb) in enumerate(pal):
+                    cx = x + pad + cw * (k + 0.5)
+                    sel = (tuple(rgb) == self.ink_rgb)
+                    if sel:
+                        d.ring(cx, cy, 25.0, 3.2, BLACK)
+                    if rgb[0] == rgb[1] == rgb[2]:
+                        d.disc(cx, cy, 19.0, rgb[0])
+                    else:
+                        with d.tint(rgb[0], rgb[1], rgb[2]):
+                            d.disc(cx, cy, 19.0, BLACK)
+                    d.ring(cx, cy, 19.0, 1.5, DARK)
+                    d.text_box(SEMI if sel else SANS, 7.4, cx - cw / 2.0, cy + 24.0, cw, 20.0, CENTRE, BLACK, lbl)
+                    d.hot(HOT_SWATCH_BASE + off + k, cx - 28, cy - 26, 56, 70, 14)
+
+        # Bottom row: 4 Pressure Curves
+        py = y + h - 72.0
+        d.text_box(SEMI, 8.4, x + pad, py, 146.0, 48.0, LEFT, DARK, "PRESSURE")
+        cg = 8.0
+        cpw = (w - 2 * pad - 150.0 - cg * 3) / 4.0
+        for i, (cid, lbl) in enumerate(PRESSURE_CURVES):
+            px = x + pad + 150.0 + i * (cpw + cg)
+            on = (self.curve == cid)
+            if on:
+                d.round_rect(px, py, cpw, 48.0, 12.0, BLACK)
+                d.text_box(SEMI, 9.0, px, py, cpw, 48.0, CENTRE, WHITE, lbl)
+            else:
+                d.round_rect(px, py, cpw, 48.0, 12.0, WHITE)
+                d.round_frame(px, py, cpw, 48.0, 12.0, 1.8, BLACK)
+                d.text_box(SANS, 9.0, px, py, cpw, 48.0, CENTRE, BLACK, lbl)
+            d.hot(HOT_CURVE_BASE + i, px, py, cpw, 48.0, 12.0)
 
     def event(self, e):
         if e.type != "tap":
             return
         x, y, w, h = self._box()
-        if e.hot == HOT_BACK or not (x <= e.x <= x + w and y <= e.y <= y + h):
+        if e.hot in (HOT_BACK, 1) or not (x <= e.x <= x + w and y <= e.y <= y + h):
+            self._emit()
             self.app.pop()
             return
-        palette = HL_COLORS if self.is_hl else INK_COLORS
-        if HOT_SWATCH_BASE <= e.hot < HOT_SWATCH_BASE + len(palette):
-            _, rgb = palette[e.hot - HOT_SWATCH_BASE]
-            self.app.pop()
-            self.on_pick(rgb)
+        if HOT_BRUSH_BASE <= e.hot < HOT_BRUSH_BASE + len(ALL_BRUSHES):
+            self.tool = ALL_BRUSHES[e.hot - HOT_BRUSH_BASE][0]
+            self._emit()
+            self.app.redraw(RD_FAST)
+        elif HOT_SIZE_BASE <= e.hot < HOT_SIZE_BASE + 5:
+            self.size_idx = e.hot - HOT_SIZE_BASE
+            self._emit()
+            self.app.redraw(RD_FAST)
+        elif HOT_CURVE_BASE <= e.hot < HOT_CURVE_BASE + len(PRESSURE_CURVES):
+            self.curve = PRESSURE_CURVES[e.hot - HOT_CURVE_BASE][0]
+            self._emit()
+            self.app.redraw(RD_FAST)
+        elif HOT_SWATCH_BASE <= e.hot < HOT_SWATCH_BASE + 20:
+            idx = e.hot - HOT_SWATCH_BASE
+            if self.tool == "highlighter":
+                if idx < len(HL_COLORS):
+                    self.hl_rgb = tuple(HL_COLORS[idx][1])
+            elif idx < len(INK_COLORS):
+                self.ink_rgb = tuple(INK_COLORS[idx][1])
+            self._emit()
+            self.app.redraw(RD_FAST)
 
 
 class MenuSheet(Screen):
-    """Blurred overlay card for page template, refresh, clear, delete page, and notebook actions."""
+    """Floating overlay card for 8 paper templates, Auto-hide UI toggle, PNG export, refresh, clear, and notebooks."""
     name = "scratch-menu"
+    stylus = True
 
-    def __init__(self, app, template: str, page_count: int, callbacks: dict):
+    def __init__(self, app, template: str, page_count: int, auto_duck: bool, callbacks: dict):
         super().__init__(app)
         self.template = template
         self.page_count = page_count
+        self.auto_duck = auto_duck
         self.cb = callbacks
 
+    def enter(self):
+        self.app.paper(None)
+
     def _box(self):
-        w, h = 540.0, 468.0
+        w, h = 580.0, 560.0
         return (slate.DW - w) / 2.0, (slate.DH - h) / 2.0, w, h
 
     def draw(self, d):
         x, y, w, h = self._box()
         d.backdrop()
+        d.round_rect(x + 4, y + 6, w, h, 26, DARK)
         d.round_rect(x, y, w, h, 26, WHITE)
         d.round_frame(x, y, w, h, 26, 3.0, BLACK)
-        d.text_box(BOLD, 13.0, x + 24, y + 18, w - 48, 42, CENTRE, BLACK, "Page & Notebook")
+        d.text_box(BOLD, 13.0, x + 24, y + 16, w - 140, 40, LEFT, BLACK, "Page & Notebook")
+        d.small_button(5, x + w - 128, y + 14, 106, 44, "Done", 1)
 
-        # Template segmented pills
-        d.text_box(SEMI, 9.0, x + 28, y + 66, w - 56, 26, LEFT, DARK, "PAPER TEMPLATE")
-        labels = [("blank", "Blank"), ("dot", "Dot"), ("grid", "Grid"), ("lined", "Lined")]
-        gap = 10.0
-        pw = (w - 56.0 - gap * 3) / 4.0
-        ty = y + 96.0
-        for i, (tid, lbl) in enumerate(labels):
-            px = x + 28.0 + i * (pw + gap)
+        # 8 Paper Templates (4 x 2 grid)
+        d.text_box(SEMI, 8.8, x + 24, y + 64, w - 48, 24, LEFT, DARK, "PAPER TEMPLATE")
+        gap = 8.0
+        pw = (w - 48.0 - gap * 3) / 4.0
+        for i, (tid, lbl) in enumerate(TPL_LABELS):
+            col, row = i % 4, i // 4
+            px = x + 24.0 + col * (pw + gap)
+            ty = y + 92.0 + row * 56.0
             on = (self.template == tid)
             if on:
-                d.round_rect(px, ty, pw, 52.0, 14.0, BLACK)
-                d.text_box(SEMI, 9.8, px, ty, pw, 52.0, CENTRE, WHITE, lbl)
+                d.round_rect(px, ty, pw, 48.0, 12.0, BLACK)
+                d.text_box(SEMI, 9.2, px, ty, pw, 48.0, CENTRE, WHITE, lbl)
             else:
-                d.round_rect(px, ty, pw, 52.0, 14.0, WHITE)
-                d.round_frame(px, ty, pw, 52.0, 14.0, 2.0, BLACK)
-                d.text_box(SANS, 9.8, px, ty, pw, 52.0, CENTRE, BLACK, lbl)
-            d.hot(HOT_TPL_BASE + i, px, ty, pw, 52.0, 14.0)
+                d.round_rect(px, ty, pw, 48.0, 12.0, WHITE)
+                d.round_frame(px, ty, pw, 48.0, 12.0, 1.8, BLACK)
+                d.text_box(SANS, 9.2, px, ty, pw, 48.0, CENTRE, BLACK, lbl)
+            d.hot(HOT_TPL_BASE + i, px, ty, pw, 48.0, 12.0)
 
-        by = y + 168.0
-        d.small_button(1, x + 28, by, w - 56, 58, "Clean Refresh (De-ghost)", 0)
-        by += 70.0
-        d.small_button(2, x + 28, by, w - 56, 58, "Notebooks…", 0)
-        by += 70.0
-        d.small_button(3, x + 28, by, (w - 68) / 2.0, 58, "Clear Page", 0)
+        # Auto-hide UI while drawing switch
+        ay = y + 216.0
+        d.hline(x + 24, x + w - 24, ay - 6, 1.0, LIGHT)
+        d.text_box(SEMI, 10.2, x + 24, ay + 2, w - 170, 30, LEFT, BLACK, "Auto-hide toolbar while drawing")
+        d.text_box(SANS, 8.4, x + 24, ay + 30, w - 170, 24, LEFT, DARK, "Ducks to a tiny corner pill when the pen touches")
+        d.switch_pill(x + w - 24 - 108, ay + 8, self.auto_duck)
+        d.hot(6, x + w - 24 - 118, ay, 124, 58, 28)
+
+        by = ay + 68.0
+        hw = (w - 48.0 - 12.0) / 2.0
+        d.small_button(1, x + 24, by, hw, 56, "Clean Refresh", 0)
+        d.small_button(7, x + 24 + hw + 12.0, by, hw, 56, "Save PNG to Images", 0)
+        by += 68.0
+        d.small_button(2, x + 24, by, w - 48, 56, "Notebooks…", 0)
+        by += 68.0
+        d.small_button(3, x + 24, by, hw, 56, "Clear Page", 0)
         del_lbl = "Delete Page" if self.page_count > 1 else "Reset Page"
-        d.small_button(4, x + 28 + (w - 68) / 2.0 + 12.0, by, (w - 68) / 2.0, 58, del_lbl, 0)
-        by += 70.0
-        d.small_button(5, x + 28, by, w - 56, 54, "Done", 1)
+        d.small_button(4, x + 24 + hw + 12.0, by, hw, 56, del_lbl, 0)
 
     def event(self, e):
         if e.type != "tap":
@@ -261,13 +495,20 @@ class MenuSheet(Screen):
         if e.hot in (HOT_BACK, 5) or not (x <= e.x <= x + w and y <= e.y <= y + h):
             self.app.pop()
             return
-        if HOT_TPL_BASE <= e.hot < HOT_TPL_BASE + len(TEMPLATES):
-            tpl = TEMPLATES[e.hot - HOT_TPL_BASE]
+        if HOT_TPL_BASE <= e.hot < HOT_TPL_BASE + len(TPL_LABELS):
+            tpl = TPL_LABELS[e.hot - HOT_TPL_BASE][0]
             self.app.pop()
             self.cb["template"](tpl)
+        elif e.hot == 6:
+            self.auto_duck = not self.auto_duck
+            self.cb["auto_duck"](self.auto_duck)
+            self.app.redraw(RD_FAST)
         elif e.hot == 1:
             self.app.pop()
             self.cb["refresh"]()
+        elif e.hot == 7:
+            self.app.pop()
+            self.cb["export"]()
         elif e.hot == 2:
             self.app.pop()
             self.cb["notebooks"]()
@@ -288,6 +529,9 @@ class RenameScreen(Screen):
         self.title_hdr = title
         self.initial = initial
         self.on_save = on_save
+
+    def enter(self):
+        self.app.paper(None)
 
     def draw(self, d):
         d.clear(WHITE)
@@ -318,6 +562,9 @@ class NotebooksScreen(Screen):
         super().__init__(app)
         self.store = store
         self.on_select = on_select
+
+    def enter(self):
+        self.app.paper(None)
 
     def draw(self, d):
         d.clear(WHITE)
@@ -384,7 +631,8 @@ class NotebooksScreen(Screen):
 
 
 class ScratchScreen(Screen):
-    """Main freehand paper screen: stylus draws directly in C (A2), settles in REAGL, finger controls chrome."""
+    """Full-bleed e-ink drawing canvas with minimal floating/ducking UI (finger + stylus), Kobo-faithful HWTCON ink,
+    textured graphite/colored pencil, tilt calligraphy, expressive brush, and Lasso selection."""
     name = "scratch"
     stylus = True
 
@@ -396,28 +644,38 @@ class ScratchScreen(Screen):
         self.page_id = ""
         self.page = {"template": "dot", "strokes": []}
         self.tool = "fountain"
+        self.alt_brush = "calligraphy"     # toggled between calligraphy & brush on rail slot 3
         self.erase_mode = "erase_stroke"   # "erase_stroke" | "erase_area"
-        self.size_idx = 1                  # 0=S, 1=M, 2=L
+        self.size_idx = 2                  # 0..4 (XS/S/M/L/XL)
+        self.curve = "smooth"              # smooth / linear / soft / firm
         self.ink_color = (0, 0, 0)
-        self.hl_color = (255, 232, 76)
+        self.hl_color = (255, 212, 77)
+        self.ducked = False                # Zen canvas mode: chrome ducks into a tiny corner pill!
+        self.auto_duck = False             # Auto-duck chrome as soon as pen touches paper
+        self._exporting = False
         self.undo_stack = []
         self.redo_stack = []
+        self.sel_idxs = []                 # Lasso selected stroke indices
         self._erase_snap = None
         self._dirty_box = None
         self._dirty_needs_redraw = False
         self._settle_gen = 0
-        self._sb = False                   # the paper was last laid out for standby (its foot is the dock's)
-        self._back = None                  # a quick note is open over this page: (notebook id, page) to go back to
+        self._sb = False
+        self._back = None
 
     def enter(self):
         self.store = ScratchStore(self.app.data)
+        pf = self.store.prefs()
+        self.auto_duck = bool(pf.get("auto_duck", False))
+        if pf.get("curve") in dict(PRESSURE_CURVES):
+            self.curve = pf["curve"]
+        if isinstance(pf.get("size_idx"), int) and 0 <= pf["size_idx"] < 5:
+            self.size_idx = pf["size_idx"]
         self._open_nb(self.store.current_nb()["id"])
         self._sync_paper()
 
     def quick_note(self):
-        """A quick note (the right button held, awake or on a standby face): a fresh page at the end of the notebook they are kept in.
-        Its last page is the one, if nothing was drawn on it. The page that was open is remembered, to go back to
-        when the note is put away (note_done)."""
+        """A quick note (right button held, awake or on standby face): fresh page in Quick notes."""
         if self._back is None and self.nb:
             self._back = (self.nb["id"], self.page_idx)
         self.nb = self.store.quick_nb()
@@ -429,7 +687,7 @@ class ScratchScreen(Screen):
         self.app.redraw(RD_FULL)
 
     def note_done(self):
-        """The quick note was put away over a Scratch that was open before it: the page it was on again."""
+        """Quick note put away over a Scratch that was open before it."""
         back, self._back = self._back, None
         if not back or not any(nb.get("id") == back[0] for nb in self.store.notebooks()):
             return
@@ -439,10 +697,10 @@ class ScratchScreen(Screen):
         self._sync_paper()
         self.app.redraw(RD_FAST)
 
-    def _has_next(self) -> bool:   # a page after this one: the next, or a new one once something is drawn here
+    def _has_next(self) -> bool:
         return self.page_idx < len(self.nb["pages"]) - 1 or bool(self.page["strokes"])
 
-    def _foot(self) -> float:   # in standby (a quick note): the system's dock over the front buttons
+    def _foot(self) -> float:
         return 86.0 if self.app.standby else 0.0
 
     def resume(self):
@@ -468,6 +726,7 @@ class ScratchScreen(Screen):
         self.page = self.store.load_page(self.nb["id"], self.page_id, self.nb.get("template", "dot"))
         self.undo_stack = []
         self.redo_stack = []
+        self.sel_idxs = []
         self._dirty_box = None
         self._settle_gen += 1
         self.store.save_index()
@@ -476,19 +735,70 @@ class ScratchScreen(Screen):
         self.store.save_page(self.nb["id"], self.page_id, self.page)
 
     def _paper_rect(self):
-        if slate.DW >= slate.DH:
-            # Landscape (Kobo Libra Colour 1024x758): slim 86-du left tool rail + full paper right
-            return 94.0, HEADER_H + 8.0, slate.DW - 106.0, slate.DH - HEADER_H - 18.0 - self._foot()
-        # Portrait fallback (758x1024): bottom tool rail
-        return 12.0, HEADER_H + 8.0, slate.DW - 24.0, slate.DH - HEADER_H - 96.0 - self._foot()
+        """Full-bleed paper canvas! Floating UI pills sit cleanly on top via ui_rects."""
+        if self.app.standby:
+            return 94.0, HEADER_H + 6.0, slate.DW - 104.0, slate.DH - HEADER_H - 12.0 - self._foot()
+        return 0.0, 0.0, float(slate.DW), float(slate.DH)
+
+    def _ui_rects(self) -> list:
+        """Exact bounding boxes of floating UI chrome over paper so both finger and stylus tap them cleanly."""
+        if self._exporting:
+            return []
+        if self.app.standby:
+            return [(0.0, 0.0, slate.DW, HEADER_H + 4.0), (0.0, HEADER_H, 92.0, slate.DH - HEADER_H)]
+        rects = []
+        if self.ducked:
+            # Tiny floating corner pill (Expand UI + Undo)
+            rects.append((10.0, 10.0, 174.0, 56.0))
+        else:
+            # Top-left floating bar (Back, Duck, Title) + Top-right floating bar (Page nav, +, Menu, System status)
+            rects.append((0.0, 0.0, slate.DW, HEADER_H))
+            # Left floating tool rail (x=6..88, y=88..DH-8)
+            rects.append((6.0, HEADER_H, 84.0, slate.DH - HEADER_H - 6.0))
+        # Floating lasso action bar when strokes are selected
+        sb = self._sel_bar_rect()
+        if sb:
+            rects.append(sb)
+        return rects
+
+    def _sel_bbox(self):
+        if not self.sel_idxs:
+            return None
+        strokes = self.page["strokes"]
+        bx0, by0, bx1, by1 = 1e9, 1e9, -1e9, -1e9
+        found = False
+        for i in self.sel_idxs:
+            if 0 <= i < len(strokes):
+                b = _stroke_bbox(strokes[i])
+                if b:
+                    found = True
+                    bx0, by0 = min(bx0, b[0]), min(by0, b[1])
+                    bx1, by1 = max(bx1, b[2]), max(by1, b[3])
+        return [bx0, by0, bx1, by1] if found else None
+
+    def _sel_bar_rect(self):
+        sb = self._sel_bbox()
+        if not sb:
+            return None
+        bw, bh = 568.0, 56.0
+        cx = 0.5 * (sb[0] + sb[2])
+        min_x = 16.0 if self.ducked else 98.0
+        bx = max(min_x, min(slate.DW - bw - 14.0, cx - bw / 2.0))
+        top_min = 74.0 if self.ducked else (HEADER_H + 8.0)
+        by = sb[1] - bh - 12.0
+        if by < top_min:
+            by = min(slate.DH - bh - 14.0 - self._foot(), sb[3] + 12.0)
+        return (bx, by, bw, bh)
 
     def _active_tool_key(self) -> str:
-        return self.erase_mode if self.tool == "erase_stroke" else self.tool
+        if self.tool == "erase_stroke":
+            return self.erase_mode
+        return self.tool
 
     def _active_size(self) -> float:
         k = self._active_tool_key()
-        presets = SIZE_PRESETS.get(k, (2.8, 4.2, 6.2))
-        return presets[self.size_idx]
+        presets = SIZE_PRESETS.get(k, (2.0, 3.0, 4.2, 5.8, 8.0))
+        return presets[max(0, min(len(presets) - 1, self.size_idx))]
 
     def _active_color(self) -> tuple:
         if self.tool == "highlighter":
@@ -507,6 +817,8 @@ class ScratchScreen(Screen):
             gamma=1.15,
             btn1="highlighter",
             btn2="erase_stroke",
+            curve=self.curve,
+            ui_rects=self._ui_rects(),
         )
 
     def _push_undo(self):
@@ -534,16 +846,14 @@ class ScratchScreen(Screen):
             if gen != self._settle_gen or self._dirty_box is None or self.app.top() is not self:
                 return
             px, py, pw, ph = self._paper_rect()
-            x0 = max(px, self._dirty_box[0] - 8.0)
-            y0 = max(py, self._dirty_box[1] - 8.0)
-            x1 = min(px + pw, self._dirty_box[2] + 8.0)
-            y1 = min(py + ph, self._dirty_box[3] + 8.0)
+            x0 = max(px, self._dirty_box[0] - 10.0)
+            y0 = max(py, self._dirty_box[1] - 10.0)
+            x1 = min(px + pw, self._dirty_box[2] + 10.0)
+            y1 = min(py + ph, self._dirty_box[3] + 10.0)
             do_rd = self._dirty_needs_redraw
             self._dirty_box = None
             self._dirty_needs_redraw = False
             if x1 > x0 + 2 and y1 > y0 + 2:
-                # C's wet-ink path already wrote exact antialiased RGB pixels into fb/fb_rgb, so normal strokes
-                # settle with zero full-frame redraw (only erase_area redraws to restore template dots underneath).
                 if do_rd:
                     self.app.redraw(RD_QUIET)
                 self.app.update(x0, y0, x1 - x0, y1 - y0, wf="REAGL", flash=False)
@@ -552,157 +862,298 @@ class ScratchScreen(Screen):
 
     # ---- Drawing ----
 
-    def _draw_template(self, d, px: float, py: float, pw: float, ph: float, tpl: str):
-        d.paper_grid(tpl, px, py, pw, ph)
-
-    def _draw_header(self, d):
-        d.header("")
-        # Notebook title selector pill (left of header, past ✕)
-        title = self.nb.get("title", "Scratchpad") if self.nb else "Scratchpad"
-        max_tw = max(120.0, slate.DW - STATUS_W - 490.0)
-        shown = self.app.fit_text(title + " ▾", SEMI, 13.5, max_tw)
-        tw = min(max_tw + 16.0, self.app.text_w(SEMI, 13.5, shown) + 18.0)
-        if self.app.standby:   # a quick note: the page and its tools are the pen's; the buttons turn its pages
+    def _draw_floating_top(self, d):
+        if self.app.standby:
+            d.header("")
+            title = self.nb.get("title", "Scratchpad") if self.nb else "Scratchpad"
             n = len(self.nb["pages"]) if self.nb else 1
             d.text_box(SEMI, 13.5, MARGIN, 0.0, slate.DW - 2 * MARGIN - 140.0, HEADER_H, LEFT, BLACK,
-                       "%s  ·  page %d of %d" % (self.app.fit_text(title, SEMI, 13.5, max_tw), self.page_idx + 1, n))
+                       "%s  ·  page %d of %d" % (self.app.fit_text(title, SEMI, 13.5, 420.0), self.page_idx + 1, n))
             return
-        d.text_box(SEMI, 13.5, 76.0, 0.0, tw, HEADER_H, LEFT, BLACK, shown)
-        d.hot(HOT_NB_TITLE, 72.0, 12.0, tw + 8.0, HEADER_H - 24.0, 14.0)
 
-        # Page navigation + New Page + Menu pills (anchored left of system status slot)
-        right = slate.DW - MARGIN - STATUS_W - 14.0
-        bh = 52.0
+        if self.ducked:
+            # Minimal floating corner pill over full-bleed paper: [ ● Tools | ↶ ]
+            px, py, pw, ph = 12.0, 12.0, 170.0, 52.0
+            d.round_rect(px + 2, py + 3, pw, ph, ph / 2.0, LIGHT)
+            d.round_rect(px, py, pw, ph, ph / 2.0, WHITE)
+            d.round_frame(px, py, pw, ph, ph / 2.0, 2.2, BLACK)
+            # Active color dot + Tools label
+            col = self._active_color()
+            cx = px + 26.0
+            cy = py + ph / 2.0
+            if col[0] == col[1] == col[2]:
+                d.disc(cx, cy, 10.0, col[0])
+            else:
+                with d.tint(col[0], col[1], col[2]):
+                    d.disc(cx, cy, 10.0, BLACK)
+            d.ring(cx, cy, 10.0, 1.5, DARK)
+            d.text_box(SEMI, 9.2, px + 42.0, py, 74.0, ph, LEFT, BLACK, "Tools")
+            d.hot(HOT_DUCK, px, py, 118.0, ph, ph / 2.0)
+            # Divider + quick Undo right on the ducked pill
+            d.line(px + 118.0, py + 10.0, px + 118.0, py + ph - 10.0, 1.5, LIGHT)
+            can_u = bool(self.undo_stack)
+            d.text_box(BOLD, 12.5, px + 120.0, py, 46.0, ph, CENTRE, BLACK if can_u else LIGHT, "↶")
+            if can_u:
+                d.hot(HOT_UNDO, px + 118.0, py, 52.0, ph, ph / 2.0)
+            return
+
+        # Expanded minimal floating top chrome (clean white backdrop band for system header/status slot)
+        d.fill_rect(0.0, 0.0, slate.DW, HEADER_H - 2.0, WHITE)
+        d.hline(0.0, slate.DW, HEADER_H - 2.0, 1.2, LIGHT)
+        d.header("")
+
+        # Duck / Hide UI pill right beside Back ✕
+        bh = 50.0
         by = (HEADER_H - bh) / 2.0
+        dx = 74.0
+        dw_ = 50.0
+        d.round_rect(dx, by, dw_, bh, bh / 2.0, WHITE)
+        d.round_frame(dx, by, dw_, bh, bh / 2.0, 2.0, BLACK)
+        d.text_box(BOLD, 12.5, dx, by, dw_, bh, CENTRE, BLACK, "«")
+        d.hot(HOT_DUCK, dx, by, dw_, bh, bh / 2.0)
 
-        # Menu ⋯
-        mw = 54.0
+        # Notebook title selector pill
+        title = self.nb.get("title", "Scratchpad") if self.nb else "Scratchpad"
+        max_tw = max(120.0, slate.DW - STATUS_W - 540.0)
+        shown = self.app.fit_text(title + " ▾", SEMI, 13.0, max_tw)
+        tw = min(max_tw + 16.0, self.app.text_w(SEMI, 13.0, shown) + 18.0)
+        d.text_box(SEMI, 13.0, dx + dw_ + 12.0, 0.0, tw, HEADER_H, LEFT, BLACK, shown)
+        d.hot(HOT_NB_TITLE, dx + dw_ + 8.0, 12.0, tw + 8.0, HEADER_H - 24.0, 14.0)
+
+        # Page navigation + New Page + Menu pills
+        right = slate.DW - MARGIN - STATUS_W - 14.0
+        mw = 52.0
         mx = right - mw
         d.round_rect(mx, by, mw, bh, bh / 2.0, WHITE)
-        d.round_frame(mx, by, mw, bh, bh / 2.0, 2.5, BLACK)
+        d.round_frame(mx, by, mw, bh, bh / 2.0, 2.2, BLACK)
         for i in (-1, 0, 1):
-            d.disc(mx + mw / 2.0 + i * 10.0, by + bh / 2.0, 3.0, BLACK)
+            d.disc(mx + mw / 2.0 + i * 9.5, by + bh / 2.0, 2.8, BLACK)
         d.hot(HOT_MENU, mx, by, mw, bh, bh / 2.0)
 
-        # + New page
-        aw = 54.0
+        aw = 52.0
         ax = mx - 10.0 - aw
         d.round_rect(ax, by, aw, bh, bh / 2.0, WHITE)
-        d.round_frame(ax, by, aw, bh, bh / 2.0, 2.5, BLACK)
+        d.round_frame(ax, by, aw, bh, bh / 2.0, 2.2, BLACK)
         acx, acy = ax + aw / 2.0, by + bh / 2.0
-        d.line(acx - 10.0, acy, acx + 10.0, acy, 3.5, BLACK)
-        d.line(acx, acy - 10.0, acx, acy + 10.0, 3.5, BLACK)
+        d.line(acx - 9.5, acy, acx + 9.5, acy, 3.2, BLACK)
+        d.line(acx, acy - 9.5, acx, acy + 9.5, 3.2, BLACK)
         d.hot(HOT_ADD_PG, ax, by, aw, bh, bh / 2.0)
 
-        # <  1 / 3  >
         n_pages = len(self.nb["pages"]) if self.nb else 1
         can_prev = self.page_idx > 0
         can_next = self.page_idx < n_pages - 1
 
-        nw = 48.0
-        nx = ax - 12.0 - nw
+        nw = 46.0
+        nx = ax - 10.0 - nw
         d.round_rect(nx, by, nw, bh, bh / 2.0, WHITE)
         d.round_frame(nx, by, nw, bh, bh / 2.0, 2.0, BLACK if can_next else LIGHT)
-        d.text_box(BOLD, 13.0, nx, by, nw, bh, CENTRE, BLACK if can_next else LIGHT, "›")
+        d.text_box(BOLD, 12.5, nx, by, nw, bh, CENTRE, BLACK if can_next else LIGHT, "›")
         if can_next:
             d.hot(HOT_NEXT_PG, nx, by, nw, bh, bh / 2.0)
 
         pg_lbl = "%d / %d" % (self.page_idx + 1, n_pages)
-        lw = max(66.0, self.app.text_w(SEMI, 10.0, pg_lbl) + 18.0)
+        lw = max(62.0, self.app.text_w(SEMI, 9.8, pg_lbl) + 16.0)
         lx = nx - lw
-        d.text_box(SEMI, 10.0, lx, by, lw, bh, CENTRE, DARK, pg_lbl)
+        d.text_box(SEMI, 9.8, lx, by, lw, bh, CENTRE, DARK, pg_lbl)
 
-        pw_ = 48.0
+        pw_ = 46.0
         px_ = lx - pw_
         d.round_rect(px_, by, pw_, bh, bh / 2.0, WHITE)
         d.round_frame(px_, by, pw_, bh, bh / 2.0, 2.0, BLACK if can_prev else LIGHT)
-        d.text_box(BOLD, 13.0, px_, by, pw_, bh, CENTRE, BLACK if can_prev else LIGHT, "‹")
+        d.text_box(BOLD, 12.5, px_, by, pw_, bh, CENTRE, BLACK if can_prev else LIGHT, "‹")
         if can_prev:
             d.hot(HOT_PREV_PG, px_, by, pw_, bh, bh / 2.0)
 
-    def _draw_rail(self, d):
-        # Vertical left tool rail in landscape
+    def _draw_floating_rail(self, d):
+        if self.ducked and not self.app.standby:
+            return
         rx = 10.0
         rw = 74.0
+        top_y = HEADER_H + 6.0
+        bot_y = slate.DH - 12.0 - self._foot()
+        # Floating rounded rail card over edge-to-edge paper
+        d.round_rect(rx - 2, top_y - 1, rw + 5, bot_y - top_y + 4, 20.0, LIGHT)
+        d.round_rect(rx - 3, top_y - 3, rw + 6, bot_y - top_y + 4, 20.0, WHITE)
+        d.round_frame(rx - 3, top_y - 3, rw + 6, bot_y - top_y + 4, 20.0, 2.0, BLACK)
+
+        # Tool buttons (Nib at 98..154 center 126, Pen at 162..218 center 190 -> exact match for scratch-stylus-test.py!)
         y = HEADER_H + 10.0
         bh = 56.0
         gap = 8.0
-
-        for i, (tid, lbl) in enumerate(TOOLS):
-            on = (self.tool == tid)
+        for i, (tid, lbl) in enumerate(RAIL_TOOLS):
+            # Slot 3 shows either Calligraphy or Brush depending on self.alt_brush
+            eff_tid = self.alt_brush if tid == "calligraphy" else tid
+            eff_lbl = ("Brush" if self.alt_brush == "brush" else "Callig") if tid == "calligraphy" else lbl
+            # Compress lower slots slightly when in standby so everything fits above the 86px dock
+            slot_h = bh if i < 2 else (44.0 if self.app.standby else 50.0)
+            slot_g = gap if i < 2 else (4.0 if self.app.standby else 6.0)
+            on = (self.tool == eff_tid)
             fg = WHITE if on else BLACK
             if on:
-                d.round_rect(rx, y, rw, bh, 16.0, BLACK)
+                d.round_rect(rx + 2, y, rw - 4, slot_h, 14.0, BLACK)
             else:
-                d.round_rect(rx, y, rw, bh, 16.0, WHITE)
-                d.round_frame(rx, y, rw, bh, 16.0, 2.0, LIGHT)
-            _draw_tool_glyph(d, tid, rx + rw / 2.0, y + 18.0, fg)
-            tag = ("Area" if self.erase_mode == "erase_area" else "Stroke") if (tid == "erase_stroke" and on) else lbl
-            d.text_box(SEMI if on else SANS, 6.8, rx + 4, y + 34.0, rw - 8, 18.0, CENTRE, fg, tag)
-            d.hot(HOT_TOOL_BASE + i, rx, y, rw, bh, 16.0)
-            y += bh + gap
+                d.round_rect(rx + 2, y, rw - 4, slot_h, 14.0, WHITE)
+                d.round_frame(rx + 2, y, rw - 4, slot_h, 14.0, 1.5, LIGHT)
+            _draw_tool_glyph(d, eff_tid, rx + rw / 2.0, y + (18.0 if slot_h >= 50 else 15.0), fg)
+            tag = ("Area" if self.erase_mode == "erase_area" else "Stroke") if (eff_tid == "erase_stroke" and on) else eff_lbl
+            d.text_box(SEMI if on else SANS, 6.6, rx + 2, y + slot_h - 20.0, rw - 4, 17.0, CENTRE, fg, tag)
+            d.hot(HOT_TOOL_BASE + i, rx, y, rw, slot_h, 14.0)
+            y += slot_h + slot_g
 
-        d.hline(rx + 8, rx + rw - 8, y + 2.0, 1.5, LIGHT)
-        y += 12.0
+        # Combined Style button (color swatch + size dot -> opens BrushSheet)
+        if not self.app.standby:
+            col = self._active_color()
+            sy = y + 4.0
+            sh = 54.0
+            d.round_rect(rx + 2, sy, rw - 4, sh, 14.0, WHITE)
+            d.round_frame(rx + 2, sy, rw - 4, sh, 14.0, 2.0, BLACK)
+            dot_r = (5.0, 7.0, 9.0, 11.0, 13.0)[self.size_idx]
+            cx, cy = rx + rw / 2.0, sy + 20.0
+            if col[0] == col[1] == col[2]:
+                d.disc(cx, cy, dot_r, col[0])
+            else:
+                with d.tint(col[0], col[1], col[2]):
+                    d.disc(cx, cy, dot_r, BLACK)
+            d.ring(cx, cy, dot_r, 1.5, DARK)
+            d.text_box(SEMI, 6.6, rx + 2, sy + 35.0, rw - 4, 16.0, CENTRE, DARK, "Style")
+            d.hot(HOT_STYLE, rx, sy, rw, sh, 14.0)
 
-        # Size button (S / M / L)
-        d.round_rect(rx, y, rw, 54.0, 16.0, WHITE)
-        d.round_frame(rx, y, rw, 54.0, 16.0, 2.0, BLACK)
-        dot_r = (4.0, 7.0, 10.5)[self.size_idx]
-        d.disc(rx + rw / 2.0, y + 18.0, dot_r, BLACK)
-        d.text_box(SEMI, 6.8, rx + 4, y + 33.0, rw - 8, 18.0, CENTRE, DARK, ("Small", "Med", "Large")[self.size_idx])
-        d.hot(HOT_SIZE, rx, y, rw, 54.0, 16.0)
-        y += 54.0 + gap
-
-        # Color swatch button
-        col = self._active_color()
-        d.round_rect(rx, y, rw, 54.0, 16.0, WHITE)
-        d.round_frame(rx, y, rw, 54.0, 16.0, 2.0, BLACK)
-        with d.tint(col[0], col[1], col[2]):
-            d.disc(rx + rw / 2.0, y + 18.0, 10.5, BLACK)
-        d.ring(rx + rw / 2.0, y + 18.0, 10.5, 1.5, DARK)
-        d.text_box(SEMI, 6.8, rx + 4, y + 33.0, rw - 8, 18.0, CENTRE, DARK, "Color")
-        d.hot(HOT_COLOR, rx, y, rw, 54.0, 16.0)
-
-        # Undo & Redo anchored at bottom of rail
+        # Undo & Redo anchored at bottom (y=624..676 center 650, y=684..736 center 710 -> exact match for tests!)
         uy = slate.DH - 18.0 - 116.0 - self._foot() + (10.0 if self._foot() else 0.0)
         can_u = bool(self.undo_stack)
         can_r = bool(self.redo_stack)
-        d.round_rect(rx, uy, rw, 52.0, 14.0, WHITE)
-        d.round_frame(rx, uy, rw, 52.0, 14.0, 2.0, BLACK if can_u else LIGHT)
+        d.round_rect(rx + 2, uy, rw - 4, 52.0, 14.0, WHITE)
+        d.round_frame(rx + 2, uy, rw - 4, 52.0, 14.0, 2.0, BLACK if can_u else LIGHT)
         d.text_box(SEMI, 7.8, rx + 4, uy, rw - 8, 52.0, CENTRE, BLACK if can_u else LIGHT, "Undo")
         if can_u:
             d.hot(HOT_UNDO, rx, uy, rw, 52.0, 14.0)
 
         ry = uy + 60.0
-        d.round_rect(rx, ry, rw, 52.0, 14.0, WHITE)
-        d.round_frame(rx, ry, rw, 52.0, 14.0, 2.0, BLACK if can_r else LIGHT)
+        d.round_rect(rx + 2, ry, rw - 4, 52.0, 14.0, WHITE)
+        d.round_frame(rx + 2, ry, rw - 4, 52.0, 14.0, 2.0, BLACK if can_r else LIGHT)
         d.text_box(SEMI, 7.8, rx + 4, ry, rw - 8, 52.0, CENTRE, BLACK if can_r else LIGHT, "Redo")
         if can_r:
             d.hot(HOT_REDO, rx, ry, rw, 52.0, 14.0)
 
-    def draw(self, d):
-        if self._sb != self.app.standby:   # into standby or out of it: the paper ends above the dock, or at the foot
-            self._sync_paper()
-        d.clear(PALE)
-        self._draw_header(d)
-        self._draw_rail(d)
+    def _draw_lasso_selection(self, d):
+        sb = self._sel_bbox()
+        bar = self._sel_bar_rect()
+        if not sb or not bar:
+            return
+        x0, y0, x1, y1 = sb[0] - 6.0, sb[1] - 6.0, sb[2] + 6.0, sb[3] + 6.0
+        d.dashed_line(x0, y0, x1, y0, 2.2, 8.0, BLACK)
+        d.dashed_line(x1, y0, x1, y1, 2.2, 8.0, BLACK)
+        d.dashed_line(x1, y1, x0, y1, 2.2, 8.0, BLACK)
+        d.dashed_line(x0, y1, x0, y0, 2.2, 8.0, BLACK)
 
+        bx, by, bw, bh = bar
+        d.round_rect(bx + 2, by + 3, bw, bh, 18.0, LIGHT)
+        d.round_rect(bx, by, bw, bh, 18.0, WHITE)
+        d.round_frame(bx, by, bw, bh, 18.0, 2.4, BLACK)
+        btns = [
+            (HOT_LS_LEFT, "←", 46),
+            (HOT_LS_UP, "↑", 46),
+            (HOT_LS_DOWN, "↓", 46),
+            (HOT_LS_RIGHT, "→", 46),
+            (HOT_LS_COLOR, "Color", 98),
+            (HOT_LS_COPY, "Copy", 90),
+            (HOT_LS_DEL, "Del", 78),
+            (HOT_LS_DONE, "✓", 50),
+        ]
+        cx = bx + 10.0
+        for hid, lbl, w_ in btns:
+            d.small_button(hid, cx, by + 6.0, w_, bh - 12.0, lbl, 1 if hid == HOT_LS_DONE else 0)
+            cx += w_ + 6.0
+
+    def draw(self, d):
+        if self._sb != self.app.standby:
+            self._sync_paper()
         px, py, pw, ph = self._paper_rect()
-        d.fill_rect(px, py, pw, ph, WHITE)
+        d.clear(WHITE)
         with d.clip(px, py, pw, ph):
-            self._draw_template(d, px, py, pw, ph, self.page.get("template", "dot"))
+            d.paper_grid(self.page.get("template", "dot"), px, py, pw, ph)
             for st in self.page.get("strokes", []):
                 pts = st.get("p") or []
                 col = st.get("c") or [0, 0, 0]
                 mode = int(st.get("m", 0))
                 if len(pts) >= 3:
                     d.stroke(pts, int(col[0]), int(col[1]), int(col[2]), mode)
-        d.round_frame(px, py, pw, ph, 4.0, 2.0, BLACK)
-        if self.app.standby:   # (the dock: which of the buttons' presses has a page to turn to)
-            d.standby_dock("note", ("<" if self.page_idx > 0 else "") + (">" if self._has_next() else ""))
+        if not self._exporting:
+            self._draw_lasso_selection(d)
+            self._draw_floating_top(d)
+            self._draw_floating_rail(d)
+            if self.app.standby:
+                d.standby_dock("note", ("<" if self.page_idx > 0 else "") + (">" if self._has_next() else ""))
 
-    # ---- Events ----
+    # ---- Selection & Erase helpers ----
+
+    def _move_selected(self, dx: float, dy: float):
+        if not self.sel_idxs:
+            return
+        self._push_undo()
+        strokes = self.page["strokes"]
+        for i in self.sel_idxs:
+            if 0 <= i < len(strokes):
+                st = strokes[i]
+                pts = list(st.get("p") or [])
+                for k in range(0, len(pts) - 2, 3):
+                    pts[k] = round(pts[k] + dx, 1)
+                    pts[k + 1] = round(pts[k + 1] + dy, 1)
+                st["p"] = pts
+                b = st.get("b")
+                if b and len(b) == 4:
+                    st["b"] = [round(b[0] + dx, 1), round(b[1] + dy, 1), round(b[2] + dx, 1), round(b[3] + dy, 1)]
+        self._save_page()
+        self._sync_paper()
+        self.app.redraw(RD_FAST)
+
+    def _copy_selected(self):
+        if not self.sel_idxs:
+            return
+        self._push_undo()
+        strokes = self.page["strokes"]
+        new_idxs = []
+        for i in self.sel_idxs:
+            if 0 <= i < len(strokes):
+                src = strokes[i]
+                pts = list(src.get("p") or [])
+                for k in range(0, len(pts) - 2, 3):
+                    pts[k] = round(pts[k] + 24.0, 1)
+                    pts[k + 1] = round(pts[k + 1] + 24.0, 1)
+                b = src.get("b")
+                nb = [round(b[0] + 24.0, 1), round(b[1] + 24.0, 1), round(b[2] + 24.0, 1), round(b[3] + 24.0, 1)] if (b and len(b) == 4) else None
+                strokes.append({"t": src.get("t", "fountain"), "c": list(src.get("c") or [0, 0, 0]),
+                                "m": int(src.get("m", 0)), "p": pts, "b": nb})
+                new_idxs.append(len(strokes) - 1)
+        self.sel_idxs = new_idxs
+        self._save_page()
+        self._sync_paper()
+        self.app.redraw(RD_FAST)
+
+    def _delete_selected(self):
+        if not self.sel_idxs:
+            return
+        self._push_undo()
+        kill = set(self.sel_idxs)
+        self.page["strokes"] = [s for i, s in enumerate(self.page["strokes"]) if i not in kill]
+        self.sel_idxs = []
+        self._save_page()
+        self._sync_paper()
+        self.app.redraw(RD_FAST)
+
+    def _recolor_selected(self):
+        if not self.sel_idxs:
+            return
+        cur = tuple(self.page["strokes"][self.sel_idxs[0]].get("c") or [0, 0, 0])
+        def picked(_tool, _sz, ink_rgb, _hl, _cv):
+            self._push_undo()
+            for i in self.sel_idxs:
+                if 0 <= i < len(self.page["strokes"]):
+                    self.page["strokes"][i]["c"] = list(ink_rgb)
+            self._save_page()
+            self.app.redraw(RD_FAST)
+        self.app.backdrop()
+        self.app.push(BrushSheet, "fountain", self.size_idx, cur, self.hl_color, self.curve, picked)
 
     def _erase_by_pts(self, epts: list, erad: float) -> bool:
         strokes = self.page["strokes"]
@@ -728,19 +1179,49 @@ class ScratchScreen(Screen):
         if self._erase_snap is None:
             self._erase_snap = [dict(s) for s in strokes]
         self.page["strokes"] = keep
+        self.sel_idxs = []
         self._save_page()
         if del_box:
             px, py, pw, ph = self._paper_rect()
-            x0 = max(px, del_box[0] - 8.0)
-            y0 = max(py, del_box[1] - 8.0)
-            x1 = min(px + pw, del_box[2] + 8.0)
-            y1 = min(py + ph, del_box[3] + 8.0)
+            x0 = max(px, del_box[0] - 10.0)
+            y0 = max(py, del_box[1] - 10.0)
+            x1 = min(px + pw, del_box[2] + 10.0)
+            y1 = min(py + ph, del_box[3] + 10.0)
             if x1 > x0 + 2 and y1 > y0 + 2:
                 self.app.redraw(RD_QUIET)
-                self.app.update(x0, y0, x1 - x0, y1 - y0, wf="GL16", flash=False)
+                self.app.update(x0, y0, x1 - x0, y1 - y0, wf="REAGL", flash=False)
                 return True
         self.app.redraw(RD_FAST)
         return True
+
+    def _export_page_png(self):
+        """Render clean edge-to-edge page (no UI pills!), write PNG, and send to Images."""
+        self._exporting = True
+        self.app.redraw(RD_QUIET)
+        nm = "scratch-%s.png" % time.strftime("%Y%m%d-%H%M%S")
+        fp = self.app.save_png(nm)
+        self._exporting = False
+        self.app.redraw(RD_FAST)
+        def hand_off():
+            if os.path.exists(fp):
+                self.app.hand("photos", {"kind": "image", "file": fp, "title": self.nb.get("title", "Scratch")})
+            self.app.toast("Saved PNG to Images")
+        self.app.after(0.2, hand_off)
+
+    def _open_style_sheet(self):
+        def applied(tool, sz, ink_rgb, hl_rgb, curve):
+            self.tool = tool
+            if tool in ("calligraphy", "brush"):
+                self.alt_brush = tool
+            self.size_idx = sz
+            self.ink_color = tuple(ink_rgb)
+            self.hl_color = tuple(hl_rgb)
+            self.curve = curve
+            self.store.save_prefs(size_idx=self.size_idx, curve=self.curve)
+            self._sync_paper()
+            self.app.redraw(RD_FAST)
+        self.app.backdrop()
+        self.app.push(BrushSheet, self.tool, self.size_idx, self.ink_color, self.hl_color, self.curve, applied)
 
     def _open_menu(self):
         def set_tpl(tpl):
@@ -749,13 +1230,19 @@ class ScratchScreen(Screen):
             self._save_page()
             self.app.redraw(RD_FULL)
 
+        def set_auto_duck(on):
+            self.auto_duck = bool(on)
+            self.store.save_prefs(auto_duck=self.auto_duck)
+
         def do_clear(ev):
             if not self.page["strokes"]:
                 return
             def confirmed():
                 self._push_undo()
                 self.page["strokes"] = []
+                self.sel_idxs = []
                 self._save_page()
+                self._sync_paper()
                 self.app.redraw(RD_FULL)
             kit.Confirm.ask(self.app, ev, "Clear this page?", "All strokes on this page will be cleared.", confirmed, yes="Clear")
 
@@ -763,6 +1250,7 @@ class ScratchScreen(Screen):
             def confirmed():
                 idx = self.store.delete_page(self.nb, self.page_idx)
                 self._load_page(idx)
+                self._sync_paper()
                 self.app.redraw(RD_FULL)
             title = "Delete page %d?" % (self.page_idx + 1) if len(self.nb["pages"]) > 1 else "Reset this page?"
             note = "This page and its ink will be removed."
@@ -772,9 +1260,11 @@ class ScratchScreen(Screen):
             self.app.push(NotebooksScreen, self.store, self._on_nb_selected)
 
         self.app.backdrop()
-        self.app.push(MenuSheet, self.page.get("template", "dot"), len(self.nb["pages"]), {
+        self.app.push(MenuSheet, self.page.get("template", "dot"), len(self.nb["pages"]), self.auto_duck, {
             "template": set_tpl,
+            "auto_duck": set_auto_duck,
             "refresh": lambda: self.app.redraw(RD_FULL),
+            "export": self._export_page_png,
             "notebooks": open_nbs,
             "clear": do_clear,
             "delete_page": do_del_page,
@@ -785,10 +1275,16 @@ class ScratchScreen(Screen):
         self._sync_paper()
         self.app.redraw(RD_FULL)
 
+    # ---- Events ----
+
     def event(self, e):
         if e.type == "pen_down":
             self._settle_gen += 1
             self._erase_snap = None
+            if self.auto_duck and not self.ducked and not self.app.standby and self.tool != "lasso":
+                self.ducked = True
+                self._sync_paper()
+                self.app.redraw(RD_FAST)
             return
 
         if e.type == "pen_erase":
@@ -797,10 +1293,19 @@ class ScratchScreen(Screen):
             self._erase_by_pts(epts, erad)
             return
 
+        if e.type == "pen_lasso":
+            poly = e.data.get("pts") or []
+            lb = e.data.get("bbox")
+            self.sel_idxs = [i for i, st in enumerate(self.page["strokes"]) if _stroke_in_lasso(st, poly, lb)]
+            self._sync_paper()
+            self.app.redraw(RD_FAST)
+            return
+
         if e.type == "pen_stroke":
             tool = e.data.get("tool") or self._active_tool_key()
             pts = e.data.get("pts") or []
             bbox = e.data.get("bbox")
+            wet_box = e.data.get("wet_box") or bbox
             if tool == "erase_stroke":
                 flat_xy = []
                 for i in range(0, len(pts) - 2, 3):
@@ -817,12 +1322,13 @@ class ScratchScreen(Screen):
             if len(pts) < 3:
                 return
             col = list(e.data.get("color") or [0, 0, 0])
-            mode = 1 if tool == "highlighter" else 0
+            mode = 1 if tool == "highlighter" else (2 if tool == "pencil" else 0)
             if tool == "erase_area":
                 col = [255, 255, 255]
                 mode = 0
             first = not self._has_next()
             self._push_undo()
+            self.sel_idxs = []
             self.page["strokes"].append({
                 "t": tool,
                 "c": col,
@@ -831,29 +1337,33 @@ class ScratchScreen(Screen):
                 "b": bbox if (isinstance(bbox, list) and len(bbox) == 4) else None,
             })
             self._save_page()
-            self._schedule_settle(bbox, needs_redraw=(tool == "erase_area"))
-            if first and self.app.standby:   # (the dock's next page is there now: its place drawn again, alone)
+            # Settle the exact cumulative wet-ink union rect so every touched tile resolves in crisp GLR16 / GLRC16!
+            self._schedule_settle(wet_box, needs_redraw=(tool == "erase_area"))
+            if first and self.app.standby:
                 self.app.redraw(RD_QUIET)
                 self.app.update(slate.DW / 2.0, slate.DH - 86.0, slate.DW / 2.0, 86.0, wf="GL16", flash=False)
             return
 
         if e.type == "key":
-            if e.key in ("sb_on", "sb_off"):   # (into standby or out of it, or its dock to be drawn again)
-                if e.key == "sb_off" and self._back:   # (awake on the quick note: it is the notebook being worked in)
+            if e.key in ("sb_on", "sb_off"):
+                if e.key == "sb_off" and self._back:
                     self._back = None
                     self.store.select_nb(self.nb["id"])
                 self._sync_paper()
                 self.app.redraw(RD_FAST)
             elif e.key == "pageup" and self.page_idx > 0:
                 self._load_page(self.page_idx - 1)
+                self._sync_paper()
                 self.app.redraw(RD_FULL)
             elif e.key == "pagedown":
                 if self.page_idx < len(self.nb["pages"]) - 1:
                     self._load_page(self.page_idx + 1)
+                    self._sync_paper()
                     self.app.redraw(RD_FULL)
                 elif self.page["strokes"]:
                     idx = self.store.add_page(self.nb, self.page_idx)
                     self._load_page(idx)
+                    self._sync_paper()
                     self.app.redraw(RD_FULL)
             return
 
@@ -862,74 +1372,95 @@ class ScratchScreen(Screen):
 
         if e.hot == HOT_BACK:
             self.app.pop()
+        elif e.hot == HOT_DUCK:
+            self.ducked = not self.ducked
+            self._sync_paper()
+            self.app.redraw(RD_FAST)
         elif e.hot == HOT_NB_TITLE:
             self.app.push(NotebooksScreen, self.store, self._on_nb_selected)
         elif e.hot == HOT_PREV_PG and self.page_idx > 0:
             self._load_page(self.page_idx - 1)
+            self._sync_paper()
             self.app.redraw(RD_FULL)
         elif e.hot == HOT_NEXT_PG and self.page_idx < len(self.nb["pages"]) - 1:
             self._load_page(self.page_idx + 1)
+            self._sync_paper()
             self.app.redraw(RD_FULL)
         elif e.hot == HOT_ADD_PG:
             idx = self.store.add_page(self.nb, self.page_idx)
             self._load_page(idx)
+            self._sync_paper()
             self.app.redraw(RD_FULL)
         elif e.hot == HOT_MENU:
             self._open_menu()
-        elif HOT_TOOL_BASE <= e.hot < HOT_TOOL_BASE + len(TOOLS):
-            tid, _ = TOOLS[e.hot - HOT_TOOL_BASE]
-            if tid == "erase_stroke" and self.tool == "erase_stroke":
+        elif HOT_TOOL_BASE <= e.hot < HOT_TOOL_BASE + len(RAIL_TOOLS):
+            tid, _ = RAIL_TOOLS[e.hot - HOT_TOOL_BASE]
+            if tid == "calligraphy":
+                if self.tool == self.alt_brush:
+                    self.alt_brush = "brush" if self.alt_brush == "calligraphy" else "calligraphy"
+                self.tool = self.alt_brush
+            elif tid == "erase_stroke" and self.tool == "erase_stroke":
                 self.erase_mode = "erase_area" if self.erase_mode == "erase_stroke" else "erase_stroke"
             else:
                 self.tool = tid
+            if self.tool != "lasso" and self.sel_idxs:
+                self.sel_idxs = []
             self._sync_paper()
             self.app.redraw(RD_FAST)
-        elif e.hot == HOT_SIZE:
-            self.size_idx = (self.size_idx + 1) % 3
-            self._sync_paper()
-            self.app.redraw(RD_FAST)
-        elif e.hot == HOT_COLOR:
-            is_hl = (self.tool == "highlighter")
-            def picked(rgb):
-                if is_hl:
-                    self.hl_color = tuple(rgb)
-                else:
-                    self.ink_color = tuple(rgb)
-                    if self.tool == "erase_stroke":
-                        self.tool = "fountain"
-                self._sync_paper()
-                self.app.redraw(RD_FAST)
-            self.app.backdrop()
-            self.app.push(ColorSheet, is_hl, self._active_color(), picked)
+        elif e.hot == HOT_STYLE:
+            self._open_style_sheet()
         elif e.hot == HOT_UNDO and self.undo_stack:
             self.redo_stack.append([dict(s) for s in self.page["strokes"]])
             self.page["strokes"] = self.undo_stack.pop()
+            self.sel_idxs = []
             self._save_page()
+            self._sync_paper()
             self.app.redraw(RD_FAST)
         elif e.hot == HOT_REDO and self.redo_stack:
             self.undo_stack.append([dict(s) for s in self.page["strokes"]])
             self.page["strokes"] = self.redo_stack.pop()
+            self.sel_idxs = []
             self._save_page()
+            self._sync_paper()
+            self.app.redraw(RD_FAST)
+        elif e.hot == HOT_LS_LEFT:
+            self._move_selected(-28.0, 0.0)
+        elif e.hot == HOT_LS_RIGHT:
+            self._move_selected(28.0, 0.0)
+        elif e.hot == HOT_LS_UP:
+            self._move_selected(0.0, -28.0)
+        elif e.hot == HOT_LS_DOWN:
+            self._move_selected(0.0, 28.0)
+        elif e.hot == HOT_LS_COLOR:
+            self._recolor_selected()
+        elif e.hot == HOT_LS_COPY:
+            self._copy_selected()
+        elif e.hot == HOT_LS_DEL:
+            self._delete_selected()
+        elif e.hot == HOT_LS_DONE:
+            self.sel_idxs = []
+            self._sync_paper()
             self.app.redraw(RD_FAST)
 
 
 app = App("scratch", ScratchScreen, stylus_ui=True)
 
 
-def goto_note(a):   # a quick note (the right button held: docs/device-contract.md, "Quick entry")
-    while len(a.stack) > 1:   # (a sheet or a list of notebooks open over the page)
+def goto_note(a):
+    while len(a.stack) > 1:
         a.pop()
     s = a.top()
     if isinstance(s, ScratchScreen):
         s.quick_note()
 
 
-def goto_note_done(a):   # … put away, over a Scratch that was open before it: back on its page
+def goto_note_done(a):
     while len(a.stack) > 1:
         a.pop()
     s = a.top()
     if isinstance(s, ScratchScreen):
         s.note_done()
+
 
 if __name__ == "__main__":
     app.run()

@@ -142,6 +142,55 @@ check("finger tap Redo reapplies erase",
       pg is not None and len(pg["strokes"]) == 2,
       len(pg["strokes"]) if pg else None)
 
+# 7. Select iPad textured Pencil via finger tap and draw graphite + red colored pencil strokes
+s.press("Pencil", wait=0.3)
+send_pen(s, "down", 180, 260, 1800, 0)
+for step in range(1, 10):
+    send_pen(s, "move", 180 + step * 30, 260, 1800, 0)
+send_pen(s, "up", 450, 260, 0, 0)
+time.sleep(0.7)
+s.press("Style", wait=0.35)
+s.press("Red", wait=0.25)
+s.press("Done", wait=0.3)
+send_pen(s, "down", 180, 310, 2200, 0)
+for step in range(1, 10):
+    send_pen(s, "move", 180 + step * 30, 310, 2200, 0)
+send_pen(s, "up", 450, 310, 0, 0)
+time.sleep(0.7)
+pg = load_current_page()
+check("textured graphite & colored pencil strokes persist with mode=2",
+      pg is not None and any(x["t"] == "pencil" and x["m"] == 2 and x["c"] == [0, 0, 0] for x in pg["strokes"])
+      and any(x["t"] == "pencil" and x["m"] == 2 and x["c"] == [198, 12, 48] for x in pg["strokes"]),
+      [(x["t"], x["m"], x["c"]) for x in pg["strokes"]] if pg else None)
+
+# 8. Duck UI into minimal corner pill and draw where the left rail used to be
+s.press("«", wait=0.35)
+check("UI ducks to minimal corner Tools pill", s.sees("Tools") and not s.sees("Pencil"), s.seen().words()[:20])
+n_before = len(load_current_page()["strokes"])
+send_pen(s, "down", 40, 360, 2400, 0)
+send_pen(s, "move", 40, 480, 2400, 0)
+send_pen(s, "up", 40, 480, 0, 0)
+time.sleep(0.7)
+check("ducked full-bleed canvas accepts pen strokes over former tool rail area",
+      len(load_current_page()["strokes"]) == n_before + 1,
+      len(load_current_page()["strokes"]))
+
+# 9. Expand UI via corner pill and verify Lasso selection + Copy
+s.press("Tools", wait=0.35)
+s.press("Lasso", wait=0.3)
+send_pen(s, "down", 150, 230, 2000, 0)
+for px_, py_ in ((500, 230), (500, 340), (150, 340), (150, 230)):
+    send_pen(s, "move", px_, py_, 2000, 0)
+send_pen(s, "up", 150, 230, 0, 0)
+time.sleep(0.45)
+n_pre_copy = len(load_current_page()["strokes"])
+lasso_ok = s.sees("Color") and s.sees("Copy") and s.sees("Del")
+if lasso_ok:
+    s.press("Copy", wait=0.4)
+check("Lasso selects strokes and Copy duplicates them",
+      lasso_ok and len(load_current_page()["strokes"]) > n_pre_copy,
+      f"bar={lasso_ok} before={n_pre_copy} after={len(load_current_page()['strokes'])}")
+
 if not all(ok):
     print(s.logtext()[-1500:])
 s.close()
