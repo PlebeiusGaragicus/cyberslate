@@ -77,7 +77,9 @@ fi
 
 INC="-I$R"; for d in $SRC_DIRS; do INC="$INC -I$d"; done
 INC="$INC -I$FB -I$FB/stb -I$BR/inc"
-HINC="-I$R -I$D -I$A -I$S"
+TK_INC="-I$R -I$T -I$FB -I$FB/stb -I$BR/inc"
+APPS_INC="-I$R -I$T -I$R/shell -I$R/apps -I$R/apps/audio -I$R/apps/books -I$FB -I$FB/stb"
+HINC="-I$R -I$T -I$D -I$A -I$S"
 
 NCPU=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
 NEWEST_H=$(ls -t $(for d in $SRC_DIRS "$R/reader" "$R/third_party" "$R"/third_party/*; do for f in "$d"/*.h; do [ -f "$f" ] && echo "$f"; done; done) "$0" | head -n 1)
@@ -104,10 +106,11 @@ objs() {
 	done
 	[ -z "$todo" ] && return 0
 	# shellcheck disable=SC2086
-	printf '%s\n' $todo | OD=$od CCF=$ccf UID_=$UI_DEFS xargs -P "$NCPU" -n 1 sh -c '
+	printf '%s\n' $todo | OD=$od CCF=$ccf UID_=$UI_DEFS SYS_I=$INC TK_I=$TK_INC APP_I=$APPS_INC xargs -P "$NCPU" -n 1 sh -c '
 		base=$(basename "${1%.c}")
 		case $1 in */ui.c) x=$UID_ ;; *) x= ;; esac
-		$CCF $x -MMD -MF "$OD/$base.d" -c "$1" -o "$OD/$base.o"' _
+		case $1 in */src/toolkit/*) inc=$TK_I ;; */src/apps/*) inc=$APP_I ;; *) inc=$SYS_I ;; esac
+		$CCF $inc $x -MMD -MF "$OD/$base.d" -c "$1" -o "$OD/$base.o"' _
 }
 fresh() {
 	out=$1; shift
@@ -141,7 +144,7 @@ if [ -n "$HOST" ]; then
 	mkdir -p "$B/hostinc/linux"
 	printf 'struct fb_var_screeninfo;\nstruct fb_fix_screeninfo;\n' > "$B/hostinc/linux/fb.h"
 	# shellcheck disable=SC2086
-	objs "$B/obj-host" "cc -O1 -g -Wall -Wextra -Wno-unused-function $INC -I$B/hostinc" "$T/ui.c" "$T/host_fbink.c" "$R/boot/host_stubs.c" $SRCS
+	objs "$B/obj-host" "cc -O1 -g -Wall -Wextra -Wno-unused-function -I$B/hostinc" "$T/ui.c" "$T/host_fbink.c" "$R/boot/host_stubs.c" $SRCS
 	# shellcheck disable=SC2086
 	cc -g -o "$B/cyberslate-host" $OBJS "$L/libbearssl.a" -lm
 	ls -l "$B/cyberslate-host"
@@ -169,7 +172,7 @@ for f in $LINUX_ONLY; do SRCS="$SRCS $(w "$f")"; done
 mkdir -p "$OUT"
 UI_DEFS=$RB
 # shellcheck disable=SC2086
-objs "$L/obj" "$CC -O2 -Wall -Wextra $INC" "$T/ui.c" $SRCS
+objs "$L/obj" "$CC -O2 -Wall -Wextra" "$T/ui.c" $SRCS
 # shellcheck disable=SC2086
 $CC -static -s -o "$OUT/cyberslate" $OBJS "$L/libfbink.a" "$L/libbearssl.a" -lm
 ls -l "$OUT/cyberslate"
@@ -287,9 +290,9 @@ for f in cyberslate-mic cyberslate-call cyberslate-duplex; do
 	ls -l "$OUT/$f"
 done
 
-fresh "$OUT/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_shared.h" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
+fresh "$OUT/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_shared.h" "$A/audio_fx.c" "$T/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" ||
 $GCC -O2 -s -Wall -Wextra -D_FILE_OFFSET_BITS=64 $HINC -I"$FD/include" \
-	-o "$OUT/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_fx.c" "$A/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" \
+	-o "$OUT/cyberslate-play" "$A/cyberslate_play.c" "$A/audio_fx.c" "$T/mp4.c" "$L/sonic.o" "$L/faad/libfaad.a" \
 	-ldl -lpthread -lm
 if strings "$OUT/cyberslate-play" | grep -qxE 'stdout|stderr|stdin'; then
 	echo "cyberslate-play imports a stdio data symbol: it would crash before main on the device" >&2; exit 1

@@ -168,9 +168,9 @@ void standby_dock(const char *turn, const char *act);
 
 /* ---- Speech, the way to a chat, and the parts the players share (src/runtime/speak.c, chatdoor.c,
  *      src/shell/player_ui.c): each service's own header ---- */
-#include "chatdoor.h"
+#include "runtime/chatdoor.h"
 #include "player_ui.h"
-#include "speak.h"
+#include "runtime/speak.h"
 /* ---- A player (src/shell/media_session.c) ----
  * What an app that plays is to the system: one row, given once as the app is set up. The headset's buttons and the
  * slate's own, standby, a screenshot's Bookmark, the control center's play row, the sync and what keeps the slate awake
@@ -207,8 +207,8 @@ void os_listen_at(const char *dir, double s);
 
 /* ---- Where books and audiobooks are kept, and the voices they are read in (src/runtime/bookdirs.c, voices.c;
  *      src/shell/voicepick.c): each service's own header ---- */
-#include "bookdirs.h"
-#include "voices.h"
+#include "runtime/bookdirs.h"
+#include "runtime/voices.h"
 
 /* ---- Files from a phone (src/runtime/localsend.c) ---- */
 enum { LS_BOOK = 1, LS_AUDIO = 2, LS_IMAGE = 4, LS_TEXT = 8, LS_ANY = 16 };   /* the kinds a receive asks for, or'ed */
