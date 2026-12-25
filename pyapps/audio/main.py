@@ -60,7 +60,7 @@ class AudioApp(App):
     id = "audio"
 
     def __init__(self) -> None:
-        super().__init__("audio", AudioHomeScreen, inbox=self._on_inbox)
+        super().__init__("audio", AudioHomeScreen, sync=self._on_sync, inbox=self._on_inbox)
         self.eng: kit_player.AudioPlayerEngine | None = None
         self.pods: dict[str, Any] = {"saved": 0, "root": "", "shows": []}
         self.abooks: list[dict[str, Any]] = []
@@ -72,6 +72,9 @@ class AudioApp(App):
         self.refreshing = False
         self.status_note = ""
         self._dl_id = ""
+        self._dl_at_s = -1.0
+        self._bg_dl_id = ""
+        self._bg_failed: set[str] = set()
         self._pending_resume: dict[str, Any] | None = None
 
     def _ensure_init(self) -> None:
@@ -85,6 +88,7 @@ class AudioApp(App):
         self.eng.saved_total_fn = lambda: float(self.pods.get("saved") or 0)
         self.reload_all()
         self._cue_last()
+        self._kick_bg_downloads()
 
     def reload_all(self) -> None:
         self.pods = self.pods_load()
@@ -259,14 +263,96 @@ class AudioApp(App):
         self.play_episode(show, ep, open_player=False)
         return True
 
+    def _pending_bg_eps(self) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """Original C Podcasts auto-download policy (wants_dl): queued, unplayed, undownloaded episodes, newest first."""
+        out: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        for sh in (self.pods.get("shows") or []):
+            for ep in (sh.get("eps") or []):
+                if (ep.get("added") and not ep.get("played") and not ep.get("have")
+                        and ep.get("url") and ep.get("file") and ep["id"] not in self._bg_failed):
+                    out.append((sh, ep))
+        out.sort(key=lambda pair: -int(pair[1].get("pub") or 0))
+        return out
+
+    def _is_online(self) -> bool:
+        try:
+            _st, on, held = self.wifi()
+            return bool(on) and not held
+        except Exception:
+            return False
+
+    def _kick_bg_downloads(self, on_all_done: Any = None) -> None:
+        """Background-download queued unplayed podcast episodes one at a time while online."""
+        if not self._is_online():
+            if on_all_done:
+                on_all_done(True)
+            return
+        if self._bg_dl_id:
+            if on_all_done:
+                on_all_done(True)
+            return
+        pending = self._pending_bg_eps()
+        if not pending:
+            if not self.refreshing and self.status_note.startswith("Downloading "):
+                self.status_note = ""
+                if self.top() and not isinstance(self.top(), kit_player.PlayerScreen):
+                    self.redraw(RD_FAST)
+            if on_all_done:
+                on_all_done(True)
+            return
+        sh, ep = pending[0]
+        dl_eid = ep["id"]
+        if dl_eid == self._dl_id:
+            # Already downloading in foreground; let foreground callback finish first
+            if on_all_done:
+                on_all_done(True)
+            return
+        self._bg_dl_id = dl_eid
+        if not self.refreshing:
+            self.status_note = f"Downloading {len(pending)} episode{'s' if len(pending) != 1 else ''}…"
+            if self.top() and not isinstance(self.top(), kit_player.PlayerScreen):
+                self.redraw(RD_FAST)
+
+        def done_bg(ok: bool, _out: str) -> None:
+            self._bg_dl_id = ""
+            if ok:
+                ep["have"] = 1
+            else:
+                self._bg_failed.add(dl_eid)
+            # If the user tapped this exact episode while it was downloading in the background, start playing now!
+            if self._dl_id == dl_eid and self.eng is not None:
+                self._dl_id = ""
+                at_s = self._dl_at_s
+                self._dl_at_s = -1.0
+                if ok:
+                    self.eng.note, self.eng.note_until = "", 0.0
+                    self.eng.play(self.ep_to_book(sh, ep), "podcasts", at_file=0,
+                                  at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0), force_respawn=True)
+                else:
+                    self.eng.note, self.eng.note_until = "Download failed (check Wi-Fi)", time.monotonic() + 6.0
+                self.redraw(RD_FAST)
+            elif self.top() and not isinstance(self.top(), kit_player.PlayerScreen):
+                self.redraw(RD_FAST)
+            self._kick_bg_downloads(on_all_done)
+
+        self.pod_sub("fetch_ep", sh["id"], f"{ep['file']}\t{ep['url']}", done_bg)
+
+    def _on_sync(self, _app: App, done: Any) -> None:
+        self._ensure_init()
+        if not self._is_online():
+            done(True)
+            return
+        self.refresh_feeds(on_done=lambda: self._kick_bg_downloads(on_all_done=done))
+
     def play_episode(self, show: dict[str, Any], ep: dict[str, Any], open_player: bool = True, at_s: float = -1.0) -> None:
         assert self.eng is not None
         b = self.ep_to_book(show, ep)
         self.eng.on_notes = lambda s=show, e=ep: self.push(PodcastNotesScreen, s, e)
         if not ep.get("have") and ep.get("url") and ep.get("file"):
             # Episode isn't downloaded locally yet: cue on player (stopping any previous audio!), download, then auto-play!
-            already = (self._dl_id == ep["id"])
+            already = (self._dl_id == ep["id"] or self._bg_dl_id == ep["id"])
             self._dl_id = ep["id"]
+            self._dl_at_s = at_s
             self.eng.cue(b, "podcasts")
             self.eng.note, self.eng.note_until = "Downloading episode…", time.monotonic() + 600.0
             if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
@@ -285,19 +371,25 @@ class AudioApp(App):
                 if self._dl_id != dl_eid:
                     # User switched to another episode while this downloaded; don't hijack playback!
                     self.redraw(RD_FAST)
+                    self._kick_bg_downloads()
                     return
                 self._dl_id = ""
+                want_at = self._dl_at_s
+                self._dl_at_s = -1.0
                 if ok:
                     self.eng.note, self.eng.note_until = "", 0.0
                     self.eng.play(self.ep_to_book(show, ep), "podcasts", at_file=0,
-                                  at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0), force_respawn=True)
+                                  at_ms=(want_at * 1000.0 if want_at >= 0 else -1.0), force_respawn=True)
                 else:
                     self.eng.note, self.eng.note_until = "Download failed (check Wi-Fi)", time.monotonic() + 6.0
                 self.redraw(RD_FAST)
+                self._kick_bg_downloads()
 
             self.pod_sub("fetch_ep", show["id"], f"{ep['file']}\t{ep['url']}", done_dl)
             return
         self._dl_id = ""
+        self._dl_at_s = -1.0
+        self.eng.note, self.eng.note_until = "", 0.0
         self.eng.play(b, "podcasts", at_file=0, at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0))
         if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
             self.push(kit_player.PlayerScreen, self.eng)
@@ -305,6 +397,8 @@ class AudioApp(App):
     def play_abook(self, ab: dict[str, Any], open_player: bool = True, at_s: float = -1.0) -> None:
         assert self.eng is not None
         self._dl_id = ""
+        self._dl_at_s = -1.0
+        self.eng.note, self.eng.note_until = "", 0.0
         self.eng.on_notes = None
         self.eng.play(ab, "audiobooks", at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0))
         if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
@@ -340,12 +434,16 @@ class AudioApp(App):
             self.audio_clip_drop(row["dir"], row["clip"])
         self.logm("podcasts: a bookmark deleted")
 
-    def refresh_feeds(self) -> None:
+    def refresh_feeds(self, on_done: Any = None) -> None:
         self.logm("podcasts: refresh")
         if self.refreshing:
+            if on_done:
+                on_done()
             return
         shows = self.pods.get("shows") or []
         if not shows:
+            if on_done:
+                on_done()
             return
         self.refreshing = True
         self.status_note = "Refreshing feeds…"
@@ -358,6 +456,10 @@ class AudioApp(App):
                 self.status_note = ""
                 self.reload_all()
                 self.redraw(RD_FAST)
+                if on_done:
+                    on_done()
+                else:
+                    self._kick_bg_downloads()
                 return
             sh = todo.pop(0)
             url = sh.get("feed") or ""

@@ -173,6 +173,7 @@ class AudioPlayerEngine:
         self.saved_book_ms = 0.0
         self.note = ""
         self.note_until = 0.0
+        self.player_open = False          # True while PlayerScreen is active (keeps Play/Pause buttons live even when cued!)
 
         # Sleep timer (30 s fade-out, no awake_sleep)
         self.sleep_mins = 0
@@ -240,10 +241,13 @@ class AudioPlayerEngine:
         if not self.book:
             self.app.now_playing(self.kind, "", "", "", "", state=0, clear=True)
             return
+        # Publish state=2 (paused/cued) while PlayerScreen is open (or paused) so front Play/Pause/Skip
+        # and headset buttons ALWAYS route to on_media_button (state=0 clears pa_ext_play_app in C!).
+        st = 1 if self.playing == 1 else (2 if (self.playing == 2 or self.player_open) else 0)
         self.app.now_playing(
             self.kind, self.book["id"], self.book.get("title") or "",
             self.book.get("author") or "", self.book.get("cover") or "",
-            state=self.playing, clear=False, on_button=self.on_media_button,
+            state=st, clear=False, on_button=self.on_media_button,
         )
 
     def cue(self, book: dict[str, Any], kind: str) -> None:
@@ -258,6 +262,8 @@ class AudioPlayerEngine:
                 self.helper_up = False
                 self.helper_ready = False
             self.playing = 0
+            self.note = ""
+            self.note_until = 0.0
         self.book = dict(book)
         self.file_idx = int(book.get("file") or 0)
         self.pos_ms = float(book.get("at") or 0.0)
@@ -277,6 +283,8 @@ class AudioPlayerEngine:
         if kind == "podcasts" and not book.get("have", 1) and book.get("url") and self.on_need_download:
             if self.on_need_download(book):
                 return
+        self.note = ""
+        self.note_until = 0.0
         same = bool(not force_respawn and self.book and self.book.get("id") == book.get("id") and self.helper_up)
         self.book = dict(book)
         self._last_add_mode = add_mode
@@ -1381,9 +1389,11 @@ class PlayerScreen(Screen):
 
     def enter(self) -> None:
         self.app.logm("open audiobook")
+        self.eng.player_open = True
         self.eng.on_change = self._changed
         self.eng.on_pos = self._on_pos
         self._sync_book_data(force=True)
+        self.eng._publish_now()
         self._update_standby()
         if os.environ.get("CYBERSLATE_AB_RET"):
             self.eng.ret_file = 0
@@ -1392,13 +1402,17 @@ class PlayerScreen(Screen):
             self.eng.ret_landed = time.monotonic()
 
     def resume(self) -> None:
+        self.eng.player_open = True
         self.eng.on_change = self._changed
         self.eng.on_pos = self._on_pos
         self._sync_book_data(force=True)
+        self.eng._publish_now()
 
     def leave(self) -> None:
+        self.eng.player_open = False
         if self.eng.on_pos is self._on_pos:
             self.eng.on_pos = None
+        self.eng._publish_now()
         self.app.standby_face(None)
 
     def _changed(self) -> None:
@@ -1508,10 +1522,10 @@ class PlayerScreen(Screen):
             return
 
         if not self._sents:
-            d.text_box(SEMI, 10.5, x + 24, y + h / 2 - 64, w - 48, 34, CENTRE, DARK,
-                       "Follow along with live transcription")
-            d.text_box(SANS, 8.8, x + 24, y + h / 2 - 30, w - 48, 26, CENTRE, GRAY,
-                       "Sentences underline as they play · tap any line to jump")
+            d.text_box(SEMI, 10.5, x + 20, y + h / 2 - 64, w - 40, 34, CENTRE, DARK,
+                       "Live transcript")
+            d.text_box(SANS, 8.2, x + 20, y + h / 2 - 30, w - 40, 26, CENTRE, GRAY,
+                       "Underlines as it plays · tap any line to jump")
             bw = 230.0
             d.button(HOT_PANE_TRANS, x + (w - bw) / 2.0, y + h / 2 + 12, bw, 56.0, "Transcribe", 1)
             if st == 3 and why:
@@ -1644,10 +1658,6 @@ class PlayerScreen(Screen):
         ph = stage_bot - py
         if self.transcript_on:
             self._draw_live_transcript(d, rx, py, rw, ph)
-            if self.eng.note and time.monotonic() < self.eng.note_until:
-                d.round_rect(rx + 12.0, py + 8.0, rw - 24.0, 34.0, 10.0, BLACK)
-                d.text_box(SEMI, 8.8, rx + 20.0, py + 8.0, rw - 40.0, 34.0, CENTRE, WHITE,
-                           self.app.fit_text(self.eng.note, SEMI, 8.8, rw - 40.0))
         else:
             self._draw_artwork_info_pane(d, rx, py, rw, ph, b)
 
@@ -1698,17 +1708,20 @@ class PlayerScreen(Screen):
         tw = dw - MARGIN - lbl_w - 10.0 - tx0
         d.text_box(SEMI, 9.8, MARGIN, tl_y - 18.0, lbl_w, 36.0, LEFT, BLACK, fmt_clock(self.eng.pos_ms))
         d.text_box(SEMI, 9.8, dw - MARGIN - lbl_w, tl_y - 18.0, lbl_w, 36.0, RIGHT, DARK, fmt_clock(dur))
-        # Rounded timeline track + bold filled bar + chapter ticks + circular thumb knob
-        d.round_rect(tx0, tl_y - 4.0, tw, 8.0, 4.0, LIGHT)
+        # Clean full-pill progress bar (========-------): fills monotonically left-to-right
+        # with NO moving O knob, eliminating e-ink DU ghosting trails completely!
+        bar_h = 14.0
+        bar_y = tl_y - bar_h / 2.0
+        d.round_rect(tx0, bar_y, tw, bar_h, 7.0, WHITE)
         if frac > 0.0:
-            d.round_rect(tx0, tl_y - 4.0, max(8.0, tw * frac), 8.0, 4.0, BLACK)
+            fw = max(5.0, min(tw, tw * frac))
+            with d.clip(tx0, bar_y, fw, bar_h):
+                d.round_rect(tx0, bar_y, tw, bar_h, 7.0, BLACK)
+        d.round_frame(tx0, bar_y, tw, bar_h, 7.0, 2.0, BLACK)
         for _nm, ch_ms in (b.get("chs") or []):
             cf = float(ch_ms or 0) / max(1.0, dur)
             if 0.01 < cf < 0.99:
-                d.fill_rect(tx0 + tw * cf, tl_y - 7.0, 1.6, 14.0, WHITE if cf <= frac else GRAY)
-        kx = tx0 + tw * frac
-        d.disc(kx, tl_y, 11.0, WHITE)
-        d.ring(kx, tl_y, 10.0, 3.2, BLACK)
+                d.fill_rect(tx0 + tw * cf, bar_y + 2.0, 1.8, bar_h - 4.0, WHITE if cf <= frac else GRAY)
         d.hot_plain(HOT_SCRUB, tx0 - 10.0, tl_y - 28.0, tw + 20.0, 56.0)
 
         # ---- Bottom Front-Button Media Dock: (● Journal) (15s | Pause) (Play | 15s) (✎ Scratch) ----
@@ -1828,7 +1841,14 @@ class PlayerScreen(Screen):
             tw = slate.DW - MARGIN - lbl_w - 10.0 - tx0
             dur = self.eng.file_ms or self.eng.total_ms or 600000.0
             frac = max(0.0, min(1.0, (e.x - tx0) / max(1.0, tw)))
-            self.eng.go(self.eng.file_idx, frac * dur)
+            old_ms = self.eng.pos_ms
+            new_ms = frac * dur
+            self.eng.go(self.eng.file_idx, new_ms)
+            if new_ms < old_ms:
+                # Backward scrub clears black->white cleanly in GL16 so the progress bar leaves zero ghosting!
+                tl_y = slate.DH - 134.0
+                self.app.redraw(RD_QUIET)
+                self.app.update(MARGIN, tl_y - 24.0, slate.DW - 2 * MARGIN, 48.0, "GL16")
         elif h == HOT_SLEEP:
             self.app.backdrop()
             self.app.push(SleepTimerScreen, self.eng)
