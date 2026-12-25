@@ -863,4 +863,6 @@ const OsPlayer rd_player = {
 	.name = "Books Listen", .state = reader_listen_state, .release = reader_release, .button = media_button, .runs = reader_hears_buttons,
 	.face = &rz_face, .bookmark = bookmark_now, .plays = row_plays, .holds = row_holds, .toggle = reader_listen_toggle, .open = row_open,
 };
-void reader_setup(void) { os_player(&rd_player); }
+static void rd_open_dir(const char *dir, int from_chat) { reader_from_chat = from_chat; reader_open_dir(dir); }
+static const OsReader rd_reader = {.open_dir = rd_open_dir, .open_find = reader_open_find};
+void reader_setup(void) { os_player(&rd_player); os_reader_register(&rd_reader); }

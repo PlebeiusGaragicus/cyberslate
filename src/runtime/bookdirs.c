@@ -23,3 +23,13 @@ int audiobook_ext_ok(const char *path) {
 static void (*ab_added_fn)(void);
 void os_on_audiobook_added(void (*fn)(void)) { ab_added_fn = fn; }
 void bookdirs_audiobook_added(void) { if (ab_added_fn) ab_added_fn(); }
+static const OsReader *reader_ops;
+void os_reader_register(const OsReader *r) { reader_ops = r; }
+void bookdirs_open_dir(const char *dir, int from_chat) {
+	if (reader_ops && reader_ops->open_dir) reader_ops->open_dir(dir, from_chat);
+}
+void bookdirs_open_find(const char *path, const char *title, const char *quote, const char *chapter,
+			void (*failed)(const char *why)) {
+	if (reader_ops && reader_ops->open_find) reader_ops->open_find(path, title, quote, chapter, failed);
+	else if (failed) failed("Books isn't available");
+}

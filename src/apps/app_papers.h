@@ -7,6 +7,7 @@
 #include "ui.h"
 
 extern Screen papers_screen, papers_topics_screen, paper_screen, papers_choose_screen;
+void papers_open_tab(int tab);
 double papers_settings(double y);
 int papers_settings_tap(const Ev *e);
 

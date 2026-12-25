@@ -781,7 +781,7 @@ void pa_about_open(PyApp *a, const char *l, const jtok *t) {
 	pa_log(a, "about_open: %s", name);
 	if (strstr(m, "\nkind=transcript")) os_listen_at(dir, ti >= 0 ? strtod(l + t[ti].start, NULL) : -1);
 	else if (strstr(m, "\nkind=article")) toast("Open it from its app");
-	else reader_from_chat = 1, reader_open_dir(dir);
+	else bookdirs_open_dir(dir, 1);
 }
 /* {"c":"chat_seed","file":NAME}: Blank Slate opened on a chat that has begun with one exchange from NAME (top-level in
  * the app's data folder, {"user": TEXT, "answer": TEXT[, "shown": TEXT, "key": K]}, ≤ 1 MB): USER what the model was

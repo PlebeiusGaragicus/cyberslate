@@ -604,8 +604,9 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "chat_about")) pa_chat_about(a, l, t);
 	else if (json_eq(l, t, c, "about_tool")) pa_about_tool(a, l, t);
 	else if (json_eq(l, t, c, "about_open")) pa_about_open(a, l, t);
-	else if (json_eq(l, t, c, "about_pick")) {   /* the picker of books, papers, articles, recordings (chatpick.c) over the app */
-		if (a->visible && !pa_sandboxed() && pa_books_ok(a)) push(&chat_picker_screen);
+	else if (json_eq(l, t, c, "about_pick")) {   /* the picker of books, papers, articles, recordings over the app */
+		Screen *pk = chat_picker_get();
+		if (pk && a->visible && !pa_sandboxed() && pa_books_ok(a)) push(pk);
 		else pa_log(a, "about_pick: refused");
 	}
 	else if (json_eq(l, t, c, "open_book")) pa_open_book(a, l, t);

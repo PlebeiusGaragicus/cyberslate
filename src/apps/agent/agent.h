@@ -7,7 +7,8 @@
 #include <stddef.h>
 #include "ui.h"
 
-extern Screen agent_home_screen;
+extern Screen agent_home_screen, chat_picker_screen;
+void agent_setup(void);
 double agent_settings(double y);         /* its rows on its page in Apps (RApp.settings) */
 int agent_settings_tap(const Ev *e);
 

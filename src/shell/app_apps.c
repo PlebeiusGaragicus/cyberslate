@@ -82,9 +82,9 @@ static const RApp C_APPS[] = {
 #pragma GCC diagnostic pop
 #define NC_APPS (int)(sizeof(C_APPS) / sizeof(C_APPS[0]))
 
-/* What the C apps with a player give the system as it starts (os.h: os_player). In this order a press of the headset's
- * is offered to them when none has the audio */
-void apps_setup(void) { audio_setup(), reader_setup(), pinknoise_setup(); }
+/* What the C apps give the system as it starts (os.h: players, Reader, chat picker). In this order a press of the
+ * headset's is offered to the players when none has the audio */
+void apps_setup(void) { agent_setup(), audio_setup(), reader_setup(), pinknoise_setup(); }
 /* The C apps' subcommands: work done in a child with no window (os.h: os_sub) */
 int (*apps_sub(const char *name))(int argc, char **argv) {
 	static const struct { const char *name; int (*run)(int argc, char **argv); } SUBS[] = {
@@ -95,6 +95,67 @@ int (*apps_sub(const char *name))(int argc, char **argv) {
 		if (!strcmp(SUBS[i].name, name)) return SUBS[i].run;
 	return NULL;
 }
+/* A C app's inner screen for `cyberslate shot APP+NAME` (NULL: not a C app's inner screen) */
+Screen *apps_inner_screen(const char *n) {
+	static const struct { const char *name; Screen *s; } LIST[] = {
+		{"book_sheet", &book_sheet_screen}, {"book_info", &book_info_screen},
+		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen},
+		{"papers_file", &papers_file_screen}, {"papers_file_pages", &papers_file_pages_screen},
+		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
+		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
+		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_headphones", &ab_out_screen},
+		{"audiobook_actions", &ab_actions_screen}, {"audiobook_add", &ab_add_screen},
+		{"audiobook_source", &ab_src_screen}, {"audiobook_effects", &ab_fx_screen},
+		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
+		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen},
+		{"bitchat_dm", &bitchat_dm_screen}, {"bitchat_name", &bitchat_name_screen},
+		{"pn_mixes", &pn_mixes_screen}, {"pn_timer", &pn_timer_screen}, {"pn_headphones", &pn_out_screen},
+	};
+	for (size_t i = 0; i < sizeof(LIST) / sizeof(LIST[0]); i++)
+		if (!strcmp(LIST[i].name, n)) return LIST[i].s;
+	return NULL;
+}
+/* C-app tab aliases (PUSH_ONLY NULL) and open-time protocol routing (PUSH_ONLY set: returns NULL when handled here,
+ * or sets *PUSH_ONLY to push a picker screen without opening a protocol). */
+const char *apps_open_route(const char *app, Screen **push_only) {
+	if (!push_only) {
+		if (!strcmp(app, "music") || !strcmp(app, "audio:music")) { audio_open_tab(3); return "audio"; }
+		if (!strcmp(app, "audio:podcasts")) { audio_open_tab(0); return "audio"; }
+		if (!strcmp(app, "audio:books")) { audio_open_tab(1); return "audio"; }
+		if (!strcmp(app, "audio:youtube")) { audio_open_tab(2); return "audio"; }
+		if (!strcmp(app, "audio:radio")) { audio_open_tab(4); return "audio"; }
+		if (!strcmp(app, "ocr") || !strcmp(app, "papers:files")) { papers_open_tab(1); return "papers"; }
+		if (!strcmp(app, "papers:arxiv")) { papers_open_tab(0); return "papers"; }
+		return app;
+	}
+	*push_only = NULL;
+	if (!strcmp(app, "messages")) {
+		if (!*messages_proto()) { *push_only = &messages_pick_screen; return NULL; }
+		return messages_proto();
+	}
+	if (!strcmp(app, "bitchat") && !messages_bitchat_on()) {
+		logm("apps: bitchat is off: its settings instead");
+		apps_info("messages");
+		return NULL;
+	}
+	return app;
+}
+/* C-app deep links for CLI / `cyberslate shot` (Storytime): returns 1 if APP matched */
+int apps_deep_parse(const char *app, const char **base_out, int *st_out) {
+	int st = !strcmp(app, "storytime:new") ? 1 : !strcmp(app, "storytime:pick") ? 2 :
+		 !strncmp(app, "storytime:story:", 16) ? 3 : !strncmp(app, "storytime:read:", 15) ? 4 : 0;
+	if (!st) return 0;
+	if (st == 3) storytime_show(app + 16, 0);
+	if (st == 4) storytime_show(app + 15, 1), st = 3;
+	*base_out = "storytime", *st_out = st;
+	return 1;
+}
+void apps_deep_push(int st) {
+	if (st == 3) push(&storytime_story_screen);
+	else if (st) push(&storytime_new_screen);
+	if (st == 2) push(&storytime_pick_screen);
+}
+int apps_wn_active(void) { return !strcmp(messages_proto(), "whitenoise"); }
 
 /* ---- the table Apps works from: the C rows, and a row for each Python app found (pyapp.c: its folder, its app.json) --
  * A Python app's tile goes after the app its manifest names ("after": a C app or another Python one, of its own kind:

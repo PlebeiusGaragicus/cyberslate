@@ -32,15 +32,6 @@ void icon_utilities(double cx, double cy, double s, int g), icon_experiments(dou
 void icon_wifi_tile(double cx, double cy, double s, int g);
 void icon_battery_tile(double cx, double cy, double s, int g);
 extern int sleep_form;               /* C screen drawn as sleep screen, not opened interactively */
-
-/* What the shell itself uses of three C apps, whose own headers (src/apps/, app_NAME.h) declare the whole of each; the
- * app table (app_apps.c) includes both, so that a difference between them doesn't compile.
- * Messages (app_messages.h) */
-extern Screen messages_pick_screen;
-int messages_bitchat_on(void);   /* Bitchat turned on (the header's ✦ in Messages); off by default */
-const char *messages_proto(void);   /* the chosen protocol ("whitenoise", "bitchat"), "" before one is chosen */
-/* Papers (app_papers.h) */
-extern Screen papers_topics_screen, papers_choose_screen, papers_file_screen, papers_file_pages_screen;
 void icon_quizme(double cx, double cy, double s, int g);
 
 /* app_apps.c: Apps, what the swipe up opens (`cyberslate apps`): top bar (clock, wordmark, status slot),
@@ -83,8 +74,13 @@ typedef struct {
 	int unmade;                /* … with no code yet: a tap opens the Vibe code app on it */
 } RApp;
 void rapp_icon(const RApp *a, double cx, double cy, double s, int g);   /* its glyph, S across at (CX, CY), in G */
-void apps_setup(void);              /* what the C apps give the system as it starts (app_apps.c): their players */
+void apps_setup(void);              /* what the C apps give the system as it starts (app_apps.c): players, Reader, chat picker */
 int (*apps_sub(const char *name))(int argc, char **argv);   /* a C app's subcommand (os.h: os_sub); NULL: no app has it */
+Screen *apps_inner_screen(const char *name);                /* a C app's inner screen for `shot APP+NAME`; NULL: not one */
+const char *apps_open_route(const char *app, Screen **push_only);   /* C-app tab aliases (push_only NULL) and open-time routing */
+int apps_deep_parse(const char *app, const char **base_out, int *st_out);   /* C-app CLI deep links (Storytime) */
+void apps_deep_push(int st);
+int apps_wn_active(void);           /* 1: White Noise is Messages' chosen protocol (statusrow.c) */
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */
 void rapps_tick(void);               /* every row's tick (shell.c's, each second) */
 void rapps_online(void);             /* every row's online (Wi-Fi connected or dropped) */
@@ -517,18 +513,12 @@ double battlog_hours_left(void);            /* screen-on hours at the recent scr
 void front_set(const char *app);            /* shell.c: our app in front, for the log (/tmp/cyberslate/front) */
 void wifi_check_soon(void);          /* an app couldn't reach what it needs: check the internet now */
 extern int (*wifi_icon_visible)(void);   /* the internet is checked only while this says the icon shows */
-/* Storytime (app_storytime.h) */
-extern Screen storytime_new_screen, storytime_pick_screen, storytime_story_screen;
-void storytime_show(const char *id, int read);   /* the story page's story, before storytime_story_screen is pushed (a
-						 * deep link); READ: then Read it */
 /* Photos: ABVStudio's canvases as albums, their pictures full screen, 👍/👎 sent back (pyapps/photos:
  * its network over app.https with the keys the system grants it: SECRETS/grants/photos) */
 void icon_socrates(double cx, double cy, double s, int g);   /* (app_apps.c: Debate's tile, the painting's Socrates) */
 void icon_academy(double cx, double cy, double s, int g);   /* (app_apps.c: the Academy's tile, Raphael's Plato) */
 void icon_aristotle(double cx, double cy, double s, int g);   /* (app_apps.c: Logic's tile, Raphael's Aristotle) */
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
-/* app_pinknoise.c: Pink Noise: sounds made as they play (noise_synth.c, by cyberslate-noise), mixed, a sleep timer */
-extern Screen pinknoise_screen, pn_mixes_screen, pn_timer_screen, pn_out_screen;
 /* the headset's microphone (voice.c) */
 extern const char *voice_mic_cmd, *voice_play_cmd;   /* cyberslate-mic, cyberslate-play (set by cyberslate); NULL: none */
 extern const char *tone_cmd;   /* cyberslate-tone: the apps' instrument (pyapp.c's {"c":"tone"}); NULL: none */
@@ -556,5 +546,4 @@ void radio_mode_set(int m, const char *who);  /* the user's tap: M on (its radio
 void radio_init(void);                        /* (prog_init) the hook every radio-on asks */
 void radio_guard_look(const char *why);       /* enforce radio modes and idle Bluetooth auto-off */
 int radio_look_main(int argc, char **argv);   /* `cyberslate radio-look SECONDS` */
-void icon_pinknoise(double cx, double cy, double s, int g);   /* its tile: a moon and waves */
 #endif

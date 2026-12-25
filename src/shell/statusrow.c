@@ -43,7 +43,7 @@ int wn_unread_count(void) {   /* White Noise's unread messages (-1: not set up, 
 	static off_t csz = -1;
 	static int cval = -1;
 	char p[600], b[32] = "";
-	if (strcmp(messages_proto(), "whitenoise")) return -1;
+	if (!apps_wn_active()) return -1;
 	snprintf(p, sizeof(p), "%s/unread", wn_data());
 	struct stat st;
 	if (stat(p, &st) != 0) { cpath[0] = 0; cmt = -1; csz = -1; return -1; }
@@ -163,7 +163,7 @@ void srow_sync_tick(void) {
 		wn_started = 1;
 		char p[600];
 		snprintf(p, sizeof(p), "%s/unread", wn_data());
-		if (exists(p) && !strcmp(messages_proto(), "whitenoise")) {   /* only contact relays once White Noise is
+		if (exists(p) && apps_wn_active()) {   /* only contact relays once White Noise is
 						set up and selected as Messages' protocol */
 			char cmd[700];
 			snprintf(cmd, sizeof(cmd), "sh %s check 2>&1", env_or("WNKIT_SH", "/mnt/us/whitenoise/wnkit.sh"));

@@ -12,6 +12,7 @@
 #include <time.h>
 
 #include "abook.h"
+#include "agent.h"
 #include "app_books.h"
 #include "cfg.h"
 #include "helper.h"

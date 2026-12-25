@@ -243,6 +243,6 @@ void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 		return;
 	}
 	pa_log(a, "open_book: %s (q=%.40s ch=%.40s)", found, quote, ch);
-	reader_open_find(found, title[0] ? title : bn, quote, ch, pa_book_failed);
+	bookdirs_open_find(found, title[0] ? title : bn, quote, ch, pa_book_failed);
 }
 /* root grant SECRETS/grants/ID "tickets=1": read all tickets and create new ones (never edit or delete) */

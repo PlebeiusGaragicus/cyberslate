@@ -267,13 +267,8 @@ static const char *app_alias(const char *app) {
 	if (!strcmp(app, "wallet")) return "cashu";
 	if (!strcmp(app, "tickets")) return "vibecode";
 	if (!strcmp(app, "settings")) return "utilities";
-	if (!strcmp(app, "music") || !strcmp(app, "audio:music")) { audio_open_tab(3); return "audio"; }
-	if (!strcmp(app, "audio:podcasts")) { audio_open_tab(0); return "audio"; }
-	if (!strcmp(app, "audio:books")) { audio_open_tab(1); return "audio"; }
-	if (!strcmp(app, "audio:youtube")) { audio_open_tab(2); return "audio"; }
-	if (!strcmp(app, "audio:radio")) { audio_open_tab(4); return "audio"; }
-	if (!strcmp(app, "ocr") || !strcmp(app, "papers:files")) { papers_open_tab(1); return "papers"; }
-	if (!strcmp(app, "papers:arxiv")) { papers_open_tab(0); return "papers"; }
+	const char *r = apps_open_route(app, NULL);
+	if (r != app) return r;
 	if (!strcmp(app, "todo")) return CAL_APP ":todo";
 	if (!strcmp(app, "todo:settings")) return CAL_APP ":todosettings";
 	if (!strncmp(app, "todo:", 5)) { snprintf(b, sizeof(b), CAL_APP ":%s", app + 5); return b; }   /* (todo:item:N) */
@@ -283,15 +278,10 @@ static const char *app_alias(const char *app) {
 void cyberslate_open(const char *app) {
 	if (!strcmp(app, "resume")) { media_resume_last(1, "resume"); return; }   /* (the watcher's, at the headphones' Play) */
 	app = app_alias(app);
-	if (!strcmp(app, "messages")) {   /* the chosen protocol; none yet: the cards, with nothing started */
-		if (!*messages_proto()) { logm("apps: open messages (choose a protocol)"); push(&messages_pick_screen); return; }
-		app = messages_proto();
-	}
-	if (!strcmp(app, "bitchat") && !messages_bitchat_on()) {   /* (the deep link too: off until turned on) */
-		logm("apps: bitchat is off: its settings instead");
-		apps_info("messages");
-		return;
-	}
+	Screen *pick = NULL;
+	app = apps_open_route(app, &pick);
+	if (pick) { logm("apps: open messages (choose a protocol)"); push(pick); return; }
+	if (!app) return;
 	cyberslate_front(app);
 	const RApp *a = rapp(app);
 	logm("apps: open %s", app);
@@ -367,10 +357,7 @@ int prog_start_parse(const char *app, Start *st) {
 	memset(st, 0, sizeof(*st));
 	static char al[80];
 	snprintf(al, sizeof(al), "%s", app_alias(app)), app = al;   /* (todo, day, tomorrow, today: Calendar's screens) */
-	st->st = !strcmp(app, "storytime:new") ? 1 : !strcmp(app, "storytime:pick") ? 2 : !strncmp(app, "storytime:story:", 16) ? 3 : !strncmp(app, "storytime:read:", 15) ? 4 : 0;
-	if (st->st == 3) storytime_show(app + 16, 0);
-	if (st->st == 4) storytime_show(app + 15, 1), st->st = 3;   /* (and Read on it) */
-	if (st->st) app = "storytime";
+	apps_deep_parse(app, &app, &st->st);
 	static char pyid[32];
 	const char *c = strchr(app, ':');
 	const RApp *pa = c && strncmp(app, "apps:", 5) ? rapp(app) : NULL;
@@ -406,9 +393,7 @@ void prog_start_push(const Start *st) {
 	if (st->light) status_open_soon();
 	if (st->util) push(st->util == 2 ? &experiments_screen : &settings_screen);
 	if (st->info && !apps_info(st->info)) fprintf(stderr, "cyberslate: no app %s\n", st->info);
-	if (st->st == 3) push(&storytime_story_screen);
-	else if (st->st) push(&storytime_new_screen);
-	if (st->st == 2) push(&storytime_pick_screen);
+	apps_deep_push(st->st);
 }
 /* a helper program we can run: a regular file with an x bit. Not access(X_OK): on the Oasis 3, Amazon's fsp FUSE
  * storage returns EACCES for every file even though exec succeeds */
@@ -491,26 +476,23 @@ void prog_setup_late(void) {
 Screen *prog_inner_screen(const char *n) {   /* `shot APP+NAME`: a screen further in, pushed over APP's */
 	static const struct { const char *name; Screen *s; } LIST[] = {
 		{"standby", &standby_screen},
-		{"book_sheet", &book_sheet_screen}, {"book_info", &book_info_screen},
-		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen},
-		{"papers_file", &papers_file_screen}, {"papers_file_pages", &papers_file_pages_screen},
 		{"models", &agent_models_screen},
-		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
-		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
-		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_headphones", &ab_out_screen},
 		{"localsend_receive", &localsend_screen}, {"localsend_ask", &localsend_ask},
-		{"audiobook_actions", &ab_actions_screen}, {"audiobook_add", &ab_add_screen}, {"audiobook_source", &ab_src_screen}, {"audiobook_effects", &ab_fx_screen},
-		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
-		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen}, {"player_mark", &player_mark_screen}, {"ssh_share", &ssh_share_screen}, {"ssh_forget", &ssh_forget_screen}, 
-		{"bitchat_dm", &bitchat_dm_screen}, {"bitchat_name", &bitchat_name_screen},
+		{"player_mark", &player_mark_screen}, {"ssh_share", &ssh_share_screen}, {"ssh_forget", &ssh_forget_screen},
 		{"utilities", &settings_screen}, {"settings", &settings_screen}, {"experiments", &experiments_screen}, {"status", &status_screen},
-		{"lock", &lock_screen}, {"power_opts", &power_opts_screen}, {"power_going", &power_going_screen}, {"screenshot", &screenshot_screen}, {"markup", &markup_screen}, {"button", &button_screen}, {"unlock_set", &unlock_set_screen}, {"unlock_check", &unlock_check_screen}, {"ticket", &ticket_screen}, {"ticket_more", &ticket_more_screen}, {"vibecode_new", &tickets_new_screen}, {"tickets_new", &tickets_new_screen}, {"vibecode_filed", &tickets_filed_screen}, {"tickets_filed", &tickets_filed_screen}, {"wifinet", &wifinet_screen},
-		{"pn_mixes", &pn_mixes_screen}, {"pn_timer", &pn_timer_screen}, {"pn_headphones", &pn_out_screen},
+		{"lock", &lock_screen}, {"power_opts", &power_opts_screen}, {"power_going", &power_going_screen},
+		{"screenshot", &screenshot_screen}, {"markup", &markup_screen}, {"button", &button_screen},
+		{"unlock_set", &unlock_set_screen}, {"unlock_check", &unlock_check_screen},
+		{"ticket", &ticket_screen}, {"ticket_more", &ticket_more_screen},
+		{"vibecode_new", &tickets_new_screen}, {"tickets_new", &tickets_new_screen},
+		{"vibecode_filed", &tickets_filed_screen}, {"tickets_filed", &tickets_filed_screen},
+		{"wifinet", &wifinet_screen},
 		{"confirm", &confirm_screen},
 	};
 	for (size_t i = 0; i < sizeof(LIST) / sizeof(LIST[0]); i++)
 		if (!strcmp(LIST[i].name, n)) return LIST[i].s;
-	return pyapp_screen(n);   /* (a Python app by its id: todo, journal…; NULL: no such screen) */
+	Screen *s = apps_inner_screen(n);
+	return s ? s : pyapp_screen(n);   /* (a C app's inner screen, or a Python app by its id: NULL if none) */
 }
 Screen *prog_sleep_screen(const char **mode_) {   /* today, photo, none or a Python app's id (Screensaver's choice by default) */
 	const char *mode = *mode_;

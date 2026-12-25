@@ -12,4 +12,13 @@ const char *audiobooks_dir(void);              /* AUDIOBOOKS_DIR, else /mnt/us/a
 int audiobook_ext_ok(const char *path);        /* a file Audiobooks plays, by its name */
 void os_on_audiobook_added(void (*fn)(void));  /* a listener told when a book is filed into audiobooks_dir */
 void bookdirs_audiobook_added(void);           /* (localsend.c, pyapp_books.c) a book came into audiobooks_dir */
+typedef struct {
+	void (*open_dir)(const char *dir, int from_chat);
+	void (*open_find)(const char *path, const char *title, const char *quote, const char *chapter,
+			  void (*failed)(const char *why));
+} OsReader;
+void os_reader_register(const OsReader *r);
+void bookdirs_open_dir(const char *dir, int from_chat);
+void bookdirs_open_find(const char *path, const char *title, const char *quote, const char *chapter,
+			void (*failed)(const char *why));
 #endif
