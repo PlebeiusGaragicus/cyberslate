@@ -38,7 +38,7 @@ d.wpa.bss[0]["level"] = -47                      # (the router's 5 GHz radio, on
 s.wait(5.5)                                      # the countdown's three seconds, and some of the first turn
 check("Go: the units' channels are scanned, and nothing else", scanned and set(asked("SCAN freq=")) == {"SCAN freq=5180,2437,2412"}, set(asked("SCAN")))
 s.back()                                         # (leaving closes the spin's log)
-rows = [l.split("\t") for l in open(f"{s.home}/logs/hotspot.tsv").read().splitlines() if l and l[0] != "#"]
+rows = [l.split("\t") for l in open(f"{s.home}/hotspot/hotspot.tsv").read().splitlines() if l and l[0] != "#"]
 by = {m: [int(r[4]) for r in rows if r[2] == m] for m in {r[2] for r in rows}}
 check("… each radio's level is logged as its beacons come, the level the radio has then",
       set(by) == {m for m, *_ in HEARD[:4]} and set(by["d8:1b:7a:73:50:01"]) == {-47} and set(by["10:22:33:44:55:61"]) == {-70}

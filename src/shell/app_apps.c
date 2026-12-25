@@ -18,7 +18,6 @@
 #include "agent.h"
 #include "app_audio.h"
 #include "app_books.h"
-#include "app_hotspot.h"
 #include "app_messages.h"
 #include "app_papers.h"
 #include "papers_files.h"
@@ -44,7 +43,6 @@ static const RApp C_APPS[] = {
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
 	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
-	{"hotspot", "Hotspot Hunt", "Which way is the router?", icon_hotspot, 0, &hotspot_screen, 0, .vibe = 1},
 	/* Settings folder (util = 1): page 1 starts with About | Start up | Kobo | Wi-Fi; Power and Cover are consolidated into Bluetooth and Display */
 	{"about", "About", "This build and this Kobo", icon_about, 1, &about_screen, 0},
 	{"startup", "Start up", "Kobo or CyberSlate", icon_startup, 1, &startup_screen, 0},

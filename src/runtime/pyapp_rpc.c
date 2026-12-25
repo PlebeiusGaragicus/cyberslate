@@ -240,6 +240,45 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			}
 			json_put(&o, &ol, &oc, "]}", 2);
 			continue;
+		} else if (!strcmp(f, "wifi_scan")) {   /* (core apps only) [freqs_csv]: trigger netd scan (0 ok, 1 busy, -1 unavailable) */
+			if (a->vibe || pa_sandboxed()) { snprintf(num, sizeof(num), "-1"); }
+			else {
+				char fr[128] = "";
+				if (x0 >= 0 && t[x0].type == J_STR) json_str(l, t, x0, fr, sizeof(fr));
+				snprintf(num, sizeof(num), "%d", os_net_scan(fr[0] ? fr : NULL));
+			}
+		} else if (!strcmp(f, "wifi_heard")) {   /* (core apps only) [bssids_csv]: {"ssid":..., "bss":[{bssid,ssid,freq,level,age,tsf},...]} */
+			if (a->vibe || pa_sandboxed()) { json_put(&o, &ol, &oc, "{\"ssid\":\"\",\"bss\":[]}", 21); continue; }
+			char cssid[64] = "", bcsv[640] = "";
+			os_net_ssid(cssid, sizeof(cssid));
+			if (x0 >= 0 && t[x0].type == J_STR) json_str(l, t, x0, bcsv, sizeof(bcsv));
+			OsNetBss *hb = calloc(200, sizeof(OsNetBss));
+			int ask = 0, got = 0;
+			if (hb) {
+				if (bcsv[0]) {
+					char *sv = NULL;
+					for (char *m = strtok_r(bcsv, ", ", &sv); m && ask < 200; m = strtok_r(NULL, ", ", &sv))
+						snprintf(hb[ask++].bssid, sizeof(hb[0].bssid), "%s", m);
+				}
+				got = os_net_heard(hb, ask, 200);
+				if (got < 0) got = 0;
+			}
+			json_put(&o, &ol, &oc, "{\"ssid\":", 8), json_quote(&o, &ol, &oc, cssid, strlen(cssid));
+			json_put(&o, &ol, &oc, ",\"bss\":[", 8);
+			int emitted = 0;
+			for (int k = 0; hb && k < got; k++) {
+				if (!hb[k].bssid[0]) continue;
+				if (emitted++) json_put(&o, &ol, &oc, ",", 1);
+				json_put(&o, &ol, &oc, "{\"bssid\":", 9), json_quote(&o, &ol, &oc, hb[k].bssid, strlen(hb[k].bssid));
+				json_put(&o, &ol, &oc, ",\"ssid\":", 8), json_quote(&o, &ol, &oc, hb[k].ssid, strlen(hb[k].ssid));
+				snprintf(num, sizeof(num), ",\"freq\":%d,\"level\":%d,\"age\":%d,\"tsf\":", hb[k].freq, hb[k].level, hb[k].age);
+				json_put(&o, &ol, &oc, num, strlen(num));
+				json_quote(&o, &ol, &oc, hb[k].tsf, strlen(hb[k].tsf));
+				json_put(&o, &ol, &oc, "}", 1);
+			}
+			json_put(&o, &ol, &oc, "]}", 2);
+			free(hb);
+			continue;
 		} else if (!strcmp(f, "battery")) {   /* [percent, charging (1 charging, 2 full)], or null: no gauge */
 			int cap = 0, chg = 0;
 			if (battery_now(&cap, &chg)) snprintf(num, sizeof(num), "[%d,%d]", cap, chg);
@@ -744,6 +783,13 @@ void pa_on_line(PyApp *a, char *l) {
 		if (d >= 0 && json_eq(l, t, d, "auto_on")) wifi_auto_on();
 		else if (d >= 0 && json_eq(l, t, d, "note_online")) wifi_note_online();
 		else if (d >= 0 && json_eq(l, t, d, "check_soon")) wifi_check_soon();
+	} else if (json_eq(l, t, c, "working")) {   /* {"c":"working","why":...}: core app stays standby while active work runs */
+		if (!a->vibe && a->visible && top_base() == a->screen) {
+			int wk = json_get(l, t, 0, "why");
+			char w[80] = "";
+			if (wk >= 0 && t[wk].type == J_STR) json_str(l, t, wk, w, sizeof(w));
+			awake_working(w[0] ? w : a->id);
+		}
 	} else if (json_eq(l, t, c, "screensaver")) {   /* {"c":"screensaver","mode":"photo","picture":PATH}: the sleep screen's
 							 * mode; PICTURE (a file in its data folder) copied as the Photo mode's first */
 		int m = json_get(l, t, 0, "mode"), pi = json_get(l, t, 0, "picture");

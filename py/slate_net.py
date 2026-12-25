@@ -193,6 +193,25 @@ class _AppNetMixin:
         """(Core apps only.) Open the system Default model picker."""
         self._send({"c": "open_model_default"})
 
+    def wifi_scan(self, freqs: str = "") -> int:
+        """(Core apps only.) Ask cyberslate-netd to scan all channels (freqs="") or comma-separated MHz frequencies.
+        Returns 0 if started, 1 if a scan is already running, -1 if Wi-Fi is off/unavailable."""
+        v = self._ask("wifi_scan", [[freqs]])[0]
+        return int(v) if isinstance(v, (int, float)) else -1
+
+    def wifi_heard(self, bssids: "list[str] | None" = None) -> "tuple[str, list[dict]]":
+        """(Core apps only.) Ask cyberslate-netd for recently heard APs (or specific BSSIDs with TSF).
+        Returns (connected_ssid, [{"bssid", "ssid", "freq", "level", "age", "tsf"}, ...])."""
+        csv = ",".join(bssids) if bssids else ""
+        r = self._ask("wifi_heard", [[csv]])[0]
+        if not isinstance(r, dict):
+            return "", []
+        return str(r.get("ssid") or ""), list(r.get("bss") or [])
+
+    def working(self, why: str = "") -> None:
+        """(Core apps only.) Mark active foreground work in progress so standby does not sleep mid-operation."""
+        self._send({"c": "working", "why": why})
+
     def open_book(self, file: str = "", title: str = "", quote: str = "", chapter: str = "", *,
                   author: str = "", cover: str = "", listen: int = 0) -> None:
         """(Core apps only.) Open a DRM-free EPUB/ebook from the library or app.data in Books, optionally jumping to

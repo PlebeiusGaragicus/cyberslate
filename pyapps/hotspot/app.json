@@ -1,0 +1,8 @@
+{
+  "name": "Hotspot Hunt",
+  "what": "Which way is the router?",
+  "icon": "compass",
+  "util": 2,
+  "after": "storytime",
+  "flash_back": 1
+}
