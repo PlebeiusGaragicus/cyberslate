@@ -423,8 +423,61 @@ class BrushSheet(Screen):
             self.app.redraw(RD_FAST)
 
 
+def _draw_tpl_preview(d, tid: str, x: float, y: float, w: float, h: float) -> None:
+    """Miniature crisp vector preview of each paper template inside a MenuSheet card."""
+    ix, iy, iw, ih = x + 6.0, y + 6.0, w - 12.0, h - 12.0
+    if tid == "dot":
+        for yy in range(int(iy + 8), int(iy + ih - 4), 12):
+            for xx in range(int(ix + 8), int(ix + iw - 4), 12):
+                d.disc(xx, yy, 1.3, GRAY)
+    elif tid == "grid":
+        for yy in range(int(iy + 10), int(iy + ih - 4), 12):
+            d.hline(ix + 2, ix + iw - 2, yy, 1.0, LIGHT)
+        for xx in range(int(ix + 10), int(ix + iw - 4), 12):
+            d.line(xx, iy + 2, xx, iy + ih - 2, 1.0, LIGHT)
+    elif tid == "lined":
+        d.line(ix + 18, iy + 2, ix + 18, iy + ih - 2, 1.3, GRAY)
+        for yy in range(int(iy + 11), int(iy + ih - 4), 11):
+            d.hline(ix + 2, ix + iw - 2, yy, 1.1, LIGHT)
+    elif tid == "cornell":
+        ty = iy + 13.0
+        sy = iy + ih - 16.0
+        cx = ix + iw * 0.30
+        d.hline(ix + 2, ix + iw - 2, ty, 1.5, DARK)
+        d.hline(ix + 2, ix + iw - 2, sy, 1.5, DARK)
+        d.line(cx, ty, cx, sy, 1.4, DARK)
+        for yy in range(int(ty + 9), int(sy - 3), 9):
+            d.hline(cx + 4, ix + iw - 3, yy, 1.0, LIGHT)
+    elif tid == "iso":
+        row = 0
+        yy = iy + 8.0
+        while yy < iy + ih - 4.0:
+            ox = 6.5 if (row & 1) else 0.0
+            xx = ix + 8.0 + ox
+            while xx < ix + iw - 4.0:
+                d.disc(xx, yy, 1.35, GRAY)
+                xx += 13.0
+            yy += 11.2
+            row += 1
+    elif tid == "music":
+        for sy in (iy + 10.0, iy + 40.0):
+            if sy + 18.0 < iy + ih:
+                for k in range(5):
+                    d.hline(ix + 4, ix + iw - 4, sy + k * 4.2, 1.0, DARK)
+    elif tid == "daily":
+        hy = iy + 13.0
+        mx = ix + iw * 0.54
+        d.hline(ix + 2, ix + iw - 2, hy, 1.5, DARK)
+        d.line(mx, hy, mx, iy + ih - 2, 1.4, DARK)
+        for yy in range(int(hy + 12), int(iy + ih - 4), 12):
+            d.hline(ix + 3, mx - 5, yy, 1.0, LIGHT)
+            d.hline(mx + 12, ix + iw - 3, yy, 1.0, LIGHT)
+            d.round_frame(mx + 4, yy - 7, 6.0, 6.0, 1.5, 1.1, DARK)
+
+
 class MenuSheet(Screen):
-    """Floating overlay card for 8 paper templates, Auto-hide UI toggle, PNG export, refresh, clear, and notebooks."""
+    """Floating overlay card with miniature visual template preview cards, Auto-hide UI toggle, PNG export,
+    clean refresh, notebooks, and page actions."""
     name = "scratch-menu"
     stylus = True
 
@@ -439,7 +492,7 @@ class MenuSheet(Screen):
         self.app.paper(None)
 
     def _box(self):
-        w, h = 580.0, 496.0
+        w, h = 588.0, 524.0
         return (slate.DW - w) / 2.0, (slate.DH - h) / 2.0, w, h
 
     def draw(self, d):
@@ -451,26 +504,28 @@ class MenuSheet(Screen):
         d.text_box(BOLD, 13.0, x + 24, y + 16, w - 140, 40, LEFT, BLACK, "Page & Notebook")
         d.small_button(5, x + w - 128, y + 14, 106, 44, "Done", 1)
 
-        # 8 Paper Templates (4 x 2 grid)
-        d.text_box(SEMI, 8.8, x + 24, y + 64, w - 48, 24, LEFT, DARK, "PAPER TEMPLATE")
-        gap = 8.0
-        pw = (w - 48.0 - gap * 3) / 4.0
+        # 8 Visual Template Preview Cards (4 x 2 grid, no heading text needed!)
+        gap = 10.0
+        cw = (w - 48.0 - gap * 3) / 4.0
+        ch = 84.0
         for i, (tid, lbl) in enumerate(TPL_LABELS):
             col, row = i % 4, i // 4
-            px = x + 24.0 + col * (pw + gap)
-            ty = y + 92.0 + row * 56.0
+            px = x + 24.0 + col * (cw + gap)
+            ty = y + 68.0 + row * (ch + 10.0)
             on = (self.template == tid)
+            d.round_rect(px, ty, cw, ch, 12.0, WHITE)
+            _draw_tpl_preview(d, tid, px, ty, cw, ch - 18.0)
+            d.round_frame(px, ty, cw, ch, 12.0, 3.2 if on else 1.5, BLACK if on else LIGHT)
             if on:
-                d.round_rect(px, ty, pw, 48.0, 12.0, BLACK)
-                d.text_box(SEMI, 9.2, px, ty, pw, 48.0, CENTRE, WHITE, lbl)
+                # Crisp selected pill badge along bottom of preview card
+                d.round_rect(px + 2.0, ty + ch - 22.0, cw - 4.0, 20.0, 8.0, BLACK)
+                d.text_box(SEMI, 7.6, px + 4.0, ty + ch - 22.0, cw - 8.0, 20.0, CENTRE, WHITE, lbl)
             else:
-                d.round_rect(px, ty, pw, 48.0, 12.0, WHITE)
-                d.round_frame(px, ty, pw, 48.0, 12.0, 1.8, BLACK)
-                d.text_box(SANS, 9.2, px, ty, pw, 48.0, CENTRE, BLACK, lbl)
-            d.hot(HOT_TPL_BASE + i, px, ty, pw, 48.0, 12.0)
+                d.text_box(SANS, 7.6, px + 4.0, ty + ch - 21.0, cw - 8.0, 19.0, CENTRE, DARK, lbl)
+            d.hot(HOT_TPL_BASE + i, px, ty, cw, ch, 12.0)
 
         # Auto-hide UI while drawing switch
-        ay = y + 216.0
+        ay = y + 258.0
         d.hline(x + 24, x + w - 24, ay - 6, 1.0, LIGHT)
         d.text_box(SEMI, 10.2, x + 24, ay + 2, w - 165, 30, LEFT, BLACK, "Auto-hide toolbar")
         d.text_box(SANS, 8.6, x + 24, ay + 30, w - 165, 24, LEFT, DARK, "Ducks to corner pill while writing")
@@ -479,14 +534,16 @@ class MenuSheet(Screen):
 
         by = ay + 68.0
         hw = (w - 48.0 - 12.0) / 2.0
-        d.small_button(1, x + 24, by, hw, 56, "Clean Refresh", 0)
-        d.small_button(7, x + 24 + hw + 12.0, by, hw, 56, "Save PNG", 0)
-        by += 68.0
-        d.small_button(2, x + 24, by, w - 48, 56, "Notebooks…", 0)
-        by += 68.0
-        d.small_button(3, x + 24, by, hw, 56, "Clear Page", 0)
-        del_lbl = "Delete Page" if self.page_count > 1 else "Reset Page"
-        d.small_button(4, x + 24 + hw + 12.0, by, hw, 56, del_lbl, 0)
+        d.small_button(1, x + 24, by, hw, 54, "Clean Refresh", 0)
+        d.small_button(7, x + 24 + hw + 12.0, by, hw, 54, "Save PNG", 0)
+        by += 64.0
+        d.small_button(2, x + 24, by, w - 48, 54, "Notebooks…", 0)
+        by += 64.0
+        if self.page_count > 1:
+            d.small_button(3, x + 24, by, hw, 54, "Clear Page", 0)
+            d.small_button(4, x + 24 + hw + 12.0, by, hw, 54, "Delete Page", 0)
+        else:
+            d.small_button(3, x + 24, by, w - 48, 54, "Clear Page", 0)
 
     def event(self, e):
         if e.type != "tap":
