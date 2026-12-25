@@ -36,11 +36,11 @@ enum { HOT_SWITCH = 1, HOT_SCAN, HOT_PAIRDEV, HOT_PK_CANCEL,
 #define BTN_W 184.0
 #define BTN_H 52.0
 #define ROW_BTNS (BTN_W + FORGET_W + 20)
-#define CARD_Y (HEADER_H + 10)
-#define CARD_H 100.0
-#define SEC_Y (CARD_Y + CARD_H + 10)
-#define SEC_H 58.0
-#define ROW_H 74.0
+#define CARD_Y (HEADER_H + (DH > DW ? 16.0 : 10.0))
+#define CARD_H (DH > DW ? 120.0 : 100.0)
+#define SEC_Y (CARD_Y + CARD_H + (DH > DW ? 24.0 : 10.0))
+#define SEC_H (DH > DW ? 64.0 : 58.0)
+#define ROW_H (DH > DW ? 92.0 : 74.0)
 static int shown = -1, bt_page, bt_npages = 1;
 static int full_look(void) {
 	const BtView *bt = bt_view();

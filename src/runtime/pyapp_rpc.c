@@ -321,6 +321,45 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, nm, sizeof(nm));
 			pa_q_book_store_get(a, nm, &o, &ol, &oc);
 			continue;
+		} else if (!strcmp(f, "abooks_load")) {
+			pa_q_abooks_load(a, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "music_scan")) {
+			pa_q_music_scan(a, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "pods_load")) {
+			pa_q_pods_load(a, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "pod_notes")) {
+			char sid[24] = "", eid[24] = "";
+			int e0 = json_at(t, it, 0), e1 = json_at(t, it, 1);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, sid, sizeof(sid));
+			if (e1 >= 0 && t[e1].type == J_STR) json_str(l, t, e1, eid, sizeof(eid));
+			pa_q_pod_notes(a, sid, eid, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "audio_store_list")) {
+			char dir[32] = "", suf[32] = "";
+			int e0 = json_at(t, it, 0), e1 = json_at(t, it, 1);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, dir, sizeof(dir));
+			if (e1 >= 0 && t[e1].type == J_STR) json_str(l, t, e1, suf, sizeof(suf));
+			pa_q_audio_store_list(a, dir, suf, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "audio_store_get")) {
+			char dir[32] = "", nm[140] = "";
+			int e0 = json_at(t, it, 0), e1 = json_at(t, it, 1);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, dir, sizeof(dir));
+			if (e1 >= 0 && t[e1].type == J_STR) json_str(l, t, e1, nm, sizeof(nm));
+			pa_q_audio_store_get(a, dir, nm, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "ownnet_get")) {
+			pa_q_ownnet_get(a, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "transcript_info")) {
+			char key[128] = "";
+			int e0 = json_at(t, it, 0);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, key, sizeof(key));
+			pa_q_transcript_info(a, key, &o, &ol, &oc);
+			continue;
 		} else if (!strcmp(f, "paper_info")) {   /* (core apps only) [id1, id2, ...]: {id: {opened, html, chats:[...]}} */
 			if (a->vibe || pa_sandboxed()) { json_put(&o, &ol, &oc, "{}", 2); continue; }
 			json_put(&o, &ol, &oc, "{", 1);
@@ -709,6 +748,8 @@ void pa_on_line(PyApp *a, char *l) {
 		} else if (pa_builder(a->id)) {
 			pyapp_rescan();
 			if (pa_by_id(id)) cyberslate_open(id);
+		} else {
+			if (!os_app_open(id, "")) toast("That app isn't installed yet");
 		}
 	} else if (json_eq(l, t, c, "chat_open")) {   /* {"c":"chat_open"[,"id":SID]}: core app opens Blank Slate fresh or at SID */
 		if (a->vibe || !a->visible || top_base() != a->screen) return;
@@ -860,12 +901,25 @@ void pa_on_line(PyApp *a, char *l) {
 			if (sk >= 0) json_str(l, t, sk, su, sizeof(su));
 			if (ck >= 0) json_str(l, t, ck, cv, sizeof(cv));
 			if (clk >= 0 && json_int(l, t, clk)) player_last_clear(ap, id);
-			else if (ap[0] && id[0]) player_now_playing(ap, id, ti, su, cv);
-			if (stk >= 0) pa_ext_play_set(a, (int)json_int(l, t, stk));
+			else if (ap[0] && id[0]) player_now_playing(ap, id, ti, su, cv), pa_ab_set_cur(ap, id);
+			if (stk >= 0 && !pa_ab_play_active_for(a)) pa_ext_play_set(a, (int)json_int(l, t, stk));
 		}
 	} else if (json_eq(l, t, c, "tts_start")) pa_tts_start(a, l, t);
 	else if (json_eq(l, t, c, "tts_send")) pa_tts_send(a, l, t);
 	else if (json_eq(l, t, c, "tts_stop")) { if (pa_tts_active_for(a)) pa_tts_stop_any(); }
+	else if (json_eq(l, t, c, "ab_play_start")) pa_ab_play_start(a, l, t);
+	else if (json_eq(l, t, c, "ab_play_send")) pa_ab_play_send(a, l, t);
+	else if (json_eq(l, t, c, "ab_play_stop")) { pa_ab_play_leave(a); }
+	else if (json_eq(l, t, c, "ab_play_clip")) pa_ab_play_clip(a, l, t);
+	else if (json_eq(l, t, c, "abook_save_place")) pa_abook_save_place_cmd(a, l, t);
+	else if (json_eq(l, t, c, "abook_index")) pa_abook_index_cmd(a, l, t);
+	else if (json_eq(l, t, c, "pod_mutate")) pa_pod_mutate(a, l, t);
+	else if (json_eq(l, t, c, "pod_sub")) pa_pod_sub_cmd(a, l, t);
+	else if (json_eq(l, t, c, "audio_store_set")) pa_audio_store_set(a, l, t);
+	else if (json_eq(l, t, c, "audio_clip_drop")) pa_audio_clip_drop(a, l, t);
+	else if (json_eq(l, t, c, "ownnet")) pa_ownnet_cmd(a, l, t);
+	else if (json_eq(l, t, c, "ab_serve")) pa_ab_serve_cmd(a, l, t);
+	else if (json_eq(l, t, c, "transcript")) pa_transcript_cmd(a, l, t);
 	else if (json_eq(l, t, c, "paper_ingest")) pa_start_paper_ingest(a, l, t);
 	else if (json_eq(l, t, c, "paper_open")) pa_paper_open(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);

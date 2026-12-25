@@ -1,0 +1,1271 @@
+"""
+kit_player.py — Reusable CyberSlate SDK full-featured audio player (chapters, sleep timer with 30 s fade-out,
+Smart Speed & Voice Boost effects, bookmarks with 60 s clips, return-to-position marker, AI Transcript card &
+read-along transcript viewer, Standby player face, AVRCP headset buttons, and Now Playing registration).
+"""
+from __future__ import annotations
+
+import math
+import os
+import re
+import time
+from typing import Any, Callable
+
+import kit
+import slate
+from slate import (
+    App, Screen, Draw, Ev,
+    SANS, SEMI, BOLD, SERIF, SERIF_B, LEFT, RIGHT, CENTRE,
+    BLACK, DARK, GRAY, LIGHT, PALE, WHITE,
+    MARGIN, HEADER_H, HOT_BACK,
+    RD_FAST, RD_FULL, PG_WRAP, PG_POP, pager_event,
+    PLAYER_RATES,
+)
+
+# Shared Player hot IDs (exact match to existing tests & controls)
+HOT_MINI = 60
+HOT_MINI_PLAY = 61
+HOT_ADD = 62
+
+HOT_PREV = 65
+HOT_BACK_SK = 66
+HOT_PLAY = 67
+HOT_FWD_SK = 68
+HOT_NEXT = 69
+HOT_SLOWER = 70
+HOT_FASTER = 71
+HOT_SLEEP = 72
+HOT_CONTENTS = 73
+HOT_MARK = 74
+HOT_VOLDOWN = 75
+HOT_VOLUP = 76
+HOT_SCRUB = 77
+HOT_FX = 78
+HOT_NOTES = 79
+HOT_RET = 80
+HOT_AI = 82
+
+# Sleep card
+HOT_SL_CARD = 200
+HOT_SL0 = 210
+
+# Effects card
+HOT_FX_CARD = 250
+HOT_FX_SMART = 251
+HOT_FX_BOOST = 252
+
+# Contents / Bookmarks
+HOT_CT_TAB0 = 900
+HOT_CT_ROW0 = 1000
+HOT_MK_ROW0 = 2000
+HOT_MK_DEL0 = 3000
+
+# AI Transcript card
+HOT_AI_CARD = 90
+HOT_AI_TRANS = 91
+HOT_AI_NEW = 92
+HOT_AI_READ = 93
+HOT_AI_REDO = 94
+HOT_AI_CHAT0 = 100
+
+# Transcript read-along sentences
+HOT_TR_SENT0 = 500
+
+# Player dock front-button hot IDs (matching ui.h HOT_DOCK0)
+HOT_DOCK_PAUSE = 9010
+HOT_DOCK_BACK = 9011
+HOT_DOCK_PLAY = 9013
+HOT_DOCK_FWD = 9014
+
+SL_MINS = (0, 15, 30, 45, 60, -1)
+SL_LABELS = ("Off", "15 min", "30 min", "45 min", "1 hour", "End of chapter")
+SKIP_CHOICES = (10, 15, 30, 45, 60)
+
+
+def fmt_clock(ms: float) -> str:
+    s = max(0, int(round(ms / 1000.0)))
+    h, rem = divmod(s, 3600)
+    m, sec = divmod(rem, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def _cfg_parse(raw: str) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for ln in (raw or "").splitlines():
+        if "=" in ln and not ln.lstrip().startswith("#"):
+            k, v = ln.split("=", 1)
+            out[k.strip()] = v.strip()
+    return out
+
+
+class AudioPlayerConf:
+    """Persistent speed/volume/effects/skip settings in config/{podcasts,audiobooks}.conf."""
+    def __init__(self, app: App, conf_name: str):
+        self.app = app
+        self.conf_name = conf_name
+        self.rate = 2
+        self.vol = 100
+        self.smart = 1
+        self.boost = 0
+        self.back_s = 30
+        self.fwd_s = 30
+        self.load()
+
+    def load(self) -> None:
+        kv = _cfg_parse(self.app.audio_store_get("config", f"{self.conf_name}.conf"))
+        for keys, attr, lo, hi in (
+            (("rate",), "rate", 0, len(PLAYER_RATES) - 1),
+            (("volume",), "vol", 0, 100),
+            (("smart_speed", "smart"), "smart", 0, 1),
+            (("voice_boost", "boost"), "boost", 0, 1),
+            (("skip_back", "back"), "back_s", 5, 120),
+            (("skip_fwd", "fwd"), "fwd_s", 5, 120),
+        ):
+            for k in keys:
+                if k in kv:
+                    try:
+                        setattr(self, attr, max(lo, min(hi, int(kv[k]))))
+                    except ValueError:
+                        pass
+                    break
+
+    def save(self) -> None:
+        txt = (
+            f"rate={self.rate}\nvolume={self.vol}\n"
+            f"smart_speed={self.smart}\nvoice_boost={self.boost}\n"
+            f"skip_back={self.back_s}\nskip_fwd={self.fwd_s}\n"
+        )
+        self.app.audio_store_set("config", f"{self.conf_name}.conf", txt)
+
+    def rate_x(self) -> float:
+        return PLAYER_RATES[max(0, min(len(PLAYER_RATES) - 1, self.rate))]
+
+    def vol_gain(self) -> float:
+        v = self.app.vol_now(self.vol)
+        return max(0.0, min(1.0, v / 100.0))
+
+
+class AudioPlayerEngine:
+    """Shared playback engine wrapping cyberslate-play for Podcasts & Audiobooks."""
+    def __init__(self, app: App):
+        self.app = app
+        self.kind = "podcasts"            # "podcasts" or "audiobooks"
+        self.conf = AudioPlayerConf(app, "podcasts")
+        self.book: dict[str, Any] | None = None
+        self.playing = 0                  # 0 stopped, 1 playing, 2 paused
+        self.helper_up = False
+        self.helper_ready = False
+        self.file_idx = 0
+        self.pos_ms = 0.0
+        self.file_ms = 0.0
+        self.total_ms = 0.0
+        self.saved_book_ms = 0.0
+        self.note = ""
+        self.note_until = 0.0
+
+        # Sleep timer (30 s fade-out, no awake_sleep)
+        self.sleep_mins = 0
+        self.sleep_at = 0.0               # monotonic deadline; 0 = off
+        self.sleep_eoc = -1               # >= 0: chapter/file index to stop at
+        self.sleep_fading = False
+
+        # Return-to-position marker
+        self.ret_file = -1
+        self.ret_ms = 0.0
+        self.ret_kept = False
+        self.ret_landed = 0.0
+
+        # Marks tracking
+        self.last_mark_prefix = ""
+        self.last_mark_clip = ""
+
+        # Host callbacks
+        self.on_place: Callable[[dict[str, Any]], None] | None = None
+        self.on_ended: Callable[[dict[str, Any]], None] | None = None
+        self.on_saved: Callable[[float], None] | None = None
+        self.on_notes: Callable[[], None] | None = None
+        self.on_change: Callable[[], None] | None = None
+        self.saved_total_fn: Callable[[], float] | None = None
+
+    def use_kind(self, kind: str) -> None:
+        if kind != self.kind:
+            self.kind = kind
+            self.conf = AudioPlayerConf(self.app, kind)
+
+    def dir_name(self) -> str:
+        return "podcasts" if self.kind == "podcasts" else "audiobooks"
+
+    def marks_filename(self) -> str:
+        return f"{self.book['id']}.marks" if self.book else ""
+
+    def total_elapsed_ms(self) -> float:
+        if not self.book:
+            return 0.0
+        fs = self.book.get("files") or []
+        if len(fs) <= 1:
+            return self.pos_ms
+        acc = 0.0
+        for i, f in enumerate(fs):
+            if i == self.file_idx:
+                return acc + self.pos_ms
+            acc += float(f[2] or 0.0)
+        return acc
+
+    def chapter_now(self) -> int:
+        if not self.book:
+            return 0
+        chs = self.book.get("chs") or []
+        if chs:
+            cur = 0
+            for i, (_nm, ms) in enumerate(chs):
+                if self.pos_ms + 500 >= float(ms):
+                    cur = i
+            return cur
+        return self.file_idx
+
+    def _publish_now(self) -> None:
+        if not self.book:
+            self.app.now_playing(self.kind, "", "", "", "", state=0, clear=True)
+            return
+        self.app.now_playing(
+            self.kind, self.book["id"], self.book.get("title") or "",
+            self.book.get("author") or "", self.book.get("cover") or "",
+            state=self.playing, clear=False, on_button=self.on_media_button,
+        )
+
+    def cue(self, book: dict[str, Any], kind: str) -> None:
+        self.use_kind(kind)
+        self.book = dict(book)
+        self.file_idx = int(book.get("file") or 0)
+        self.pos_ms = float(book.get("at") or 0.0)
+        self.total_ms = float(book.get("ms") or 0.0)
+        fs = book.get("files") or []
+        self.file_ms = float(fs[self.file_idx][2]) if 0 <= self.file_idx < len(fs) else self.total_ms
+        self.app.logm(f"{kind}: in the player: {self.book.get('title', '')}")
+
+    def play(self, book: dict[str, Any], kind: str, at_file: int = -1, at_ms: float = -1.0,
+             keep_ret: bool = False, add_mode: bool = False, force_respawn: bool = False) -> None:
+        if keep_ret and self.book and self.book.get("id") == book.get("id"):
+            self.ret_file, self.ret_ms, self.ret_landed = self.file_idx, self.pos_ms, time.monotonic()
+        self.use_kind(kind)
+        same = bool(not force_respawn and self.book and self.book.get("id") == book.get("id") and self.helper_up)
+        self.book = dict(book)
+        self._last_add_mode = add_mode
+        fs = self.book.get("files") or []
+        paths = [str(f[0]) for f in fs if f and f[0]]
+        if not paths:
+            self.note, self.note_until = "No audio file", time.monotonic() + 4.0
+            return
+        if at_file >= 0:
+            self.file_idx = max(0, min(len(paths) - 1, at_file))
+        else:
+            self.file_idx = max(0, min(len(paths) - 1, int(self.book.get("file") or 0)))
+        if at_ms >= 0:
+            self.pos_ms = at_ms
+        else:
+            self.pos_ms = float(self.book.get("at") or 0.0)
+        self.total_ms = float(self.book.get("ms") or 0.0)
+        self.playing = 1
+        self.app.logm(f"audiobooks: playing {self.book.get('title', '')}")
+        if not same:
+            self.helper_up = True
+            self.helper_ready = False
+            self.app.ab_play_start(paths, self._on_line, add_mode=add_mode)
+        else:
+            self.app.ab_play_send(f"go {self.file_idx} {int(self.pos_ms)}")
+        self._publish_now()
+        if self.on_change:
+            self.on_change()
+
+    def pause(self, on: bool, tap_click: bool = False) -> None:
+        if not self.book:
+            return
+        if on:
+            if self.playing == 1:
+                self.playing = 2
+                self.app.logm("audiobooks: player: pause")
+                if self.helper_up:
+                    self.app.ab_play_send("pause")
+                    if tap_click:
+                        self.app.ab_play_send("click pause")
+                self.save_place()
+                self._publish_now()
+        else:
+            if not self.helper_up:
+                self.play(self.book, self.kind)
+                if tap_click and self.helper_up:
+                    self.app.ab_play_send("click play")
+                return
+            if self.playing != 1:
+                self.playing = 1
+                self.app.logm("audiobooks: playing")
+                self.app.ab_play_send("resume")
+                if tap_click:
+                    self.app.ab_play_send("click play")
+                self._publish_now()
+        if self.on_change:
+            self.on_change()
+
+    def toggle(self, tap_click: bool = False) -> None:
+        if not self.book:
+            return
+        self.pause(self.playing == 1, tap_click=tap_click)
+
+    def stop(self) -> None:
+        if self.helper_up:
+            self.save_place()
+            self.app.ab_play_stop()
+        self.helper_up = False
+        self.helper_ready = False
+        self.playing = 0
+        self.sleep_at = 0.0
+        self.sleep_eoc = -1
+        self.sleep_fading = False
+        self._publish_now()
+        if self.on_change:
+            self.on_change()
+
+    def go(self, file_idx: int, ms: float) -> None:
+        if not self.book:
+            return
+        fs = self.book.get("files") or []
+        if not fs:
+            return
+        file_idx = max(0, min(len(fs) - 1, file_idx))
+        ms = max(0.0, ms)
+        if self.file_ms > 0 and ms > self.file_ms:
+            ms = self.file_ms
+        self.file_idx = file_idx
+        self.pos_ms = ms
+        if self.helper_up:
+            self.app.ab_play_send(f"go {file_idx} {int(ms)}")
+        self.save_place()
+        if self.on_change:
+            self.on_change()
+
+    def go_global_s(self, secs: float, keep_ret: bool = True) -> None:
+        if not self.book:
+            return
+        if keep_ret:
+            self.ret_file, self.ret_ms, self.ret_landed = self.file_idx, self.pos_ms, time.monotonic()
+        target_ms = max(0.0, secs * 1000.0)
+        fs = self.book.get("files") or []
+        if len(fs) <= 1:
+            if not self.helper_up:
+                self.play(self.book, self.kind, at_file=0, at_ms=target_ms, keep_ret=False)
+            else:
+                self.go(0, target_ms)
+                if self.playing != 1:
+                    self.pause(False)
+            return
+        acc = 0.0
+        for i, f in enumerate(fs):
+            dur = float(f[2] or 0.0)
+            if acc + dur > target_ms or i == len(fs) - 1:
+                if not self.helper_up:
+                    self.play(self.book, self.kind, at_file=i, at_ms=target_ms - acc, keep_ret=False)
+                else:
+                    self.go(i, target_ms - acc)
+                    if self.playing != 1:
+                        self.pause(False)
+                return
+            acc += dur
+
+    def skip(self, delta_s: float) -> None:
+        if not self.book:
+            return
+        self.go(self.file_idx, max(0.0, self.pos_ms + delta_s * 1000.0))
+
+    def step_chapter(self, delta: int) -> None:
+        if not self.book:
+            return
+        chs = self.book.get("chs") or []
+        if chs:
+            c = max(0, min(len(chs) - 1, self.chapter_now() + delta))
+            self.go(0, float(chs[c][1]))
+        else:
+            fs = self.book.get("files") or []
+            if fs:
+                self.go(max(0, min(len(fs) - 1, self.file_idx + delta)), 0.0)
+
+    def send_fx(self) -> None:
+        if not self.helper_up:
+            return
+        self.app.ab_play_send(f"speed {self.conf.rate_x():.2f}")
+        self.app.ab_play_send(f"gain {self.conf.vol_gain():.4f}")
+        self.app.ab_play_send(f"fx {self.conf.smart} {self.conf.boost}")
+
+    def set_sleep(self, mins: int, label: str) -> None:
+        self.sleep_mins = mins
+        self.sleep_fading = False
+        self.sleep_eoc = -1
+        if mins > 0:
+            self.sleep_at = time.monotonic() + mins * 60.0
+        elif mins < 0:
+            self.sleep_at = 0.0
+            self.sleep_eoc = self.chapter_now()
+        else:
+            self.sleep_at = 0.0
+        if self.helper_up:
+            self.app.ab_play_send(f"gain {self.conf.vol_gain():.4f}")
+        self.app.logm(f"audiobooks: sleep timer {label}")
+
+    def sleep_mins_left(self) -> int:
+        if self.sleep_at <= 0:
+            return 0
+        rem = self.sleep_at - time.monotonic()
+        return max(1, int(math.ceil(rem / 60.0))) if rem > 0 else 0
+
+    def tick_sleep(self) -> None:
+        if self.playing != 1:
+            return
+        if self.sleep_eoc >= 0 and self.chapter_now() != self.sleep_eoc:
+            self.sleep_eoc = -1
+            self.sleep_mins = 0
+            self.pause(True)
+            self.app.logm("audiobooks: sleep timer (end of chapter): paused")
+            return
+        if self.sleep_at > 0:
+            rem = self.sleep_at - time.monotonic()
+            if rem <= 0:
+                self.sleep_at = 0.0
+                self.sleep_mins = 0
+                self.sleep_fading = False
+                self.pause(True)
+                if self.helper_up:
+                    self.app.ab_play_send(f"gain {self.conf.vol_gain():.4f}")
+                self.app.logm("audiobooks: sleep timer: paused")
+            elif rem < 30.0:
+                self.sleep_fading = True
+                scale = max(0.05, rem / 30.0)
+                if self.helper_up:
+                    self.app.ab_play_send(f"gain {self.conf.vol_gain() * scale:.4f}")
+
+    def save_place(self) -> None:
+        if not self.book:
+            return
+        self.book["file"] = self.file_idx
+        self.book["at"] = self.pos_ms
+        if self.on_place:
+            self.on_place(self.book)
+
+    # ---- Bookmarks & 60 s clips (FILE \t MS \t WHEN \t NOTE \t LABEL \t CLIP) ----
+    def marks_list(self) -> list[list[str]]:
+        if not self.book:
+            return []
+        raw = self.app.audio_store_get(self.dir_name(), self.marks_filename())
+        out: list[list[str]] = []
+        for ln in raw.splitlines():
+            if not ln.strip():
+                continue
+            f = ln.split("\t")
+            while len(f) < 6:
+                f.append("")
+            out.append(f[:6])
+        return out
+
+    def marks_save(self, rows: list[list[str]]) -> None:
+        if not self.book:
+            return
+        self.app.audio_store_set(self.dir_name(), self.marks_filename(), "".join("\t".join(r[:6]) + "\n" for r in rows))
+
+    def bookmark_add(self) -> tuple[str, str]:
+        assert self.book is not None
+        when = int(time.time())
+        ms = int(self.pos_ms)
+        show = self.book.get("author") or ""
+        title = self.book.get("title") or ""
+        label = f"{show} — {title}" if show else title
+        clip = f"{self.book['id']}-{when}.wav" if self.kind == "podcasts" else ""
+        row = [str(self.file_idx), str(ms), str(when), "", label, clip]
+        rows = self.marks_list()
+        rows.append(row)
+        self.marks_save(rows)
+        self.last_mark_prefix = f"{self.file_idx}\t{ms}\t{when}\t"
+        self.last_mark_clip = clip
+        if clip:
+            fs = self.book.get("files") or []
+            if 0 <= self.file_idx < len(fs):
+                a_ms = max(0, ms - 45000)
+                b_ms = ms + 15000
+                self.app.ab_play_clip(str(fs[self.file_idx][0]), a_ms, b_ms, self.dir_name(), clip, lambda _ok, _o: None)
+        return fmt_clock(ms), label
+
+    def bookmark_note(self, text: str) -> None:
+        rows = self.marks_list()
+        clean = (text or "").replace("\t", " ").replace("\n", " ").strip()
+        for i in range(len(rows) - 1, -1, -1):
+            if ("\t".join(rows[i]) + "\t").startswith(self.last_mark_prefix):
+                rows[i][3] = clean
+                self.marks_save(rows)
+                return
+
+    def bookmark_undo(self) -> None:
+        rows = self.marks_list()
+        for i in range(len(rows) - 1, -1, -1):
+            if ("\t".join(rows[i]) + "\t").startswith(self.last_mark_prefix):
+                clip = rows[i][5]
+                del rows[i]
+                self.marks_save(rows)
+                if clip:
+                    self.app.audio_clip_drop(self.dir_name(), clip)
+                self.app.logm("audiobooks: bookmark taken back")
+                return
+
+    def _on_line(self, line: str) -> None:
+        if line == "ready":
+            self.helper_ready = True
+            self.app.ab_play_send(f"go {self.file_idx} {int(self.pos_ms)}")
+            return
+        if line.startswith("out 0"):
+            self.app.logm("open audiobook_headphones")
+            if self.playing == 1:
+                self.pause(True)
+            self.app.out_card("audiobooks", True, name="audiobook_headphones")
+            return
+        if line.startswith("out 1"):
+            self.app.logm(f"audiobooks: headphones connected ({line[6:]})")
+            self.app.out_card_close()
+            return
+        if line.startswith("file "):
+            parts = line.split()
+            if len(parts) >= 3:
+                try:
+                    self.file_idx = int(parts[1])
+                    self.file_ms = float(parts[2])
+                    if self.book and self.total_ms <= 0:
+                        self.total_ms = self.file_ms
+                        self.book["ms"] = self.file_ms
+                except ValueError:
+                    pass
+            if self.on_change:
+                self.on_change()
+            return
+        if line.startswith("pos "):
+            parts = line.split()
+            if len(parts) >= 3:
+                try:
+                    self.file_idx = int(parts[1])
+                    self.pos_ms = float(parts[2])
+                except ValueError:
+                    pass
+            self.tick_sleep()
+            if self.on_change:
+                self.on_change()
+            return
+        if line.startswith("saved "):
+            try:
+                ms = float(line.split()[1])
+                self.saved_book_ms += ms
+                if self.on_saved:
+                    self.on_saved(ms)
+            except (IndexError, ValueError):
+                pass
+            return
+        if line == "end":
+            self.playing = 0
+            self.helper_up = False
+            self.save_place()
+            if self.on_ended and self.book:
+                self.on_ended(self.book)
+            self._publish_now()
+            if self.on_change:
+                self.on_change()
+            return
+        if line.startswith("button "):
+            parts = line.split()
+            try:
+                b = int(parts[1])
+                by_hand = int(parts[2]) != 0 if len(parts) >= 3 else False
+                self.on_media_button(b, by_hand=by_hand)
+            except (IndexError, ValueError):
+                pass
+            return
+        if line == "release":
+            # A2DP released for SCO Voice Memo: keep self.book and standby face so Play resumes after!
+            self.save_place()
+            self.helper_up = False
+            self.helper_ready = False
+            self.playing = 0
+            if self.on_change:
+                self.on_change()
+            return
+        if line == "ended":
+            self.helper_up = False
+            self.helper_ready = False
+            if self.playing != 0:
+                self.playing = 0
+                self._publish_now()
+            if self.on_change:
+                self.on_change()
+
+    def on_media_button(self, b: int, by_hand: bool = False) -> None:
+        if not self.book:
+            return
+        was = self.playing
+        if b == -1:
+            self.stop()
+            return
+        if b == 0:
+            if self.playing == 0:
+                self.play(self.book, self.kind, at_file=self.file_idx, at_ms=self.pos_ms,
+                          add_mode=getattr(self, "_last_add_mode", False))
+            else:
+                self.pause(self.playing == 1)
+        elif b in (1, 2):
+            if self.playing == 1:
+                self.pause(True)
+        elif b == 5:
+            if self.playing == 0:
+                self.play(self.book, self.kind, at_file=self.file_idx, at_ms=self.pos_ms,
+                          add_mode=getattr(self, "_last_add_mode", False))
+            elif self.playing == 2:
+                self.pause(False)
+        elif b in (6, 7):
+            self.skip(self.conf.fwd_s if b == 6 else -self.conf.back_s)
+        elif b in (3, 4):
+            is_music = str(self.book.get("id") or "").startswith("musicqueue") and len(self.book.get("files") or []) > 1
+            if is_music:
+                self.step_chapter(1 if b == 3 else -1)
+            else:
+                self.skip(self.conf.fwd_s if b == 3 else -self.conf.back_s)
+        if by_hand and self.helper_up and (b in (3, 4, 6, 7) or self.playing != was):
+            kind = "fwd" if b in (3, 6) else "back" if b in (4, 7) else ("play" if self.playing == 1 else "pause")
+            self.app.ab_play_send(f"click {kind}")
+
+
+# ---- Sleep Timer Overlay (name = "audiobook_sleep") -----------------------------------------------------------------
+class SleepTimerScreen(Screen):
+    name = "audiobook_sleep"
+    seen_name = True
+
+    def __init__(self, app: App, eng: AudioPlayerEngine):
+        super().__init__(app)
+        self.eng = eng
+
+    def enter(self) -> None:
+        self.app.logm("open audiobook_sleep")
+
+    def _label(self, i: int) -> str:
+        if i == 0:
+            return "End of episode" if self.eng.kind == "podcasts" else "End of book"
+        return SL_LABELS[i]
+
+    def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
+        d.backdrop()
+        w, h = min(680.0, dw - 2 * MARGIN), 450.0
+        x, y = (dw - w) / 2.0, (dh - h) / 2.0
+        d.card_frame(x, y, w, h)
+        d.hot_plain(HOT_SL_CARD, x, y, w, h)
+        d.picon("moon", x + 52.0, y + 54.0, -1, 40.0)
+        d.text_box(BOLD, 14.5, x + 92.0, y + 28.0, w - 120.0, 48.0, LEFT, BLACK, "Sleep timer")
+        if self.eng.sleep_eoc >= 0:
+            sub = "Stops at the end of this chapter"
+        elif self.eng.sleep_at > 0:
+            sub = f"Stops in {self.eng.sleep_mins_left()} min"
+        else:
+            sub = f"Pauses the {'episode' if self.eng.kind == 'podcasts' else 'book'}, then the slate sleeps"
+        d.text_box(SANS, 10.0, x + 32.0, y + 84.0, w - 64.0, 38.0, LEFT, DARK, sub)
+        bw = (w - 64.0 - 16.0) / 2.0
+        bh = 74.0
+        gy = y + 144.0
+        for i, mins in enumerate(SL_MINS):
+            col, row = i % 2, i // 2
+            bx = x + 32.0 + col * (bw + 16.0)
+            by = gy + row * (bh + 14.0)
+            sel = (self.eng.sleep_mins == mins and ((mins == 0 and self.eng.sleep_at <= 0 and self.eng.sleep_eoc < 0) or
+                                                    (mins > 0 and self.eng.sleep_at > 0) or
+                                                    (mins < 0 and self.eng.sleep_eoc >= 0)))
+            d.button(HOT_SL0 + i, bx, by, bw, bh, self._label(i), 1 if sel else 0)
+
+    def event(self, e: Ev) -> None:
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK or e.hot < 0:
+            self.app.pop()
+            return
+        if e.hot == HOT_SL_CARD:
+            return
+        if HOT_SL0 <= e.hot < HOT_SL0 + len(SL_MINS):
+            i = e.hot - HOT_SL0
+            self.eng.set_sleep(SL_MINS[i], self._label(i))
+            self.app.pop()
+            return
+        self.app.pop()
+
+
+# ---- Effects Overlay (name = "audiobook_effects") -------------------------------------------------------------------
+class EffectsScreen(Screen):
+    name = "audiobook_effects"
+    seen_name = True
+
+    def __init__(self, app: App, eng: AudioPlayerEngine):
+        super().__init__(app)
+        self.eng = eng
+
+    def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
+        d.backdrop()
+        w, h = min(660.0, dw - 2 * MARGIN), 340.0
+        x, y = (dw - w) / 2.0, (dh - h) / 2.0
+        d.card_frame(x, y, w, h)
+        d.hot_plain(HOT_FX_CARD, x, y, w, h)
+        d.text_box(BOLD, 14, x + 28, y + 24, w - 56, 44, LEFT, BLACK, "Effects")
+        c = self.eng.conf
+        ry = y + 92.0
+        d.text_box(SEMI, 11, x + 28, ry, w - 160, 34, LEFT, BLACK, "Smart Speed")
+        saved = self.eng.saved_total_fn() if self.eng.saved_total_fn else self.eng.saved_book_ms
+        d.text_box(SANS, 9, x + 28, ry + 34, w - 160, 28, LEFT, DARK,
+                   f"Shortens silences · {fmt_clock(saved)} saved" if saved > 1000 else "Shortens silences without distorting voices")
+        d.switch_pill(x + w - 28 - 112, ry + 4, bool(c.smart))
+        d.hot(HOT_FX_SMART, x + w - 28 - 120, ry, 128, 68, 30)
+        ry += 96.0
+        d.text_box(SEMI, 11, x + 28, ry, w - 160, 34, LEFT, BLACK, "Voice Boost")
+        d.text_box(SANS, 9, x + 28, ry + 34, w - 160, 28, LEFT, DARK, "Evens out quiet and loud speakers")
+        d.switch_pill(x + w - 28 - 112, ry + 4, bool(c.boost))
+        d.hot(HOT_FX_BOOST, x + w - 28 - 120, ry, 128, 68, 30)
+
+    def event(self, e: Ev) -> None:
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK or e.hot < 0:
+            self.app.pop()
+            return
+        if e.hot == HOT_FX_CARD:
+            return
+        if e.hot == HOT_FX_SMART:
+            self.eng.conf.smart = 0 if self.eng.conf.smart else 1
+            self.eng.conf.save()
+            self.eng.send_fx()
+            self.app.redraw(RD_FAST)
+        elif e.hot == HOT_FX_BOOST:
+            self.eng.conf.boost = 0 if self.eng.conf.boost else 1
+            self.eng.conf.save()
+            self.eng.send_fx()
+            self.app.redraw(RD_FAST)
+        else:
+            self.app.pop()
+
+
+# ---- Contents & Bookmarks Screen (name = "audiobook_contents") ------------------------------------------------------
+class ContentsBookmarksScreen(Screen):
+    name = "audiobook_contents"
+    seen_name = True
+
+    def __init__(self, app: App, eng: AudioPlayerEngine):
+        super().__init__(app)
+        self.eng = eng
+        self.tab = 0
+        self.page = 0
+
+    def enter(self) -> None:
+        self.app.logm("open audiobook_contents")
+        self.tab = 0 if self._has_tabs() else 1
+        self.page = 0
+
+    def _has_tabs(self) -> bool:
+        b = self.eng.book
+        if not b:
+            return False
+        return bool(b.get("chs")) or (self.eng.kind == "audiobooks" and len(b.get("files") or []) > 1)
+
+    def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
+        d.clear(WHITE)
+        tabs = self._has_tabs()
+        if not tabs:
+            self.tab = 1
+        d.header("Bookmarks" if self.tab == 1 else "Chapters")
+        y = HEADER_H + 14.0
+        if tabs:
+            d.segmented_pill(HOT_CT_TAB0, MARGIN, y, dw - 2 * MARGIN, 56, ["Chapters", "Bookmarks"], self.tab)
+            y += 72.0
+        b = self.eng.book or {}
+        if self.tab == 0:
+            rows = b.get("chs") or [[f[1] or f"Part {i+1}", f[2]] for i, f in enumerate(b.get("files") or [])]
+        else:
+            rows = list(reversed(self.eng.marks_list()))
+        rh = 84.0 if self.tab == 1 else 68.0
+        per = max(1, int((dh - 76.0 - y) / rh))
+        np = max(1, (len(rows) + per - 1) // per)
+        self.page = max(0, min(np - 1, self.page))
+        i0 = self.page * per
+        for k in range(per):
+            if i0 + k >= len(rows):
+                break
+            r = rows[i0 + k]
+            if self.tab == 0:
+                nm, ms = str(r[0]), float(r[1] or 0)
+                d.text_box(SEMI, 10.5, MARGIN, y, dw - 2 * MARGIN - 110, rh - 4, LEFT, BLACK,
+                           self.app.fit_text(nm, SEMI, 10.5, dw - 2 * MARGIN - 110))
+                d.text_box(SANS, 9.5, dw - MARGIN - 100, y, 100, rh - 4, RIGHT, DARK, fmt_clock(ms))
+                d.hot(HOT_CT_ROW0 + i0 + k, MARGIN, y, dw - 2 * MARGIN, rh - 4, 10)
+            else:
+                ms = float(r[1] or 0)
+                note, lbl = r[3], r[4]
+                rw = dw - 2 * MARGIN - 64.0
+                d.text_box(SEMI, 10.2, MARGIN, y + 6, rw, 34, LEFT, BLACK,
+                           self.app.fit_text(f"{fmt_clock(ms)} · {lbl}", SEMI, 10.2, rw))
+                if note:
+                    d.text_box(SANS, 9.2, MARGIN, y + 40, rw, 34, LEFT, DARK, self.app.fit_text(note, SANS, 9.2, rw))
+                d.hot(HOT_MK_ROW0 + i0 + k, MARGIN, y, rw, rh - 4, 10)
+                d.text_box(SEMI, 13, dw - MARGIN - 56, y, 56, rh - 4, CENTRE, DARK, "×")
+                d.hot(HOT_MK_DEL0 + i0 + k, dw - MARGIN - 60, y, 60, rh - 4, 12)
+            d.hline(MARGIN, dw - MARGIN, y + rh - 2, 1.0, LIGHT)
+            y += rh
+        if not rows:
+            d.text_box(SANS, 11, MARGIN, y + 60, dw - 2 * MARGIN, 48, CENTRE, GRAY,
+                       "No bookmarks yet." if self.tab == 1 else "No chapters.")
+        d.pager(dh - 76.0, self.page, np)
+
+    def event(self, e: Ev) -> None:
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.hot in (HOT_CT_TAB0, HOT_CT_TAB0 + 1):
+            self.tab = e.hot - HOT_CT_TAB0
+            self.page = 0
+            self.app.redraw(RD_FAST)
+            return
+        b = self.eng.book or {}
+        if self.tab == 0 and HOT_CT_ROW0 <= e.hot < HOT_CT_ROW0 + 500:
+            idx = e.hot - HOT_CT_ROW0
+            chs = b.get("chs") or []
+            if chs and idx < len(chs):
+                self.eng.go(0, float(chs[idx][1]))
+            else:
+                self.eng.go(idx, 0.0)
+            self.app.pop()
+            return
+        marks = list(reversed(self.eng.marks_list()))
+        if self.tab == 1 and HOT_MK_ROW0 <= e.hot < HOT_MK_ROW0 + len(marks):
+            r = marks[e.hot - HOT_MK_ROW0]
+            self.eng.go(int(r[0] or 0), float(r[1] or 0))
+            if self.eng.playing != 1:
+                self.eng.pause(False)
+            self.app.pop()
+            return
+        if self.tab == 1 and HOT_MK_DEL0 <= e.hot < HOT_MK_DEL0 + len(marks):
+            rev_i = e.hot - HOT_MK_DEL0
+            real_i = len(marks) - 1 - rev_i
+            def do_del() -> None:
+                all_m = self.eng.marks_list()
+                if 0 <= real_i < len(all_m):
+                    clip = all_m[real_i][5]
+                    del all_m[real_i]
+                    self.eng.marks_save(all_m)
+                    if clip:
+                        self.app.audio_clip_drop(self.eng.dir_name(), clip)
+                self.app.redraw(RD_FAST)
+            kit.Confirm.ask(self.app, e, "Delete this bookmark?", "Its note and clip go with it.", do_del)
+
+
+# ---- AI Transcript Popup Card (name = "audiobook_ai") ---------------------------------------------------------------
+class AiTranscriptCard(Screen):
+    name = "audiobook_ai"
+    seen_name = True
+    ticks = True
+
+    def __init__(self, app: App, eng: AudioPlayerEngine):
+        super().__init__(app)
+        self.eng = eng
+        self.info: dict[str, Any] = {}
+        self.tick_ms = 800
+
+    def _key(self) -> str:
+        b = self.eng.book or {}
+        pfx = "podcast" if self.eng.kind == "podcasts" else "audiobook"
+        return f"{pfx}:{b.get('id', '')}"
+
+    def _files_arg(self) -> list[list[Any]]:
+        b = self.eng.book or {}
+        return [[str(f[0]), float(f[2] or 0) / 1000.0] for f in (b.get("files") or []) if f and f[0]]
+
+    def enter(self) -> None:
+        self.app.logm("open audiobook_ai")
+        self.info = self.app.transcript_info(self._key())
+
+    def tick(self) -> None:
+        ni = self.app.transcript_info(self._key())
+        if ni.get("state") != self.info.get("state") or ni.get("pct") != self.info.get("pct"):
+            self.info = ni
+            self.app.redraw(RD_FAST)
+
+    def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
+        d.backdrop()
+        w, h = min(680.0, dw - 2 * MARGIN), 500.0
+        x, y = (dw - w) / 2.0, (dh - h) / 2.0
+        d.card_frame(x, y, w, h)
+        d.hot_plain(HOT_AI_CARD, x, y, w, h)
+        st = int(self.info.get("state") or 0)   # 0 NONE, 1 RUN, 2 DONE, 3 ERR
+        pct = int(self.info.get("pct") or 0)
+        why = str(self.info.get("why") or "")
+        chats = self.info.get("chats") or []
+        d.text_box(BOLD, 14, x + 28, y + 22, w - 56, 44, LEFT, BLACK, "Transcript & Chat")
+        cy = y + 76.0
+        if st == 2:
+            hw = (w - 56 - 14) / 2.0
+            d.button(HOT_AI_READ, x + 28, cy, hw, 62, "Read transcript", 1)
+            d.button(HOT_AI_REDO, x + 28 + hw + 14, cy, hw, 62, "Redo", 0)
+        elif st == 1:
+            d.text_box(SEMI, 10.5, x + 28, cy, w - 56, 36, LEFT, DARK, f"Transcribing… {pct}% {why}")
+            d.progress_bar(x + 28, cy + 40, w - 56, 14, pct / 100.0)
+        else:
+            d.button(HOT_AI_TRANS, x + 28, cy, w - 56, 62, "Transcribe", 1)
+            if st == 3 and why:
+                d.text_box(SANS, 8.8, x + 28, cy + 64, w - 56, 26, LEFT, DARK, why)
+        cy += 84.0
+        d.hline(x + 28, x + w - 28, cy, 1.0, LIGHT)
+        cy += 14.0
+        d.text_box(SEMI, 9.5, x + 28, cy, 200, 38, LEFT, DARK, "CHATS")
+        d.small_button(HOT_AI_NEW, x + w - 28 - 180, cy - 4, 180, 44, "+ New chat", 0)
+        cy += 52.0
+        for i, ch in enumerate(chats[:4]):
+            d.text_box(SEMI, 10.5, x + 28, cy, w - 56, 52, LEFT, BLACK,
+                       self.app.fit_text(ch.get("title") or "Chat", SEMI, 10.5, w - 56))
+            d.hot(HOT_AI_CHAT0 + i, x + 20, cy, w - 40, 52, 10)
+            d.hline(x + 28, x + w - 28, cy + 52, 1.0, LIGHT)
+            cy += 56.0
+        if not chats:
+            d.text_box(SANS, 9.8, x + 28, cy + 16, w - 56, 36, CENTRE, GRAY, "No chats about this recording yet.")
+
+    def event(self, e: Ev) -> None:
+        if e.type != "tap":
+            return
+        h = e.hot
+        if h == HOT_BACK or h < 0:
+            self.app.pop()
+            return
+        if h == HOT_AI_CARD:
+            return
+        b = self.eng.book or {}
+        kw = dict(
+            key=self._key(), title=b.get("title") or "", author=b.get("author") or "",
+            app=self.eng.kind, url=b.get("url") or "", files=self._files_arg(),
+            secs=float(b.get("ms") or 0) / 1000.0,
+        )
+        if h == HOT_AI_TRANS:
+            self.app.transcript_cmd("start", **kw)
+            self.info = self.app.transcript_info(self._key())
+            self.app.redraw(RD_FAST)
+        elif h == HOT_AI_REDO:
+            self.app.transcript_cmd("redo", **kw)
+            self.info = self.app.transcript_info(self._key())
+            self.app.redraw(RD_FAST)
+        elif h == HOT_AI_NEW:
+            self.app.pop()
+            self.app.transcript_cmd("chat", **kw)
+        elif h == HOT_AI_READ:
+            self.app.replace_top(TranscriptReadScreen, self.eng, self.info.get("paper") or "", self.info.get("sents") or "")
+        elif HOT_AI_CHAT0 <= h < HOT_AI_CHAT0 + len(self.info.get("chats") or []):
+            ch = self.info["chats"][h - HOT_AI_CHAT0]
+            self.app.pop()
+            self.app.transcript_cmd("chat", chat_id=ch.get("id") or "", **kw)
+
+
+# ---- Read-Along Transcript Viewer (name = "audiobook_transcript") ---------------------------------------------------
+def _parse_transcript_sentences(paper_md: str, sents_tsv: str = "") -> list[tuple[float, str]]:
+    """Parse sentences.tsv (exact START\\tEND\\tTEXT per line), falling back to paper.md paragraphs."""
+    sents: list[tuple[float, str]] = []
+    if sents_tsv:
+        for ln in sents_tsv.splitlines():
+            f = ln.split("\t")
+            if len(f) >= 3 and f[2].strip():
+                try:
+                    sents.append((float(f[0]), f[2].strip()))
+                except ValueError:
+                    pass
+        if sents:
+            return sents
+    for para in paper_md.splitlines():
+        para = para.strip()
+        if not para.startswith("["):
+            continue
+        m = re.match(r"^\[(\d+):(\d{2})(?::(\d{2}))?\]\s*(.*)$", para, re.S)
+        if not m:
+            continue
+        if m.group(3) is not None:
+            t0 = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+        else:
+            t0 = int(m.group(1)) * 60 + int(m.group(2))
+        body = " ".join(m.group(4).split())
+        parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", body) if p.strip()]
+        for idx, p in enumerate(parts):
+            sents.append((float(t0) + idx * 4.0, p))
+    return sents
+
+
+class TranscriptReadScreen(Screen):
+    name = "audiobook_transcript"
+    seen_name = True
+
+    def __init__(self, app: App, eng: AudioPlayerEngine, paper_md: str, sents_tsv: str = ""):
+        super().__init__(app)
+        self.eng = eng
+        self.sents = _parse_transcript_sentences(paper_md, sents_tsv)
+        self.page = 0
+
+    def enter(self) -> None:
+        self.app.logm("open audiobook_transcript")
+
+    def _per(self) -> int:
+        return 8
+
+    def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
+        d.clear(WHITE)
+        d.header("Transcript")
+        # Top-bar mini ⏯ (HOT_MINI_PLAY = 61)
+        px, py = dw - MARGIN - 160.0, 14.0
+        d.small_button(HOT_MINI_PLAY, px, py, 64.0, HEADER_H - 28.0, "❚❚" if self.eng.playing == 1 else "▶", 1)
+
+        per = self._per()
+        np = max(1, (len(self.sents) + per - 1) // per)
+        self.page = max(0, min(np - 1, self.page))
+        i0 = self.page * per
+        y = HEADER_H + 18.0
+        rh = 72.0
+        cur_s = self.eng.pos_ms / 1000.0
+        for k in range(per):
+            if i0 + k >= len(self.sents):
+                break
+            st, txt = self.sents[i0 + k]
+            active = abs(cur_s - st) < 3.5 and self.eng.playing == 1
+            d.text_box(SANS, 8.8, MARGIN, y + 6, 76, 30, LEFT, DARK, fmt_clock(st * 1000.0))
+            d.text_wrap(SEMI if active else SERIF, 10.0, MARGIN + 82, y + 4, dw - 2 * MARGIN - 82, 2, 0, LEFT, BLACK, txt)
+            if active:
+                d.hline(MARGIN + 82, dw - MARGIN, y + rh - 10, 2.5, BLACK)
+            d.hot_plain(HOT_TR_SENT0 + i0 + k, MARGIN, y, dw - 2 * MARGIN, rh - 4)
+            d.hline(MARGIN, dw - MARGIN, y + rh - 2, 1.0, PALE)
+            y += rh
+        d.pager(dh - 76.0, self.page, np)
+
+    def event(self, e: Ev) -> None:
+        per = self._per()
+        np = max(1, (len(self.sents) + per - 1) // per)
+        res = pager_event(e, self.page, np, PG_WRAP | PG_POP)
+        if res is not None:
+            if res == -1:
+                self.app.pop()
+            else:
+                self.page = res
+                self.app.redraw(RD_FAST)
+            return
+        if e.type != "tap":
+            return
+        if e.hot == HOT_BACK:
+            self.app.pop()
+            return
+        if e.hot == HOT_MINI_PLAY:
+            self.eng.toggle(tap_click=True)
+            self.app.redraw(RD_FAST)
+            return
+        if HOT_TR_SENT0 <= e.hot < HOT_TR_SENT0 + len(self.sents):
+            st, _txt = self.sents[e.hot - HOT_TR_SENT0]
+            self.app.logm(f"audiobooks: the transcript: from {int(round(st))} s")
+            self.eng.go_global_s(st, keep_ret=True)
+            self.app.redraw(RD_FAST)
+
+
+# ---- Main Audio Player Screen (name = "audiobook") ------------------------------------------------------------------
+class PlayerScreen(Screen):
+    name = "audiobook"
+    seen_name = True
+    ticks = True
+
+    def __init__(self, app: App, eng: AudioPlayerEngine):
+        super().__init__(app)
+        self.eng = eng
+        self.tick_ms = 1000
+
+    def enter(self) -> None:
+        self.app.logm("open audiobook")
+        self.eng.on_change = self._changed
+        self._update_standby()
+        if os.environ.get("CYBERSLATE_AB_RET"):
+            self.eng.ret_file = 0
+            self.eng.ret_ms = float(os.environ["CYBERSLATE_AB_RET"]) * 1000.0
+            self.eng.ret_kept = bool(os.environ.get("CYBERSLATE_AB_KEPT"))
+            self.eng.ret_landed = time.monotonic()
+
+    def leave(self) -> None:
+        self.app.standby_face(None)
+
+    def _changed(self) -> None:
+        self._update_standby()
+        if self.app.top() is self:
+            self.app.redraw(RD_FAST)
+
+    def _update_standby(self) -> None:
+        b = self.eng.book
+        if not b:
+            self.app.standby_face(None)
+            return
+        def draw_sb(d: Draw) -> None:
+            dw = slate.DW
+            d.clear(WHITE)
+            cov = b.get("cover_big") or b.get("cover") or ""
+            if cov and os.path.exists(cov):
+                d.image(cov, (dw - 300) / 2, 40, 300, 300, 0, None)
+            d.text_box(BOLD, 15, MARGIN, 360, dw - 2 * MARGIN, 50, CENTRE, BLACK,
+                       self.app.fit_text(b.get("title") or "", BOLD, 15, dw - 2 * MARGIN))
+            d.text_box(SANS, 10.5, MARGIN, 416, dw - 2 * MARGIN, 38, CENTRE, DARK,
+                       f"{'Playing' if self.eng.playing == 1 else 'Paused'} · {fmt_clock(self.eng.pos_ms)}")
+        self.app.standby_face(
+            draw_sb,
+            look=self.eng.playing * 10000 + int(self.eng.pos_ms / 10000),
+            back_s=self.eng.conf.back_s, fwd_s=self.eng.conf.fwd_s,
+        )
+
+    def tick(self) -> None:
+        self.eng.tick_sleep()
+
+    def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
+        d.clear(WHITE)
+        b = self.eng.book or {}
+        d.header("Podcasts" if self.eng.kind == "podcasts" else "Audiobooks")
+
+        # Portrait (1072x1448) vs Landscape (1024x758) cover & controls geometry
+        portrait = dw < dh
+        if portrait:
+            cs = 320.0
+            cx, cy = (dw - cs) / 2.0, HEADER_H + 36.0
+        else:
+            cx, cy, cs = MARGIN + 16.0, HEADER_H + 20.0, 310.0
+        cov = b.get("cover") or ""
+        if cov and os.path.exists(cov):
+            d.image(cov, cx, cy, cs, cs, 0, None)
+        else:
+            d.round_rect(cx, cy, cs, cs, 16, PALE)
+            d.round_frame(cx, cy, cs, cs, 16, 2.0, BLACK)
+            d.text_wrap(SERIF_B, 13, cx + 18, cy + 60, cs - 36, 5, 0, CENTRE, BLACK, b.get("title") or "")
+
+        if portrait:
+            rx, rw = MARGIN, dw - 2 * MARGIN
+            ty = cy + cs + 28.0
+            iy = ty + 230.0
+            d.picon("contents", MARGIN + 44.0, iy, HOT_CONTENTS)
+            d.picon("bookmark", MARGIN + 122.0, iy, HOT_MARK)
+            d.small_button(HOT_AI, MARGIN + 170.0, iy - 24.0, 74.0, 48.0, "AI", 0)
+            if self.eng.on_notes:
+                d.small_button(HOT_NOTES, MARGIN + 252.0, iy - 24.0, 96.0, 48.0, "Notes", 0)
+        else:
+            iy = cy + cs + 44.0
+            d.picon("contents", MARGIN + 44.0, iy, HOT_CONTENTS)
+            d.picon("bookmark", MARGIN + 122.0, iy, HOT_MARK)
+            d.small_button(HOT_AI, MARGIN + 170.0, iy - 24.0, 74.0, 48.0, "AI", 0)
+            if self.eng.on_notes:
+                d.small_button(HOT_NOTES, MARGIN + 252.0, iy - 24.0, 96.0, 48.0, "Notes", 0)
+            rx = MARGIN + 372.0
+            rw = dw - MARGIN - rx
+            ty = HEADER_H + 22.0
+
+        d.text_wrap(BOLD, 13.5, rx, ty, rw, 2, 0, LEFT, BLACK, b.get("title") or "")
+        d.text_box(SANS, 10.2, rx, ty + 78.0, rw, 36.0, LEFT, DARK,
+                   self.app.fit_text(b.get("author") or "", SANS, 10.2, rw))
+        if self.eng.ret_file >= 0:
+            d.small_button(HOT_RET, rx, ty + 122.0, 230.0, 42.0, f"‹ Back to {fmt_clock(self.eng.ret_ms)}", 0)
+
+        # Progress bar + timestamps
+        py = ty + 184.0
+        dur = self.eng.file_ms or self.eng.total_ms or 600000.0
+        frac = max(0.0, min(1.0, self.eng.pos_ms / max(1.0, dur)))
+        d.progress_bar(rx, py, rw, 16.0, frac)
+        d.hot_plain(HOT_SCRUB, rx - 8, py - 18, rw + 16, 52.0)
+        d.text_box(SEMI, 10.0, rx, py + 24.0, 140.0, 34.0, LEFT, BLACK, fmt_clock(self.eng.pos_ms))
+        d.text_box(SANS, 10.0, rx + rw - 140.0, py + 24.0, 140.0, 34.0, RIGHT, DARK,
+                   f"-{fmt_clock(max(0.0, dur - self.eng.pos_ms))}")
+
+        # Transport row
+        d.ptransport_small(rx, rx + rw, py + 130.0, 1 if self.eng.playing == 1 else 0,
+                           HOT_BACK_SK, HOT_PLAY, HOT_FWD_SK, self.eng.conf.back_s, self.eng.conf.fwd_s)
+
+        # Bottom controls row above the 86 px player dock: Volume, Speed, Effects, Sleep moon (HOT_SLEEP = 72)
+        ry = dh - 132.0
+        vw = 210.0
+        d.pvolume(rx, ry, vw, self.eng.conf.vol, HOT_VOLDOWN, HOT_VOLUP)
+        d.pspeed(rx + vw + 14.0, ry, self.eng.conf.rate, HOT_SLOWER, HOT_FASTER)
+        if self.eng.kind == "podcasts":
+            d.small_button(HOT_FX, dw - MARGIN - 156.0, ry - 26.0, 74.0, 52.0, "FX",
+                           1 if (self.eng.conf.smart or self.eng.conf.boost) else 0)
+        mx = dw - MARGIN - 38.0
+        d.picon("moon", mx, ry, HOT_SLEEP, 32.0)
+        if self.eng.sleep_at > 0:
+            d.text_box(BOLD, 9.5, mx - 24.0, ry + 14.0, 48.0, 26.0, CENTRE, BLACK, str(self.eng.sleep_mins_left()))
+
+        # Native spatial media dock at the foot (Pause · Play · 30s skips -> os_media_press)
+        d.dock_media(self.eng.playing == 1, self.eng.conf.back_s, self.eng.conf.fwd_s)
+
+    def _add_bookmark(self) -> None:
+        when_lbl, _lbl = self.eng.bookmark_add()
+        def on_pm(what: str, text: str) -> None:
+            if what == "toggle":
+                self.eng.toggle()
+            elif what == "undo":
+                self.eng.bookmark_undo()
+            elif what == "note":
+                self.eng.bookmark_note(text)
+            self.app.redraw(RD_FAST)
+        self.app.player_mark(when_lbl, self.eng.playing == 1, on_pm)
+
+    def event(self, e: Ev) -> None:
+        if e.type == "key":
+            if e.key == "pageup":
+                self.eng.skip(-self.eng.conf.back_s)
+            elif e.key == "pagedown":
+                self.eng.skip(self.eng.conf.fwd_s)
+            return
+        if e.type != "tap":
+            return
+        h = e.hot
+        if h == HOT_BACK:
+            self.app.pop()
+        elif h == HOT_PLAY:
+            self.eng.toggle(tap_click=True)
+        elif h in (HOT_BACK_SK, HOT_DOCK_BACK):
+            self.eng.skip(-self.eng.conf.back_s)
+        elif h in (HOT_FWD_SK, HOT_DOCK_FWD):
+            self.eng.skip(self.eng.conf.fwd_s)
+        elif h in (HOT_PREV, HOT_NEXT):
+            self.eng.step_chapter(1 if h == HOT_NEXT else -1)
+        elif h in (HOT_SLOWER, HOT_FASTER):
+            self.eng.conf.rate = max(0, min(len(PLAYER_RATES) - 1, self.eng.conf.rate + (1 if h == HOT_FASTER else -1)))
+            self.eng.conf.save()
+            self.eng.send_fx()
+            self.app.redraw(RD_FAST)
+        elif h in (HOT_VOLDOWN, HOT_VOLUP):
+            self.app.vol_step(1 if h == HOT_VOLUP else -1, self.eng.conf.vol)
+            self.eng.conf.vol = self.app.vol_now(self.eng.conf.vol)
+            self.eng.conf.save()
+            self.eng.send_fx()
+            self.app.redraw(RD_FAST)
+        elif h == HOT_SCRUB:
+            rx = MARGIN if slate.DW < slate.DH else MARGIN + 372.0
+            rw = slate.DW - MARGIN - rx
+            dur = self.eng.file_ms or self.eng.total_ms or 600000.0
+            frac = max(0.0, min(1.0, (e.x - rx) / max(1.0, rw)))
+            self.eng.go(self.eng.file_idx, frac * dur)
+        elif h == HOT_SLEEP:
+            self.app.backdrop()
+            self.app.push(SleepTimerScreen, self.eng)
+        elif h == HOT_FX:
+            self.app.backdrop()
+            self.app.push(EffectsScreen, self.eng)
+        elif h == HOT_CONTENTS:
+            self.app.push(ContentsBookmarksScreen, self.eng)
+        elif h == HOT_MARK:
+            self._add_bookmark()
+        elif h == HOT_AI:
+            self.app.backdrop()
+            self.app.push(AiTranscriptCard, self.eng)
+        elif h == HOT_NOTES and self.eng.on_notes:
+            self.eng.on_notes()
+        elif h == HOT_RET and self.eng.ret_file >= 0:
+            rf, rm = self.eng.ret_file, self.eng.ret_ms
+            self.eng.ret_file = -1
+            self.eng.go(rf, rm)

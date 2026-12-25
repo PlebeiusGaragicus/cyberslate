@@ -2,6 +2,7 @@
  * pyapp_render.c — Markdown layout cache, image cache & preloader, draw-op renderer,
  * incremental scene layers, native scroll view, and Screen callbacks.
  */
+#include "bookdirs.h"
 #include "pyapp_internal.h"
 #include "pixcache.h"
 #include "vault.h"
@@ -83,6 +84,19 @@ int pa_open_app_file(const PyApp *a, const char *path, struct stat *st) {
 		if (fstat(fd, st) == 0 && S_ISREG(st->st_mode)) return fd;
 		close(fd);
 		return -1;
+	}
+	if (!a->vibe && !pa_sandboxed() && path[0] == '/' && !strstr(path, "..")) {
+		const char *allowed[4] = {cs_home, audiobooks_dir(), NULL, NULL};
+		for (int i = 0; allowed[i]; i++) {
+			size_t al = strlen(allowed[i]);
+			if (!al || strncmp(path, allowed[i], al) || path[al] != '/') continue;
+			int fd = open_beneath(allowed[i], path, O_RDONLY | O_NONBLOCK, 0);
+			if (fd >= 0) {
+				if (fstat(fd, st) == 0 && S_ISREG(st->st_mode)) return fd;
+				close(fd);
+			}
+			break;
+		}
 	}
 	return -1;
 }
@@ -253,6 +267,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		if (!strcmp(op, "disc")) disc(N(1), N(2), N(3), (int)N(4));
 		else if (!strcmp(op, "dashed_line")) dashed_line(N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7));
 		else if (!strcmp(op, "dock_pages")) dock_pages((int)N(1), (int)N(2), S(3, s1) ? s1 : NULL);   /* (os.h: the marks of a screen with pages) */
+		else if (!strcmp(op, "dock_media")) dock_player((int)N(1), (int)N(2), (int)N(3), NULL);
 		else if (!strcmp(op, "dock")) {   /* ["dock", [left's 3 places], [right's 3], between]; a place: [label, icon, now, key] | null (os.h) */
 			DockSpec c[2][3];
 			static char lab[2][3][24], key[2][3][16];
@@ -813,6 +828,7 @@ static void pa_sb_skips(int *back_s, int *fwd_s) {
 	if (fwd_s) *fwd_s = a ? a->sb_fwd_s : 0;
 }
 static const StandbyFace pa_sb_face = {pa_sb_on, pa_sb_draw, pa_sb_look, pa_sb_skips};
+const StandbyFace *pyapp_standby_face(void) { return &pa_sb_face; }
 void pyapp_standby_setup(void) { standby_face(&pa_sb_face); }
 static void send_ev(PyApp *a, const Ev *e, const char *type) {
 	char *o = NULL, b[300];

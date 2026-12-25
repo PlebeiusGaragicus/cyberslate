@@ -1,0 +1,1 @@
+{"name": "Audio", "what": "Podcasts and audio files", "icon": "cassette", "after": "papers", "net": 1, "routes": ["podcasts", "audiobooks", "music", "audio:podcasts=podcasts", "audio:books=audiobooks", "audio:youtube=youtube", "audio:music=music", "audio:radio=radio"], "settings": "settings", "settings_screens": ["audio_settings"]}

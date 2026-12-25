@@ -16,12 +16,11 @@
 #include "json.h"
 #include "apps_int.h"
 #include "abook.h"
-#include "app_audio.h"
 #include "pod.h"
 #include "pyapp.h"
 
-/* Built-in C apps: Apps grid (util 0), Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and
- * tileless routes (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in
+/* Built-in C rows: Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and tileless routes
+ * (util -1). All user-facing apps are Python apps discovered from disk and inserted via their app.json "after" chain in
  * apps_build below, giving the first-party order on page 1: Assistant · Calendar · Journal · Messages · Scratch /
  * Books · Papers · Audio · Images · Debate / Academy · Logic · Beta · Settings (Beta holds Cashu, Talk, Pray, Math,
  * Storytime; the Kobo tile is tucked inside Settings). First-party apps fill the first page(s); Vibe code and
@@ -29,9 +28,6 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
-	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap, .sync_open = 1},
-	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap, .sync_open = 1},
-	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"experiments", "Beta", "Apps still being tried", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
 	/* Settings folder (util = 1): page 1 starts with About | Start up | Kobo | Wi-Fi; Power and Cover are consolidated into Bluetooth and Display */
@@ -64,10 +60,9 @@ static const RApp C_APPS[] = {
 #pragma GCC diagnostic pop
 #define NC_APPS (int)(sizeof(C_APPS) / sizeof(C_APPS[0]))
 
-/* What the C apps give the system as it starts (os.h: players, Reader, chat picker). In this order a press of the
- * headset's is offered to the players when none has the audio */
-void apps_setup(void) { audio_setup(), pyapp_reader_setup(); }
-/* The C apps' subcommands: work done in a child with no window (os.h: os_sub) */
+/* What the built-in SDK runtimes register as the system starts (os.h: players, Reader, recordings). */
+void apps_setup(void) { pyapp_audio_setup(), pyapp_reader_setup(); }
+/* Subcommands run in a child with no window (os.h: os_sub) */
 int (*apps_sub(const char *name))(int argc, char **argv) {
 	static const struct { const char *name; int (*run)(int argc, char **argv); } SUBS[] = {
 		{"abook-index", abook_index_main}, {"abook-serve", abook_serve_main}, {"pod-art", pod_art_main}, {"pod-feed", pod_feed_main},
@@ -76,32 +71,10 @@ int (*apps_sub(const char *name))(int argc, char **argv) {
 		if (!strcmp(SUBS[i].name, name)) return SUBS[i].run;
 	return NULL;
 }
-/* A C app's inner screen for `cyberslate shot APP+NAME` (NULL: not a C app's inner screen) */
-Screen *apps_inner_screen(const char *n) {
-	static const struct { const char *name; Screen *s; } LIST[] = {
-		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
-		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_headphones", &ab_out_screen},
-		{"audiobook_actions", &ab_actions_screen}, {"audiobook_add", &ab_add_screen},
-		{"audiobook_source", &ab_src_screen}, {"audiobook_effects", &ab_fx_screen},
-		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
-		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen},
-	};
-	for (size_t i = 0; i < sizeof(LIST) / sizeof(LIST[0]); i++)
-		if (!strcmp(LIST[i].name, n)) return LIST[i].s;
-	return NULL;
-}
-/* C-app tab aliases (PUSH_ONLY NULL) and open-time protocol routing (PUSH_ONLY set: returns NULL when handled here,
- * or sets *PUSH_ONLY to push a picker screen without opening a protocol). */
+/* Inner screens for `cyberslate shot APP+NAME` (all apps are Python now, handled via pyapp_goto) */
+Screen *apps_inner_screen(const char *n) { (void)n; return NULL; }
 const char *apps_open_route(const char *app, Screen **push_only) {
-	if (!push_only) {
-		if (!strcmp(app, "music") || !strcmp(app, "audio:music")) { audio_open_tab(3); return "audio"; }
-		if (!strcmp(app, "audio:podcasts")) { audio_open_tab(0); return "audio"; }
-		if (!strcmp(app, "audio:books")) { audio_open_tab(1); return "audio"; }
-		if (!strcmp(app, "audio:youtube")) { audio_open_tab(2); return "audio"; }
-		if (!strcmp(app, "audio:radio")) { audio_open_tab(4); return "audio"; }
-		return app;
-	}
-	*push_only = NULL;
+	if (push_only) *push_only = NULL;
 	return app;
 }
 int apps_wn_active(void) {

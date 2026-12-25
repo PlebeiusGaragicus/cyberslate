@@ -1404,6 +1404,7 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (pa_noise_app == a) pa_noise_stop();
 	if (pa_bc_app == a) pa_bc_stop();
 	if (pa_tts_active_for(a)) pa_tts_stop_any();
+	if (pa_ab_play_active_for(a)) pa_ab_play_leave(a);
 	if (pa_ext_play_app == a) pa_ext_play_app = NULL, a->ext_play_state = 0;
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK);
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
@@ -1464,6 +1465,8 @@ void pa_media_leave(PyApp *a) {   /* (pa_leave) every audio app stops immediatel
 	if (pa_noise_app == a) pa_noise_stop(), pa_log(a, "noise: stopped (the app left the front)");
 	if (pa_bc_app == a) pa_bc_stop(), pa_log(a, "bitchat: stopped (the app left the front)");
 	if (pa_tts_active_for(a)) pa_tts_stop_any(), pa_log(a, "tts: stopped (the app left the front)");
+	if (pa_ab_play_active_for(a)) pa_ab_play_leave(a), pa_log(a, "ab_play: stopped (the app left the front)");
+	pa_ab_serve_stop_any();
 	if (pa_ext_play_app == a) pa_ext_play_app = NULL, a->ext_play_state = 0;
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(), pa_log(a, "play: stopped (the app left the front)");
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: stopped (the app left the front)");
@@ -1483,6 +1486,7 @@ void pyapp_sound_quiet(void) {   /* (cyberslate.h: audio_quiet) the player lets 
 	if ((a = pa_ext_play_app)) {
 		pa_ext_play_app = NULL, a->ext_play_state = 0;
 		if (pa_tts_active_for(a)) pa_tts_stop_any();
+		if (pa_ab_play_active_for(a)) pa_ab_play_leave(a);
 		snd_say(a, "play", "end", "1", 0);
 	}
 	a = ply_app ? ply_app : (ply_pend.waiting ? ply_pend.app : NULL);

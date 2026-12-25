@@ -372,4 +372,32 @@ void pa_tts_send(PyApp *a, const char *l, const jtok *t);
 void pa_tts_stop_any(void);
 int pa_tts_active_for(const PyApp *a);
 void pa_ext_play_set(PyApp *a, int st);
+
+/* Audio player, Audiobooks & Podcasts SDK bridge (pyapp_audio.c) */
+void pa_ab_play_start(PyApp *a, const char *l, const jtok *t);
+const StandbyFace *pyapp_standby_face(void);
+void pa_ab_play_send(PyApp *a, const char *l, const jtok *t);
+void pa_ab_play_stop_any(int send_pause);
+void pa_ab_play_leave(const PyApp *a);
+void pa_ab_set_cur(const char *app, const char *id);
+int pa_ab_play_active_for(const PyApp *a);
+void pa_ab_play_clip(PyApp *a, const char *l, const jtok *t);
+void pa_q_abooks_load(PyApp *a, char **o, size_t *ol, size_t *oc);
+void pa_q_music_scan(PyApp *a, char **o, size_t *ol, size_t *oc);
+void pa_abook_save_place_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_abook_index_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_q_pods_load(PyApp *a, char **o, size_t *ol, size_t *oc);
+void pa_q_pod_notes(PyApp *a, const char *sid, const char *eid, char **o, size_t *ol, size_t *oc);
+void pa_pod_mutate(PyApp *a, const char *l, const jtok *t);
+void pa_pod_sub_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_q_audio_store_list(PyApp *a, const char *dir, const char *suffix, char **o, size_t *ol, size_t *oc);
+void pa_q_audio_store_get(PyApp *a, const char *dir, const char *name, char **o, size_t *ol, size_t *oc);
+void pa_audio_store_set(PyApp *a, const char *l, const jtok *t);
+void pa_audio_clip_drop(PyApp *a, const char *l, const jtok *t);
+void pa_ownnet_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_q_ownnet_get(PyApp *a, char **o, size_t *ol, size_t *oc);
+void pa_ab_serve_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_ab_serve_stop_any(void);
+void pa_q_transcript_info(PyApp *a, const char *key, char **o, size_t *ol, size_t *oc);
+void pa_transcript_cmd(PyApp *a, const char *l, const jtok *t);
 #endif

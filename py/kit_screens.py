@@ -156,6 +156,8 @@ HOT_CONFIRM_YES, HOT_CONFIRM_NO = 9300, 9301
 
 
 class Confirm(Screen):
+    name = "confirm"
+    seen_name = True
     """Delete confirmation card: nothing is deleted by a single tap on its button, and a popup prevents accidentally
     tapping twice in the same spot. A card asks, over the screen blurred: its question, a line of what goes with it,
     Cancel and the word that does it. The card sits in the half of the screen the finger was not in, so a second tap

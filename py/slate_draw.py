@@ -287,6 +287,10 @@ class Draw:
         what the buttons do and answer no finger."""
         self._op("dock_pages", page, pages, hold)
 
+    def dock_media(self, playing: bool, back_s: int = 30, fwd_s: int = 30) -> None:
+        """Native system media player dock (os.h: dock_player): routes Pause/Play/skips through os_media_press."""
+        self._op("dock_media", 1 if playing else 0, int(back_s), int(fwd_s))
+
     def dock_player(self, playing: bool, back_s: int = 15, fwd_s: int = 15, hold: str = "Record",
                     right_hold: "tuple[str, str] | None" = None) -> None:
         """The dock of a screen that plays something: Pause and Play, the skips pressed twice, the system's hold at

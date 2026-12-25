@@ -104,6 +104,8 @@ class App(_AppNetMixin, _AppAudioMixin):
         self._tone = None       # the instrument's news (tone_events())
         self._noise = None      # the ambient noise mixer's news (noise_events())
         self._tts_cb = None     # direct cyberslate-tts helper callback (tts_start())
+        self._ab_ply_cb = None  # direct cyberslate-play helper callback (ab_play_start())
+        self._ab_srv_cb = None  # abook-serve upload helper callback
         self._pm_cb = None      # player_mark_card callback (player_mark())
         self._vp_cb = None      # voice_pick_ex callback (voice_pick_ex())
         self._play_btn_cb = None  # AVRCP headset button callback for Python players
@@ -728,6 +730,10 @@ class App(_AppNetMixin, _AppAudioMixin):
                     if what in ("end", "err") and self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
         elif ev == "tts":
             if self._tts_cb: self._tts_cb(str(d.get("line", "")))
+        elif ev == "ab_play":
+            if self._ab_ply_cb: self._ab_ply_cb(str(d.get("line", "")))
+        elif ev == "ab_serve":
+            if self._ab_srv_cb: self._ab_srv_cb(str(d.get("line", "")))
         elif ev == "player_mark":
             if self._pm_cb: self._pm_cb(str(d.get("what", "")), str(d.get("text", "")))
         elif ev == "voice_pick":

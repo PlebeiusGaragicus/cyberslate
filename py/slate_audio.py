@@ -678,4 +678,102 @@ class _AppAudioMixin:
         self._tts_cb = None
         self._send({"c": "tts_stop"})
 
+    # ---- SDK Audio Player, Audiobooks & Podcasts bridges (pyapp_audio.c) ----
+    def ab_play_start(self, files: list[str], cb: "Callable[[str], None]", add_mode: bool = False) -> None:
+        """Start cyberslate-play with FILES; CB(line) receives every stdout line."""
+        self._ab_ply_cb = cb
+        self._send({"c": "ab_play_start", "files": list(files), "add": 1 if add_mode else 0})
+
+    def music_scan(self) -> list[dict[str, str]]:
+        r = self._ask("music_scan", [[]])[0]
+        return r if isinstance(r, list) else []
+
+    def ab_play_send(self, line: str) -> None:
+        self._send({"c": "ab_play_send", "line": line})
+
+    def ab_play_stop(self) -> None:
+        self._ab_ply_cb = None
+        self._send({"c": "ab_play_stop"})
+
+    def ab_play_clip(self, file: str, from_ms: int, to_ms: int, dir_name: str, clip_name: str,
+                     done: "Callable[[bool, str], None]") -> int:
+        self._jid += 1
+        j = self._jid
+        self._jobs[j] = done
+        self._busy += 1
+        self._send({"c": "ab_play_clip", "id": j, "file": file, "from_ms": int(from_ms),
+                    "to_ms": int(to_ms), "dir": dir_name, "clip": clip_name})
+        return j
+
+    def abooks_load(self) -> dict:
+        r = self._ask("abooks_load", [[]])[0]
+        return r if isinstance(r, dict) else {"stale": 0, "books": []}
+
+    def abook_save_place(self, bid: str, file_idx: int, at_ms: float, finished: int = 0) -> None:
+        self._send({"c": "abook_save_place", "id": bid, "file": int(file_idx), "at": float(at_ms), "finished": int(finished)})
+
+    def abook_index(self, done: "Callable[[bool, str], None]") -> int:
+        self._jid += 1
+        j = self._jid
+        self._jobs[j] = done
+        self._busy += 1
+        self._send({"c": "abook_index", "id": j})
+        return j
+
+    def pods_load(self) -> dict:
+        r = self._ask("pods_load", [[]])[0]
+        return r if isinstance(r, dict) else {"saved": 0, "root": "", "shows": []}
+
+    def pod_notes(self, sid: str, eid: str) -> str:
+        r = self._ask("pod_notes", [[sid, eid]])[0]
+        return r if isinstance(r, str) else ""
+
+    def pod_mutate(self, op: str, **kw: Any) -> None:
+        m: dict = {"c": "pod_mutate", "op": op}
+        m.update(kw)
+        self._send(m)
+
+    def pod_sub(self, kind: str, sid: str, file: str, done: "Callable[[bool, str], None]") -> int:
+        self._jid += 1
+        j = self._jid
+        self._jobs[j] = done
+        self._busy += 1
+        self._send({"c": "pod_sub", "id": j, "kind": kind, "sid": sid, "file": file})
+        return j
+
+    def audio_store_list(self, dir_name: str, suffix: str = "") -> list[str]:
+        r = self._ask("audio_store_list", [[dir_name, suffix]])[0]
+        return r if isinstance(r, list) else []
+
+    def audio_store_get(self, dir_name: str, name: str) -> str:
+        r = self._ask("audio_store_get", [[dir_name, name]])[0]
+        return r if isinstance(r, str) else ""
+
+    def audio_store_set(self, dir_name: str, name: str, text: str) -> None:
+        self._send({"c": "audio_store_set", "dir": dir_name, "name": name, "text": text})
+
+    def audio_clip_drop(self, dir_name: str, clip: str) -> None:
+        self._send({"c": "audio_clip_drop", "dir": dir_name, "clip": clip})
+
+    def ownnet(self, on: bool, who: str = "audiobooks") -> None:
+        self._send({"c": "ownnet", "on": 1 if on else 0, "who": who})
+
+    def ownnet_get(self) -> dict:
+        r = self._ask("ownnet_get", [[]])[0]
+        return r if isinstance(r, dict) else {"state": 0, "stations": 0, "ssid": "", "psk": "", "ip": "", "why": ""}
+
+    def ab_serve(self, on: bool, code: str = "0000", port: str = "8088", mode: str = "",
+                 cb: "Callable[[str], None] | None" = None) -> None:
+        self._ab_srv_cb = cb if on else None
+        self._send({"c": "ab_serve", "on": 1 if on else 0, "code": code, "port": port, "mode": mode})
+
+    def transcript_info(self, key: str) -> dict:
+        r = self._ask("transcript_info", [[key]])[0]
+        return r if isinstance(r, dict) else {}
+
+    def transcript_cmd(self, op: str, **kw: Any) -> None:
+        m: dict = {"c": "transcript", "op": op}
+        m.update(kw)
+        self._send(m)
+
 
