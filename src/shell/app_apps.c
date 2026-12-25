@@ -500,7 +500,7 @@ static void apps_event(const Ev *e) {
 		if (p < 0 || p >= apps_pages()) return;
 		apps_page = p;
 		logm("apps: page %d of %d", p + 1, apps_pages());
-		redraw(fb_color ? RD_FLASH : RD_FAST);
+		redraw(RD_FULL);   /* (every pixel driven, with no flash: that is for entering and leaving an app) */
 		return;
 	}
 	if (e->type == EV_KEY) {   /* hardware page-turn buttons cycle Apps pages (wrapping like Books / Audio) */
@@ -510,7 +510,7 @@ static void apps_event(const Ev *e) {
 		apps_page = (apps_page + (!strcmp(e->key, "pageup") ? -1 : 1) + n) % n;
 		apps_key_turned = 1;
 		logm("apps: page %d of %d", apps_page + 1, n);
-		redraw(fb_color ? RD_FLASH : RD_FAST);
+		redraw(RD_FULL);
 		return;
 	}
 	app_event(e);   /* (no swipe exit to the stock UI; the Kobo tile opens it) */
