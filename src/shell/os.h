@@ -186,8 +186,8 @@ void awake_working(const char *why);
  * Upright, where the buttons are at the screen's side, there are no places: only where a screen is in its pages. */
 double dock_top(void);
 double dock_marks_top(void);
-/* marks: ‹ Page · the page of how many · Page ›. PAGE < 0: a page that is read: where it is is not said here, and the
- * marks are grey */
+/* marks: ‹ Page · the page of how many · Page ›. PAGES 0: pages without end (a calendar's weeks): no place is said.
+ * PAGE < 0: a page that is read: where it is is not said here, and the marks are grey */
 void dock_pages(int page, int pages, const char *hold);
 void dock_player(int playing, int back_s, int fwd_s, const char *hold); /* whole: Pause, Play; pressed twice, the skips (0: none) */
 /* … or whole, place by place ([left | right][press | two presses | hold]; no label: no place). KEY: the place is the screen's

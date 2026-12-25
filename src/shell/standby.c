@@ -497,9 +497,9 @@ static void adock_set(const DockSpec spec[2][3], const char *between, const Dock
 }
 void dock_cells(const DockSpec spec[2][3], const char *between) { adock_set(spec, between, &WHOLE); }
 void dock_pages(int page, int pages, const char *hold) {
-	int back = !pagebtn_swapped(), turns = pages > 1 ? 1 : 0;
+	int back = !pagebtn_swapped(), turns = pages != 1;   /* (0: pages without end, a calendar's weeks) */
 	char at[16] = "";
-	if (page >= 0) snprintf(at, sizeof(at), "%d/%d", page + 1, pages);
+	if (page >= 0 && pages > 0) snprintf(at, sizeof(at), "%d/%d", page + 1, pages);
 	DockSpec c[2][3] = {{{0}}};
 	c[0][D_TAP] = (DockSpec){"Page", back ? '<' : '>', turns, NULL};
 	c[1][D_TAP] = (DockSpec){"Page", back ? '>' : '<', turns, NULL};

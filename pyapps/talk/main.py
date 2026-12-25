@@ -171,8 +171,8 @@ class Home(kit.ListScreen):
         w = DW - 2 * MARGIN - 84
         self.app.fit_text_many([(SANS, 9.5, w, c["hint"]) for c in items])
     def foot(self) -> str: return self.app.why_not() or (self.app.said if self.app.contacts else "")
-    dock = False   # (a foot of its own where the dock would be)
-    def view_bottom(self) -> float: return DH - FOOT_H if self.foot() else DH
+    dock = property(lambda self: not self.foot())   # (the front buttons' marks, unless its own foot is there)
+    def view_bottom(self) -> float: return DH - FOOT_H if self.foot() else kit.ListScreen.view_bottom(self)
     def same(self, item: Contact, shown: Contact) -> bool: return item["id"] == shown["id"]
 
     def draw_row(self, d: Draw, item: Contact, y: float, h: float) -> None:

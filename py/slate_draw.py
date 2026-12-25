@@ -281,8 +281,8 @@ class Draw:
 
     def dock_pages(self, page: int, pages: int, hold: str = "Record") -> None:
         """The front buttons' marks under a screen with pages, in the lowest 44 units: ‹ Page, Page ›
-        (the keys "pageup" and "pagedown", as ever), where it is of how many (PAGE < 0: a page that is read: not said,
-        and the marks grey), and the system's
+        (the keys "pageup" and "pagedown", as ever), where it is of how many (PAGES 0: pages without end, no place said; PAGE < 0: a page
+        that is read: not said, and the marks grey), and the system's
         hold (HOLD names it here: "+ New" where it makes something of this app's). Half the dock's size: they say
         what the buttons do and answer no finger."""
         self._op("dock_pages", page, pages, hold)

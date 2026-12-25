@@ -27,7 +27,7 @@ HOT_ADD, HOT_TAB0, HOT_PERIOD_PREV, HOT_PERIOD_NEXT, HOT_TODAY, HOT_EV0, HOT_DAY
 MONTH_GX, MONTH_CW = MARGIN, (DW - 2 * MARGIN) / 7
 WDAY_Y, WDAY_H = PERIOD_Y + PERIOD_H + 2, 28.0
 MONTH_Y = WDAY_Y + WDAY_H
-CAL_B = DH - 12
+CAL_B = DH - 48   # (the views end over the front buttons' marks)
 CHIP_PT, LANE_H = 8.0, 24.0
 GUTTER = 54.0
 WEEK_GX = MARGIN + GUTTER
@@ -357,6 +357,7 @@ class Cal(Screen):
         draw_tabs(d, a, TAB_VIEW.index(a.view), HOT_TAB0)
         if a.view == V_MONTH: self.draw_month(d)
         else: self.draw_days(d, a.view == V_DAY)
+        d.dock_pages(0, 0)   # (the front buttons' marks: a period back, a period on)
 
     # ---- events ----
     def week_hold(self, x, y):
