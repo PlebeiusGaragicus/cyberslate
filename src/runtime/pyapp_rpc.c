@@ -316,6 +316,31 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			}
 			json_put(&o, &ol, &oc, "}", 1);
 			continue;
+		} else if (!strcmp(f, "messages_conf")) {   /* (core apps only) read config/messages.conf: {"proto":..., "bitchat":0|1} */
+			if (a->vibe) { json_put(&o, &ol, &oc, "{\"proto\":\"\",\"bitchat\":0}", 24); continue; }
+			char cp[600], pr[32] = "", bc[16] = "";
+			cfg_path(cp, sizeof(cp), "messages.conf");
+			cfg_get(cp, "proto", pr, sizeof(pr));
+			cfg_get(cp, "bitchat", bc, sizeof(bc));
+			int bon = !strcmp(bc, "1");
+			if (!strcmp(pr, "bitchat") && !bon) pr[0] = 0;
+			json_put(&o, &ol, &oc, "{\"proto\":", 9), json_quote(&o, &ol, &oc, pr, strlen(pr));
+			snprintf(num, sizeof(num), ",\"bitchat\":%d}", bon);
+			json_put(&o, &ol, &oc, num, strlen(num));
+			continue;
+		} else if (!strcmp(f, "wnkit_read") && x0 >= 0) {   /* (core apps only) read $WNKIT_RUN/NAME */
+			if (a->vibe || pa_sandboxed()) { json_put(&o, &ol, &oc, "null", 4); continue; }
+			char nm[96] = "", fp[700];
+			json_str(l, t, x0, nm, sizeof(nm));
+			int bad = !nm[0] || nm[0] == '.' || strchr(nm, '/') != NULL || strstr(nm, "..") != NULL;
+			if (bad) { json_put(&o, &ol, &oc, "null", 4); continue; }
+			snprintf(fp, sizeof(fp), "%s/%s", env_or("WNKIT_RUN", "/var/run/wnkit"), nm);
+			size_t rlen = 0;
+			char *buf = slurp_file(fp, 512 << 10, &rlen);
+			if (!buf) { json_put(&o, &ol, &oc, "null", 4); continue; }
+			json_quote(&o, &ol, &oc, buf, rlen);
+			free(buf);
+			continue;
 		} else if (!strcmp(f, "battery")) {   /* [percent, charging (1 charging, 2 full)], or null: no gauge */
 			int cap = 0, chg = 0;
 			if (battery_now(&cap, &chg)) snprintf(num, sizeof(num), "[%d,%d]", cap, chg);
@@ -733,6 +758,17 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "play_ctl")) pa_snd_play_ctl(a, l, t);
 	else if (json_eq(l, t, c, "tone")) pa_snd_tone_cmd(a, l, t);
 	else if (json_eq(l, t, c, "noise")) pa_snd_noise_cmd(a, l, t);
+	else if (json_eq(l, t, c, "helper")) pa_helper_cmd(a, l, t);
+	else if (json_eq(l, t, c, "wnkit")) pa_wnkit_cmd(a, l, t);
+	else if (json_eq(l, t, c, "messages_conf_set")) {
+		if (!a->vibe && !pa_sandboxed()) {
+			char cp[600], v[32] = "";
+			cfg_path(cp, sizeof(cp), "messages.conf");
+			int pk = json_get(l, t, 0, "proto"), bk = json_get(l, t, 0, "bitchat");
+			if (pk >= 0 && t[pk].type == J_STR) json_str(l, t, pk, v, sizeof(v)), cfg_set(cp, "proto", v);
+			if (bk >= 0) cfg_set(cp, "bitchat", json_int(l, t, bk) ? "1" : "0");
+		}
+	}
 	else if (json_eq(l, t, c, "speak")) pa_snd_speak(a, l, t);
 	else if (json_eq(l, t, c, "speak_stop")) pa_snd_speak_stop(a);
 	else if (json_eq(l, t, c, "speak_buttons")) { int k = json_get(l, t, 0, "on"); if (pa_spk_owner == a) pa_spk_btn = k >= 0 && json_int(l, t, k); }

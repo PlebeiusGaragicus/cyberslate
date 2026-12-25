@@ -1,0 +1,9 @@
+{
+  "name": "Messages",
+  "what": "White Noise or Bitchat",
+  "icon": "messages",
+  "after": "journal",
+  "routes": ["whitenoise=whitenoise", "bitchat=bitchat"],
+  "settings": "settings",
+  "settings_screens": ["messages_settings"]
+}

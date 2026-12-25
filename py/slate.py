@@ -103,6 +103,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         self._speak_btn = None  # speak_buttons()': the headphones' Play while this app reads aloud
         self._tone = None       # the instrument's news (tone_events())
         self._noise = None      # the ambient noise mixer's news (noise_events())
+        self._helpers = {}      # persistent sidecar helpers: name -> callback(line, eof, wiped)
         self._after = []        # asks sent after this batch's frame or layer (an update of what it drew)
         self.in_hello = False   # (the screens a start opens: goto_NAME may replace the first)
 
@@ -769,6 +770,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             if self._call: self._send({"c": "call_end"})   # (a call ends with its app)
             if self._play: self.play_stop()                # (audio playback always stops on exit to Apps)
             self.noise_stop()                              # (ambient noise mixer ends with its app)
+            for nm in list(self._helpers): self.helper_stop(nm)
             self.speak_stop()                              # (and so does a text being said)
             self.standby_face(None)                        # (standby face ends with its app)
             self._closing = True
@@ -784,6 +786,9 @@ class App(_AppNetMixin, _AppAudioMixin):
             except OSError: pass
             if fn: fn(ok, d.get("out", ""))
             if self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
+        elif ev == "helper":
+            fn = self._helpers.get(d.get("name", ""))
+            if fn: fn(d.get("line"), bool(d.get("eof")), bool(d.get("wiped")))
         elif ev in ("tap", "swipe", "hold", "key", "type", "kb", "down", "move", "up", "layer", "scroll", "date", "time",
                     "editor_tap", "enter", "finger_down", "finger_move", "finger_up", "pen_down", "pen_stroke", "pen_erase",
                     "localsend", "headset_press"):

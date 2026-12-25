@@ -212,6 +212,47 @@ class _AppNetMixin:
         """(Core apps only.) Mark active foreground work in progress so standby does not sleep mid-operation."""
         self._send({"c": "working", "why": why})
 
+    def helper_start(self, name: str, on_line: "Callable[[str | None, bool, bool], None]") -> None:
+        """(Core apps only.) Start a persistent sidecar helper (e.g. 'bitchat') that outlives individual screens."""
+        self._helpers[name] = on_line
+        self._send({"c": "helper", "name": name, "op": "start"})
+
+    def helper_send(self, name: str, line: str) -> None:
+        """Send one line to a running persistent sidecar helper."""
+        self._send({"c": "helper", "name": name, "op": "send", "line": line})
+
+    def helper_stop(self, name: str) -> None:
+        """Stop a running persistent sidecar helper."""
+        self._helpers.pop(name, None)
+        self._send({"c": "helper", "name": name, "op": "stop"})
+
+    def helper_wipe(self, name: str) -> None:
+        """Stop and wipe identity state of a sidecar helper."""
+        self._send({"c": "helper", "name": name, "op": "wipe"})
+
+    def wnkit(self, op: str, line: str = "") -> None:
+        """(Core apps only.) Control wnkit sidecar ('start' | 'stop' | 'cmd')."""
+        msg = {"c": "wnkit", "op": op}
+        if line: msg["line"] = line
+        self._send(msg)
+
+    def wnkit_read(self, name: str) -> "str | None":
+        """(Core apps only.) Read $WNKIT_RUN/NAME or None if absent."""
+        v = self._ask("wnkit_read", [[name]])[0]
+        return str(v) if isinstance(v, str) else None
+
+    def messages_conf(self) -> dict:
+        """(Core apps only.) Read config/messages.conf: {'proto': str, 'bitchat': 0|1}."""
+        r = self._ask("messages_conf", [[]])[0]
+        return r if isinstance(r, dict) else {"proto": "", "bitchat": 0}
+
+    def messages_conf_set(self, *, proto: "str | None" = None, bitchat: "bool | None" = None) -> None:
+        """(Core apps only.) Update config/messages.conf."""
+        msg: dict[str, Any] = {"c": "messages_conf_set"}
+        if proto is not None: msg["proto"] = proto
+        if bitchat is not None: msg["bitchat"] = 1 if bitchat else 0
+        self._send(msg)
+
     def open_book(self, file: str = "", title: str = "", quote: str = "", chapter: str = "", *,
                   author: str = "", cover: str = "", listen: int = 0) -> None:
         """(Core apps only.) Open a DRM-free EPUB/ebook from the library or app.data in Books, optionally jumping to

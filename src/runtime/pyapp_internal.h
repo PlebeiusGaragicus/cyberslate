@@ -301,6 +301,8 @@ void pa_snd_play(PyApp *a, const char *l, const jtok *t);
 void pa_snd_play_ctl(PyApp *a, const char *l, const jtok *t);
 void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t);
 void pa_snd_noise_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_helper_cmd(PyApp *a, const char *l, const jtok *t);
+void pa_wnkit_cmd(PyApp *a, const char *l, const jtok *t);
 void pa_chat_about(PyApp *a, const char *l, const jtok *t);
 void pa_about_json(PyApp *a, const char *l, const jtok *t, int arr, int voice, int whole, char **o, size_t *ol, size_t *oc);
 void pa_about_tool(PyApp *a, const char *l, const jtok *t);

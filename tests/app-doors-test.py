@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as seed:
     with open(f"{seed}/config/messages.conf", "w") as f: f.write("proto=bitchat\nbitchat=1\n")
     s = Slate("bitchat", host=host, seed=seed)
     s.press_id(SWITCH)
-    check("Bitchat's title opens the protocols, both in it", s.seen().screen == "messages_menu" and s.sees("White Noise") and s.sees("Bitchat"),
+    check("Bitchat's title opens the protocols, both in it", s.wait_sees("Messaging protocol", 4.0) and s.sees("White Noise") and s.sees("Bitchat"),
           s.seen().words())
     s.close()
 print("all as expected" if all(ok) else "NOT as expected")

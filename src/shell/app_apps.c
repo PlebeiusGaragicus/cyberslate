@@ -12,13 +12,13 @@
 #include <time.h>
 
 #include "icons.h"
+#include "cfg.h"
 #include "json.h"
 #include "apps_int.h"
 #include "abook.h"
 #include "agent.h"
 #include "app_audio.h"
 #include "app_books.h"
-#include "app_messages.h"
 #include "pod.h"
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and
@@ -30,7 +30,6 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
-	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap, .sync_open = 1},
 	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap, .sync_open = 1},
 	{"books", "Books", NULL, NULL, -1, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
@@ -62,8 +61,6 @@ static const RApp C_APPS[] = {
 	{"hidden", "Hidden apps", "Apps you don't use, off", icon_hidden, 1, &hidden_screen, 0},
 	/* Tileless routes (opened by CLI, deep link, or another app) */
 	{"apps", "Apps", "", NULL, -1, &apps_screen, 0},
-	{"whitenoise", "White Noise", "", NULL, -1, &whitenoise_screen, 1, .sync_open = 1},
-	{"bitchat", "Bitchat", "", NULL, -1, &bitchat_screen, 0},
 	{"day", "", "", NULL, -1, NULL, 1},
 	{"tomorrow", "", "", NULL, -1, NULL, 1},
 };
@@ -93,7 +90,6 @@ Screen *apps_inner_screen(const char *n) {
 		{"audiobook_source", &ab_src_screen}, {"audiobook_effects", &ab_fx_screen},
 		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
 		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen},
-		{"bitchat_dm", &bitchat_dm_screen}, {"bitchat_name", &bitchat_name_screen},
 	};
 	for (size_t i = 0; i < sizeof(LIST) / sizeof(LIST[0]); i++)
 		if (!strcmp(LIST[i].name, n)) return LIST[i].s;
@@ -111,18 +107,13 @@ const char *apps_open_route(const char *app, Screen **push_only) {
 		return app;
 	}
 	*push_only = NULL;
-	if (!strcmp(app, "messages")) {
-		if (!*messages_proto()) { *push_only = &messages_pick_screen; return NULL; }
-		return messages_proto();
-	}
-	if (!strcmp(app, "bitchat") && !messages_bitchat_on()) {
-		logm("apps: bitchat is off: its settings instead");
-		apps_info("messages");
-		return NULL;
-	}
 	return app;
 }
-int apps_wn_active(void) { return !strcmp(messages_proto(), "whitenoise"); }
+int apps_wn_active(void) {
+	char p[600], v[32] = "";
+	cfg_path(p, sizeof(p), "messages.conf");
+	return cfg_get(p, "proto", v, sizeof(v)) && !strcmp(v, "whitenoise");
+}
 const char *apps_settings_owner(const char *front) {
 	if (!strcmp(front, "agent")) return "chat";
 	if ((!strcmp(front, "podcasts") || !strcmp(front, "audiobooks")) && rapp("audio")) return "audio";
@@ -144,7 +135,7 @@ static const struct { const char *name; void (*fn)(double cx, double cy, double 
 	{"eye", icon_cyber_eye}, {"checklist", icon_todo}, {"book", icon_books}, {"robot", icon_robot}, {"agent", icon_agent},
 	{"calendar", icon_calendar_page}, {"newspapers", icon_news_pile}, {"papers", icon_papers}, {"podcast", icon_podcasts},
 	{"cassette", icon_audiobooks}, {"storybook", icon_storytime}, {"dreamcatcher", icon_dreamcatcher}, {"compass", icon_hotspot},
-	{"cashu", icon_cashu_tile},
+	{"cashu", icon_cashu_tile}, {"messages", icon_messages},
 };
 static int apps_find(const char *id) {
 	for (int i = 0; i < napps; i++)

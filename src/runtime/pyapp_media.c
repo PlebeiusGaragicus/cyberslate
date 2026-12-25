@@ -30,8 +30,9 @@
  * (recording is also mutually exclusive with dictation). Ending an app stops its recording (keeping P) and playback. */
 Helper pa_snd_mic = HELPER_INIT;
 static Helper snd_ply = HELPER_INIT;
-static PyApp *mic_app, *ply_app, *pa_noise_app;
+static PyApp *mic_app, *ply_app, *pa_noise_app, *pa_bc_app;
 static void pa_noise_stop(void);
+static void pa_bc_stop(void);
 static int mic_paused;
 static int ply_keep, ply_paused, ply_heard;   /* (play's KEEP; paused by play_ctl; audio started) */
 static double ply_paused_at, ply_rate = 1.0;
@@ -720,6 +721,127 @@ void pa_snd_noise_cmd(PyApp *a, const char *l, const jtok *t) {
 	helper_send(&snd_noise, c, (size_t)n);
 }
 int pyapp_noise_playing(void) { return pa_noise_app != NULL && pa_noise_playing; }
+
+/* ---- persistent sidecar helper (cyberslate-bitchat) & wnkit IPC bridge for core Python apps ---------------------- */
+static Helper snd_bc = HELPER_INIT;
+static void pa_bc_stop(void) {
+	if (snd_bc.wfd >= 0) helper_sendf(&snd_bc, "quit");
+	helper_release(&snd_bc);
+	pa_bc_app = NULL;
+}
+static void bc_say(PyApp *a, const char *line, int eof, int wiped) {
+	if (!a || !pa_alive(a)) return;
+	char *o = NULL;
+	size_t ol = 0, oc = 0;
+	json_put(&o, &ol, &oc, "{\"ev\":\"helper\",\"name\":\"bitchat\"", 31);
+	if (line) json_put(&o, &ol, &oc, ",\"line\":", 8), json_quote(&o, &ol, &oc, line, strlen(line));
+	if (eof) json_put(&o, &ol, &oc, ",\"eof\":1", 8);
+	if (wiped) json_put(&o, &ol, &oc, ",\"wiped\":1", 10);
+	json_put(&o, &ol, &oc, "}", 1);
+	if (o) pa_send_json(a, o), free(o);
+}
+static void bc_line(char *l) { bc_say(pa_bc_app, l, 0, 0); }
+static void bc_poll(void) {
+	if (helper_poll(&snd_bc, bc_line) < 0 && pa_bc_app) {
+		PyApp *a = pa_bc_app;
+		pa_bc_app = NULL;
+		pa_log(a, "bitchat: helper ended");
+		bc_say(a, NULL, 1, 0);
+	}
+}
+static void bc_wiped(int st, const char *out, void *ctx) {
+	(void)st, (void)out;
+	PyApp *a = ctx;
+	if (a && pa_alive(a)) bc_say(a, NULL, 0, 1);
+}
+static int bc_enabled(void) {
+	char p[600], v[16] = "";
+	cfg_path(p, sizeof(p), "messages.conf");
+	return cfg_get(p, "bitchat", v, sizeof(v)) && !strcmp(v, "1");
+}
+void pa_helper_cmd(PyApp *a, const char *l, const jtok *t) {
+	if (a->vibe || pa_sandboxed()) return;
+	char name[32] = "", op[16] = "";
+	int nk = json_get(l, t, 0, "name"), ok = json_get(l, t, 0, "op");
+	if (nk < 0 || ok < 0) return;
+	json_str(l, t, nk, name, sizeof(name));
+	json_str(l, t, ok, op, sizeof(op));
+	if (strcmp(name, "bitchat") != 0) return;
+	if (!strcmp(op, "stop")) {
+		if (pa_bc_app == a) pa_bc_stop();
+		return;
+	}
+	if (!strcmp(op, "start")) {
+		if (pa_bc_app == a && helper_running(&snd_bc)) return;
+		if (!bc_enabled()) { pa_log(a, "bitchat: off in Messages' settings: no helper"); return; }
+		const char *bc = os_program("bitchat", NULL);
+		if (!bc) { bc_say(a, "state\tno_helper", 0, 0); return; }
+		pa_bc_stop();
+		char *const av[] = {(char *)bc, NULL};
+		if (!helper_start(&snd_bc, av, NULL)) { bc_say(a, "state\terror", 0, 0); return; }
+		helper_watch(&snd_bc, bc_poll);
+		pa_bc_app = a;
+		pa_log(a, "bitchat: %s started (pid %d)", bc, (int)snd_bc.pid);
+		return;
+	}
+	if (!strcmp(op, "send")) {
+		if (pa_bc_app != a || snd_bc.wfd < 0) return;
+		int lk = json_get(l, t, 0, "line");
+		if (lk < 0 || t[lk].type != J_STR) return;
+		char line[2400];
+		json_str(l, t, lk, line, sizeof(line) - 1);
+		size_t n = strlen(line);
+		line[n++] = '\n';
+		helper_send(&snd_bc, line, n);
+		return;
+	}
+	if (!strcmp(op, "wipe")) {
+		if (pa_bc_app == a) pa_bc_stop();
+		const char *bc = os_program("bitchat", NULL);
+		if (!bc) { bc_say(a, NULL, 0, 1); return; }
+		char q[1200], cmd[1600];
+		sh_quote(q, sizeof(q), bc);
+		snprintf(cmd, sizeof(cmd), "%s -W >/dev/null 2>&1", q);
+		spawn(cmd, bc_wiped, a);
+	}
+}
+
+static void wn_wipe_buf(void *p, size_t n) { volatile unsigned char *v = p; while (n--) *v++ = 0; }
+void pa_wnkit_cmd(PyApp *a, const char *l, const jtok *t) {
+	if (a->vibe || pa_sandboxed()) return;
+	char op[16] = "";
+	int ok = json_get(l, t, 0, "op");
+	if (ok < 0) return;
+	json_str(l, t, ok, op, sizeof(op));
+	const char *hold = env_or("WNKIT_HOLD", "/var/run/wnkit.hold");
+	const char *run_dir = env_or("WNKIT_RUN", "/var/run/wnkit");
+	const char *sh = env_or("WNKIT_SH", CS_DEFAULT_DIR "/whitenoise/wnkit.sh");
+	if (!strcmp(op, "start")) {
+		char me[24];
+		snprintf(me, sizeof(me), "%d\n", (int)getpid());
+		write_file(hold, me);
+		char q[1200], cmd[1600];
+		sh_quote(q, sizeof(q), sh);
+		snprintf(cmd, sizeof(cmd), "[ -f %s ] && sh %s start >/dev/null 2>&1", q, q);
+		run_bg(cmd);
+	} else if (!strcmp(op, "stop")) {
+		unlink(hold);
+	} else if (!strcmp(op, "cmd")) {
+		int lk = json_get(l, t, 0, "line");
+		if (lk < 0 || t[lk].type != J_STR) return;
+		char line[4096], fifo[600];
+		json_str(l, t, lk, line, sizeof(line) - 1);
+		size_t n = strlen(line);
+		line[n++] = '\n';
+		snprintf(fifo, sizeof(fifo), "%s/cmd", run_dir);
+		int fd = open(fifo, O_WRONLY | O_NONBLOCK);
+		if (fd >= 0) {
+			if (write(fd, line, n) != (ssize_t)n) {}
+			close(fd);
+		}
+		wn_wipe_buf(line, sizeof(line));
+	}
+}
 /* {"c":"hand","to":ID,"open":SCREEN,"item":{…},"keep":0|1}: hand an item to another app (e.g. Journal's "Add to To-do"
  * or "Share with Agent"). Drops the item into ID's inbox (pyapp_inbox; apps never read each other's files) and opens
  * ID at SCREEN over the current app (closing the sender first if it was itself an overlay, unless "keep" is set).
@@ -1263,6 +1385,7 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop();
 	if (pa_tone_app == a) pa_tone_stop();
 	if (pa_noise_app == a) pa_noise_stop();
+	if (pa_bc_app == a) pa_bc_stop();
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK);
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
 	if (vp_app == a) vp_app = NULL;
@@ -1310,6 +1433,7 @@ int pa_ply_holds(const PyApp *a) {   /* no app plays audio in the background aft
 void pa_media_leave(PyApp *a) {   /* (pa_leave) every audio app stops immediately when exiting to Apps home */
 	if (pa_tone_app == a) pa_tone_stop(), pa_log(a, "tone: stopped (the app left the front)");
 	if (pa_noise_app == a) pa_noise_stop(), pa_log(a, "noise: stopped (the app left the front)");
+	if (pa_bc_app == a) pa_bc_stop(), pa_log(a, "bitchat: stopped (the app left the front)");
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(), pa_log(a, "play: stopped (the app left the front)");
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: stopped (the app left the front)");
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
