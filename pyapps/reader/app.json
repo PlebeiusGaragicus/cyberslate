@@ -1,0 +1,1 @@
+{"name": "Books", "what": "E-books and read-aloud", "icon": "book", "after": "scratch", "net": 1, "routes": ["books"], "settings": "settings", "settings_screens": ["reader_settings"]}

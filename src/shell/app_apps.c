@@ -17,8 +17,8 @@
 #include "apps_int.h"
 #include "abook.h"
 #include "app_audio.h"
-#include "app_books.h"
 #include "pod.h"
+#include "pyapp.h"
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and
  * tileless routes (util -1). Python apps are discovered from disk and inserted via their app.json "after" chain in
@@ -29,9 +29,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"   /* (most rows have no tick or online: NULL) */
 static const RApp C_APPS[] = {
-	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap, .sync_open = 1},
-	{"books", "Books", NULL, NULL, -1, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap, .sync_open = 1},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"experiments", "Beta", "Apps still being tried", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
@@ -68,7 +66,7 @@ static const RApp C_APPS[] = {
 
 /* What the C apps give the system as it starts (os.h: players, Reader, chat picker). In this order a press of the
  * headset's is offered to the players when none has the audio */
-void apps_setup(void) { audio_setup(), reader_setup(); }
+void apps_setup(void) { audio_setup(), pyapp_reader_setup(); }
 /* The C apps' subcommands: work done in a child with no window (os.h: os_sub) */
 int (*apps_sub(const char *name))(int argc, char **argv) {
 	static const struct { const char *name; int (*run)(int argc, char **argv); } SUBS[] = {
@@ -81,8 +79,6 @@ int (*apps_sub(const char *name))(int argc, char **argv) {
 /* A C app's inner screen for `cyberslate shot APP+NAME` (NULL: not a C app's inner screen) */
 Screen *apps_inner_screen(const char *n) {
 	static const struct { const char *name; Screen *s; } LIST[] = {
-		{"book_sheet", &book_sheet_screen}, {"book_info", &book_info_screen},
-		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
 		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
 		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_headphones", &ab_out_screen},
 		{"audiobook_actions", &ab_actions_screen}, {"audiobook_add", &ab_add_screen},
@@ -186,13 +182,32 @@ static void apps_build(void) {
 		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]), placed[i] = 1;
 		if (!py[i].vibe) last_id = py[i].id;
 	}
-	while (moved) {   /* insert apps that specify an "after" target of the same kind (or the "last" builder for vibe apps),
-			   * repeating to resolve chains; a vibe-coded app targeting another core app falls through below */
-		moved = 0;
-		for (int i = 0; i < n; i++) {
-			int at = placed[i] || !py[i].tile || !py[i].after[0] ? -1 : apps_find(py[i].after);
-			int ok = at >= 0 && (!APPS_[at].vibe == !py[i].vibe || (py[i].vibe && last_id && !strcmp(APPS_[at].id, last_id)));
-			if (ok) apps_insert(at + 1, &py[i]), placed[i] = moved = 1;
+	/* Place unanchored apps first (those whose "after" target isn't in C_APPS or py[]), then resolve "after" chains. */
+	for (int pass = 0; pass < 2; pass++) {
+		moved = 1;
+		while (moved) {
+			moved = 0;
+			for (int i = 0; i < n; i++) {
+				int at = placed[i] || !py[i].tile || !py[i].after[0] ? -1 : apps_find(py[i].after);
+				int ok = at >= 0 && (!APPS_[at].vibe == !py[i].vibe || (py[i].vibe && last_id && !strcmp(APPS_[at].id, last_id)));
+				if (ok) apps_insert(at + 1, &py[i]), placed[i] = moved = 1;
+			}
+		}
+		if (pass == 0) {
+			/* Place apps whose "after" target is absent altogether (not another unplaced app), so chains rooted on them resolve on pass 1. */
+			for (int i = 0; i < n; i++) {
+				if (placed[i] || !py[i].tile || !py[i].after[0]) continue;
+				int pending_target = 0;
+				for (int j = 0; j < n; j++)
+					if (!placed[j] && !strcmp(py[j].id, py[i].after)) { pending_target = 1; break; }
+				if (pending_target) continue;
+				int at = py[i].util == 2 ? apps_find("utilities") : apps_find("experiments");
+				if (py[i].vibe) {
+					at = apps_find("utilities") + 1;
+					while (at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2)) at++;
+				} else if (at < 0) at = apps_find("utilities");
+				apps_insert(at < 0 ? napps : at, &py[i]), placed[i] = 1;
+			}
 		}
 	}
 	for (int i = 0; i < n; i++) {   /* the rest, in the order found: the last of the apps; no tile: the table's end */

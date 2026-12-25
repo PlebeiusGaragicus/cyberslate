@@ -103,6 +103,10 @@ class App(_AppNetMixin, _AppAudioMixin):
         self._speak_btn = None  # speak_buttons()': the headphones' Play while this app reads aloud
         self._tone = None       # the instrument's news (tone_events())
         self._noise = None      # the ambient noise mixer's news (noise_events())
+        self._tts_cb = None     # direct cyberslate-tts helper callback (tts_start())
+        self._pm_cb = None      # player_mark_card callback (player_mark())
+        self._vp_cb = None      # voice_pick_ex callback (voice_pick_ex())
+        self._play_btn_cb = None  # AVRCP headset button callback for Python players
         self._helpers = {}      # persistent sidecar helpers: name -> callback(line, eof, wiped)
         self._after = []        # asks sent after this batch's frame or layer (an update of what it drew)
         self.in_hello = False   # (the screens a start opens: goto_NAME may replace the first)
@@ -591,10 +595,13 @@ class App(_AppNetMixin, _AppAudioMixin):
         how, self._want = self._want, RD_NONE
         self._send({"f": "begin"})
         sys.stdout.write("\n".join(d.ops) + ("\n" if d.ops else ""))
-        self._send({"f": "end", "redraw": how, "depth": len(self.stack), "screen": s.name, "moves": 1 if s.moves else 0,
-                    "fingers": 1 if s.fingers else 0, "stylus": 1 if s.stylus else 0,
-                    "stylus_ui": 1 if (s.stylus_ui or self.stylus_ui) else 0, "sync": 1 if s.sync_arrows else 0,
-                    "voice": 1 if s.voice else 0})
+        end_msg = {"f": "end", "redraw": how, "depth": len(self.stack), "screen": s.name, "moves": 1 if s.moves else 0,
+                   "fingers": 1 if s.fingers else 0, "stylus": 1 if s.stylus else 0,
+                   "stylus_ui": 1 if (s.stylus_ui or self.stylus_ui) else 0, "sync": 1 if s.sync_arrows else 0,
+                   "voice": 1 if s.voice else 0}
+        if getattr(s, "seen_name", False) and s.name:
+            end_msg["seen_screen"] = s.name
+        self._send(end_msg)
         if _trace: log("frame %s: %d ops, %.1f ms" % (s.name, len(d.ops), (time.monotonic() - t) * 1000))
 
     def _dispatch(self, d):
@@ -710,10 +717,24 @@ class App(_AppNetMixin, _AppAudioMixin):
             elif d.get("kind") == "noise":
                 if self._noise: self._noise(what, v)
             else:
-                fn = self._play
-                if what in ("end", "err"): self._play = None
-                if fn: fn(what, v)
-                if what in ("end", "err") and self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
+                if what == "button" and self._play_btn_cb:
+                    self._play_btn_cb(int(v))
+                elif what == "end" and self._play_btn_cb and not self._play:
+                    self._play_btn_cb(-1)
+                else:
+                    fn = self._play
+                    if what in ("end", "err"): self._play = None
+                    if fn: fn(what, v)
+                    if what in ("end", "err") and self._closing and not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
+        elif ev == "tts":
+            if self._tts_cb: self._tts_cb(str(d.get("line", "")))
+        elif ev == "player_mark":
+            if self._pm_cb: self._pm_cb(str(d.get("what", "")), str(d.get("text", "")))
+        elif ev == "voice_pick":
+            what = str(d.get("what", ""))
+            fn = self._vp_cb
+            if what == "done": self._vp_cb = None
+            if fn: fn(what, str(d.get("id", "")), str(d.get("name", "")))
         elif ev == "call":   # (a line of the voice call: call())
             what, v = d.get("what", ""), d.get("v", "")
             fn = self._call

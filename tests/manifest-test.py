@@ -25,6 +25,7 @@ def check(n, g, why=""):
 TMP = tempfile.mkdtemp(prefix="manifest-test-")
 KD = f"{TMP}/dir"
 os.makedirs(f"{KD}/pyapps")
+os.symlink(f"{ROOT}/pyapps/reader", f"{KD}/pyapps/reader")
 for d in ("fonts", "dict", "skills", "icons"): os.symlink(f"{ROOT}/device/{d}", f"{KD}/{d}")
 os.symlink(f"{ROOT}/py", f"{KD}/py")
 

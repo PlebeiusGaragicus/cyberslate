@@ -145,7 +145,9 @@ typedef struct {
 	double pen_last_flush, pen_last_erase_ms;
 	int capturing;            /* active voice capture (PTT held or Continuous): the LED blinks, a touch isn't waited on */
 	char screen_name[48];     /* the app's current top screen's name (from {"f":"end","screen":…}) */
+	char seen_screen[48];     /* explicit screen name reported to seen() when set (from {"f":"end","seen_screen":…}) */
 	int screen_voice;         /* … and it is a voice session ("voice": 1; pyapp_voice_session) */
+	int ext_play_state;       /* 0 idle, 1 playing, 2 paused for apps driving cyberslate-tts / external players */
 	char ed_id[64];
 	char goto_first[200];     /* (shots: the screens further in, sent with the hello) */
 	int over;                 /* pushed over another app (a quick note): its close pops just it, back to what was there */
@@ -344,4 +346,30 @@ int pa_keys_lists(const char *keys, const char *file);
 void pa_secret_set(PyApp *a, const char *l, const jtok *t);
 void pa_secret_info(PyApp *a, const char *name, char **o, size_t *ol, size_t *oc);
 void pa_secret_url_set(PyApp *a, const char *l, const jtok *t);
+
+/* Reader engine bridge, shared player overlays & direct TTS helper (pyapp_reader.c) */
+void pa_reader_draw_page(int page, int ul_a, int ul_b);
+int pa_reader_cached(const char *path, char sha[65]);
+void pa_reader_remember(const char *path, const char *sha);
+int pa_reader_progress(const char *sha, long *when);
+void pa_q_books_scan(PyApp *a, char **o, size_t *ol, size_t *oc);
+void pa_q_book_open(PyApp *a, const char *dir, char **o, size_t *ol, size_t *oc);
+void pa_q_book_layout(PyApp *a, const char *l, const jtok *t, int ai, char **o, size_t *ol, size_t *oc);
+void pa_q_book_words(PyApp *a, int from, int count, char **o, size_t *ol, size_t *oc);
+void pa_q_book_find(PyApp *a, const char *dir, const char *quote, const char *ch_title, char **o, size_t *ol, size_t *oc);
+void pa_q_book_voices(PyApp *a, const char *nar_id, const char *chr_id, char **o, size_t *ol, size_t *oc);
+void pa_start_book_ingest(PyApp *a, const char *l, const jtok *t);
+void pa_book_delete(PyApp *a, const char *l, const jtok *t);
+void pa_q_book_store_get(PyApp *a, const char *name, char **o, size_t *ol, size_t *oc);
+void pa_book_store_set(PyApp *a, const char *l, const jtok *t);
+void pa_open_light_card(PyApp *a, double y);
+void pa_voice_pick_ex(PyApp *a, const char *l, const jtok *t);
+void pa_open_player_mark(PyApp *a, const char *l, const jtok *t);
+void pa_open_out_card(PyApp *a, const char *l, const jtok *t);
+void pa_close_out_card(void);
+void pa_tts_start(PyApp *a, const char *l, const jtok *t);
+void pa_tts_send(PyApp *a, const char *l, const jtok *t);
+void pa_tts_stop_any(void);
+int pa_tts_active_for(const PyApp *a);
+void pa_ext_play_set(PyApp *a, int st);
 #endif

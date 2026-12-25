@@ -434,6 +434,29 @@ class Draw:
         self._op("editor", id, x, w, pt, y, bottom, bottom_kb, 1 if kb else 0, text, fx, fw, page_keys, plain, 1 if single else 0,
                  0 if number or not suggest else 1, 1 if number else 0)
 
+    def reader_page(self, page: int, ul_a: int = -1, ul_b: int = -1) -> None:
+        """Render laid-out Reader chapter page PAGE (1-based) directly in native C, optionally underlining words ul_a..ul_b."""
+        self._op("reader_page", int(page), int(ul_a), int(ul_b))
+
+    def card_frame(self, x: float, y: float, w: float, h: float) -> None:
+        """Framed floating overlay card with drop shadow."""
+        self.round_rect(x + 4, y + 6, w, h, 22, DARK)
+        self.round_rect(x, y, w, h, 22, WHITE)
+        self.round_frame(x, y, w, h, 22, 3, BLACK)
+
+    def pvolume(self, x: float, ry: float, w: float, vol: int, hot_down: int, hot_up: int) -> None:
+        """Player volume pill (− ▁▂▃▅ +) centred vertically on RY."""
+        self._op("pvolume", x, ry, w, int(vol), int(hot_down), int(hot_up))
+
+    def picon(self, kind: str, x: float, y: float, hot: int = -1, size: float = 0.0) -> None:
+        """Player icon glyph: 'contents', 'bookmark', 'headphones', 'voice', or 'moon'."""
+        if kind in ("voice", "moon"):
+            self._op("picon", kind, x, y, size if size > 0 else (72.0 if kind == "voice" else 34.0), int(hot))
+        elif kind == "headphones":
+            self._op("picon", kind, x, y, size if size > 0 else 60.0)
+        else:
+            self._op("picon", kind, x, y, int(hot))
+
 
 class _Row:
     def __init__(self, d, y, h): self.d, self.yh = d, (y, h)

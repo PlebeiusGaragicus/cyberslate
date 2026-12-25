@@ -340,6 +340,29 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		} else if (!strcmp(op, "pspeed")) {   /* the players' − 1.2× + : x, the row's centre y, the rate's index, the two hots */
 			int r = (int)N(3);
 			player_speed(N(1), N(2), r < 0 ? 0 : r >= PLAYER_NRATES ? PLAYER_NRATES - 1 : r, (int)N(4), (int)N(5));
+		} else if (!strcmp(op, "pvolume")) {   /* ["pvolume", x, ry, w, vol, hot_down, hot_up] */
+			player_volume_at(N(1), N(2), N(3), os_vol_now((int)N(4)), (int)N(5), (int)N(6));
+		} else if (!strcmp(op, "picon") && S(1, s1)) {   /* ["picon", "contents"|"bookmark"|"headphones"|"voice"|"moon", x, y, hot] */
+			if (!strcmp(s1, "contents")) player_contents_icon(N(2), N(3), (int)N(4));
+			else if (!strcmp(s1, "bookmark")) player_bookmark_icon(N(2), N(3), (int)N(4));
+			else if (!strcmp(s1, "headphones")) player_icon_headphones(N(2), N(3), N(4), BLACK);
+			else if (!strcmp(s1, "voice")) {
+				double x = N(2), y = N(3), s = N(4) > 0 ? N(4) : 72.0;
+				double cx = x + s / 2.0, cy = y + s / 2.0, rr = s / 2.0;
+				round_rect(x, y, s, s, rr, WHITE);
+				round_frame(x, y, s, s, rr, 2.5, BLACK);
+				line(cx - 12, cy - 6, cx - 12, cy + 6, 3.2, BLACK);
+				line(cx - 4, cy - 13, cx - 4, cy + 13, 3.2, BLACK);
+				line(cx + 4, cy - 9, cx + 4, cy + 9, 3.2, BLACK);
+				line(cx + 12, cy - 4, cx + 12, cy + 4, 3.2, BLACK);
+				if ((int)N(5) >= 0) hot((int)N(5), x, y, s, s, rr);
+			} else if (!strcmp(s1, "moon")) {
+				double cx = N(2), cy = N(3), s = N(4) > 0 ? N(4) : 34.0;
+				double rr = s * 0.44;
+				disc(cx, cy, rr, BLACK);
+				disc(cx + rr * 0.46, cy - rr * 0.24, rr * 0.86, WHITE);
+				if ((int)N(5) >= 0) hot((int)N(5), cx - s, cy - s, s * 2, s * 2, s);
+			}
 		}
 		else if (!strcmp(op, "progress_bar")) progress_bar(N(1), N(2), N(3), N(4), N(5));
 		else if (!strcmp(op, "paper_grid") && S(1, s1)) {   /* ["paper_grid", "dot"|"grid"|"lined", x, y, w, h] */
@@ -378,7 +401,8 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 		if (!strcmp(op, "qr") && S(4, s1)) draw_qr_box(N(1), N(2), N(3), s1, json_at(t, 0, 5) >= 0 && (int)N(5));
 		break;
 	case 'r':
-		if (!strcmp(op, "round_rect")) round_rect(N(1), N(2), N(3), N(4), N(5), (int)N(6));
+		if (!strcmp(op, "reader_page")) pa_reader_draw_page((int)N(1), (int)N(2), (int)N(3));
+		else if (!strcmp(op, "round_rect")) round_rect(N(1), N(2), N(3), N(4), N(5), (int)N(6));
 		else if (!strcmp(op, "round_frame")) round_frame(N(1), N(2), N(3), N(4), N(5), N(6), (int)N(7));
 		else if (!strcmp(op, "ring")) ring(N(1), N(2), N(3), N(4), (int)N(5));
 		else if (!strcmp(op, "rich")) {   /* ["rich", x, y, w, pt, y0, y1, md, style]: render Markdown slice [y0, y1]

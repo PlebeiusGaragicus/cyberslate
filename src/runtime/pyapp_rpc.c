@@ -279,6 +279,48 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			json_put(&o, &ol, &oc, "]}", 2);
 			free(hb);
 			continue;
+		} else if (!strcmp(f, "books_scan")) {
+			pa_q_books_scan(a, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "book_open")) {
+			char dir[1200] = "";
+			int e0 = json_at(t, it, 0);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, dir, sizeof(dir));
+			pa_q_book_open(a, dir, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "book_layout")) {
+			pa_q_book_layout(a, l, t, it, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "book_words")) {
+			int e0 = json_at(t, it, 0), e1 = json_at(t, it, 1);
+			pa_q_book_words(a, e0 >= 0 ? (int)json_int(l, t, e0) : 0, e1 >= 0 ? (int)json_int(l, t, e1) : 500, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "book_find")) {
+			char dir[1200] = "", q[200] = "", ch[200] = "";
+			int e0 = json_at(t, it, 0), e1 = json_at(t, it, 1), e2 = json_at(t, it, 2);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, dir, sizeof(dir));
+			if (e1 >= 0 && t[e1].type == J_STR) json_str(l, t, e1, q, sizeof(q));
+			if (e2 >= 0 && t[e2].type == J_STR) json_str(l, t, e2, ch, sizeof(ch));
+			pa_q_book_find(a, dir, q, ch, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "book_voices")) {
+			char n1[64] = "", c1[64] = "";
+			int e0 = json_at(t, it, 0), e1 = json_at(t, it, 1);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, n1, sizeof(n1));
+			if (e1 >= 0 && t[e1].type == J_STR) json_str(l, t, e1, c1, sizeof(c1));
+			pa_q_book_voices(a, n1, c1, &o, &ol, &oc);
+			continue;
+		} else if (!strcmp(f, "vol_now")) {
+			int e0 = json_at(t, it, 0);
+			int v = os_vol_now(e0 >= 0 ? (int)json_int(l, t, e0) : 100);
+			snprintf(num, sizeof(num), "%d", v), json_put(&o, &ol, &oc, num, strlen(num));
+			continue;
+		} else if (!strcmp(f, "book_store_get")) {
+			char nm[140] = "";
+			int e0 = json_at(t, it, 0);
+			if (e0 >= 0 && t[e0].type == J_STR) json_str(l, t, e0, nm, sizeof(nm));
+			pa_q_book_store_get(a, nm, &o, &ol, &oc);
+			continue;
 		} else if (!strcmp(f, "paper_info")) {   /* (core apps only) [id1, id2, ...]: {id: {opened, html, chats:[...]}} */
 			if (a->vibe || pa_sandboxed()) { json_put(&o, &ol, &oc, "{}", 2); continue; }
 			json_put(&o, &ol, &oc, "{", 1);
@@ -563,9 +605,17 @@ void pa_on_line(PyApp *a, char *l) {
 			a->frame = a->build, a->nframe = a->nbuild;
 			a->build = NULL, a->nbuild = a->capbuild = a->building = 0;
 			int d = json_get(l, t, 0, "depth"), rd = json_get(l, t, 0, "redraw"), sn = json_get(l, t, 0, "screen");
+			int ss = json_get(l, t, 0, "seen_screen");
 			a->depth = d >= 0 ? (int)json_int(l, t, d) : 1;
 			if (sn >= 0 && t[sn].type == J_STR) json_str(l, t, sn, a->screen_name, sizeof(a->screen_name));
 			else a->screen_name[0] = 0;
+			if (ss >= 0 && t[ss].type == J_STR) {
+				json_str(l, t, ss, a->seen_screen, sizeof(a->seen_screen));
+				a->screen->name = a->seen_screen[0] ? a->seen_screen : a->id;
+			} else {
+				a->seen_screen[0] = 0;
+				a->screen->name = a->id;
+			}
 			int vo = json_get(l, t, 0, "voice");
 			a->screen_voice = vo >= 0 && json_int(l, t, vo) != 0;
 			a->back_at = 0;
@@ -783,6 +833,39 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "about_choose")) pa_about_choose(a, l, t);
 	else if (json_eq(l, t, c, "open_book")) pa_open_book(a, l, t);
 	else if (json_eq(l, t, c, "book_prepare")) pa_start_book_prepare(a, l, t);
+	else if (json_eq(l, t, c, "book_ingest")) pa_start_book_ingest(a, l, t);
+	else if (json_eq(l, t, c, "book_delete")) pa_book_delete(a, l, t);
+	else if (json_eq(l, t, c, "book_store_set")) pa_book_store_set(a, l, t);
+	else if (json_eq(l, t, c, "light_card")) {
+		int yk = json_get(l, t, 0, "y");
+		pa_open_light_card(a, yk >= 0 ? strtod(l + t[yk].start, NULL) : HEADER_H + 16);
+	} else if (json_eq(l, t, c, "voice_pick_ex")) pa_voice_pick_ex(a, l, t);
+	else if (json_eq(l, t, c, "player_mark")) pa_open_player_mark(a, l, t);
+	else if (json_eq(l, t, c, "out_card")) pa_open_out_card(a, l, t);
+	else if (json_eq(l, t, c, "out_card_close")) pa_close_out_card();
+	else if (json_eq(l, t, c, "receive_books")) { if (!a->vibe && !pa_sandboxed() && a->visible) os_receive_books(); }
+	else if (json_eq(l, t, c, "receive_audio")) { if (!a->vibe && !pa_sandboxed() && a->visible) os_receive_audiobooks(); }
+	else if (json_eq(l, t, c, "vol_step")) {
+		int dk = json_get(l, t, 0, "d"), vk = json_get(l, t, 0, "v");
+		int v = vk >= 0 ? (int)json_int(l, t, vk) : 100;
+		if (dk >= 0) os_vol_step(&v, (int)json_int(l, t, dk));
+	} else if (json_eq(l, t, c, "now_playing")) {
+		if (!a->vibe && !pa_sandboxed()) {
+			int ak = json_get(l, t, 0, "app"), ik = json_get(l, t, 0, "id"), tk = json_get(l, t, 0, "title");
+			int sk = json_get(l, t, 0, "sub"), ck = json_get(l, t, 0, "cover"), stk = json_get(l, t, 0, "state"), clk = json_get(l, t, 0, "clear");
+			char ap[32] = "", id[80] = "", ti[300] = "", su[300] = "", cv[600] = "";
+			if (ak >= 0) json_str(l, t, ak, ap, sizeof(ap));
+			if (ik >= 0) json_str(l, t, ik, id, sizeof(id));
+			if (tk >= 0) json_str(l, t, tk, ti, sizeof(ti));
+			if (sk >= 0) json_str(l, t, sk, su, sizeof(su));
+			if (ck >= 0) json_str(l, t, ck, cv, sizeof(cv));
+			if (clk >= 0 && json_int(l, t, clk)) player_last_clear(ap, id);
+			else if (ap[0] && id[0]) player_now_playing(ap, id, ti, su, cv);
+			if (stk >= 0) pa_ext_play_set(a, (int)json_int(l, t, stk));
+		}
+	} else if (json_eq(l, t, c, "tts_start")) pa_tts_start(a, l, t);
+	else if (json_eq(l, t, c, "tts_send")) pa_tts_send(a, l, t);
+	else if (json_eq(l, t, c, "tts_stop")) { if (pa_tts_active_for(a)) pa_tts_stop_any(); }
 	else if (json_eq(l, t, c, "paper_ingest")) pa_start_paper_ingest(a, l, t);
 	else if (json_eq(l, t, c, "paper_open")) pa_paper_open(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);

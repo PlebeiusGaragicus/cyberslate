@@ -1381,6 +1381,18 @@ int pyapp_speak_button(int b) {
 	snd_say(a, "speak", "button", "0", 0);
 	return 1;
 }
+static PyApp *pa_ext_play_app;
+void pa_ext_play_set(PyApp *a, int st) {
+	a->ext_play_state = st;
+	if (st == 1) {
+		pa_ext_play_app = a;
+		audio_claim(a->id, &player_pyapp);
+	} else if (st == 2) {
+		pa_ext_play_app = a;
+	} else if (pa_ext_play_app == a) {
+		pa_ext_play_app = NULL;
+	}
+}
 void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not kept) and its playing end */	if (mic_app == a) {
 		mic_app = NULL, mic_paused = 0;
 		if (helper_running(&pa_snd_mic)) helper_stop(&pa_snd_mic);   /* (its SIGTERM: what it has is kept, whole) */
@@ -1391,13 +1403,16 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	if (pa_tone_app == a) pa_tone_stop();
 	if (pa_noise_app == a) pa_noise_stop();
 	if (pa_bc_app == a) pa_bc_stop();
+	if (pa_tts_active_for(a)) pa_tts_stop_any();
+	if (pa_ext_play_app == a) pa_ext_play_app = NULL, a->ext_play_state = 0;
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK);
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
 	if (vp_app == a) vp_app = NULL;
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
 int pyapp_sound_busy(void) {
-	return (mic_app ? 1 : 0) | ((ply_app && !ply_paused) || (pa_noise_app && pa_noise_playing) ? 2 : 0);
+	return (mic_app ? 1 : 0) | ((ply_app && !ply_paused) || (pa_noise_app && pa_noise_playing) ||
+				    (pa_ext_play_app && pa_ext_play_app->ext_play_state == 1) ? 2 : 0);
 }   /* (cyberslate.h; paused: nothing heard, the slate may sleep) */
 const char *pyapp_mic_owner(void) { return mic_app ? mic_app->id : early.on ? early.app : NULL; }
 void pyapp_record_stop_active(void) {
@@ -1405,9 +1420,18 @@ void pyapp_record_stop_active(void) {
 	else if (early.on) pa_early_clear("stopped", 1);
 }
 int pyapp_play_hears_buttons(void) {
-	return (ply_app && helper_running(&snd_ply)) || (pa_noise_app && helper_running(&snd_noise));
-}   /* (pyapp.h: cyberslate-play or cyberslate-noise hears the headphones' buttons) */
+	return (ply_app && helper_running(&snd_ply)) || (pa_noise_app && helper_running(&snd_noise)) ||
+	       (pa_ext_play_app && pa_alive(pa_ext_play_app) && pa_ext_play_app->ext_play_state > 0);
+}   /* (pyapp.h: cyberslate-play, cyberslate-noise or Python player hears the headphones' buttons) */
 int pyapp_play_media_button(int b) {
+	if (pa_ext_play_app && pa_alive(pa_ext_play_app) && pa_ext_play_app->ext_play_state > 0) {
+		char bs[16];
+		if (b == 6) b = 3;
+		else if (b == 7) b = 4;
+		snprintf(bs, sizeof(bs), "%d", b);
+		snd_say(pa_ext_play_app, "play", "button", bs, 0);
+		return 1;
+	}
 	if (pa_noise_app && helper_running(&snd_noise)) {
 		PyApp *a = pa_noise_app;
 		if (b == 0) {
@@ -1439,6 +1463,8 @@ void pa_media_leave(PyApp *a) {   /* (pa_leave) every audio app stops immediatel
 	if (pa_tone_app == a) pa_tone_stop(), pa_log(a, "tone: stopped (the app left the front)");
 	if (pa_noise_app == a) pa_noise_stop(), pa_log(a, "noise: stopped (the app left the front)");
 	if (pa_bc_app == a) pa_bc_stop(), pa_log(a, "bitchat: stopped (the app left the front)");
+	if (pa_tts_active_for(a)) pa_tts_stop_any(), pa_log(a, "tts: stopped (the app left the front)");
+	if (pa_ext_play_app == a) pa_ext_play_app = NULL, a->ext_play_state = 0;
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(), pa_log(a, "play: stopped (the app left the front)");
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: stopped (the app left the front)");
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
@@ -1453,6 +1479,11 @@ void pyapp_sound_quiet(void) {   /* (cyberslate.h: audio_quiet) the player lets 
 		helper_sendf(&snd_noise, "pause");
 		pa_noise_playing = 0;
 		snd_say(a, "noise", "playing", "0", 0);
+	}
+	if ((a = pa_ext_play_app)) {
+		pa_ext_play_app = NULL, a->ext_play_state = 0;
+		if (pa_tts_active_for(a)) pa_tts_stop_any();
+		snd_say(a, "play", "end", "1", 0);
 	}
 	a = ply_app ? ply_app : (ply_pend.waiting ? ply_pend.app : NULL);
 	if (!a) { pa_out_clear(0); return; }

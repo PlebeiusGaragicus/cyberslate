@@ -23,7 +23,7 @@ T=$R/toolkit
 D=$R/daemons
 A=$R/audio
 S=$R/sidecars
-SRC_DIRS="$T $R/boot $R/shell $R/shell/settings $R/runtime $R/apps $R/apps/audio $R/apps/books $D $A $S"
+SRC_DIRS="$T $R/boot $R/shell $R/shell/settings $R/runtime $R/apps $R/apps/audio $D $A $S"
 w() {
 	for d in $SRC_DIRS; do [ -f "$d/$1" ] && { echo "$d/$1"; return 0; }; done
 	echo "build.sh: no source named $1" >&2; echo "/nonexistent/$1"
@@ -78,7 +78,7 @@ fi
 INC="-I$R"; for d in $SRC_DIRS; do INC="$INC -I$d"; done
 INC="$INC -I$FB -I$FB/stb -I$BR/inc"
 TK_INC="-I$R -I$T -I$FB -I$FB/stb -I$BR/inc"
-APPS_INC="-I$R -I$T -I$R/shell -I$R/apps -I$R/apps/audio -I$R/apps/books -I$FB -I$FB/stb"
+APPS_INC="-I$R -I$T -I$R/shell -I$R/apps -I$R/apps/audio -I$FB -I$FB/stb"
 HINC="-I$R -I$T -I$D -I$A -I$S"
 
 NCPU=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
@@ -130,10 +130,10 @@ CYBERSLATE_FILES="
 	startup.c cover.c voicepick.c lockscreen.c screensaver.c sleepscreen.c powermenu.c standby.c buttons.c screenshot.c markup.c datepick.c field.c app_tickets.c
 	app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c
 	app_battery.c app_keyboard.c app_webconfig.c webconfig.c app_providers.c app_nightshift.c app_hidden.c app_about.c
-	pyapp.c pyapp_catalog.c pyapp_render.c pyapp_rpc.c pyapp_zygote.c pyapp_vault_bridge.c pyapp_books.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c cab_web.c localsend_serve.c localsend.c ownnet.c transcript.c voices.c bookdirs.c tickets.c
+	pyapp.c pyapp_catalog.c pyapp_render.c pyapp_rpc.c pyapp_zygote.c pyapp_vault_bridge.c pyapp_books.c pyapp_reader.c pyapp_media.c pyapp_net.c pyapp_check.c headset.c dictate.c vglyph.c call.c llm_core.c llm_stream.c voice.c piggyback.c piggyback_serve.c cab_web.c localsend_serve.c localsend.c ownnet.c transcript.c voices.c bookdirs.c tickets.c
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
 	agentopts.c chatdoor.c models.c readaloud.c
-	app_reader.c reader_store.c reader_tts.c reader_player.c app_books.c booktools.c bookctx.c speak.c
+	booktools.c bookctx.c speak.c
 	app_audio.c app_audiobooks.c ab_engine.c ab_ai.c ab_cards.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c
 	calsync.c ical.c"
 LINUX_ONLY="xfbink.c hwkbd.c"

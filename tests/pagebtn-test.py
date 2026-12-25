@@ -229,7 +229,7 @@ for app, what in (("papers", "10. Papers' list"), ("journal", "11. Journal's lis
             check("10b. … and a finger on the right half of the strip under it turns it too", d == b, "")
         if app == "reader":
             n = len(s.logtext())
-            s.tap(120, 250, wait=1.5); s.tap(150, 690, wait=4.0)   # (the first book's card, and its Read: the book's page)
+            s.tap(120, 250, wait=1.5); s.press("Read", wait=4.0)   # (the first book's card, and its Read: the book's page)
             button("right", wait=1.0)
             check("13. a book's page: the right button is its next page", "open reader" in since() and "the right one: pagedown" in since(), since()[-300:])
     finally:

@@ -563,3 +563,119 @@ class _AppAudioMixin:
         log("transcribe %d: asked (%s)" % (j, os.path.basename(path)))
         return j
 
+    # ---- SDK Reader Engine & Shared Player UI bridges (pyapp_reader.c) ----
+    def books_scan(self) -> list[dict]:
+        """(Core apps.) Scan device book folders for DRM-free books, covers, and reading progress."""
+        r = self._ask("books_scan", [[]])[0]
+        return r if isinstance(r, list) else []
+
+    def book_open(self, cache_dir: str) -> "dict | None":
+        """(Core apps.) Load book meta, chapter sizes, and TOC for CACHE_DIR."""
+        r = self._ask("book_open", [[cache_dir]])[0]
+        return r if isinstance(r, dict) else None
+
+    def book_layout(self, cache_dir: str, ch: int, pt: float, serif: int, spacing: float,
+                    margin_x: float, justify: int, top: float, bottom: float) -> "dict | None":
+        """(Core apps.) Lay out chapter CH with native FreeType metrics in C."""
+        r = self._ask("book_layout", [[cache_dir, int(ch), float(pt), int(serif), float(spacing),
+                                       float(margin_x), int(justify), float(top), float(bottom)]])[0]
+        return r if isinstance(r, dict) else None
+
+    def book_words(self, from_i: int = 0, count: int = 500) -> list:
+        """(Core apps.) Return positioned words from the active laid-out chapter."""
+        r = self._ask("book_words", [[int(from_i), int(count)]])[0]
+        return r if isinstance(r, list) else []
+
+    def book_find(self, cache_dir: str, quote: str = "", chapter_title: str = "") -> "tuple[int, int] | None":
+        """(Core apps.) Locate (ch, blk) matching QUOTE or CHAPTER_TITLE in CACHE_DIR."""
+        r = self._ask("book_find", [[cache_dir, quote or "", chapter_title or ""]])[0]
+        return (int(r[0]), int(r[1])) if isinstance(r, list) and len(r) == 2 else None
+
+    def book_voices(self, nar_id: str = "", chr_id: str = "") -> dict:
+        """(Core apps.) Return Studio availability, built-in voice count, and display names."""
+        r = self._ask("book_voices", [[nar_id or "", chr_id or ""]])[0]
+        return r if isinstance(r, dict) else {"studio": 0, "salli": 0, "nar_name": "George", "chr_name": "Emma"}
+
+    def book_ingest(self, path: str, done: "Callable[[bool, str], None]") -> int:
+        """(Core apps.) Ingest device book PATH into cache/books/<sha>; DONE(ok, dir_or_error)."""
+        self._jid += 1
+        j = self._jid
+        self._jobs[j] = done
+        self._busy += 1
+        self._send({"c": "book_ingest", "id": j, "path": path})
+        return j
+
+    def book_delete(self, path: str, sha: str = "") -> None:
+        """(Core apps.) Delete a book file inside device books folders and its reading state."""
+        self._send({"c": "book_delete", "path": path, "sha": sha})
+
+    def book_store_get(self, name: str) -> str:
+        """(Core apps.) Read a settings/state/marks file inside $CYBERSLATE_HOME/books/."""
+        r = self._ask("book_store_get", [[name]])[0]
+        return r if isinstance(r, str) else ""
+
+    def book_store_set(self, name: str, text: str) -> None:
+        """(Core apps.) Write a settings/state/marks file inside $CYBERSLATE_HOME/books/."""
+        self._send({"c": "book_store_set", "name": name, "text": text})
+
+    def light_card(self, y: float = 104.0) -> None:
+        """Open the system's Light & Dark mode overlay card at vertical position Y."""
+        self._send({"c": "light_card", "y": float(y)})
+
+    def voice_pick_ex(self, title: str, cur: str, own: bool, note: str, cb: "Callable[[str, str, str], None]") -> None:
+        """Open the system's Studio/built-in voice picker; CB(what, id, name) fires on 'pick' and 'done'."""
+        self._vp_cb = cb
+        self._send({"c": "voice_pick_ex", "title": title, "cur": cur, "own": 1 if own else 0, "note": note or ""})
+
+    def player_mark(self, when: str, playing: bool, cb: "Callable[[str, str], None]") -> None:
+        """Open the system's bookmark card ('Bookmarked at WHEN'); CB(what, text) fires on 'toggle'/'undo'/'note'."""
+        self._pm_cb = cb
+        self._send({"c": "player_mark", "when": when, "playing": 1 if playing else 0})
+
+    def out_card(self, who: str, lost: bool, paused: str = "", waiting: str = "", name: str = "no-headphones") -> None:
+        """Open the system's No-headphones overlay card."""
+        m: dict = {"c": "out_card", "who": who, "lost": 1 if lost else 0, "name": name}
+        if paused: m["paused"] = paused
+        if waiting: m["waiting"] = waiting
+        self._send(m)
+
+    def out_card_close(self) -> None:
+        self._send({"c": "out_card_close"})
+
+    def now_playing(self, app_id: str, item_id: str, title: str, sub: str = "", cover: str = "",
+                    state: int = 0, clear: bool = False, on_button: "Callable[[int], None] | None" = None) -> None:
+        """Update MediaSession Now Playing & lastplay and register AVRCP headset button callback."""
+        if on_button is not None:
+            self._play_btn_cb = on_button
+        elif clear:
+            self._play_btn_cb = None
+        self._send({"c": "now_playing", "app": app_id, "id": item_id, "title": title, "sub": sub,
+                    "cover": cover, "state": int(state), "clear": 1 if clear else 0})
+
+    def vol_now(self, fallback: int = 100) -> int:
+        r = self._ask("vol_now", [[int(fallback)]])[0]
+        return int(r) if isinstance(r, (int, float)) else fallback
+
+    def vol_step(self, d: int, fallback: int = 100) -> None:
+        self._send({"c": "vol_step", "d": 1 if d > 0 else -1, "v": int(fallback)})
+
+    def receive_books(self) -> None:
+        self._send({"c": "receive_books"})
+
+    def receive_audio(self) -> None:
+        self._send({"c": "receive_audio"})
+
+    def tts_start(self, sha: str, studio: bool, narrator: int, voice2: bool, cb: "Callable[[str], None]") -> None:
+        """Start cyberslate-tts helper directly; CB(line) receives every stdout line."""
+        self._tts_cb = cb
+        self._send({"c": "tts_start", "sha": sha, "studio": 1 if studio else 0,
+                    "narrator": int(narrator), "voice2": 1 if voice2 else 0})
+
+    def tts_send(self, line: str) -> None:
+        self._send({"c": "tts_send", "line": line})
+
+    def tts_stop(self) -> None:
+        self._tts_cb = None
+        self._send({"c": "tts_stop"})
+
+
