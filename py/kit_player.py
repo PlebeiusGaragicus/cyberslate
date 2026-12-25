@@ -1417,6 +1417,8 @@ class PlayerScreen(Screen):
 
     def leave(self) -> None:
         self.eng.player_open = False
+        if self.eng.pos_ms > 0:
+            self.eng.save_place()
         if self.eng.on_pos is self._on_pos:
             self.eng.on_pos = None
         self.eng._publish_now()

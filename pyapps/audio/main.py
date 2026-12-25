@@ -75,6 +75,8 @@ class AudioApp(App):
         self._dl_at_s = -1.0
         self._bg_dl_id = ""
         self._bg_failed: set[str] = set()
+        self._has_paused_last = False
+        self._auto_opened = False
         self._pending_resume: dict[str, Any] | None = None
 
     def _ensure_init(self) -> None:
@@ -179,7 +181,9 @@ class AudioApp(App):
         assert self.eng is not None
         if self.eng.book:
             return
-        # Check config/lastplay first, then fall back to most recent episode or audiobook
+        self._has_paused_last = False
+        # Check config/lastplay first: if the last item is unfinished & paused partway through,
+        # cue it and open straight into PlayerScreen; if finished (played=1 or reset to 0:00), stay on the list.
         lp = self.audio_store_get("config", "lastplay").strip()
         if lp:
             f = lp.split("\t")
@@ -188,14 +192,22 @@ class AudioApp(App):
                 if app_k == "podcasts":
                     hit = self.find_episode(item_id)
                     if hit:
-                        self.eng.cue(self.ep_to_book(*hit), "podcasts")
-                        self.eng.on_notes = lambda s=hit[0], e=hit[1]: self.push(PodcastNotesScreen, s, e)
-                        return
+                        ep = hit[1]
+                        if not ep.get("played") and float(ep.get("at") or 0) > 0:
+                            self.eng.cue(self.ep_to_book(*hit), "podcasts")
+                            self.eng.on_notes = lambda s=hit[0], e=hit[1]: self.push(PodcastNotesScreen, s, e)
+                            self._has_paused_last = True
+                            return
+                        elif not ep.get("played"):
+                            self.eng.cue(self.ep_to_book(*hit), "podcasts")
+                            self.eng.on_notes = lambda s=hit[0], e=hit[1]: self.push(PodcastNotesScreen, s, e)
+                            return
                 elif app_k == "audiobooks":
                     ab = self.find_abook(item_id)
                     if ab:
                         self.eng.cue(ab, "audiobooks")
                         self.eng.on_notes = None
+                        self._has_paused_last = (int(ab.get("file") or 0) > 0 or float(ab.get("at") or 0) > 0)
                         return
         eps = self.all_episodes()
         if eps:
@@ -580,8 +592,17 @@ class AudioHomeScreen(Screen):
         if os.environ.get("CYBERSLATE_PAGE"):
             self.page = int(os.environ["CYBERSLATE_PAGE"])
         if self.a._pending_resume is not None:
+            self.a._auto_opened = True
             it, self.a._pending_resume = self.a._pending_resume, None
             self.a._apply_resume(it)
+        elif (self.mode == "audio" and not self.a._auto_opened
+              and self.a._has_paused_last
+              and not os.environ.get("CYBERSLATE_AUDIO_TAB")
+              and not os.environ.get("CYBERSLATE_POD_TAB")
+              and not os.environ.get("CYBERSLATE_PAGE")
+              and self.a.eng is not None and self.a.eng.book):
+            self.a._auto_opened = True
+            self.a.push(kit_player.PlayerScreen, self.a.eng)
 
     def resume(self) -> None:
         self.a.reload_all()
