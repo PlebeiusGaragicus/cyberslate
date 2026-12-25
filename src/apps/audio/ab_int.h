@@ -71,6 +71,8 @@ extern long ab_prog_shown;
 void ab_copy_book(AbBook *d, const AbBook *s);
 void ab_load_conf(void);
 void ab_save_conf(void);
+void player_skips(const char *conf, int *back, int *fwd);
+void player_set_skip(const char *conf, int fwd, int secs);
 float ab_vol_gain(void);
 int ab_ch_at(double ms);
 int ab_ch_now(void);

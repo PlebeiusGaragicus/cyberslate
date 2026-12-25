@@ -15,7 +15,6 @@ void reader_open_find(const char *path, const char *title, const char *quote, co
 void reader_open_dir(const char *dir);
 int reader_open_at(const char *sha, int ch, int blk, int wi);
 extern int reader_from_chat;   /* set before reader_open_dir by Agent's Read › */
-extern const char *reader_tts_cmd;
 
 /* Radio modes and sleep/awake hooks (wifi.c, radio.c, awake.c) */
 #define RADIO_WIFI 1
@@ -32,12 +31,10 @@ void audio_open_tab(int tab);
 void papers_open_tab(int tab);
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen;
 extern Screen ab_src_screen;
-void audiobooks_added(void);   /* a book came into audiobooks_dir: the library looks again */
 
 extern Screen podcasts_screen, podcast_show_screen, podcast_search_screen, podcast_notes_screen, podcast_actions_screen;
 
 /* Bitchat (app_bitchat.c) */
 extern Screen bitchat_dm_screen, bitchat_name_screen;
-extern const char *bitchat_cmd;
 
 #endif

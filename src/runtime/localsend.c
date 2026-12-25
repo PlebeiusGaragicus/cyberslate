@@ -616,7 +616,7 @@ static void app_done(const LsItem *it, int n, const char *why, void *ctx) { (voi
 static void ab_done(const LsItem *it, int n, const char *why, void *ctx) {
 	(void)why, (void)ctx;
 	localsend_route(it, n);
-	if (n) audiobooks_added();   /* (the library looks again) */
+	if (n) bookdirs_audiobook_added();   /* (the library looks again) */
 }
 void localsend_audiobooks(void) { localsend_receive(&(LsAsk){.who = "Audiobooks", .kinds = "audio"}, ab_done, NULL); }
 void localsend_books(void) { localsend_receive(&(LsAsk){.who = "Books", .kinds = "book"}, app_done, NULL); }

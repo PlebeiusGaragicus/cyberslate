@@ -1,12 +1,13 @@
 /*
  * speak.h — a voice for text that isn't a book (such as BookChat's replies read aloud):
- * reader_tts_cmd (cyberslate-tts) run with pipes, as the Reader's Listen runs it, with sentences queued.
- * One voice at a time; without reader_tts_cmd nothing here does anything.
+ * speak_cmd (cyberslate-tts) run with pipes, as the Reader's Listen runs it, with sentences queued.
+ * One voice at a time; without speak_cmd nothing here does anything.
  */
 #ifndef CYBERSLATE_SPEAK_H
 #define CYBERSLATE_SPEAK_H
 #include <stddef.h>
 
+extern const char *speak_cmd;            /* cyberslate-tts (set by prog_setup via os_program); NULL: none here */
 int speak_available(void);               /* there's a voice program */
 void speak_say(const char *s, size_t n); /* queue a sentence (the program starts if it isn't running) */
 void speak_stop(void);                   /* drop what's queued and playing */

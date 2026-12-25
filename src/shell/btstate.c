@@ -296,7 +296,7 @@ void bt_add_end(void) {
 	bt.pairing[0] = 0, bt.pairing_name[0] = 0;
 }
 void bt_pair(int i) {
-	if (!addr_ok(bt.found[i].addr)) return;
+	if (i < 0 || i >= bt.nfound || !addr_ok(bt.found[i].addr)) return;
 	const char *nm = bt.found[i].name[0] ? bt.found[i].name : bt.found[i].addr;
 	logm("bluetooth: pair %s (%s)", nm, bt.found[i].addr);
 	if (os_bt_available()) os_bt_pair(bt.found[i].addr);
@@ -305,6 +305,7 @@ void bt_pair(int i) {
 	bt.scan_at = 0, pairing_at = now_ms(), asked_at = 0;
 }
 void bt_connect(int i, int conn) {
+	if (i < 0 || i >= bt.ndev) return;
 	logm("bluetooth: %s %s", conn ? "connect" : "disconnect", bt.dev[i].name);
 	if (os_bt_available() && addr_ok(bt.dev[i].addr)) {
 		if (conn) os_bt_connect(bt.dev[i].addr, bt.dev[i].pin_slot);
@@ -314,6 +315,7 @@ void bt_connect(int i, int conn) {
 	bt.acting_conn = conn, acting_at = now_ms(), asked_at = 0;
 }
 void bt_forget(int i) {
+	if (i < 0 || i >= bt.ndev) return;
 	logm("bluetooth: forget %s (%s)", bt.dev[i].name, bt.dev[i].addr);
 	if (os_bt_available() && addr_ok(bt.dev[i].addr)) os_bt_forget(bt.dev[i].addr);
 	memmove(&bt.dev[i], &bt.dev[i + 1], sizeof(BtDev) * (size_t)(bt.ndev - i - 1)), bt.ndev--;
@@ -332,7 +334,7 @@ void bt_swap(void) {
 	btd_refresh();
 }
 void bt_pin(int i) {   /* pinned as #1, then as #2, then not */
-	if (!addr_ok(bt.dev[i].addr)) return;
+	if (i < 0 || i >= bt.ndev || !addr_ok(bt.dev[i].addr)) return;
 	if (bt.dev[i].pin_slot == 0) os_bt_pin(1, bt.dev[i].addr);
 	else if (bt.dev[i].pin_slot == 1) os_bt_pin(2, bt.dev[i].addr);
 	else os_bt_pin(bt.dev[i].pin_slot, "none");

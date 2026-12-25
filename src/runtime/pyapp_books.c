@@ -65,7 +65,7 @@ int pa_add_audiobook(PyApp *a, const char *file, const char *name, char *dst, si
 	}
 	pa_log(a, "add_audiobook: %s → %s (%.1f MB)", file, dst, st.st_size / 1e6);
 	logm("pyapp: %s added an audiobook: %s", a->id, dst);
-	audiobooks_added();
+	bookdirs_audiobook_added();
 	return 1;
 }
 /* ---- device_books / import_book: core apps (e.g. the Academy) can list DRM-free books (.epub/.txt/.md) in

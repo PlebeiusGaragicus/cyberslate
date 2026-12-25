@@ -8,7 +8,6 @@
 #include <string.h>
 #include <strings.h>
 
-#include "apps.h"
 #include "cfg.h"
 #include "json.h"
 #include "os.h"
@@ -22,13 +21,13 @@ const char *const VOICE_OWN_NAME[2] = {"Joanna", "Salli"};
 static char st_url[300], st_key[200];
 static int st_known = -1;   /* -1 not looked at yet, 0 none, 1 there */
 int studio_here(void) {
-	if (st_known >= 0) return st_known && reader_tts_cmd;
+	if (st_known >= 0) return st_known && speak_cmd;
 	st_url[0] = st_key[0] = 0;
 	abv_studio_key(st_key, sizeof(st_key));
 	if (!secret_get("voice.env", "VOICE_URL", st_url, sizeof(st_url))) snprintf(st_url, sizeof(st_url), "https://api.abvstudio.net/v1/audio/speech");
 	st_known = st_key[0] != 0;
 	if (getenv("CYBERSLATE_READER_STUDIO")) st_known = atoi(getenv("CYBERSLATE_READER_STUDIO"));
-	return st_known && reader_tts_cmd;
+	return st_known && speak_cmd;
 }
 void studio_look(void) { st_known = -1; }
 int studio_voice_key(const char **url, const char **key) {

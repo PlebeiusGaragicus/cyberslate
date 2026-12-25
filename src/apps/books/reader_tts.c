@@ -4,8 +4,7 @@
  */
 #include "reader_int.h"
 
-/* ---- Listen (reader_tts_cmd: the Kindle Basic 2024's cyberslate-tts) --------------------------------------------- */
-const char *reader_tts_cmd;
+/* ---- Listen (speak_cmd: cyberslate-tts) --------------------------------------------------------------------------- */
 Helper rd_tts_h = HELPER_INIT;   /* the voice program (cyberslate-tts): helper.c */
 int rd_tts_ready;
 char rd_tts_err[160];
@@ -76,10 +75,10 @@ int rd_tts_spawn(void) {   /* the voice program, with a pipe each way (its stder
 	const char *url, *key;
 	if (vd[0] && studio_voice_key(&url, &key)) env[k++] = "TTS_CLOUD_URL", env[k++] = url, env[k++] = "TTS_CLOUD_KEY", env[k++] = key, env[k++] = "TTS_CLOUD_DIR", env[k++] = vd;
 	env[k] = NULL;
-	char *const av[] = {(char *)reader_tts_cmd, NULL};
+	char *const av[] = {(char *)speak_cmd, NULL};
 	if (!helper_start(&rd_tts_h, av, env)) return 0;
 	helper_watch(&rd_tts_h, rd_tts_poll);
-	logm("listen: %s started (pid %d)%s", reader_tts_cmd, (int)rd_tts_h.pid, vd[0] ? ", the Studio's voices" : "");
+	logm("listen: %s started (pid %d)%s", speak_cmd, (int)rd_tts_h.pid, vd[0] ? ", the Studio's voices" : "");
 	return 1;
 }
 
@@ -315,7 +314,7 @@ void rd_listen_restart(int word) {   /* forget what the voice has and read from 
 }
 void rd_listen_from_page(void) { rd_listen_restart(rd_page_first_word(rd_rpage + 1)); }
 void rd_listen_start(void) {
-	if (!reader_tts_cmd || !rd_rlay) return;
+	if (!speak_cmd || !rd_rlay) return;
 	os_audio_claim("reader", &rd_player);
 	rd_set_foot(1);   /* (before listening: the same paragraph on a page with room for the footer's controls) */
 	rd_tts_err[0] = 0;

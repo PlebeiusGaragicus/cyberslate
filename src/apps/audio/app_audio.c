@@ -1216,7 +1216,24 @@ const OsPlayer ab_player = {
 	.face = &ab_standby_face, .bookmark = audiobooks_bookmark_now, .fetching = pl_fetching, .sync = pl_sync, .again = pl_again,
 	.quit = podcasts_quit, .plays = pl_plays, .holds = pl_holds, .toggle = ab_toggle_play, .show = pl_show, .open = pl_open,
 };
+static double skip_settings(double y, const char *conf) {
+	int b, f;
+	player_skips(conf, &b, &f);
+	return player_skip_settings_draw(y, b, f);
+}
+static int skip_settings_tap(const Ev *e, const char *conf) {
+	int fwd = 0, secs = 0;
+	if (!player_skip_settings_tap(e, &fwd, &secs)) return 0;
+	player_set_skip(conf, fwd, secs);
+	return 1;
+}
+double podcasts_settings(double y) { return skip_settings(y, "podcasts"); }
+int podcasts_settings_tap(const Ev *e) { return skip_settings_tap(e, "podcasts"); }
+double audiobooks_settings(double y) { return skip_settings(y, "audiobooks"); }
+int audiobooks_settings_tap(const Ev *e) { return skip_settings_tap(e, "audiobooks"); }
+
 void audio_setup(void) {
 	audiobooks_play_cmd = os_program("play", "CYBERSLATE_PLAY_CMD");
+	os_on_audiobook_added(audiobooks_added);
 	os_player(&ab_player);
 }

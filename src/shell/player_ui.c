@@ -451,12 +451,11 @@ void player_header_title(const char *t, double right) {   /* (player_ui.h) */
 	text_box(SEMI, fs, 76, 0, w, HEADER_H, LEFT, BLACK, t);
 }
 
-/* ---- apps:info:podcasts, apps:info:audiobooks: skip intervals (RApp.settings; Audio's ✦ has its own: app_audio.c) ---- */
+/* ---- Skip interval settings rows shared by Podcasts and Audiobooks (player_ui.h) ---- */
 enum { HOT_SET_SKIPB0 = SETTING_HOT0, HOT_SET_SKIPF0 = SETTING_HOT0 + 10 };
-static double skip_settings(double y, const char *conf) {
+double player_skip_settings_draw(double y, int b, int f) {
 	static const char *const L[PLAYER_SKIPS_N] = {"10 s", "15 s", "30 s", "45 s", "60 s"};
-	int b, f, bi = 2, fi = 2;
-	player_skips(conf, &b, &f);
+	int bi = 2, fi = 2;
 	for (int k = 0; k < PLAYER_SKIPS_N; k++) bi = PLAYER_SKIPS[k] == b ? k : bi, fi = PLAYER_SKIPS[k] == f ? k : fi;
 	y = setting_section(y, "SKIP BUTTONS");
 	y = setting_choice(y, "Back", L, PLAYER_SKIPS_N, bi, HOT_SET_SKIPB0);
@@ -465,17 +464,15 @@ static double skip_settings(double y, const char *conf) {
 		  "The player's buttons and your headphones' Previous and Next.");
 	return y;
 }
-static int skip_settings_tap(const Ev *e, const char *conf) {
-	if (e->hot >= HOT_SET_SKIPB0 && e->hot < HOT_SET_SKIPB0 + PLAYER_SKIPS_N) player_set_skip(conf, 0, PLAYER_SKIPS[e->hot - HOT_SET_SKIPB0]);
-	else if (e->hot >= HOT_SET_SKIPF0 && e->hot < HOT_SET_SKIPF0 + PLAYER_SKIPS_N) player_set_skip(conf, 1, PLAYER_SKIPS[e->hot - HOT_SET_SKIPF0]);
+int player_skip_settings_tap(const Ev *e, int *fwd_out, int *secs_out) {
+	if (e->hot >= HOT_SET_SKIPB0 && e->hot < HOT_SET_SKIPB0 + PLAYER_SKIPS_N)
+		*fwd_out = 0, *secs_out = PLAYER_SKIPS[e->hot - HOT_SET_SKIPB0];
+	else if (e->hot >= HOT_SET_SKIPF0 && e->hot < HOT_SET_SKIPF0 + PLAYER_SKIPS_N)
+		*fwd_out = 1, *secs_out = PLAYER_SKIPS[e->hot - HOT_SET_SKIPF0];
 	else return 0;
 	redraw(RD_FAST);
 	return 1;
 }
-double podcasts_settings(double y) { return skip_settings(y, "podcasts"); }
-int podcasts_settings_tap(const Ev *e) { return skip_settings_tap(e, "podcasts"); }
-double audiobooks_settings(double y) { return skip_settings(y, "audiobooks"); }
-int audiobooks_settings_tap(const Ev *e) { return skip_settings_tap(e, "audiobooks"); }
 
 /* ---- Shared countdown sleep timer and chooser card (player_ui.h) ---------------------------------------------------- */
 void player_timer_set(PlayerTimer *t, int mins) {

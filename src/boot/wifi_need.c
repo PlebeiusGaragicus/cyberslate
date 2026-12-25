@@ -15,7 +15,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "agent.h"
 #include "models.h"
 #include "apps.h"
 #include "cfg.h"
@@ -109,8 +108,7 @@ void wifi_need_init(void) {
 void wifi_need_tick(void) {
 	if (!cyberslate_awake()) return;
 	if (wifi_radio() == 1 && !wifi_online() && !wifi_mode_held()) {
-		Screen *tb = top_base();
-		const char *f = tb == &agent_home_screen ? "chat" : cyberslate_front_now();
+		const char *f = cyberslate_front_now();
 		if (f && *f && needs_net(f)) wifi_ensure(f);
 	}
 }

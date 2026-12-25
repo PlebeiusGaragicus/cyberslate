@@ -11,7 +11,7 @@
  *   paper.md        what the Agent reads: "# Title", then paragraphs each led by its time, "[1:02:03] …" (made here
  *                   from sentences.tsv: a paragraph about every PARA_S)
  * transcribe.sh (a child, one at a time) sends the files and fetches the sentences; the key goes in its environment,
- * never on a command line. Wi-Fi is needed meanwhile (wifi_need). Completion notifies transcript_changed.
+ * never on a command line. Wi-Fi is needed meanwhile (wifi_need).
  */
 #include <errno.h>
 #include <stdint.h>
@@ -24,7 +24,6 @@
 #include "cyberslate.h"
 
 #define PARA_S 45.0   /* a paragraph of the transcript: about this long */
-void (*transcript_changed)(const char *dir);
 static char running[700];   /* the one being made ("" none) */
 static pid_t run_pid;
 
@@ -154,7 +153,6 @@ static void done(int status, const char *out, void *ctx) {
 	}
 	running[0] = 0, run_pid = 0;
 	wifi_need_off("transcript");
-	if (transcript_changed) transcript_changed(dir);
 	free(dir);
 }
 int transcript_start(const char *dir) {
@@ -181,7 +179,6 @@ int transcript_start(const char *dir) {
 	snprintf(running, sizeof(running), "%s", dir), run_pid = pid;
 	wifi_need_on("transcript", 1, 30000);
 	logm("transcript: %s: started", dir);
-	if (transcript_changed) transcript_changed(dir);
 	return 0;
 }
 /* "1:02:03" or "2:03" at the start of S (after a "["), in seconds; -1: not a time */

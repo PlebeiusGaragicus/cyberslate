@@ -31,7 +31,12 @@
 #include "icons.h"
 #include "os.h"
 
-const char *bitchat_cmd;   /* cyberslate-bitchat (set by cyberslate); NULL: the screens draw, nothing is heard */
+static const char *bitchat_cmd(void) {
+	static const char *cmd;
+	static int probed;
+	if (!probed) probed = 1, cmd = os_program("bitchat", NULL);
+	return cmd;
+}
 Screen bitchat_screen, bitchat_dm_screen, bitchat_name_screen;
 
 /* ---- what's known (memory only) ---------------------------------------------------------------------------------- */
@@ -125,10 +130,11 @@ static void hp_stop(void) {   /* `quit`, then let it go: it sends a LEAVE and di
 static int wiping_(void);
 static void hp_poll(void);
 static void hp_start(void) {   /* (not while a wipe runs: the new helper would end `cyberslate-bitchat -W` before it's done) */
-	if (!bitchat_cmd || demo || wiping_() || helper_running(&hp)) return;
+	const char *bc = bitchat_cmd();
+	if (!bc || demo || wiping_() || helper_running(&hp)) return;
 	if (!messages_bitchat_on()) { logm("bitchat: off in Messages' settings: no helper"); return; }
 	hp_stop();
-	char *const av[] = {(char *)bitchat_cmd, NULL};
+	char *const av[] = {(char *)bc, NULL};
 	if (!helper_start(&hp, av, NULL)) return;
 	helper_watch(&hp, hp_poll);
 	helper_dead = 0;
@@ -136,7 +142,7 @@ static void hp_start(void) {   /* (not while a wipe runs: the new helper would e
 	char e[200];
 	esc(e, sizeof(e), nick, (int)strlen(nick));
 	hp_send("nick\t%s", e);
-	logm("bitchat: %s started (pid %d)", bitchat_cmd, (int)hp.pid);
+	logm("bitchat: %s started (pid %d)", bc, (int)hp.pid);
 }
 
 /* ---- the messages -------------------------------------------------------------------------------------------------- */
@@ -231,7 +237,7 @@ static void place_editor(void) { chat_place_editor(box_lines); }
 
 /* the status line: where the link is; "You: NICK" at its right (a tap: Your name) */
 static void status_text(char *o, size_t n) {
-	if (!bitchat_cmd && !demo) snprintf(o, n, "Bitchat's helper isn't on this Kindle");
+	if (!bitchat_cmd() && !demo) snprintf(o, n, "Bitchat's helper isn't on this Kindle");
 	else if (wiping) snprintf(o, n, "Wiping…");
 	else if (helper_dead) snprintf(o, n, "Bitchat stopped · tap to start it again");
 	else if (!strcmp(link_state, "linked")) {
@@ -366,7 +372,7 @@ static void repaint_msgs(void) {
 	draw_msgs();
 	update(drect(0, view_top(), DW, msgs_bottom() - view_top()), WF_GL16, 0);
 }
-static int can_send(void) { return bitchat_cmd && !helper_dead && (*chan() == 0 || peer_get(dm_peer, 0)); }
+static int can_send(void) { return bitchat_cmd() && !helper_dead && (*chan() == 0 || peer_get(dm_peer, 0)); }
 static void repaint_send(void) { chat_repaint_send(HOT_SEND, can_send()); }
 static void draw_box(void) {
 	chat_draw_box(box_lines, HOT_SEND, can_send(), *chan() ? "Private message" : "Message everyone nearby");
@@ -690,12 +696,13 @@ static void wipe_now(void) {
 	snprintf(nk, sizeof(nk), "anon%04d", 1000 + (r[0] << 8 | r[1]) % 9000);
 	save_nick(nk);
 	snprintf(link_state, sizeof(link_state), "starting");
-	if (bitchat_cmd && !demo) {
+	const char *bc = bitchat_cmd();
+	if (bc && !demo) {
 		const char *buf = getenv("CYBERSLATE_LOGBUF");
 		char cmd[1600];
 		snprintf(cmd, sizeof(cmd),
 			 "'%s' -W; s=$?; for f in '%s'/logs/*.txt* '%s'/logs/2[0-9]*-[0-9][0-9]/*.txt*%s%s%s; do [ -f \"$f\" ] && sed -i '/ bitchat: /d' \"$f\"; done; exit $s",
-			 bitchat_cmd, cs_home, cs_home, buf && *buf ? " '" : "", buf && *buf ? buf : "", buf && *buf ? "'" : "");   /* (the
+			 bc, cs_home, cs_home, buf && *buf ? " '" : "", buf && *buf ? buf : "", buf && *buf ? "'" : "");   /* (the
 			old months' logs too: logs/YYYY-MM/, sys.c's logs_month) */
 		wiping = 1;
 		spawn(cmd, wipe_done, NULL);   /* (wipe_done comes even if it can't start) */

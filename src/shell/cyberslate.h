@@ -83,8 +83,6 @@ typedef struct {
 	int unmade;                /* … with no code yet: a tap opens the Vibe code app on it */
 } RApp;
 void rapp_icon(const RApp *a, double cx, double cy, double s, int g);   /* its glyph, S across at (CX, CY), in G */
-double audio_settings(double y), audiobooks_settings(double y), podcasts_settings(double y);
-int audio_settings_tap(const Ev *e), audiobooks_settings_tap(const Ev *e), podcasts_settings_tap(const Ev *e);
 void apps_setup(void);              /* what the C apps give the system as it starts (app_apps.c): their players */
 int (*apps_sub(const char *name))(int argc, char **argv);   /* a C app's subcommand (os.h: os_sub); NULL: no app has it */
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */

@@ -42,7 +42,7 @@ float rd_vol_gain(void) { return os_vol_gain(rd_rs.vol); }   /* (the player's vo
 int rd_foot_tall;      /* the page laid out above it (set_foot) */
 /* the footer's room: reserved while listening, and always when a voice is available (the Read Aloud button sits
  * there while reading silently), so starting and stopping don't reflow the text */
-int rd_foot_room(void) { return rd_foot_tall || reader_tts_cmd; }
+int rd_foot_room(void) { return rd_foot_tall || speak_cmd; }
 enum {
 	HOT_ASK = 60, HOT_CONTENTS, HOT_AA, HOT_PREVCH, HOT_NEXTCH, HOT_SHEET, HOT_SIZE, HOT_BOLD, HOT_RLIGHT = 69,
 	HOT_FONT0 = 70, HOT_SPACING0 = 75, HOT_MARGIN0 = 80, HOT_JUSTIFY0 = 85, HOT_BOOK0 = 100, HOT_TOC0 = 200,
@@ -141,7 +141,7 @@ static void reader_enter(void) {
 		}
 	}
 	rd_menu = 0;
-	if (getenv("CYBERSLATE_READER_TTS")) reader_tts_cmd = getenv("CYBERSLATE_READER_TTS");   /* (tests: a stand-in voice program) */
+	if (getenv("CYBERSLATE_READER_TTS")) speak_cmd = getenv("CYBERSLATE_READER_TTS");   /* (tests: a stand-in voice program) */
 	rd_load_meta();
 	rd_load_toc();
 	rd_load_settings();
@@ -164,11 +164,11 @@ static void reader_enter(void) {
 	if (rd_open_mark.on) mark_arrive();
 	if (getenv("CYBERSLATE_READER_LISTEN") && rd_rlay) rd_set_foot(1), rd_listening = atoi(getenv("CYBERSLATE_READER_LISTEN"));   /* (previews: the
 						footer while listening, 1 playing or 2 paused, no voice) */
-	if (getenv("CYBERSLATE_READER_PLAYER") && rd_listening) reader_listen_next = 1, reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
+	if (getenv("CYBERSLATE_READER_PLAYER") && rd_listening) reader_listen_next = 1, speak_cmd = speak_cmd ? speak_cmd : "true";
 	rd_save_state();   /* (in the current format, with the page's paragraphs) */
 	rd_lp_view = rd_rpage + 1;   /* (opened where it was left: Listen resumes at its place) */
-	if (reader_listen_next == 2 && reader_tts_cmd && rd_rlay) rd_listen_start();   /* (Books' Read and Listen: the page) */
-	else if (reader_listen_next && reader_tts_cmd && rd_rlay) {   /* (Books' Listen: the player) */
+	if (reader_listen_next == 2 && speak_cmd && rd_rlay) rd_listen_start();   /* (Books' Read and Listen: the page) */
+	else if (reader_listen_next && speak_cmd && rd_rlay) {   /* (Books' Listen: the player) */
 		reader_listen_next = 0, rd_pl_from_books_next = 1;
 		push(&rd_player_screen);
 	}
@@ -177,8 +177,8 @@ static void reader_enter(void) {
 	if (getenv("CYBERSLATE_READER_VOICE") && top() == &reader_screen) {   /* (previews: the Voice panel; 2, 3: picking the narrator's,
 						the characters' voice. CYBERSLATE_READER_STUDIO=1: as if the Studio's key were there) */
 		int v = atoi(getenv("CYBERSLATE_READER_VOICE"));
-		int had_tts = reader_tts_cmd != NULL;
-		reader_tts_cmd = reader_tts_cmd ? reader_tts_cmd : "true";
+		int had_tts = speak_cmd != NULL;
+		speak_cmd = speak_cmd ? speak_cmd : "true";
 		if (!had_tts && rd_rlay) rd_relayout();
 		push(&rd_voice_screen);
 		if (v > 1) rd_voice_pick(v == 3);
@@ -580,7 +580,7 @@ static void draw_menu(void) {
 	icon_button(HOT_RLIGHT, x, y, s);
 	icon_sun(x + s / 2, y + s / 2, s * 0.6, BLACK);
 	x += s + gap;
-	if (reader_tts_cmd) {
+	if (speak_cmd) {
 		if (rd_listening) round_rect(x, y, s, s, 16, BLACK);   /* (on: filled) */
 		icon_button(HOT_LISTEN, x, y, s);
 		icon_speaking_head(x + s / 2, y + s / 2, s * 0.66, rd_listening ? WHITE : BLACK);
@@ -696,9 +696,9 @@ static void draw_footer(void) {
 	dock_pages(-1, 2, NULL);
 	int marks = DW >= 900;     /* (upright there are none: the buttons are at the side) */
 	double bx = DW - MARGIN;   /* (the Read Aloud button's right edge: beside the marks, or beside an error; else centred) */
-	if (rd_tts_err[0]) text_box(SANS, 7.5, m, reader_tts_cmd ? F_ROW_Y - 15 : FOOT_Y - (marks ? 26 : 0), DW - 2 * m - (reader_tts_cmd ? 300 : 0), 30,
+	if (rd_tts_err[0]) text_box(SANS, 7.5, m, speak_cmd ? F_ROW_Y - 15 : FOOT_Y - (marks ? 26 : 0), DW - 2 * m - (speak_cmd ? 300 : 0), 30,
 				 LEFT, DARK, rd_tts_err);
-	if (!reader_tts_cmd || rd_listening) return;
+	if (!speak_cmd || rd_listening) return;
 	/* Read Aloud pill while reading silently */
 	double bw = 268, hh = PLAYER_ROW_H, x = rd_tts_err[0] || marks ? bx - bw : (DW - bw) / 2;
 	round_frame(x, F_ROW_Y - hh / 2, bw, hh, hh / 2, 2.5, BLACK);

@@ -10,4 +10,6 @@ const char *books_dirs(void);                  /* the folders books are looked f
 void books_write_dir(char *o, size_t n);       /* the first of them: where a new book is saved */
 const char *audiobooks_dir(void);              /* AUDIOBOOKS_DIR, else /mnt/us/audiobooks: a folder a book */
 int audiobook_ext_ok(const char *path);        /* a file Audiobooks plays, by its name */
+void os_on_audiobook_added(void (*fn)(void));  /* a listener told when a book is filed into audiobooks_dir */
+void bookdirs_audiobook_added(void);           /* (localsend.c, pyapp_books.c) a book came into audiobooks_dir */
 #endif

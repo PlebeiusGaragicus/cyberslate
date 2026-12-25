@@ -402,7 +402,7 @@ enum { HOT_ASK_AGENT = 52, HOT_LISTEN_BOOK = 53, HOT_READ_LISTEN = 55, HOT_BOOK_
 static Gray small;   /* the cover, fitted to CL_W × CL_H */
 static int pop_sheet;   /* 1 when returning from Reader or deleting the book should also dismiss book_sheet_screen */
 static int sh_ours(void) { return sel->ours && !note[0]; }
-static int sh_voice(void) { return sh_ours() && reader_tts_cmd; }
+static int sh_voice(void) { return sh_ours() && speak_cmd; }
 static Rect sheet_area(void) { return drect(0, 0, DW, DH); }
 
 /* the tiles' drawings (white on black) */

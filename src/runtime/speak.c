@@ -12,11 +12,11 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "apps.h"
 #include "helper.h"
 #include "cyberslate.h"
 #include "speak.h"
 
+const char *speak_cmd;            /* cyberslate-tts (prog_setup); NULL: none here */
 static Helper vh = HELPER_INIT;   /* the voice program */
 static int ready, out = -1, failed;
 static int next_id, last_end;      /* ids sent go up from 1; the last one heard to its end */
@@ -33,7 +33,7 @@ static char sv_id[64] = "kindle:joanna", sv_url[300], sv_key[200], sv_dir[700];
 static void rm_done(int st, const char *o, void *c) { (void)st, (void)o, (void)c; }
 static int studio(void) { return strncmp(sv_id, "kindle:", 7) && sv_url[0] && sv_key[0] && sv_dir[0]; }
 
-int speak_available(void) { return reader_tts_cmd != NULL; }
+int speak_available(void) { return speak_cmd != NULL; }
 int speak_busy(void) { return vh.pid > 0 && last_end < next_id; }
 int speak_out(void) { return out; }
 int speak_failed(void) { return failed; }
@@ -60,8 +60,8 @@ int voice_files(int salli, char *json, size_t nj, char *mpa, size_t nm) {
 static int spawn_voice(void) {
 	if (helper_running(&vh)) return 1;
 	speak_close();
-	if (!reader_tts_cmd) return 0;
-	char *const av[] = {(char *)reader_tts_cmd, NULL};
+	if (!speak_cmd) return 0;
+	char *const av[] = {(char *)speak_cmd, NULL};
 	static char j[700], m[700], old[720];
 	int salli = !strcmp(sv_id, "kindle:salli");   /* (the one chosen, or Joanna; whichever is here) */
 	if (!voice_files(salli, j, sizeof(j), m, sizeof(m))) voice_files(!salli, j, sizeof(j), m, sizeof(m));
@@ -79,7 +79,7 @@ static int spawn_voice(void) {
 	if (!helper_start(&vh, av, env)) { failed = 1; return 0; }
 	helper_watch(&vh, speak_poll);
 	failed = 0;
-	logm("speak: %s started (pid %d)", reader_tts_cmd, (int)vh.pid);
+	logm("speak: %s started (pid %d)", speak_cmd, (int)vh.pid);
 	return 1;
 }
 void speak_voice(const char *id, const char *url, const char *key, const char *dir) {

@@ -168,11 +168,12 @@ static void home_event(const Ev *e) {
 	if (!ok) snprintf(hm_note, sizeof(hm_note), "Blank Slate isn't installed yet."), redraw(RD_FAST);
 }
 static void home_enter(void) {
+	os_front("chat");
 	hm_note[0] = 0;
 	scan();
 	os_models_refresh();
 }
-static void home_resume(void) { scan(); }   /* (back from a chat or the list) */
+static void home_resume(void) { os_front("chat"); scan(); }   /* (back from a chat or the list) */
 static void home_tick(void) {   /* (an answer coming: the list says when it has come) */
 	static long seen;
 	char p[700];

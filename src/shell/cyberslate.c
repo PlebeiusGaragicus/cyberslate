@@ -418,7 +418,7 @@ static int runnable(const char *p) {
 }
 const char *os_program(const char *name, const char *env) {   /* (os.h) */
 	const char *other = env ? getenv(env) : NULL;
-	if (other) return strdup(other);
+	if (other && *other) return strdup(other);
 	char p[600];
 	snprintf(p, sizeof(p), "%s/bin/cyberslate-%s", getenv("CYBERSLATE_DIR"), name);
 	return runnable(p) ? strdup(p) : NULL;
@@ -426,7 +426,7 @@ const char *os_program(const char *name, const char *env) {   /* (os.h) */
 /* the shared screens set for the CyberSlate (the shell's own settings follow) */
 void prog_setup(const Start *st, int shot) {
 	(void)shot;
-	reader_tts_cmd = os_program("tts", "CYBERSLATE_TTS_CMD");
+	speak_cmd = os_program("tts", "CYBERSLATE_TTS_CMD");
 	voice_mic_cmd = os_program("mic", "CYBERSLATE_MIC_CMD");
 	voice_play_cmd = os_program("play", "CYBERSLATE_PLAY_CMD");
 	tone_cmd = os_program("tone", "CYBERSLATE_TONE_CMD");
@@ -437,7 +437,6 @@ void prog_setup(const Start *st, int shot) {
 	const char *call_env = getenv("CYBERSLATE_CALL_CMD") ? getenv("CYBERSLATE_CALL_CMD") : getenv("CYBERSLATE_BUTLER_CMD");
 	if (call_env) call_cmd = strdup(call_env);
 	talk_cmd = os_program("duplex", "CYBERSLATE_DUPLEX_CMD");
-	bitchat_cmd = os_program("bitchat", NULL);
 	apps_setup();   /* (the C apps' players: os.h) */
 	from_apps = st->first == &apps_screen;
 }

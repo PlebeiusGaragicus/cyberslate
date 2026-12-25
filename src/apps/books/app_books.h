@@ -36,7 +36,4 @@ extern char reader_cover[600], reader_author[256];
 extern int reader_listen_next;   /* 1: audiobook-style player; 2: page read-aloud */
 extern int reader_from_chat;     /* set before reader_open_dir by Agent's Read › */
 
-/* ---- Listen (reader_player.c, reader_tts.c) ---- */
-extern const char *reader_tts_cmd;
-
 #endif

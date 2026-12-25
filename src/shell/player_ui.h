@@ -57,8 +57,8 @@ void out_card_auto(const OutCard *c);                 /* auto-connect if HFP is 
 
 #define PLAYER_SKIPS_N 5
 extern const int PLAYER_SKIPS[PLAYER_SKIPS_N];   /* the skips' choices in seconds (Apps › Podcasts/Audiobooks' page) */
-void player_skips(const char *conf, int *back, int *fwd);   /* app_audiobooks.c: CONF's (podcasts, audiobooks) skips, s */
-void player_set_skip(const char *conf, int fwd, int secs);
+double player_skip_settings_draw(double y, int back, int fwd);
+int player_skip_settings_tap(const Ev *e, int *fwd_out, int *secs_out);
 /* standby's face (each player's own, standby.c) says what a bookmark made meanwhile saved, for 3 s (the headphones'
  * bookmark; the face's look changes with player_doze_noting) */
 void player_doze_note(const char *s);

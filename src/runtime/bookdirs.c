@@ -20,3 +20,6 @@ int audiobook_ext_ok(const char *path) {
 	const char *e = strrchr(path, '.');
 	return e && (!strcasecmp(e, ".mp3") || !strcasecmp(e, ".m4b") || !strcasecmp(e, ".m4a") || !strcasecmp(e, ".mp4"));
 }
+static void (*ab_added_fn)(void);
+void os_on_audiobook_added(void (*fn)(void)) { ab_added_fn = fn; }
+void bookdirs_audiobook_added(void) { if (ab_added_fn) ab_added_fn(); }

@@ -18,5 +18,4 @@ int transcript_start(const char *dir);   /* 0: begun (or running); TR_START_… 
 int transcript_busy(void);               /* one is being made */
 void transcript_clock(double s, char *o, size_t n);   /* 2:03, 1:02:03 */
 double transcript_time_of(const char *s);             /* "2:03…" → 123; -1 not a time */
-extern void (*transcript_changed)(const char *dir);   /* one began or ended (the screens that show it) */
 #endif
