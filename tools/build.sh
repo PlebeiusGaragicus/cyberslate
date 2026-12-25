@@ -131,7 +131,7 @@ CYBERSLATE_FILES="
 	vault.c vault_ui.c cashu_serve.c seeds_serve.c
 	agentopts.c chatdoor.c chatpick.c models.c readaloud.c
 	app_reader.c reader_store.c reader_tts.c reader_player.c app_books.c booktools.c bookctx.c speak.c
-	app_audio.c app_audiobooks.c ab_engine.c ab_ai.c ab_cards.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c app_pinknoise.c noise_synth.c
+	app_audio.c app_audiobooks.c ab_engine.c ab_ai.c ab_cards.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c
 	calsync.c ical.c
 	app_messages.c app_whitenoise.c app_bitchat.c chat_ui.c
 	app_papers.c papers_topics.c papers_files.c"

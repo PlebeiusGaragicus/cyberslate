@@ -338,7 +338,7 @@ static void music_receive_tap(void) {
 static void radio_tap_station(int idx) {
 	if (idx < 0 || idx >= NSTATIONS) return;
 	if (!STATIONS[idx].url) {
-		push(&pinknoise_screen);
+		if (!os_app_open("pinknoise", "")) toast("Pink Noise is unavailable");
 		return;
 	}
 	if (!os_net_online()) {
@@ -774,8 +774,8 @@ static void draw_radio_tab(void) {
 		double y = AU_LIST_Y + i * AU_ROW_H, r = 22.0, cx_play = DW - MARGIN - r, cy = y + AU_ROW_H / 2.0;
 		double tw = (cx_play - r - 20.0) - AU_X;
 		int active = STATIONS[i].url ? (ab_pb_open && ab_pb.nf > 0 && !strcmp(ab_pb.f[0].path, STATIONS[i].url))
-					     : pinknoise_playing();
-		int playing = STATIONS[i].url ? (active && ab_playing == 1) : pinknoise_playing();
+					     : os_noise_playing();
+		int playing = STATIONS[i].url ? (active && ab_playing == 1) : os_noise_playing();
 		if (active) round_rect(14, y + 8, 6, AU_ROW_H - 18, 3, BLACK);
 		text_box(active ? BOLD : SEMI, 10.8, AU_X, y + 8, tw, 38, LEFT, BLACK, STATIONS[i].name);
 		double mx = AU_X;
@@ -838,7 +838,7 @@ static void au_add_tap(void) {
 	} else if (au_tab == TAB_MUSIC) {
 		music_receive_tap();
 	} else if (au_tab == TAB_RADIO) {
-		push(&pinknoise_screen);
+		if (!os_app_open("pinknoise", "")) toast("Pink Noise is unavailable");
 	} else {
 		if (ab_host != NULL) { ab_save_place(1); ab_use(NULL); }
 		push(&ab_src_screen);

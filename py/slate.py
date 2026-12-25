@@ -102,6 +102,7 @@ class App(_AppNetMixin, _AppAudioMixin):
         self._voice = None      # voice_pick()'s, while the picker is up
         self._speak_btn = None  # speak_buttons()': the headphones' Play while this app reads aloud
         self._tone = None       # the instrument's news (tone_events())
+        self._noise = None      # the ambient noise mixer's news (noise_events())
         self._after = []        # asks sent after this batch's frame or layer (an update of what it drew)
         self.in_hello = False   # (the screens a start opens: goto_NAME may replace the first)
 
@@ -705,6 +706,8 @@ class App(_AppNetMixin, _AppAudioMixin):
                 if fn: fn(str(v))
             elif d.get("kind") == "tone":
                 if self._tone: self._tone(what, v)
+            elif d.get("kind") == "noise":
+                if self._noise: self._noise(what, v)
             else:
                 fn = self._play
                 if what in ("end", "err"): self._play = None
@@ -765,6 +768,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             while self.stack: self.stack.pop().leave()
             if self._call: self._send({"c": "call_end"})   # (a call ends with its app)
             if self._play: self.play_stop()                # (audio playback always stops on exit to Apps)
+            self.noise_stop()                              # (ambient noise mixer ends with its app)
             self.speak_stop()                              # (and so does a text being said)
             self.standby_face(None)                        # (standby face ends with its app)
             self._closing = True

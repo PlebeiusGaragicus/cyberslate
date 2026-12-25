@@ -81,6 +81,7 @@ int pyapp_inbox_path(const char *id, const char *name, char *p, size_t n);
 int pyapp_net_busy(void);
 int pyapp_speak_button(int b);
 int pyapp_sound_busy(void);
+int pyapp_noise_playing(void);
 void pyapp_mic_vol_pip(int vol127);
 const char *pyapp_mic_owner(void);    /* app id owning the active/early mic recording, or NULL */
 void pyapp_record_stop_active(void);  /* cleanly stop whichever Python app currently owns the mic */

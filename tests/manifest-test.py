@@ -160,10 +160,10 @@ make("wander2", {"name": "Wander 2", "after": "wander"}, where=f"{KD}/vibe")
 make("first", {"name": "First", "last": 1})   # ("last": 1, the Vibe code app's: the first after Settings)
 ids = usage_ids()   # (Beta and Settings have no id there: they sit after the last core app, "plain", with Beta's own Storytime)
 check("3b a vibe-coded app that names a built-in one: after Settings all the same, the last of the vibe-coded; the built-in order as it was",
-      ids.index("wander") > ids.index("pinknoise") and ids[ids.index("papers") + 1] == "hello", ids)
+      ids.index("wander") > ids.index("first") and ids[ids.index("papers") + 1] == "hello", ids)
 check("3b … one that names a vibe-coded app is after it", ids[ids.index("wander") + 1] == "wander2", ids)
 check('3b "last": 1 is the first after Settings, before every vibe-coded app',
-      ids[ids.index("plain") + 1] == "first" and ids[ids.index("first") + 1] == "pinknoise", ids)
+      ids[ids.index("plain") + 1] == "first" and ids[ids.index("first") + 1] == "wander", ids)
 for d in ("vibe/wander", "vibe/wander2", "pyapps/first"): shutil.rmtree(f"{KD}/{d}")
 
 # ---- 4: its Settings: the header's button in the open app (ui.h's HOT_HEADER_GENIE, which has no words)

@@ -695,6 +695,7 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "play_stop")) pa_snd_play_stop(a);
 	else if (json_eq(l, t, c, "play_ctl")) pa_snd_play_ctl(a, l, t);
 	else if (json_eq(l, t, c, "tone")) pa_snd_tone_cmd(a, l, t);
+	else if (json_eq(l, t, c, "noise")) pa_snd_noise_cmd(a, l, t);
 	else if (json_eq(l, t, c, "speak")) pa_snd_speak(a, l, t);
 	else if (json_eq(l, t, c, "speak_stop")) pa_snd_speak_stop(a);
 	else if (json_eq(l, t, c, "speak_buttons")) { int k = json_get(l, t, 0, "on"); if (pa_spk_owner == a) pa_spk_btn = k >= 0 && json_int(l, t, k); }

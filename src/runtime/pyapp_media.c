@@ -30,7 +30,8 @@
  * (recording is also mutually exclusive with dictation). Ending an app stops its recording (keeping P) and playback. */
 Helper pa_snd_mic = HELPER_INIT;
 static Helper snd_ply = HELPER_INIT;
-static PyApp *mic_app, *ply_app;
+static PyApp *mic_app, *ply_app, *pa_noise_app;
+static void pa_noise_stop(void);
 static int mic_paused;
 static int ply_keep, ply_paused, ply_heard;   /* (play's KEEP; paused by play_ctl; audio started) */
 static double ply_paused_at, ply_rate = 1.0;
@@ -38,9 +39,9 @@ static char ply_path[700], ply_to[16];
 #define PLY_KEEP_PAUSED_MS (10 * 60 * 1000.0)   /* a kept player paused with its app closed: the app stopped after this */
 static char mic_dest[700], mic_dest2[700];   /* (P; its cleaned copy: "" none) */
 static double ply_ms;
-/* No-headphones card for Python audio (play, speak, tone): shares player_ui.h's OutCard with Audiobooks, Books
- * and Pink Noise; connecting headphones automatically pops the card and resumes playback. */
-enum { PA_OUT_NONE = 0, PA_OUT_PLAY, PA_OUT_SPEAK, PA_OUT_TONE };
+/* No-headphones card for Python audio (play, speak, tone, noise): shares player_ui.h's OutCard with Audiobooks and
+ * Books; connecting headphones automatically pops the card and resumes playback. */
+enum { PA_OUT_NONE = 0, PA_OUT_PLAY, PA_OUT_SPEAK, PA_OUT_TONE, PA_OUT_NOISE };
 static int pa_out_kind;
 static PyApp *pa_out_app, *spk_app;
 static struct { PyApp *app; char path[700]; char to[16]; long ms; double rate; int keep, waiting; } ply_pend;
@@ -261,7 +262,7 @@ static void pa_out_check(void) {
 			pa_ply_launch(a, p, ms, r, kp, to);
 		} else {
 			pop();
-			pa_log(a, "%s: headphones connected: resuming", k == PA_OUT_SPEAK ? "speak" : "tone");
+			pa_log(a, "%s: headphones connected: resuming", k == PA_OUT_SPEAK ? "speak" : k == PA_OUT_NOISE ? "noise" : "tone");
 		}
 	}
 }
@@ -285,6 +286,10 @@ static void pa_out_event(const Ev *e) {
 			if (pa_tone_app == a) pa_tone_stop();
 			pa_log(a, "tone: headphones card dismissed");
 			snd_say(a, "tone", "err", "No headphones connected", 1);
+		} else if (k == PA_OUT_NOISE) {
+			if (pa_noise_app == a) pa_noise_stop();
+			pa_log(a, "noise: headphones card dismissed");
+			snd_say(a, "noise", "err", "No headphones connected", 1);
 		}
 	}
 }
@@ -639,6 +644,82 @@ void pa_snd_tone_cmd(PyApp *a, const char *l, const jtok *t) {	static char c[163
 	c[n++] = '\n';
 	helper_send(&snd_tone, c, (size_t)n);
 }
+/* ---- ambient sound mixer (cyberslate-noise): {"c":"noise","cmd":"mix …"|"gain …"|"play"|"pause"|"stop"|"click"} ---- */
+static Helper snd_noise = HELPER_INIT;
+static int pa_noise_playing;
+static void pa_noise_stop(void) {
+	if (helper_running(&snd_noise)) helper_stop(&snd_noise);
+	pa_noise_app = NULL, pa_noise_playing = 0;
+	pa_out_clear(PA_OUT_NOISE);
+}
+static void noise_line(char *l) {
+	PyApp *a = pa_noise_app;
+	if (!a) return;
+	if (!strcmp(l, "out 0")) {
+		pa_noise_playing = 0;
+		snd_say(a, "noise", "out", "0", 0);
+		if (pa_out_kind == PA_OUT_NOISE && pa_out_app == a) return;
+		if (a->visible && top() == a->screen && !pa_sandboxed() && bt_state() >= 0) {
+			pa_log(a, "noise: no headphones: showing headphones card");
+			pa_out_open(a, PA_OUT_NOISE, 0);
+		}
+	} else if (!strcmp(l, "out 1")) {
+		snd_say(a, "noise", "out", "1", 0);
+	} else if (!strncmp(l, "button ", 7)) {
+		media_avrcp(atoi(l + 7));
+	} else if (!strcmp(l, "ready")) {
+		snd_say(a, "noise", "ready", "1", 0);
+	} else if (!strncmp(l, "err ", 4)) {
+		pa_log(a, "noise: %s", l + 4);
+		snd_say(a, "noise", "err", l + 4, 1);
+	}
+}
+static void noise_poll(void) {
+	if (helper_poll(&snd_noise, noise_line) < 0 && pa_noise_app) {
+		PyApp *a = pa_noise_app;
+		pa_noise_app = NULL, pa_noise_playing = 0;
+		pa_log(a, "noise: cyberslate-noise ended");
+		snd_say(a, "noise", "playing", "0", 0);
+	}
+}
+void pa_snd_noise_cmd(PyApp *a, const char *l, const jtok *t) {
+	static char c[512];
+	static const char *const ok[] = {"mix ", "gain ", "play", "pause", "stop", "click"};
+	int li = json_get(l, t, 0, "cmd"), k = 0;
+	if (li < 0 || !json_str(l, t, li, c, sizeof(c) - 1)) return;
+	for (const char *p = c; *p; p++)
+		if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || strchr(" .:-", *p))) return;
+	while (k < 6 && strncmp(c, ok[k], strlen(ok[k]))) k++;
+	if (k == 6) return;
+	if (k == 4) {   /* stop */
+		if (pa_noise_app == a) pa_noise_stop();
+		return;
+	}
+	if (pa_noise_app != a || !helper_running(&snd_noise)) {
+		if (k == 3) return;   /* pause while stopped: nothing to do */
+		if (!a->visible || top_base() != a->screen) return;
+		if (!noise_cmd) { snd_say(a, "noise", "err", "No sound on this slate", 1); return; }
+		if (mic_app || dictate_state() > 0) { snd_say(a, "noise", "err", "A recording is on: stop it first", 1); return; }
+		if (call_busy()) { snd_say(a, "noise", "err", "A call is on", 1); return; }
+		pa_noise_stop();
+		audio_claim(a->id, &player_pyapp);
+		char *const av[] = {(char *)noise_cmd, NULL};
+		if (!helper_start(&snd_noise, av, NULL)) { snd_say(a, "noise", "err", "The sound didn't start", 1); return; }
+		helper_watch(&snd_noise, noise_poll);
+		pa_noise_app = a;
+		pa_log(a, "noise: %s started (pid %d)", noise_cmd, (int)snd_noise.pid);
+	}
+	if (k == 2) {   /* play */
+		audio_claim(a->id, &player_pyapp);
+		pa_noise_playing = 1;
+	} else if (k == 3) {   /* pause */
+		pa_noise_playing = 0;
+	}
+	int n = (int)strlen(c);
+	c[n++] = '\n';
+	helper_send(&snd_noise, c, (size_t)n);
+}
+int pyapp_noise_playing(void) { return pa_noise_app != NULL && pa_noise_playing; }
 /* {"c":"hand","to":ID,"open":SCREEN,"item":{…},"keep":0|1}: hand an item to another app (e.g. Journal's "Add to To-do"
  * or "Share with Agent"). Drops the item into ID's inbox (pyapp_inbox; apps never read each other's files) and opens
  * ID at SCREEN over the current app (closing the sender first if it was itself an overlay, unless "keep" is set).
@@ -1181,20 +1262,42 @@ void pa_snd_gone(PyApp *a) {   /* the app's process ended: its recording (not ke
 	}
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop();
 	if (pa_tone_app == a) pa_tone_stop();
+	if (pa_noise_app == a) pa_noise_stop();
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK);
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
 	if (vp_app == a) vp_app = NULL;
 	if (call_app == a) call_app = NULL, call_end(), pa_log(a, "call: ended with the app");
 }
-int pyapp_sound_busy(void) { return (mic_app ? 1 : 0) | (ply_app && !ply_paused ? 2 : 0); }   /* (cyberslate.h; paused: nothing heard, the slate may sleep) */
+int pyapp_sound_busy(void) {
+	return (mic_app ? 1 : 0) | ((ply_app && !ply_paused) || (pa_noise_app && pa_noise_playing) ? 2 : 0);
+}   /* (cyberslate.h; paused: nothing heard, the slate may sleep) */
 const char *pyapp_mic_owner(void) { return mic_app ? mic_app->id : early.on ? early.app : NULL; }
 void pyapp_record_stop_active(void) {
 	if (mic_app) pa_snd_record_stop(mic_app, 0);
 	else if (early.on) pa_early_clear("stopped", 1);
 }
-int pyapp_play_hears_buttons(void) { return ply_app && helper_running(&snd_ply); }   /* (pyapp.h: cyberslate-play hears the headphones' buttons) */
+int pyapp_play_hears_buttons(void) {
+	return (ply_app && helper_running(&snd_ply)) || (pa_noise_app && helper_running(&snd_noise));
+}   /* (pyapp.h: cyberslate-play or cyberslate-noise hears the headphones' buttons) */
 int pyapp_play_media_button(int b) {
-	if (!pyapp_play_hears_buttons()) return 0;
+	if (pa_noise_app && helper_running(&snd_noise)) {
+		PyApp *a = pa_noise_app;
+		if (b == 0) {
+			audio_claim(a->id, &player_pyapp);
+			helper_sendf(&snd_noise, "play");
+			pa_noise_playing = 1;
+			snd_say(a, "noise", "playing", "1", 0);
+			return 1;
+		}
+		if (b == 1 || b == 2) {
+			helper_sendf(&snd_noise, "pause");
+			pa_noise_playing = 0;
+			snd_say(a, "noise", "playing", "0", 0);
+			return 1;
+		}
+		return 0;
+	}
+	if (!(ply_app && helper_running(&snd_ply))) return 0;
 	if (b == 6) b = 3;
 	else if (b == 7) b = 4;
 	ply_handle_button(ply_app, b);
@@ -1206,6 +1309,7 @@ int pa_ply_holds(const PyApp *a) {   /* no app plays audio in the background aft
 }
 void pa_media_leave(PyApp *a) {   /* (pa_leave) every audio app stops immediately when exiting to Apps home */
 	if (pa_tone_app == a) pa_tone_stop(), pa_log(a, "tone: stopped (the app left the front)");
+	if (pa_noise_app == a) pa_noise_stop(), pa_log(a, "noise: stopped (the app left the front)");
 	if (ply_app == a || (ply_pend.waiting && ply_pend.app == a)) pa_ply_stop(), pa_log(a, "play: stopped (the app left the front)");
 	if (spk_app == a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), pa_log(a, "speak: stopped (the app left the front)");
 	if (pa_spk_owner == a) pa_spk_owner = NULL, pa_spk_btn = 0;
@@ -1216,6 +1320,11 @@ void pyapp_sound_quiet(void) {   /* (cyberslate.h: audio_quiet) the player lets 
 	pa_spk_owner = NULL, pa_spk_btn = 0;   /* (another sound has the headphones: their Play is that one's) */
 	if (a) spk_app = NULL, speak_stop(), pa_out_clear(PA_OUT_SPEAK), snd_say(a, "speak", "end", "1", 0);   /* (an app's speaking, "end" 1: taken; speak.c's program is closed by audio_quiet) */
 	if ((a = pa_tone_app)) pa_tone_stop(), pa_log(a, "tone: stopped (another sound took the headphones)"), snd_say(a, "tone", "err", "Another sound took the headphones", 1);
+	if ((a = pa_noise_app) && pa_noise_playing) {
+		helper_sendf(&snd_noise, "pause");
+		pa_noise_playing = 0;
+		snd_say(a, "noise", "playing", "0", 0);
+	}
 	a = ply_app ? ply_app : (ply_pend.waiting ? ply_pend.app : NULL);
 	if (!a) { pa_out_clear(0); return; }
 	pa_ply_stop();

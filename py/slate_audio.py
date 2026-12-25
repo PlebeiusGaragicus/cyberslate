@@ -310,6 +310,20 @@ class _AppAudioMixin:
     def _tone_send(self, line: str) -> None:
         self._send({"c": "tone", "cmd": line})
 
+    # ---- ambient sound mixer (cyberslate-noise) ----
+    def noise_events(self, on: "Callable[[str, Any], None] | None" = None) -> None:
+        """Register callback ON(what, value) for ambient noise mixer events ('playing', 'out', 'ready', 'err')."""
+        self._noise = on
+
+    def noise(self, cmd: str) -> None:
+        """Send a command to cyberslate-noise ('mix ID:LEVEL ...', 'gain G', 'play', 'pause', 'stop')."""
+        self._send({"c": "noise", "cmd": cmd})
+
+    def noise_stop(self) -> None:
+        """Stop the ambient noise mixer if running."""
+        if self._noise is not None:
+            self._send({"c": "noise", "cmd": "stop"})
+
     def play_seek(self, ms): self._send({"c": "play_ctl", "op": "seek", "v": int(max(0, ms))})
     def play_pause(self): self._send({"c": "play_ctl", "op": "pause"})
     def play_resume(self): self._send({"c": "play_ctl", "op": "resume"})

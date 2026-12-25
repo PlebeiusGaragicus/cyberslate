@@ -406,6 +406,7 @@ void prog_setup(const Start *st, int shot) {
 	voice_mic_cmd = os_program("mic", "CYBERSLATE_MIC_CMD");
 	voice_play_cmd = os_program("play", "CYBERSLATE_PLAY_CMD");
 	tone_cmd = os_program("tone", "CYBERSLATE_TONE_CMD");
+	noise_cmd = os_program("noise", "CYBERSLATE_NOISE_CMD");
 	static char callbin[600];
 	snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-call", getenv("CYBERSLATE_DIR"));
 	if (!runnable(callbin)) snprintf(callbin, sizeof(callbin), "%s/bin/cyberslate-butler", getenv("CYBERSLATE_DIR"));

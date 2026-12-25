@@ -41,8 +41,6 @@ static const RApp C_APPS[] = {
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"experiments", "Beta", "Apps still being tried", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
-	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
-	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
 	/* Settings folder (util = 1): page 1 starts with About | Start up | Kobo | Wi-Fi; Power and Cover are consolidated into Bluetooth and Display */
 	{"about", "About", "This build and this Kobo", icon_about, 1, &about_screen, 0},
 	{"startup", "Start up", "Kobo or CyberSlate", icon_startup, 1, &startup_screen, 0},
@@ -77,7 +75,7 @@ static const RApp C_APPS[] = {
 
 /* What the C apps give the system as it starts (os.h: players, Reader, chat picker). In this order a press of the
  * headset's is offered to the players when none has the audio */
-void apps_setup(void) { agent_setup(), audio_setup(), reader_setup(), pinknoise_setup(); }
+void apps_setup(void) { agent_setup(), audio_setup(), reader_setup(); }
 /* The C apps' subcommands: work done in a child with no window (os.h: os_sub) */
 int (*apps_sub(const char *name))(int argc, char **argv) {
 	static const struct { const char *name; int (*run)(int argc, char **argv); } SUBS[] = {
@@ -102,7 +100,6 @@ Screen *apps_inner_screen(const char *n) {
 		{"podcast_show", &podcast_show_screen}, {"podcast_search", &podcast_search_screen},
 		{"podcast_notes", &podcast_notes_screen}, {"podcast_actions", &podcast_actions_screen},
 		{"bitchat_dm", &bitchat_dm_screen}, {"bitchat_name", &bitchat_name_screen},
-		{"pn_mixes", &pn_mixes_screen}, {"pn_timer", &pn_timer_screen}, {"pn_headphones", &pn_out_screen},
 	};
 	for (size_t i = 0; i < sizeof(LIST) / sizeof(LIST[0]); i++)
 		if (!strcmp(LIST[i].name, n)) return LIST[i].s;
@@ -196,32 +193,34 @@ static void apps_build(void) {
 	for (int i = 0; i < n; i++) placed[i] = apps_find(py[i].id) >= 0;   /* (a C row of that id: it stands) */
 	for (int i = 0, top = 0; i < n; i++)
 		if (!placed[i] && py[i].tile && !py[i].vibe && py[i].first) apps_insert(top++, &py[i]), placed[i] = 1;
-	while (moved) {   /* insert apps that specify an "after" target of the same kind (core vs vibe-coded), repeating
-			   * to resolve chains; a vibe-coded app targeting a core app falls through below so vibe-coded
-			   * apps never appear on first-party pages */
+	const char *last_id = NULL;
+	for (int i = 0; i < n; i++) {   /* "last": 1 (Vibe code, core only): placed right after Settings, before all
+					 * vibe-coded apps, so it leads the vibe-coded page */
+		if (placed[i] || !py[i].last) continue;
+		int at = apps_find("utilities");
+		if (at >= 0) {
+			for (at++; at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2) && (py[i].vibe || !APPS_[at].vibe); at++) {}
+		}
+		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]), placed[i] = 1;
+		if (!py[i].vibe) last_id = py[i].id;
+	}
+	while (moved) {   /* insert apps that specify an "after" target of the same kind (or the "last" builder for vibe apps),
+			   * repeating to resolve chains; a vibe-coded app targeting another core app falls through below */
 		moved = 0;
 		for (int i = 0; i < n; i++) {
-			int at = placed[i] || !py[i].tile || !py[i].after[0] || py[i].last ? -1 : apps_find(py[i].after);
-			if (at >= 0 && !APPS_[at].vibe == !py[i].vibe) apps_insert(at + 1, &py[i]), placed[i] = moved = 1;
+			int at = placed[i] || !py[i].tile || !py[i].after[0] ? -1 : apps_find(py[i].after);
+			int ok = at >= 0 && (!APPS_[at].vibe == !py[i].vibe || (py[i].vibe && last_id && !strcmp(APPS_[at].id, last_id)));
+			if (ok) apps_insert(at + 1, &py[i]), placed[i] = moved = 1;
 		}
 	}
 	for (int i = 0; i < n; i++) {   /* the rest, in the order found: the last of the apps; no tile: the table's end */
-		if (placed[i] || py[i].last) continue;
+		if (placed[i]) continue;
 		int at = !py[i].tile ? napps : py[i].util == 2 ? apps_find("utilities") : apps_find("experiments");
 		if (py[i].tile && py[i].vibe) {   /* (a vibe-coded app: the last of those, after Settings) */
 			at = apps_find("utilities") + 1;
 			while (at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2)) at++;   /* (past any apps before Settings' own) */
 		} else if (at < 0) at = apps_find("utilities");
 		apps_insert(at < 0 ? napps : at, &py[i]), placed[i] = 1;
-	}
-	for (int i = 0; i < n; i++) {   /* "last": 1 (Vibe code, core only): placed right after Settings, before all
-					 * vibe-coded apps, so it leads the vibe-coded page */
-		if (placed[i]) continue;
-		int at = apps_find("utilities");
-		if (at >= 0) {
-			for (at++; at < napps && (APPS_[at].util == 0 || APPS_[at].util == 2) && (py[i].vibe || !APPS_[at].vibe); at++) {}
-		}
-		apps_insert(at < 0 || !py[i].tile ? napps : at, &py[i]);
 	}
 	free(py);
 	free(placed);

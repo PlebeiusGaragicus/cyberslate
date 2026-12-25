@@ -41,8 +41,6 @@ extern Screen audio_screen, audiobooks_screen, audiobook_screen, audiobook_conte
 extern Screen ab_sleep_screen, ab_out_screen, ab_actions_screen, ab_add_screen, ab_fx_screen, ab_src_screen;
 extern Screen ab_ai_screen;
 extern Screen podcast_search_screen;   /* (app_podcasts.c) */
-extern Screen pinknoise_screen;   /* (app_pinknoise.c) */
-int pinknoise_playing(void);
 extern const OsPlayer ab_player;       /* (app_audio.c) the row of Audio, Podcasts and Audiobooks */
 extern const StandbyFace ab_standby_face;   /* (app_audiobooks.c) */
 

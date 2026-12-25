@@ -12,7 +12,7 @@
 #include "pyapp.h"
 #include "settings.h"
 
-const char *voice_mic_cmd, *voice_play_cmd, *tone_cmd;
+const char *voice_mic_cmd, *voice_play_cmd, *tone_cmd, *noise_cmd;
 
 /* Single coordinator for shell-spawned programs that claim the headset microphone
  * (voice memos, early-press recording, keyboard dictation, and calls). */

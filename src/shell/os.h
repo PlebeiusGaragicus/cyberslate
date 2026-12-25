@@ -62,6 +62,7 @@ enum {
 	OS_MEDIA_SEEK_BACK = 7,   /* << time skip back (never changes tracks) */
 };
 int os_media_is_playing(void);
+int os_noise_playing(void);   /* 1 if the ambient noise mixer (Pink Noise) is playing */
 /* One player sounds at a time. A player asks for the audio before it starts or plays on, as PLAYER, its own row
  * (os_player, below): every other one, a C app's or a Python app's, stops. WHO: its name, for the log. There is nothing
  * to give back: a player that has stopped has let go. */

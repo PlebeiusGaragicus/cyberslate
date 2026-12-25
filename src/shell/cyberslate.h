@@ -524,7 +524,7 @@ void icon_aristotle(double cx, double cy, double s, int g);   /* (app_apps.c: Lo
 void icon_photos(double cx, double cy, double s, int g);   /* (app_apps.c: a mountain and the sun in a print) */
 /* the headset's microphone (voice.c) */
 extern const char *voice_mic_cmd, *voice_play_cmd;   /* cyberslate-mic, cyberslate-play (set by cyberslate); NULL: none */
-extern const char *tone_cmd;   /* cyberslate-tone: the apps' instrument (pyapp.c's {"c":"tone"}); NULL: none */
+extern const char *tone_cmd, *noise_cmd;   /* cyberslate-tone, cyberslate-noise (pyapp_media.c); NULL: none */
 struct Helper;
 int voice_mic_busy(void);   /* 1 if any shell microphone consumer (recording, early record, dictation, call) is active */
 int voice_mic_start(struct Helper *h, char *const av[], const char *const *env, void (*poll)(void), const char *who);

@@ -139,6 +139,7 @@ int os_accel_read(double *gx, double *gy, double *gz) {
 
 /* ---- Media Session ---------------------------------------------------------------------------------------------- */
 int os_media_is_playing(void) { return media_is_playing(); }
+int os_noise_playing(void) { return pyapp_noise_playing(); }
 void os_audio_claim(const char *who, const OsPlayer *player) { media_claim(who, player); }
 int os_vol_now(int own) { int h = headset_volume(); return h >= 0 ? h : own; }
 float os_vol_gain(int own) { return headset_volume() >= 0 ? 1.0f : (float)(own * own) / 10000.0f; }
