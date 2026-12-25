@@ -184,6 +184,7 @@ class AudioPlayerEngine:
         self.on_ended: Callable[[dict[str, Any]], None] | None = None
         self.on_saved: Callable[[float], None] | None = None
         self.on_notes: Callable[[], None] | None = None
+        self.on_need_download: Callable[[dict[str, Any]], bool] | None = None
         self.on_change: Callable[[], None] | None = None
         self.saved_total_fn: Callable[[], float] | None = None
 
@@ -248,6 +249,9 @@ class AudioPlayerEngine:
         if keep_ret and self.book and self.book.get("id") == book.get("id"):
             self.ret_file, self.ret_ms, self.ret_landed = self.file_idx, self.pos_ms, time.monotonic()
         self.use_kind(kind)
+        if kind == "podcasts" and not book.get("have", 1) and book.get("url") and self.on_need_download:
+            if self.on_need_download(book):
+                return
         same = bool(not force_respawn and self.book and self.book.get("id") == book.get("id") and self.helper_up)
         self.book = dict(book)
         self._last_add_mode = add_mode
@@ -515,7 +519,15 @@ class AudioPlayerEngine:
     def _on_line(self, line: str) -> None:
         if line == "ready":
             self.helper_ready = True
+            self.send_fx()
             self.app.ab_play_send(f"go {self.file_idx} {int(self.pos_ms)}")
+            return
+        if line.startswith("err "):
+            msg = line[4:].strip()
+            self.app.logm(f"audiobooks: player error: {msg}")
+            self.note, self.note_until = msg, time.monotonic() + 5.0
+            if self.on_change:
+                self.on_change()
             return
         if line.startswith("out 0"):
             self.app.logm("open audiobook_headphones")
@@ -1168,7 +1180,10 @@ class PlayerScreen(Screen):
         d.text_wrap(BOLD, 13.5, rx, ty, rw, 2, 0, LEFT, BLACK, b.get("title") or "")
         d.text_box(SANS, 10.2, rx, ty + 78.0, rw, 36.0, LEFT, DARK,
                    self.app.fit_text(b.get("author") or "", SANS, 10.2, rw))
-        if self.eng.ret_file >= 0:
+        if self.eng.note and time.monotonic() < self.eng.note_until:
+            d.text_box(SEMI, 9.2, rx, ty + 124.0, rw, 34.0, LEFT, DARK,
+                       self.app.fit_text(self.eng.note, SEMI, 9.2, rw))
+        elif self.eng.ret_file >= 0:
             d.small_button(HOT_RET, rx, ty + 122.0, 230.0, 42.0, f"‹ Back to {fmt_clock(self.eng.ret_ms)}", 0)
 
         # Progress bar + timestamps

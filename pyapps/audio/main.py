@@ -80,6 +80,7 @@ class AudioApp(App):
         self.eng.on_place = self._on_place
         self.eng.on_ended = self._on_ended
         self.eng.on_saved = self._on_saved
+        self.eng.on_need_download = self._on_need_download
         self.eng.saved_total_fn = lambda: float(self.pods.get("saved") or 0)
         self.reload_all()
         self._cue_last()
@@ -147,6 +148,7 @@ class AudioApp(App):
             "cover": show.get("art_path") or "",
             "cover_big": show.get("art_big") or show.get("art_path") or "",
             "url": ep.get("url") or "",
+            "have": int(ep.get("have") or 0),
             "ms": float(ep.get("ms") or 0),
             "file": 0,
             "at": float(ep.get("at") or 0),
@@ -214,10 +216,42 @@ class AudioApp(App):
     def _on_saved(self, ms: float) -> None:
         self.pods["saved"] = float(self.pods.get("saved") or 0) + ms
 
+    def _on_need_download(self, b: dict[str, Any]) -> bool:
+        hit = self.find_episode(str(b.get("id") or ""))
+        if not hit:
+            return False
+        show, ep = hit
+        if ep.get("have") or not ep.get("url") or not ep.get("file"):
+            return False
+        self.play_episode(show, ep, open_player=False)
+        return True
+
     def play_episode(self, show: dict[str, Any], ep: dict[str, Any], open_player: bool = True, at_s: float = -1.0) -> None:
         assert self.eng is not None
         b = self.ep_to_book(show, ep)
         self.eng.on_notes = lambda s=show, e=ep: self.push(PodcastNotesScreen, s, e)
+        if not ep.get("have") and ep.get("url") and ep.get("file"):
+            # Episode isn't downloaded locally yet: cue on player, download it, then auto-play when ready!
+            self.eng.cue(b, "podcasts")
+            self.eng.note, self.eng.note_until = "Downloading episode…", time.monotonic() + 600.0
+            if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
+                self.push(kit_player.PlayerScreen, self.eng)
+            else:
+                self.redraw(RD_FAST)
+
+            def done_dl(ok: bool, out: str) -> None:
+                assert self.eng is not None
+                if ok:
+                    ep["have"] = 1
+                    self.eng.note, self.eng.note_until = "", 0.0
+                    self.eng.play(self.ep_to_book(show, ep), "podcasts", at_file=0,
+                                  at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0), force_respawn=True)
+                else:
+                    self.eng.note, self.eng.note_until = "Download failed (check Wi-Fi)", time.monotonic() + 6.0
+                self.redraw(RD_FAST)
+
+            self.pod_sub("fetch_ep", show["id"], f"{ep['file']}\t{ep['url']}", done_dl)
+            return
         self.eng.play(b, "podcasts", at_file=0, at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0))
         if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
             self.push(kit_player.PlayerScreen, self.eng)

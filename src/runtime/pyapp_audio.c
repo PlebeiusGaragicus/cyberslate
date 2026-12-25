@@ -112,33 +112,19 @@ void pa_ab_play_start(PyApp *a, const char *l, const jtok *t) {
 		ab_ply_emit(a, "err no files");
 		return;
 	}
-	char **av = calloc((size_t)(add_mode ? 2 : k + 2), sizeof(char *));
-	if (!av) {
-		for (int i = 0; i < k; i++) free(files[i]);
-		free(files);
-		return;
-	}
-	av[0] = (char *)cmd;
-	if (!add_mode) {
-		for (int i = 0; i < k; i++) av[i + 1] = files[i];
-		av[k + 1] = NULL;
-	} else {
-		av[1] = NULL;
-	}
+	/* cyberslate-play reads its playlist over stdin (`add <path>`), regardless of add_mode. */
+	(void)add_mode;
+	char *av[2] = {(char *)cmd, NULL};
 	if (!helper_start(&ab_ply_h, av, NULL)) {
-		free(av);
 		for (int i = 0; i < k; i++) free(files[i]);
 		free(files);
 		ab_ply_emit(a, "err player failed to start");
 		return;
 	}
-	free(av);
 	ab_ply_app = a;
 	ab_owner_app = a;
 	ab_ply_st = 1;
-	if (add_mode) {
-		for (int i = 0; i < k; i++) helper_sendf(&ab_ply_h, "add %s", files[i]);
-	}
+	for (int i = 0; i < k; i++) helper_sendf(&ab_ply_h, "add %s", files[i]);
 	for (int i = 0; i < k; i++) free(files[i]);
 	free(files);
 	helper_watch(&ab_ply_h, ab_ply_poll);
@@ -640,6 +626,25 @@ void pa_pod_sub_cmd(PyApp *a, const char *l, const jtok *t) {
 		} else {
 			os_sub(NULL, (const char *const[]){"pod-art", file, dst, big, "360", "1024", NULL}, simple_job_done, j);
 		}
+	} else if (!strcmp(kind, "fetch_ep")) {
+		/* file = "<dst_path>\t<url>" -> download atomically into <dst>.part and rename to <dst> */
+		char *tab = strchr(file, '\t');
+		const char *rt = pod_root();
+		size_t rtl = strlen(rt);
+		if (!tab || !tab[1] || strncmp(file, rt, rtl) || file[rtl] != '/') {
+			free(j);
+			return;
+		}
+		*tab = 0;
+		const char *dst = file, *url = tab + 1;
+		char sdir[800], part[900], qd[1100], qp[1100], qu[1100], cmd[3600];
+		snprintf(sdir, sizeof(sdir), "%s/%s", rt, sid);
+		mkdir(rt, 0755), mkdir(sdir, 0755);
+		snprintf(part, sizeof(part), "%s.part", dst);
+		sh_quote(qd, sizeof(qd), dst), sh_quote(qp, sizeof(qp), part), sh_quote(qu, sizeof(qu), url);
+		snprintf(cmd, sizeof(cmd), "curl -fsSL -C - -m 600 -o %s %s && mv %s %s", qp, qu, qp, qd);
+		snprintf(j->log_pfx, sizeof(j->log_pfx), "podcasts: download");
+		spawn(cmd, simple_job_done, j);
 	} else {
 		free(j);
 	}

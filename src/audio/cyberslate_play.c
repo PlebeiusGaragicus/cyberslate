@@ -1078,6 +1078,12 @@ int main(int argc, char **argv) {
 	debug = getenv("PLAY_DEBUG") != NULL;
 	no_direct = getenv("CYBERSLATE_NO_DIRECT_A2DP") != NULL;
 	if (load()) return 1;
+	/* Also accept any file paths passed directly on argv[1..] as initial playlist entries */
+	for (int i = 1; i < argc; i++) {
+		if (!argv[i] || !argv[i][0] || argv[i][0] == '-') continue;
+		if (nfiles == cap_files) cap_files = cap_files ? cap_files * 2 : 32, files = realloc(files, sizeof(Ent) * (size_t)cap_files);
+		files[nfiles++] = (Ent){strdup(argv[i]), 0, 0};
+	}
 	pthread_t tp, to;
 	pthread_create(&tp, NULL, play_main, NULL);
 	pthread_create(&to, NULL, out_main, NULL);
