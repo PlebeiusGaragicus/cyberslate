@@ -108,8 +108,9 @@ typedef struct {
 	char keys[300], key_host[128];
 	Helper h;
 	int state, visible, busy, exiting, crashed;
-	char **frame, **build;
-	int nframe, nbuild, capbuild, building;
+	char **frame, **build, **sb_frame;
+	int nframe, nbuild, capbuild, building, nsb_frame, sb_on, sb_back_s, sb_fwd_s;
+	long sb_look;
 	int depth;                /* the app's own screens (its header: ✕ at 1, ‹ deeper) */
 	unsigned frames;          /* frames since its start */
 	int in_poll;              /* its lines being read (pa_poll): a read of them from inside one waits for the outer */

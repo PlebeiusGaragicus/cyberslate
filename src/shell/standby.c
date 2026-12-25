@@ -61,7 +61,10 @@ static const StandbyFace *face_now(void) {
 static int recording(void) { return (pyapp_sound_busy() & 1) != 0 || pyapp_record_early_on(); }
 /* something is in a player to pause or to play: it sounds, it is paused, or a player's face is up (what is in it was
  * stopped for a recording and not played on: Play still starts it) */
-static int has_audio(void) { return media_sounding() != NULL || media_any_paused() || face_now() != NULL; }
+static int has_audio(void) {
+	const StandbyFace *f = face_now();
+	return media_sounding() != NULL || media_any_paused() || (f && media_has_face(f));
+}
 static char note[80];       /* a line in the dock's place for a few seconds (no microphone) */
 static double note_until;
 static int relaying;        /* the face is down for a moment so that a screen can be opened under it: its backdrop kept */
@@ -638,6 +641,12 @@ void standby_say(const char *s) {
 	snprintf(note, sizeof(note), "%s", s), note_until = now_ms() + 4000;
 	if (top() == &standby_screen) redraw(RD_FAST);
 	else if (shown_kind()) said_over = 1, ui_send_key("sb_on");   /* (a note's page or a session draws its foot again: the line in it) */
+}
+void standby_face_dirty(void) {
+	if (!on || top() != &standby_screen) return;
+	char now[200];
+	look_now(now, sizeof(now));
+	if (strcmp(now, shown)) redraw(RD_FAST);
 }
 /* Something opens a screen while the face is up (a recording's): the face is taken down for the opening and put back
  * over it. The slate stays in standby throughout: a finger still does nothing. */

@@ -194,6 +194,7 @@ void pa_lines_free(char **v, int n) {
 void pa_frame_clear(PyApp *a) {
 	pa_lines_free(a->frame, a->nframe), a->frame = NULL, a->nframe = 0;
 	pa_lines_free(a->build, a->nbuild), a->build = NULL, a->nbuild = a->capbuild = 0, a->building = 0;
+	pa_lines_free(a->sb_frame, a->nsb_frame), a->sb_frame = NULL, a->nsb_frame = 0, a->sb_on = 0, a->sb_back_s = a->sb_fwd_s = 0;
 }
 
 int pa_alive(PyApp *a) { return a->warm ? a->h.rfd >= 0 : helper_running(&a->h); }

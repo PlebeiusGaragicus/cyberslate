@@ -231,6 +231,7 @@ SANS, SEMI, BOLD, MONO, MONO_BOLD, SANS_I, SERIF, SERIF_I, SERIF_B, MARKER, CYBE
 LEFT, CENTRE, RIGHT = 0, 1, 2
 BLACK, DARK, GRAY, LIGHT, PALE, WHITE = 0x00, 0x44, 0x88, 0xC4, 0xE8, 0xFF
 DW, DH, MARGIN, HEADER_H = 1024.0, 758.0, 36.0, 88.0
+STANDBY_FACE_H = DH - 86.0   # height available above the system's standby dock (standby_face_h())
 PAGE_TOP = HEADER_H + 118.0   # an app's page in Apps: its rows begin here, under the top row (d.app_head)
 STATUS_W = 154.0   # (cyberslate.h: the header's status slot)
 HOT_BACK, HOT_PREV, HOT_NEXT = 9000, 9001, 9002

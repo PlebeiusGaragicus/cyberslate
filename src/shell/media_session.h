@@ -12,6 +12,7 @@
  * voice that reads aloud */
 extern const OsPlayer player_pyapp, player_speak;
 const OsPlayer *media_player_of(const char *app);   /* the row in which the app APP's recordings play (NULL: none) */
+int media_has_face(const StandbyFace *f);           /* 1 if F is a registered audio player's StandbyFace */
 
 /* Exclusive audio ownership (audio_claim / audio_quiet / audio_back delegate directly to these) */
 void media_claim(const char *who, const OsPlayer *keep);   /* every player but KEEP (NULL: every one) stops */

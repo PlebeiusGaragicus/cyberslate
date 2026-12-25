@@ -759,6 +759,37 @@ void pa_draw(PyApp *a) {
 	}
 	draw_layer_ops(a, a->frame, a->nframe);
 }
+static PyApp *pa_sb_app(void) {
+	Screen *t = top();
+	Screen *u = (t == &standby_screen) ? screen_under(&standby_screen) : t;
+	for (int i = 0; i < pa_npa(); i++) {
+		PyApp *a = pa_at(i);
+		if (a->screen == u && pa_alive(a) && a->sb_on && a->nsb_frame > 0) return a;
+	}
+	return NULL;
+}
+static int pa_sb_on(void) { return pa_sb_app() != NULL; }
+static void pa_sb_draw(void) {
+	PyApp *a = pa_sb_app();
+	if (!a) return;
+	Rect prev = current_clip();
+	set_clip(drect(0, 0, DW, standby_face_h()));
+	for (int i = 0; i < a->nsb_frame; i++)
+		if (a->sb_frame[i][0] == '[') pa_draw_op(a, a->sb_frame[i]);
+	while (nclips > 0) set_clip(clips[--nclips]);
+	set_clip(prev);
+}
+static long pa_sb_look(void) {
+	PyApp *a = pa_sb_app();
+	return a ? a->sb_look : 0;
+}
+static void pa_sb_skips(int *back_s, int *fwd_s) {
+	PyApp *a = pa_sb_app();
+	if (back_s) *back_s = a ? a->sb_back_s : 0;
+	if (fwd_s) *fwd_s = a ? a->sb_fwd_s : 0;
+}
+static const StandbyFace pa_sb_face = {pa_sb_on, pa_sb_draw, pa_sb_look, pa_sb_skips};
+void pyapp_standby_setup(void) { standby_face(&pa_sb_face); }
 static void send_ev(PyApp *a, const Ev *e, const char *type) {
 	char *o = NULL, b[300];
 	size_t ol = 0, oc = 0;

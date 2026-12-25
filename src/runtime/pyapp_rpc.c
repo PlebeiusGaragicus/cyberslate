@@ -476,6 +476,28 @@ void pa_on_line(PyApp *a, char *l) {
 		}
 		return;
 	}
+	int sf = json_get(l, t, 0, "sf");
+	if (sf >= 0) {   /* standby face ({"sf":"begin"}, ops, {"sf":"end","look":…,"back":…,"fwd":…} | {"sf":"clear"}) */
+		if (json_eq(l, t, sf, "begin")) {
+			pa_lines_free(a->build, a->nbuild), a->build = NULL, a->nbuild = a->capbuild = 0;
+			a->building = 3;
+		} else if (json_eq(l, t, sf, "end") && a->building == 3) {
+			pa_lines_free(a->sb_frame, a->nsb_frame);
+			a->sb_frame = a->build, a->nsb_frame = a->nbuild;
+			a->build = NULL, a->nbuild = a->capbuild = a->building = 0;
+			int lk = json_get(l, t, 0, "look"), bk = json_get(l, t, 0, "back"), fw = json_get(l, t, 0, "fwd");
+			a->sb_on = a->nsb_frame > 0;
+			a->sb_look = lk >= 0 ? (long)json_int(l, t, lk) : a->sb_look + 1;
+			a->sb_back_s = bk >= 0 ? (int)json_int(l, t, bk) : 0;
+			a->sb_fwd_s = fw >= 0 ? (int)json_int(l, t, fw) : 0;
+			standby_face_dirty();
+		} else if (json_eq(l, t, sf, "clear")) {
+			pa_lines_free(a->sb_frame, a->nsb_frame);
+			a->sb_frame = NULL, a->nsb_frame = 0, a->sb_on = 0, a->sb_back_s = a->sb_fwd_s = 0;
+			standby_face_dirty();
+		}
+		return;
+	}
 	if (c < 0) return;
 	if (pa_checking && json_eq(l, t, c, "close")) { pa_check_closed = 1; return; }   /* (a check's tap closed it: said, not done) */
 	if (pa_checking && !json_eq(l, t, c, "exit") && !json_eq(l, t, c, "caps") && !json_eq(l, t, c, "settings") && !json_eq(l, t, c, "log") &&

@@ -179,6 +179,7 @@ void standby_daemon_back(const char *st);   /* (power_state.c) the power daemon 
 void power_daemon_back(void);            /* (watchers.c) … its state, asleep, awake or standby, is taken for the shell's */
 void display_conf_apply(void);           /* (app_display.c) config/display.conf's tap and flash settings, to the toolkit */
 extern Screen standby_screen;
+void standby_face_dirty(void);
 int awake_stays_text(char (*o)[120], int max);   /* (awake.c) what keeps a standby from sleeping, a line each */
 /* awake.c: who keeps the slate awake, and the one owner of its sleeping by itself.
  * apps.txt: "hold: NAME on/off (why)", "awake: N min untouched, nothing playing: held by …/sleeps in M min",

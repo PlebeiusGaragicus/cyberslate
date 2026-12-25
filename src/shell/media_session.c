@@ -32,6 +32,11 @@ void os_player(const OsPlayer *p) {
 	apps[napps++] = p;
 	if (p->face) standby_face(p->face);
 }
+int media_has_face(const StandbyFace *f) {
+	for (int i = 0; f && i < napps; i++)
+		if (apps[i]->face == f) return 1;
+	return 0;
+}
 
 /* ---- The system's own players ----------------------------------------------------------------------------------- */
 static int py_state(void) { return (pyapp_sound_busy() & 2) != 0; }

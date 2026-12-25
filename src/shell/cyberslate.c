@@ -416,6 +416,7 @@ void prog_setup(const Start *st, int shot) {
 	if (call_env) call_cmd = strdup(call_env);
 	talk_cmd = os_program("duplex", "CYBERSLATE_DUPLEX_CMD");
 	apps_setup();   /* (the C apps' players: os.h) */
+	pyapp_standby_setup();   /* (Python apps' StandbyFace provider: os.h) */
 	from_apps = st->first == &apps_screen;
 }
 /* (os.h) a recording and the Agent (transcript.c): the players' AI popup opens a chat about it; a time tapped in its

@@ -30,7 +30,7 @@ from slate_types import (
     spoken_from, FrameSummary, TapResult, CheckResult, Usage, TurnEvent, TurnHandler, SANS, SEMI,
     BOLD, MONO, MONO_BOLD, SANS_I, SERIF, SERIF_I, SERIF_B, MARKER, CYBER, CLOCK, SCRIPT, LEFT,
     CENTRE, RIGHT, BLACK, DARK, GRAY, LIGHT, PALE, WHITE, DW, DH, MARGIN, HEADER_H, PAGE_TOP,
-    STATUS_W, HOT_BACK, HOT_PREV, HOT_NEXT, RD_NONE, RD_FAST, RD_FULL, RD_FLASH, RD_QUIET, KB_TOP,
+    STANDBY_FACE_H, STATUS_W, HOT_BACK, HOT_PREV, HOT_NEXT, RD_NONE, RD_FAST, RD_FULL, RD_FLASH, RD_QUIET, KB_TOP,
     KB_KEYS, PG_WRAP, PG_POP, PG_POP1, PG_FULL, PG_TAPS, RICH_SERIF, RICH_JUSTIFY, RICH_TIGHT,
     RICH_LOOSE, RICH_LINE_MAX, LINE_MAX, PLAYER_RATES, TR_PIECE_S, Wave, WAVES, LocalSendResult,
     Note, SCALES, _NOTE_NAMES, note_hz, scale_hz, _t0, _trace, _wave, log, wav_info, wav_read,
@@ -223,6 +223,24 @@ class App(_AppNetMixin, _AppAudioMixin):
         """Refresh that part of the panel (design units), after the ink before it is done: wf "GC16" (clean),
         "GL16", "DU", "A2"; flash: through black. With redraw(RD_QUIET) for what was drawn without a refresh."""
         self._after.append({"c": "update", "rect": [x, y, w, h], "wf": wf, "flash": 1 if flash else 0})   # (after the frame)
+
+    def standby_face(self, draw_fn: "Callable[[Draw], None] | None", look: "int | None" = None, *,
+                     back_s: int = 0, fwd_s: int = 0) -> None:
+        """Register or update this app's standby face (shown above the dock in place of the system's default while in
+        standby; height STANDBY_FACE_H). Pass draw_fn=None to clear it. Call again with a new LOOK whenever the face
+        should repaint (e.g., from app.after() on a timer tick, or on a playback state change)."""
+        if draw_fn is None:
+            self._send({"sf": "clear"})
+            return
+        d = Draw(self)
+        draw_fn(d)
+        self._send({"sf": "begin"})
+        if d.ops: sys.stdout.write("\n".join(d.ops) + "\n")
+        msg: dict[str, Any] = {"sf": "end"}
+        if look is not None: msg["look"] = int(look)
+        if back_s > 0: msg["back"] = int(back_s)
+        if fwd_s > 0: msg["fwd"] = int(fwd_s)
+        self._send(msg)
 
     # ---- measuring, by the system's fonts (cached: a text measures the same every time) ----
     def _ask(self, fn, args):
@@ -748,6 +766,7 @@ class App(_AppNetMixin, _AppAudioMixin):
             if self._call: self._send({"c": "call_end"})   # (a call ends with its app)
             if self._play: self.play_stop()                # (audio playback always stops on exit to Apps)
             self.speak_stop()                              # (and so does a text being said)
+            self.standby_face(None)                        # (standby face ends with its app)
             self._closing = True
             if not self.busy(): self._send({"c": "exit"}); raise SystemExit(0)
             log("closed, still working: staying up")

@@ -97,6 +97,7 @@ int pyapp_headset_press(const char *app_id);   /* deliver {"ev":"headset_press"}
 const char *pyapp_role(int role);              /* id of the core app declaring PA_ROLE_…; NULL: none */
 int pyapp_headset_call_press(void);            /* deliver headset press to whichever PA_ROLE_HEADSET_CALL app is front */
 const char *pyapp_by_sleep_id(const char *mode);   /* id of the core app declaring "sleep_id": MODE; NULL: none */
+void pyapp_standby_setup(void);                    /* register the Python apps' StandbyFace provider */
 int pyapp_has_sleep_id(const char *id);        /* 1: app ID declares a fixed "sleep_id" (already listed as a built-in mode) */
 const char *pyapp_route(const char *app, char *buf, size_t n);   /* resolve manifest "routes" alias into BUF; else APP */
 const char *pyapp_settings_owner(const char *front);             /* parent/route owner id for front app; else FRONT */
