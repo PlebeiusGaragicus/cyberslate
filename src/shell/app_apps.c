@@ -19,8 +19,6 @@
 #include "app_audio.h"
 #include "app_books.h"
 #include "app_messages.h"
-#include "app_papers.h"
-#include "papers_files.h"
 #include "pod.h"
 
 /* Built-in C apps: Apps grid (util 0), Settings folder (util 1), the Beta folder (util 2; its id is "experiments"), and
@@ -34,7 +32,6 @@
 static const RApp C_APPS[] = {
 	{"messages", "Messages", "White Noise or Bitchat", icon_messages, 0, &messages_pick_screen, 0, .settings = messages_settings, .settings_tap = messages_settings_tap, .sync_open = 1},
 	{"reader", "Books", "E-books and read-aloud", icon_books, 0, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
-	{"papers", "Papers", "the latest arXiv papers", icon_papers, 0, &papers_screen, 1, .settings = papers_settings, .settings_tap = papers_settings_tap},
 	{"audio", "Audio", "Podcasts and audio files", icon_audiobooks, 0, &audio_screen, 0, podcasts_bg_tick, .settings = audio_settings, .settings_tap = audio_settings_tap, .sync_open = 1},
 	{"books", "Books", NULL, NULL, -1, &books_screen, 0, .settings = reader_settings, .settings_tap = reader_settings_tap},
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap, .sync_open = 1},
@@ -80,7 +77,6 @@ void apps_setup(void) { agent_setup(), audio_setup(), reader_setup(); }
 int (*apps_sub(const char *name))(int argc, char **argv) {
 	static const struct { const char *name; int (*run)(int argc, char **argv); } SUBS[] = {
 		{"abook-index", abook_index_main}, {"abook-serve", abook_serve_main}, {"pod-art", pod_art_main}, {"pod-feed", pod_feed_main},
-		{"ocr-req", papers_ocr_req_main},
 	};
 	for (size_t i = 0; i < sizeof(SUBS) / sizeof(SUBS[0]); i++)
 		if (!strcmp(SUBS[i].name, name)) return SUBS[i].run;
@@ -90,8 +86,6 @@ int (*apps_sub(const char *name))(int argc, char **argv) {
 Screen *apps_inner_screen(const char *n) {
 	static const struct { const char *name; Screen *s; } LIST[] = {
 		{"book_sheet", &book_sheet_screen}, {"book_info", &book_info_screen},
-		{"papers_choose", &papers_choose_screen}, {"papers_topics", &papers_topics_screen},
-		{"papers_file", &papers_file_screen}, {"papers_file_pages", &papers_file_pages_screen},
 		{"reader", &reader_screen}, {"reader_toc", &reader_toc_screen},
 		{"audiobook", &audiobook_screen}, {"audiobook_contents", &audiobook_contents_screen},
 		{"audiobook_sleep", &ab_sleep_screen}, {"audiobook_headphones", &ab_out_screen},
@@ -114,8 +108,6 @@ const char *apps_open_route(const char *app, Screen **push_only) {
 		if (!strcmp(app, "audio:books")) { audio_open_tab(1); return "audio"; }
 		if (!strcmp(app, "audio:youtube")) { audio_open_tab(2); return "audio"; }
 		if (!strcmp(app, "audio:radio")) { audio_open_tab(4); return "audio"; }
-		if (!strcmp(app, "ocr") || !strcmp(app, "papers:files")) { papers_open_tab(1); return "papers"; }
-		if (!strcmp(app, "papers:arxiv")) { papers_open_tab(0); return "papers"; }
 		return app;
 	}
 	*push_only = NULL;

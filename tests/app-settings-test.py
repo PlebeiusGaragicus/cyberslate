@@ -48,10 +48,10 @@ MORE = ["econ.EM", "econ.GN", "econ.TH", "eess.AS", "eess.IV", "eess.SP", "eess.
         "stat.AP", "stat.CO", "stat.ME", "stat.ML", "stat.OT"]
 def maths(followed, *switches):
     """Papers' page with FOLLOWED in its file (none: no file), its Topics row, Mathematics, those SWITCHES pressed"""
-    s = page("papers", files={"config/papers-topics.txt": "".join(t + "\n" for t in followed)} if followed else None)
-    s.press("followed"); s.press("Mathematics")
+    s = page("papers", files={"papers/topics.txt": "".join(t + "\n" for t in followed)} if followed else None)
+    s.wait_sees("followed", 8); s.press("followed"); s.wait_sees("Mathematics", 6); s.press("Mathematics")
     for t in switches: flip(s, t)
-    return s, lines(s, "config/papers-topics.txt")
+    return s, lines(s, "papers/topics.txt")
 s, now = maths([], "math.AC")
 s.back(); s.back()
 check("Papers' topics: the eight it starts with, then the one switched on; its page counts them", now == EIGHT + ["math.AC"]

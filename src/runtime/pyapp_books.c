@@ -214,10 +214,12 @@ void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 	if (file[0] && reader_ext_ok(file) && !strstr(file, "..")) {
 		const char *rel = !strncmp(file, dd, ddl) && file[ddl] == '/' ? file + ddl + 1 : file[0] != '/' ? file : NULL;
 		if (rel && rel[0]) {
-			int fd = open_beneath(dd, rel, O_RDONLY | O_NONBLOCK, 0);
+			char cand[1200];
+			snprintf(cand, sizeof(cand), "%s/%s", dd, rel);
+			int fd = open_beneath(dd, cand, O_RDONLY | O_NONBLOCK, 0);
 			struct stat st;
 			if (fd >= 0) {
-				if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) snprintf(found, sizeof(found), "%s/%s", dd, rel);
+				if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) snprintf(found, sizeof(found), "%s", cand);
 				close(fd);
 			}
 		}
@@ -225,10 +227,12 @@ void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 	if (cover[0] && !strstr(cover, "..")) {
 		const char *rel = !strncmp(cover, dd, ddl) && cover[ddl] == '/' ? cover + ddl + 1 : cover[0] != '/' ? cover : NULL;
 		if (rel && rel[0]) {
-			int fd = open_beneath(dd, rel, O_RDONLY | O_NONBLOCK, 0);
+			char cand[1200];
+			snprintf(cand, sizeof(cand), "%s/%s", dd, rel);
+			int fd = open_beneath(dd, cand, O_RDONLY | O_NONBLOCK, 0);
 			struct stat st;
 			if (fd >= 0) {
-				if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) snprintf(cover_abs, sizeof(cover_abs), "%s/%s", dd, rel);
+				if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) snprintf(cover_abs, sizeof(cover_abs), "%s", cand);
 				close(fd);
 			}
 		}
@@ -347,5 +351,99 @@ void pa_start_book_prepare(PyApp *a, const char *l, const jtok *t) {
 	if (j->pid <= 0) return;
 	for (int i = 0; i < PA_JOBS; i++)
 		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
+}
+
+static int arxiv_id_ok(const char *s) {
+	if (!s || !*s || strlen(s) > 40 || s[0] == '.') return 0;
+	for (; *s; s++)
+		if (!((*s >= '0' && *s <= '9') || (*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || *s == '.' || *s == '-' || *s == '_'))
+			return 0;
+	return 1;
+}
+static int copy_from_data(const char *dd, const char *rel, const char *dst, long max_bytes) {
+	char full[1024];
+	snprintf(full, sizeof(full), "%s/%s", dd, rel);
+	int in = open_beneath(dd, full, O_RDONLY | O_NONBLOCK, 0);
+	struct stat st;
+	if (in < 0 || fstat(in, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > max_bytes) {
+		if (in >= 0) close(in);
+		return 0;
+	}
+	int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	char buf[32768];
+	ssize_t r = 0;
+	int ok = out >= 0;
+	while (ok && (r = read(in, buf, sizeof(buf))) > 0) ok = write(out, buf, (size_t)r) == r;
+	if (r < 0) ok = 0;
+	if (out >= 0 && close(out) != 0) ok = 0;
+	close(in);
+	if (!ok) unlink(dst);
+	return ok;
+}
+
+/* {"c":"paper_ingest","id":N,"arxiv":ID,"info":REL_INFO[,"html":REL_HTML]}: (core apps only) copy metadata/HTML from
+ * app.data into cache/books/arxiv-<ID>/ and run `cyberslate paper-ingest` in a child job. */
+void pa_start_paper_ingest(PyApp *a, const char *l, const jtok *t) {
+	int id = json_get(l, t, 0, "id"), ak = json_get(l, t, 0, "arxiv"), ik = json_get(l, t, 0, "info"), hk = json_get(l, t, 0, "html");
+	if (id < 0 || ak < 0 || ik < 0) return;
+	char aid[48] = "", irel[256] = "", hrel[256] = "";
+	json_str(l, t, ak, aid, sizeof(aid));
+	json_str(l, t, ik, irel, sizeof(irel));
+	if (hk >= 0 && t[hk].type == J_STR) json_str(l, t, hk, hrel, sizeof(hrel));
+	PaJob *j = malloc(sizeof(PaJob));
+	if (!j) return;
+	*j = (PaJob){a, (long)json_int(l, t, id), a->jobs_gen, 0, ""};
+	if (a->vibe || pa_sandboxed() || !arxiv_id_ok(aid) || !irel[0] || strstr(irel, "..") || (hrel[0] && strstr(hrel, ".."))) {
+		pa_llm_done(1, "err invalid paper_ingest", j);
+		return;
+	}
+	char dd[700], cdir[800], p[900];
+	pa_data(a->id, dd, sizeof(dd));
+	snprintf(cdir, sizeof(cdir), "%s/cache", cs_home), mkdir(cdir, 0755);
+	snprintf(cdir, sizeof(cdir), "%s/cache/books", cs_home), mkdir(cdir, 0755);
+	snprintf(cdir, sizeof(cdir), "%s/cache/books/arxiv-%s", cs_home, aid), mkdir(cdir, 0755);
+	snprintf(p, sizeof(p), "%s/info", cdir);
+	if (!copy_from_data(dd, irel, p, 2 << 20)) {
+		pa_llm_done(1, "err info file missing", j);
+		return;
+	}
+	snprintf(p, sizeof(p), "%s/source.html", cdir);
+	if (hrel[0]) {
+		if (!copy_from_data(dd, hrel, p, 32 << 20)) {
+			pa_llm_done(1, "err html file missing", j);
+			return;
+		}
+	} else {
+		unlink(p);
+	}
+	char qexe[1100], qdir[1700], cmd[3200];
+	sh_quote(qexe, sizeof(qexe), self_exe);
+	sh_quote(qdir, sizeof(qdir), cdir);
+	snprintf(cmd, sizeof(cmd), "exec %s paper-ingest %s 2>&1", qexe, qdir);
+	pa_log(a, "paper_ingest: %s", aid);
+	j->pid = spawn(cmd, pa_llm_done, j);
+	if (j->pid <= 0) return;
+	for (int i = 0; i < PA_JOBS; i++)
+		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
+}
+
+/* {"c":"paper_open","arxiv":ID,"title":T,"mode":"read"|"chat"|"take","sid":SID}: (core apps only) */
+void pa_paper_open(PyApp *a, const char *l, const jtok *t) {
+	if (a->vibe || pa_sandboxed() || !a->visible || top_base() != a->screen) return;
+	char aid[48] = "", title[300] = "", mode[16] = "read", sid[48] = "";
+	int k;
+	if ((k = json_get(l, t, 0, "arxiv")) >= 0) json_str(l, t, k, aid, sizeof(aid));
+	if ((k = json_get(l, t, 0, "title")) >= 0) json_str(l, t, k, title, sizeof(title));
+	if ((k = json_get(l, t, 0, "mode")) >= 0) json_str(l, t, k, mode, sizeof(mode));
+	if ((k = json_get(l, t, 0, "sid")) >= 0) json_str(l, t, k, sid, sizeof(sid));
+	if (!strcmp(mode, "take") && sid[0]) {
+		chat_take(sid);
+		return;
+	}
+	if (!arxiv_id_ok(aid)) return;
+	char d[800];
+	snprintf(d, sizeof(d), "%s/cache/books/arxiv-%s", cs_home, aid);
+	if (!strcmp(mode, "chat")) chat_about(d, title[0] ? title : aid, 1);
+	else bookdirs_open_dir(d, 0);
 }
 /* root grant SECRETS/grants/ID "tickets=1": read all tickets and create new ones (never edit or delete) */

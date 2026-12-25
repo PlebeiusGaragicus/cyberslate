@@ -279,6 +279,43 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			json_put(&o, &ol, &oc, "]}", 2);
 			free(hb);
 			continue;
+		} else if (!strcmp(f, "paper_info")) {   /* (core apps only) [id1, id2, ...]: {id: {opened, html, chats:[...]}} */
+			if (a->vibe || pa_sandboxed()) { json_put(&o, &ol, &oc, "{}", 2); continue; }
+			json_put(&o, &ol, &oc, "{", 1);
+			int emitted = 0;
+			for (int k = 0; k < t[it].size && k < 60; k++) {
+				int ek = json_at(t, it, k);
+				char aid[48] = "";
+				if (ek < 0 || t[ek].type != J_STR) continue;
+				json_str(l, t, ek, aid, sizeof(aid));
+				if (!aid[0] || strchr(aid, '/') || strstr(aid, "..")) continue;
+				char d[800], mp[860], mb[1024] = "", ckey[200];
+				snprintf(d, sizeof(d), "%s/cache/books/arxiv-%s", cs_home, aid);
+				snprintf(mp, sizeof(mp), "%s/meta", d);
+				int opened = 0, html = -1;
+				if (read_file(mp, mb, sizeof(mb)) > 0) {
+					opened = 1;
+					const char *hp = strstr(mb, "html=");
+					if (hp) html = atoi(hp + 5) ? 1 : 0;
+				}
+				snprintf(ckey, sizeof(ckey), "about:arxiv-%s", aid);
+				ChatRef chs[32];
+				int nc = chat_list(ckey, chs, 32);
+				if (emitted++) json_put(&o, &ol, &oc, ",", 1);
+				json_quote(&o, &ol, &oc, aid, strlen(aid));
+				snprintf(num, sizeof(num), ":{\"opened\":%d,\"html\":%d,\"chats\":[", opened, html);
+				json_put(&o, &ol, &oc, num, strlen(num));
+				for (int m = 0; m < nc; m++) {
+					if (m) json_put(&o, &ol, &oc, ",", 1);
+					json_put(&o, &ol, &oc, "{\"id\":", 6), json_quote(&o, &ol, &oc, chs[m].id, strlen(chs[m].id));
+					json_put(&o, &ol, &oc, ",\"title\":", 9), json_quote(&o, &ol, &oc, chs[m].title, strlen(chs[m].title));
+					snprintf(num, sizeof(num), ",\"when\":%ld}", chs[m].when);
+					json_put(&o, &ol, &oc, num, strlen(num));
+				}
+				json_put(&o, &ol, &oc, "]}", 2);
+			}
+			json_put(&o, &ol, &oc, "}", 1);
+			continue;
 		} else if (!strcmp(f, "battery")) {   /* [percent, charging (1 charging, 2 full)], or null: no gauge */
 			int cap = 0, chg = 0;
 			if (battery_now(&cap, &chg)) snprintf(num, sizeof(num), "[%d,%d]", cap, chg);
@@ -711,6 +748,8 @@ void pa_on_line(PyApp *a, char *l) {
 	}
 	else if (json_eq(l, t, c, "open_book")) pa_open_book(a, l, t);
 	else if (json_eq(l, t, c, "book_prepare")) pa_start_book_prepare(a, l, t);
+	else if (json_eq(l, t, c, "paper_ingest")) pa_start_paper_ingest(a, l, t);
+	else if (json_eq(l, t, c, "paper_open")) pa_paper_open(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);
 	else if (json_eq(l, t, c, "chat_resume")) pa_chat_resume(a, l, t);
 	else if (json_eq(l, t, c, "voice_rate")) {   /* {"i": STEP}: the read-aloud speed (the Agent's: readaloud_rate_set) */

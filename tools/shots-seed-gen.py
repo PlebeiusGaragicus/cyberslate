@@ -606,11 +606,11 @@ def papers():
                    '<arxiv:comment xmlns:arxiv="http://arxiv.org/schemas/atom">%s</arxiv:comment>' % esc(comment) if comment else '',
                    prim, ''.join('<category term="%s"/>' % c for c in [prim] + cats.split())), pub)
     es = [entry(i, p) for i, p in enumerate(PAPERS)]
-    put('cache/papers/all.0.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">\n'
+    put('papers/cache/all.0.xml', '<?xml version="1.0" encoding="UTF-8"?>\n<feed xmlns="http://www.w3.org/2005/Atom">\n'
         '<title>arXiv Query (the seed\'s)</title><id>http://arxiv.org/api/seed</id>'
         '<opensearch:totalResults xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">%d</opensearch:totalResults>\n%s</feed>\n'
         % (len(PAPERS), ''.join(e for e, _ in es)))
-    put('cache/papers/html.tsv', tsv((p[0], 0 if i % 5 == 3 else 1) for i, p in enumerate(PAPERS)))
+    put('papers/cache/html.tsv', tsv((p[0], 0 if i % 5 == 3 else 1) for i, p in enumerate(PAPERS)))
     put('papers/seen', 'all %d\n' % (NOW - 2 * 3600 - 3 * 9500 - 1))   # (the three newest are new)
     put('papers/saved.tsv', tsv((p[0], NOW - (9 - i) * DAY, es[i][1], p[1], ' '.join([p[1]] + p[2].split()), p[3], p[4], p[5], ABSTRACT)
                                 for i, p in ((k, PAPERS[k]) for k in (7, 1, 4))))
@@ -788,7 +788,7 @@ if __name__ == '__main__':
     whitenoise()
     memos()
     blockclock()
-    for a in ('blockclock', 'journal', 'photos', 'quizme', 'calendar', 'tidewater', 'blankslate', 'storytime'): put(a + '/.pyapp', '')   # (an app's data folder: marked)
+    for a in ('blockclock', 'journal', 'photos', 'quizme', 'calendar', 'tidewater', 'blankslate', 'storytime', 'papers'): put(a + '/.pyapp', '')   # (an app's data folder: marked)
     settings()
     put('MTIMES', ''.join('%s %s\n' % (stamp(t), rel) for t, rel in sorted(mtimes, key=lambda x: x[1])))
     total = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(SEED) for f in fs)

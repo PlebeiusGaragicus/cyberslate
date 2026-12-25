@@ -1,0 +1,10 @@
+{
+  "name": "Papers",
+  "what": "the latest arXiv papers",
+  "icon": "papers",
+  "after": "reader",
+  "net": 1,
+  "routes": ["ocr=files"],
+  "settings": "settings",
+  "settings_screens": ["papers_settings", "papers_choose"]
+}

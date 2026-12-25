@@ -72,7 +72,7 @@ def seed():
     os.makedirs(f"{SEED}/logs", exist_ok=True)
     mine = [n for n in os.listdir(f"{KD}/pyapps")]
     with open(f"{SEED}/config/hidden.conf", "w") as f:
-        f.write("".join("%s=1\n" % i for i in usage_ids() if i not in mine + ["papers"]))
+        f.write("".join("%s=1\n" % i for i in usage_ids() if i not in mine + ["reader"]))
     return SEED
 
 
@@ -103,7 +103,7 @@ def tiles(s, *names):
 
 
 RING = [["ring", 0, 0, 34, 7, 1], ["disc", 0, 0, 13, 1], ["line", -30, 30, 30, -30, 5, 0.5]]
-make("hello", {"name": "Hello", "what": "A folder, no C", "after": "papers", "icon": RING, "settings": "settings"})
+make("hello", {"name": "Hello", "what": "A folder, no C", "after": "reader", "icon": RING, "settings": "settings"})
 make("plain")
 
 # ---- 1, 2: in Apps, by its manifest; opened by a tap and by name
@@ -111,11 +111,11 @@ s = slate()
 a1 = f"{TMP}/apps1.png"
 s.shot(a1)
 ids = usage_ids()
-check("1 its id is one `cyberslate APP` takes, after the app its manifest names", ids[:2] == ["papers", "hello"] or ids[ids.index("papers") + 1] == "hello", ids[:8])
-order = tiles(s, "Papers", "Hello", "Plain")   # (Papers, then Hello: "after": "papers"; then Plain: no "after")
+check("1 its id is one `cyberslate APP` takes, after the app its manifest names", ids[:2] == ["reader", "hello"] or ids[ids.index("reader") + 1] == "hello", ids[:8])
+order = tiles(s, "Books", "Hello", "Plain")   # (Books, then Hello: "after": "reader"; then Plain: no "after")
 s.press("Hello")
 check("1 a folder with an app.json: its tile is after the app it names, and a tap opens it",
-      order[:2] == ["Papers", "Hello"] and s.logged("apps: open hello") and "opened: main" in pylog(s, "hello"), (order, s.logtext()[-400:]))
+      order[:2] == ["Books", "Hello"] and s.logged("apps: open hello") and "opened: main" in pylog(s, "hello"), (order, s.logtext()[-400:]))
 s.back()
 s.press("Plain")
 check("2 a folder with only a main.py is an app: named after the folder, the last of the apps",
@@ -155,12 +155,12 @@ s.back()
 
 # ---- 3b: vibe-coded apps (KD/vibe) always follow the Vibe code app on the second page, never on the first page,
 # whatever their "after" names; one "after" another is placed beside it
-make("wander", {"name": "Wander", "after": "papers"}, where=f"{KD}/vibe")
+make("wander", {"name": "Wander", "after": "reader"}, where=f"{KD}/vibe")
 make("wander2", {"name": "Wander 2", "after": "wander"}, where=f"{KD}/vibe")
 make("first", {"name": "First", "last": 1})   # ("last": 1, the Vibe code app's: the first after Settings)
-ids = usage_ids()   # (Beta and Settings have no id there: they sit after the last core app, "plain", with Beta's own Storytime)
+ids = usage_ids()   # (Beta and Settings have no id there: they sit after the last core app, "plain")
 check("3b a vibe-coded app that names a built-in one: after Settings all the same, the last of the vibe-coded; the built-in order as it was",
-      ids.index("wander") > ids.index("first") and ids[ids.index("papers") + 1] == "hello", ids)
+      ids.index("wander") > ids.index("first") and ids[ids.index("reader") + 1] == "hello", ids)
 check("3b … one that names a vibe-coded app is after it", ids[ids.index("wander") + 1] == "wander2", ids)
 check('3b "last": 1 is the first after Settings, before every vibe-coded app',
       ids[ids.index("plain") + 1] == "first" and ids[ids.index("first") + 1] == "wander", ids)

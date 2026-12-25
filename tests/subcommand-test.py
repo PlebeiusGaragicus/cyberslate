@@ -56,13 +56,6 @@ try:
           str(os.listdir(f"{s.home}/podcasts")))
     s.close()
 
-    s = slate("papers")
-    check("the papers are listed", s.wait_sees("On Subcommands", 10), str(s.seen().words()))
-    s.press("On Subcommands"); s.press("Read")
-    check("a paper is made into a book", s.wait_log("papers: 2611.00001 ready (0)", 15) or s.logged("ready (0)"), s.logtext()[-600:])
-    check("… and opens in the Reader", s.wait_for(lambda: s.seen().screen == "reader", 6), s.seen().screen)
-    s.close()
-
     os.mkdir(f"{tmp}/books")   # (a name a shell would take apart: it is quoted)
     shutil.copy(f"{ROOT}/tools/shots-seed/media/books/Salt.epub", f"{tmp}/books/It's $HOME Salt.epub")
     s = slate("books", CYBERSLATE_BOOKS=f"{tmp}/books")

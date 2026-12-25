@@ -63,7 +63,7 @@ int pa_sandboxed(void) {   /* (the check itself, and the processes it starts: `p
 int pa_reserved(const char *id) {
 	static const char *const RES[] = {
 		"audiobooks", "bin", "books", "cache", "chats", "config", "dict", "documents", "examples", "fonts",
-		"icons", "inbox", "library", "localsend", "logs", "memos", "migrations", "notes", "pages", "papers",
+		"icons", "inbox", "library", "localsend", "logs", "memos", "migrations", "notes", "pages",
 		"pictures", "podcasts", "py", "pyapps", "spoken", "ssh", "tickets", "touchlog", "vault",
 		"vibe", "vibecode", "voice", "whitenoise",
 	};

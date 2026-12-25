@@ -245,6 +245,33 @@ class _AppNetMixin:
         self._send({"c": "book_prepare", "id": j, "rel": rel})
         return j
 
+    def paper_info(self, ids: "list[str]") -> dict:
+        """(Core apps only.) Query Reader cache + Blank Slate chat history for arXiv IDs."""
+        if not ids:
+            return {}
+        r = self._ask("paper_info", [list(ids[:60])])[0]
+        return r if isinstance(r, dict) else {}
+
+    def paper_ingest(self, arxiv_id: str, info_rel: str, html_rel: str, done: "Callable[[bool, str], None]") -> int:
+        """(Core apps only.) Run cyberslate paper-ingest on metadata/HTML files in app.data."""
+        self._jid += 1
+        j = self._jid
+        self._jobs[j] = done
+        self._busy += 1
+        msg = {"c": "paper_ingest", "id": j, "arxiv": arxiv_id, "info": info_rel}
+        if html_rel:
+            msg["html"] = html_rel
+        self._send(msg)
+        return j
+
+    def paper_open(self, arxiv_id: str = "", title: str = "", mode: str = "read", sid: str = "") -> None:
+        """(Core apps only.) Open ingested arXiv paper in Books ('read'), start a chat ('chat'), or reopen a chat ('take')."""
+        msg = {"c": "paper_open", "mode": mode}
+        if arxiv_id: msg["arxiv"] = arxiv_id
+        if title: msg["title"] = title
+        if sid: msg["sid"] = sid
+        self._send(msg)
+
     def open_providers(self) -> None:
         """(Core apps only.) Open Settings › Providers so the user can enter or LocalSend an API key."""
         self._send({"c": "open_providers"})

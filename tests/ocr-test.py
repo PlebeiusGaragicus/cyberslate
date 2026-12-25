@@ -144,9 +144,11 @@ TMP = tempfile.mkdtemp(prefix="ocr-test-")
 
 def make_secrets():
     sec = os.path.join(TMP, "sec")
-    os.makedirs(sec, mode=0o700, exist_ok=True)
+    os.makedirs(os.path.join(sec, "grants"), mode=0o700, exist_ok=True)
     with open(os.path.join(sec, "llm.env"), "w") as f:
         f.write("STUDIO_URL=http://127.0.0.1:%d\nAPI_KEY=%s\n" % (PORT, KEY))
+    with open(os.path.join(sec, "grants", "papers"), "w") as f:
+        f.write("keys=llm.env:API_KEY\nhost=127.0.0.1\n")
     os.chmod(os.path.join(sec, "llm.env"), 0o600)
     return sec
 
@@ -169,7 +171,10 @@ try:
     env = {"CYBERSLATE_SECRETS": sec, "CYBERSLATE_FAKE_IP": "192.168.1.9"}
     s = Slate("papers:files", host=host, env=env, wait=2.0)
     try:
-        wait_for(lambda: os.path.isfile(os.path.join(s.home, "ocr", "docs.json")))
+        docs_f = os.path.join(s.home, "papers", "ocr", "docs.json")
+        md_a = os.path.join(s.home, "papers", "ocr", "md", "doc-alpha.md")
+        md_b = os.path.join(s.home, "papers", "ocr", "md", "doc-beta.md")
+        wait_for(lambda: os.path.isfile(docs_f))
         time.sleep(0.5)
         home_png = os.path.join(TMP, "home.png")
         s.shot(home_png)
@@ -177,20 +182,19 @@ try:
         check("fetched /ocr/docs with Bearer key", bool(got_list) and got_list[0][2] == "Bearer " + KEY, SEEN)
         log_txt = s.logtext()
         check("key never appears in app log", KEY not in log_txt)
-        check("docs.json cached on disk", os.path.isfile(os.path.join(s.home, "ocr", "docs.json")))
+        check("docs.json cached on disk", os.path.isfile(docs_f))
 
-        # Tap first document row (LIST_Y=186, row_h=100.4 -> row 0 mid ~236)
-        s.tap(360, 236, wait=0.4)
-        wait_for(lambda: os.path.isfile(os.path.join(s.home, "ocr", "md", "doc-alpha.md")))
+        s.wait_sees("Field Manual Alpha", 6.0)
+        s.press("Field Manual Alpha", 0.4)
+        wait_for(lambda: os.path.isfile(md_a))
         time.sleep(0.4)
         reader_png = os.path.join(TMP, "reader.png")
         s.shot(reader_png)
         got_md = [x for x in SEEN if x[1] == "/ocr/docs/doc-alpha/markdown"]
         check("tapping doc fetched Markdown", bool(got_md) and differ(home_png, reader_png), SEEN)
-        check("Markdown cached locally", os.path.isfile(os.path.join(s.home, "ocr", "md", "doc-alpha.md")))
+        check("Markdown cached locally", os.path.isfile(md_a))
 
-        # Tap Pages (2) button (bottom left: x=36..190, y=688..742 -> mid (110, 715))
-        s.tap(110, 715, wait=0.4)
+        s.press("Pages (2)", 0.4)
         wait_for(lambda: any("/pages/1.jpg" in x[1] for x in SEEN))
         time.sleep(0.4)
         pages_png = os.path.join(TMP, "pages.png")
@@ -198,27 +202,24 @@ try:
         got_pg = [x for x in SEEN if "/pages/1.jpg" in x[1]]
         check("tapping Pages fetched scan page image", bool(got_pg) and differ(reader_png, pages_png), SEEN)
 
-        # Return to reader (top-left Back chevron '<' at x=40, y=44)
-        s.tap(40, 44, wait=0.6)
-
-        # Tap trash button (bottom right: x=932..988, y=688..742 -> mid (960, 715)) -> opens Confirm, must NOT delete yet
-        s.tap(960, 715, wait=0.6)
+        s.back(0.6)
+        s.press_id(12, 0.6)   # FileReaderScreen.HOT_DEL (trash button)
         confirm_png = os.path.join(TMP, "confirm.png")
         s.shot(confirm_png)
         del_before = [x for x in SEEN if x[0] == "DELETE"]
         check("single tap on trash opens Confirm without deleting", not del_before and differ(reader_png, confirm_png))
 
-        # Confirm delete (upper half card y=84, h=290 -> Delete button x=522..782, y=268..346 -> mid (652, 307))
-        s.tap(652, 307, wait=0.6)
+        s.press("Delete", 0.6)
         wait_for(lambda: any(x[0] == "DELETE" and "/doc-alpha" in x[1] for x in SEEN))
         del_after = [x for x in SEEN if x[0] == "DELETE" and "/doc-alpha" in x[1]]
         check("confirming dialog sends DELETE /ocr/docs/doc-alpha", bool(del_after), SEEN)
 
-        # Open remaining doc-beta to cache it before offline check (wait for "Deleted" toast to clear)
-        time.sleep(2.2)
-        s.tap(360, 236, wait=0.5)
-        wait_for(lambda: os.path.isfile(os.path.join(s.home, "ocr", "md", "doc-beta.md")))
-        check("second doc cached before offline check", os.path.isfile(os.path.join(s.home, "ocr", "md", "doc-beta.md")))
+        # Wait for the "Deleted" toast overlay to clear before tapping doc-beta
+        s.wait_for(lambda: s.seen().screen != "toast", 5.0)
+        s.wait_sees("Invoice Beta", 6.0)
+        s.press("Invoice Beta", 0.5)
+        wait_for(lambda: os.path.isfile(md_b))
+        check("second doc cached before offline check", os.path.isfile(md_b))
 
         s2_home = os.path.join(TMP, "offline-home")
         shutil.copytree(s.home, s2_home, symlinks=True)
@@ -230,7 +231,8 @@ try:
     try:
         off_home = os.path.join(TMP, "offline-home.png")
         s2.shot(off_home)
-        s2.tap(360, 236, wait=0.7)
+        s2.wait_sees("Invoice Beta", 6.0)
+        s2.press("Invoice Beta", 0.7)
         off_reader = os.path.join(TMP, "offline-reader.png")
         s2.shot(off_reader)
         check("offline reopen still opens cached Markdown", differ(off_home, off_reader))
