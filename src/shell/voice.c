@@ -5,11 +5,31 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "call.h"
 #include "cfg.h"
 #include "cyberslate.h"
+#include "helper.h"
+#include "pyapp.h"
 #include "settings.h"
 
 const char *voice_mic_cmd, *voice_play_cmd, *tone_cmd;
+
+/* Single coordinator for shell-spawned programs that claim the headset microphone
+ * (voice memos, early-press recording, keyboard dictation, and calls). */
+int voice_mic_busy(void) {
+	return (pyapp_sound_busy() & 1) || pyapp_record_early_on() || dictate_state() > 0 || call_busy();
+}
+
+int voice_mic_start(struct Helper *h, char *const av[], const char *const *env, void (*poll)(void), const char *who) {
+	if (!h || !av || !av[0] || voice_mic_busy() || helper_running(h)) return 0;
+	audio_quiet(who);
+	if (!helper_start(h, av, env)) {
+		audio_back(who);
+		return 0;
+	}
+	if (poll) helper_watch(h, poll);
+	return 1;
+}
 
 int transcribe_endpoint(char *url, size_t un, char *key, size_t kn) {
 	abv_studio_key(key, kn);

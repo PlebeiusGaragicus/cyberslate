@@ -21,7 +21,7 @@
 #include <stddef.h>
 #include <sys/types.h>
 
-typedef struct {
+typedef struct Helper {
 	pid_t pid;
 	int wfd, rfd;        /* our ends of its stdin and stdout; -1: none */
 	char *out;           /* lines its pipe hasn't taken yet */

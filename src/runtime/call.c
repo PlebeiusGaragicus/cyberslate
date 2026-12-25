@@ -159,7 +159,7 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	if (on) NO("A call is on in %s", owner);
 	if (lock_showing()) NO("The slate is locked");
 	if (studio && !wifi_online()) NO("Calls need Wi-Fi");
-	if ((pyapp_sound_busy() & 1) || pyapp_record_early_on() || dictate_state() > 0) NO("A recording is on");
+	if (voice_mic_busy()) NO("A recording is on");
 	call_defaults(model, sizeof(model), voice, sizeof(voice), &speed);
 	if (o->model && call_model_ok(o->model)) snprintf(model, sizeof(model), "%s", o->model);
 	int studio_model = !llm_is_claude(model);
@@ -202,13 +202,8 @@ int call_start(const CallOpts *o, CallLine line, void *ctx, char *why, size_t n)
 	}
 	av[k] = NULL;
 	h.line_max = 1u << 20;
-	audio_quiet("call");
-	if (!helper_start(&h, av, NULL)) {
-		audio_back("call");
-		NO("The call didn't start");
-	}
+	if (!voice_mic_start(&h, av, NULL, poll, "call")) NO("The call didn't start");
 #undef NO
-	helper_watch(&h, poll);
 	on = 1, duplex = studio, cb = line, cb_ctx = ctx;
 	snprintf(owner, sizeof(owner), "%s", o->owner && o->owner[0] ? o->owner : "an app");
 	if (studio) {

@@ -204,11 +204,9 @@ void dictate_tap(void) {
 		return;
 	}
 	if (!voice_mic_cmd) return;
-	audio_quiet("dictation");
 	static const char *const env[] = {"MIC_NO_CLEAN", "1", "MIC_WAVE", "1", NULL};
 	char *const av[] = {(char *)voice_mic_cmd, "record", (char *)d_wav(), D_MAX_S, NULL};
-	if (!helper_start(&mic, av, env)) { toast("The recorder didn't start"); return; }
-	helper_watch(&mic, mic_poll);
+	if (!voice_mic_start(&mic, av, env, mic_poll, "dictation")) { toast("The recorder didn't start"); return; }
 	logm("dictate: start");
 	vglyph_reset(&gv, GV_OPEN);
 	st = 1;

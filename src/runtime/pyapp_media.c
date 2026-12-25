@@ -385,7 +385,7 @@ static int snd_path(PyApp *a, const char *l, const jtok *t, char *p, size_t n, i
 void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int clean, int wave, int copy, int stream, int offrecord) {   /* (cyberslate.h) 1: the recorder runs, for APP to take over */
 	char dd[700], p[760], maxs[24], at[16], at2[16] = "", say1[760], say2[760];
 	if (!voice_mic_cmd || !headset_mic() || !pyapp_screen(app)) return 0;
-	if (mic_app || early.on || helper_running(&pa_snd_mic) || dictate_state() > 0 || call_busy()) return 0;
+	if (voice_mic_busy() || helper_running(&pa_snd_mic)) return 0;
 	snprintf(early.app, sizeof(early.app), "%s", app);
 	pa_data(app, dd, sizeof(dd));
 	mkdir(dd, 0755);
@@ -405,7 +405,6 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 		fcntl(fd2, F_SETFD, 0);
 	}
 	pa_ply_stop();
-	audio_quiet(app);
 	snprintf(maxs, sizeof(maxs), "%ld", max_s > 0 ? max_s : 3600L);
 	snprintf(at, sizeof(at), "@%d", fd);
 	const char *env[13];
@@ -418,14 +417,13 @@ void pa_ply_stop(void);int pyapp_record_early(const char *app, long max_s, int c
 	char *const av[] = {(char *)voice_mic_cmd, "record", at, maxs, copy ? at2 : NULL, NULL};
 	fcntl(fd, F_SETFD, 0);
 	pa_snd_mic.line_max = 1024 * 1024;
-	int ok = helper_start(&pa_snd_mic, av, ne ? env : NULL);
+	int ok = voice_mic_start(&pa_snd_mic, av, ne ? env : NULL, mic_poll, app);
 	close(fd);
 	if (fd2 >= 0) close(fd2);
 	early.on = 1, early.rec = 0, early.clean = clean != 0, early.wave = wave != 0, early.copy = copy != 0,
 	early.stream = stream != 0, early.offrecord = stream && offrecord, early.stream_on = 0, early.stream_miss = 0, early.max = atol(maxs),
 	early.t0 = now_ms(), early.partial[0] = 0, early.nfinals = 0, early.nmarks = 0;
-	if (!ok) { pa_early_clear("the recorder didn't start", 1); return 0; }
-	helper_watch(&pa_snd_mic, mic_poll);
+	if (!ok) { pa_early_clear("the recorder didn't start", 0); return 0; }
 	os_mic_sync();
 	logm("pyapp %s: record: started at the press (%s s at most), for the app to take over", app, maxs);
 	return 1;
@@ -488,7 +486,8 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 			return;
 		if (early.on) pa_early_clear(slot ? "an explicit headset slot was requested" : "the app's path isn't its own", 1);
 	}
-	if ((mic_app && helper_running(&pa_snd_mic)) || dictate_state() > 0) { mic_err(a, "a recording is on already"); return; }
+	if (call_busy()) { mic_err(a, "a call is on"); return; }
+	if (voice_mic_busy() || helper_running(&pa_snd_mic)) { mic_err(a, "a recording is on already"); return; }
 	if (!headset_stack()) { mic_err(a, "the headset mic is off (Settings: hold Bluetooth)"); return; }
 	if (!headset_mic()) { mic_err(a, "no microphone connected"); return; }   /* (the slate has none of its own) */
 	if (!snd_path(a, l, t, p, sizeof(p), 0)) { mic_err(a, "the recording must go in the app's data folder"); return; }
@@ -505,7 +504,6 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 		fcntl(fd2, F_SETFD, 0);
 	}
 	pa_ply_stop();
-	audio_quiet(a->id);
 	snprintf(mic_dest, sizeof(mic_dest), "%s", p);
 	snprintf(mic_dest2, sizeof(mic_dest2), "%s", p2);
 	snprintf(maxs, sizeof(maxs), "%ld", mx >= 0 && json_int(l, t, mx) > 0 ? (long)json_int(l, t, mx) : 3600L);
@@ -522,11 +520,10 @@ void pa_snd_record(PyApp *a, const char *l, const jtok *t) {	char p[700], p2[700
 	char *const av[] = {(char *)voice_mic_cmd, "record", at, maxs, p2[0] ? at2 : NULL, NULL};
 	fcntl(fd, F_SETFD, 0);
 	pa_snd_mic.line_max = 1024 * 1024;
-	int ok = helper_start(&pa_snd_mic, av, ne ? env : NULL);
+	int ok = voice_mic_start(&pa_snd_mic, av, ne ? env : NULL, mic_poll, a->id);
 	close(fd);
 	if (fd2 >= 0) close(fd2);
 	if (!ok) { mic_drop(a); mic_err(a, "the recorder didn't start"); return; }
-	helper_watch(&pa_snd_mic, mic_poll);
 	mic_app = a, mic_paused = paused, os_mic_sync();
 	if (wv >= 0 && json_int(l, t, wv)) vglyph_reset(&pa_vg, paused ? 0 : 400);
 	pa_log(a, "record: started (%s s at most%s%s%s)", maxs, stream ? ", stream" : "", offrecord ? ", off the record by voice" : "", paused ? ", paused" : "");
