@@ -1097,57 +1097,12 @@ static int ble_write(const unsigned char *d, int n) { return btd_write(d, n); }
 static int link_up(void) { return btd_link_up(); }
 static void link_down(int leave) { btd_link_down(leave); }
 static int btd_sub_fd = -1, btd_thr_up = 0;
+#include "btd_ctl.h"
 static volatile int btd_stop_rx = 0, btd_link_st = 0, btd_mtu = -1;
 static pthread_t btd_thr;
 
-static const char *btd_sock_path(void) {
-	const char *p = getenv("CYBERSLATE_BTD_SOCK");
-	return (p && p[0]) ? p : "/var/run/cyberslate/btd.sock";
-}
-
-static int btd_dial(void) {
-	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (fd < 0) return -1;
-	struct sockaddr_un sa;
-	memset(&sa, 0, sizeof(sa));
-	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", btd_sock_path());
-	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-		close(fd);
-		return -1;
-	}
-	return fd;
-}
-
-static int btd_rpc(const char *cmd, char *rep, size_t rn) {
-	int fd = btd_dial();
-	if (fd < 0) return -1;
-	char line[1400];
-	int n = snprintf(line, sizeof(line), "%s\n", cmd);
-	if (n <= 0 || n >= (int)sizeof(line)) { close(fd); return -1; }
-	int off = 0;
-	while (off < n) {
-		ssize_t w = write(fd, line + off, (size_t)(n - off));
-		if (w > 0) off += (int)w;
-		else if (w < 0 && errno == EINTR) continue;
-		else { close(fd); return -1; }
-	}
-	struct pollfd p = {.fd = fd, .events = POLLIN};
-	char buf[256];
-	int got = 0;
-	while (got < (int)sizeof(buf) - 1 && poll(&p, 1, 2000) > 0) {
-		ssize_t r = read(fd, buf + got, sizeof(buf) - 1 - (size_t)got);
-		if (r <= 0) break;
-		got += (int)r;
-		buf[got] = 0;
-		char *nl = strchr(buf, '\n');
-		if (nl) { *nl = 0; break; }
-	}
-	close(fd);
-	buf[got] = 0;
-	if (rep && rn) snprintf(rep, rn, "%s", buf);
-	return !strncmp(buf, "ok", 2) ? 0 : -1;
-}
+static int btd_dial(void) { return btd_ctl_dial(0); }
+static int btd_rpc(const char *cmd, char *rep, size_t rn) { return btd_ctl_rpc(cmd, rep, rn, 2000); }
 
 static int btd_unhex(const char *s, unsigned char *out, int max_n) {
 	int n = 0;

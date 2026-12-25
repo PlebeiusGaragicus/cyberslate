@@ -1,7 +1,7 @@
 /*
  * sco_session.h: a headset's call audio, both ways (shared by cyberslate_mic.c, cyberslate_call.c and cyberslate_duplex.c).
- * Our Bluetooth stack (cyberslate/btstack.sh) runs cyberslate-hfp.so in btmanagerd (a FIFO of commands, a log of events) and
- * rossini_sco.ko gives the SCO packets (/dev/rossini_sco: 32-byte RX packets, 60-byte TX packets).
+ * cyberslate-btd (/var/run/cyberslate/btd.sock) manages the HFP/SCO link and /dev/rossini_sco (monza_sco.ko) carries
+ * the 32-byte RX and 60-byte TX SCO packets.
  */
 #ifndef SCO_SESSION_H
 #define SCO_SESSION_H
@@ -13,14 +13,8 @@
 #include "msbc.h"
 
 #define SCO_DEV "/dev/rossini_sco"
-#define HFP_CMD "/tmp/cyberslate/hfp.cmd"
-#define HFP_LOG "/tmp/cyberslate/hfp.log"
 
 double sco_now(void);                          /* CLOCK_MONOTONIC seconds */
-int sco_hfp(const char *line);                 /* a command to cyberslate-hfp (never blocks): 0 sent */
-long sco_log_size(void);
-int sco_log_has(const char *what, long from);  /* cyberslate-hfp's log has WHAT after byte FROM */
-int sco_last_addr(char *out);                  /* the headset connected for calls (18 bytes): 0, or -1 none */
 /* A2DP suspended, SCO opened, the device opened, once the headset's microphone sends:
  *   sco_open:       waits for valid RX packets, then plays the rising C5->G5 chime (active recording starts now)
  *   sco_open_warm:  waits for valid RX packets, silent (session starts paused: no chime until capture starts)

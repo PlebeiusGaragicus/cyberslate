@@ -1,5 +1,6 @@
 /* sco_session.c: see sco_session.h */
 #define _GNU_SOURCE
+#include "btd_ctl.h"
 #include "sco_session.h"
 #include "sco_cue.h"
 
@@ -13,55 +14,15 @@
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
 #define SCO_BAND _IOW('S', 1, int)
-#define BTD_SOCK "/var/run/cyberslate/btd.sock"
 
 int sco_wide;
 int sco_nocall;
 volatile sig_atomic_t sco_abort;
-static int sco_using_btd;
 static int sco_ctl_fd = -1;
-
-static int btd_connect_sock(void)
-{
-	if (access(BTD_SOCK, R_OK | W_OK) != 0)
-		return -1;
-	int s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-	if (s < 0)
-		return -1;
-	struct sockaddr_un sa;
-	memset(&sa, 0, sizeof sa);
-	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof sa.sun_path, "%s", BTD_SOCK);
-	if (connect(s, (struct sockaddr *)&sa, sizeof sa) < 0) {
-		close(s);
-		return -1;
-	}
-	return s;
-}
-
-static int btd_send_oneshot(const char *cmd)
-{
-	int s = btd_connect_sock();
-	if (s < 0)
-		return -1;
-	char b[128];
-	int n = snprintf(b, sizeof b, "%s\n", cmd);
-	int ok = write(s, b, (size_t)n) == n ? 0 : -1;
-	struct timeval tv = {1, 0};
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-	if (ok == 0) {
-		char r[128];
-		if (read(s, r, sizeof r) < 0) {}
-	}
-	close(s);
-	return ok;
-}
-
 
 double sco_now(void)
 {
@@ -69,70 +30,6 @@ double sco_now(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	return t.tv_sec + t.tv_nsec / 1e9;
-}
-
-int sco_hfp(const char *line)
-{
-	int fd = open(HFP_CMD, O_WRONLY | O_NONBLOCK);	/* no reader: ENXIO at once, never a hang */
-	char b[96];
-	int n;
-
-	if (fd < 0)
-		return -1;
-	n = snprintf(b, sizeof b, "%s\n", line);
-	n = write(fd, b, n) == n ? 0 : -1;
-	close(fd);
-	return n;
-}
-
-long sco_log_size(void)
-{
-	FILE *f = fopen(HFP_LOG, "r");
-	long n;
-
-	if (!f)
-		return 0;
-	fseek(f, 0, SEEK_END);
-	n = ftell(f);
-	fclose(f);
-	return n;
-}
-
-int sco_log_has(const char *what, long from)
-{
-	FILE *f = fopen(HFP_LOG, "r");
-	char l[256];
-	int hit = 0;
-
-	if (!f)
-		return 0;
-	fseek(f, from, SEEK_SET);
-	while (fgets(l, sizeof l, f))
-		if (strstr(l, what))
-			hit = 1;
-	fclose(f);
-	return hit;
-}
-
-/* the headset Hands-Free last connected (conn 3) and hasn't dropped since (conn 0) */
-int sco_last_addr(char *out)
-{
-	FILE *f = fopen(HFP_LOG, "r");
-	char l[256], *p;
-	int ok = 0;
-
-	if (!f)
-		return -1;
-	while (fgets(l, sizeof l, f)) {
-		if ((p = strstr(l, " conn 3 ")) && strlen(p + 8) >= 17) {
-			memcpy(out, p + 8, 17);
-			out[17] = 0;
-			ok = 1;
-		} else if (ok && (p = strstr(l, " conn 0 ")) && !strncmp(p + 8, out, 17))
-			ok = 0;
-	}
-	fclose(f);
-	return ok ? 0 : -1;
 }
 
 /* ---- the link's codec: CVSD or mSBC ------------------------------------------------------------------------------ */
@@ -229,7 +126,7 @@ static void cue_play(int fd, int cue)
 /* One program at a time has the call audio: the recorder says `done` as soon as the memo is whole and
  * goes on to play the end beeps and close the link, and a call begun in that moment (the card's Start a
  * conversation) would find the audio up, then have it closed under it. So: a lock held from before the open until
- * after the close (or the program's end); the next one waits for it, 8 s at most */
+ * after the close (or the program's end); the next one waits up to 8 s and refuses if the lock never frees. */
 #define SCO_LOCK "/tmp/cyberslate/sco.lock"
 static int lock_fd = -1;
 static int sco_lock(void)
@@ -238,9 +135,20 @@ static int sco_lock(void)
 		if (mkdir("/tmp/cyberslate", 0777) == 0) chmod("/tmp/cyberslate", 01777);
 		lock_fd = open(SCO_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
 	}
-	for (double t0 = sco_now(); lock_fd >= 0 && !sco_abort && flock(lock_fd, LOCK_EX | LOCK_NB) && sco_now() - t0 < 8;)
+	if (lock_fd < 0) return -1;
+	int locked = 0;
+	for (double t0 = sco_now(); !sco_abort; ) {
+		if (flock(lock_fd, LOCK_EX | LOCK_NB) == 0) { locked = 1; break; }
+		if (sco_now() - t0 >= 8.0) break;
 		usleep(50000);
-	return sco_abort ? -1 : 0;
+	}
+	if (!locked) {
+		if (!sco_abort) dprintf(1, "err another microphone session is active\n");
+		close(lock_fd);
+		lock_fd = -1;
+		return -1;
+	}
+	return 0;
 }
 static void sco_unlock(void)
 {
@@ -250,26 +158,23 @@ static void sco_unlock(void)
 }
 
 /* A2DP suspended, SCO opened, the device opened, the start's beep: the fd, or -1 (SCO closed again) */
-static int open_(char *addr, const char *addr_arg, int beep);
+static int open_btd(char *addr, const char *addr_arg, int beep);
 static int open_locked(char *addr, const char *addr_arg, int beep)
 {
-	if (sco_lock() < 0) {
-		sco_unlock();
+	if (sco_lock() < 0)
 		return -1;
-	}
-	int fd = open_(addr, addr_arg, beep);
-
+	int fd = open_btd(addr, addr_arg, beep);
 	if (fd < 0)
 		sco_unlock();
 	return fd;
 }
 static int open_btd(char *addr, const char *addr_arg, int beep)
 {
-	int s = btd_connect_sock();
-	if (s < 0)
-		return -2;
-	struct timeval tv = {0, 200000};
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+	int s = btd_ctl_dial(200);
+	if (s < 0) {
+		dprintf(1, "err our Bluetooth stack isn't running\n");
+		return -1;
+	}
 	if (write(s, "dump\n", 5) != 5) {
 		close(s);
 		return -1;
@@ -399,7 +304,6 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 		return -1;
 	}
 	sco_ctl_fd = s;
-	sco_using_btd = 1;
 	sco_wide = (codec == 2);
 	ioctl(fd, SCO_BAND, sco_wide);
 	sco_skip_s = 0;
@@ -419,7 +323,6 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 			if (write(sco_ctl_fd, "mic close\n", 10) < 0) {}
 			close(sco_ctl_fd);
 			sco_ctl_fd = -1;
-			sco_using_btd = 0;
 			return -1;
 		}
 		if (beep == 1) {
@@ -428,106 +331,6 @@ static int open_btd(char *addr, const char *addr_arg, int beep)
 		}
 	}
 	return fd;
-}
-
-static int open_(char *addr, const char *addr_arg, int beep)
-{
-	if (access(BTD_SOCK, R_OK | W_OK) == 0) {
-		int r = open_btd(addr, addr_arg, beep);
-		if (r != -2)
-			return r;
-	}
-	sco_using_btd = 0;
-	char line[64];
-	const char *mode;
-	long mark;
-	int fd;
-
-	if (addr_arg)
-		snprintf(addr, 18, "%s", addr_arg);
-	else if (sco_last_addr(addr)) {
-		/* not connected for calls: cyberslate-hfp asks the headset that is here for music (it does so by itself within
-		 * seconds of one arriving; this is for a recording started before that) */
-		mark = sco_log_size();
-		sco_hfp("connect");
-		for (double t0 = sco_now(); !sco_abort && !sco_log_has(" conn 3 ", mark); usleep(100000))
-			if (sco_log_has("err connect: no headset", mark)) {
-				dprintf(1, "err no headset connected for calls\n");
-				return -1;
-			} else if (sco_now() - t0 > 10) {
-				dprintf(1, "err the headphones didn't connect for calls: are they on?\n");
-				return -1;
-			}
-		if (sco_abort)
-			return -1;
-		if (sco_last_addr(addr)) {
-			dprintf(1, "err no headset connected for calls\n");
-			return -1;
-		}
-	}
-	mark = sco_log_size();
-	/* diagnostic override: SCO_MODE=call opens it as a phone call would, =vr as voice recognition */
-	mode = getenv("SCO_MODE");
-	if (mode && !strcmp(mode, "vr")) {
-		snprintf(line, sizeof line, "vr %s", addr);
-		sco_hfp(line);
-		usleep(300000);
-	}
-	snprintf(line, sizeof line, "%s %s", mode && !strcmp(mode, "call") ? "call" : "audio", addr);
-	if (sco_hfp("a2dp-suspend") || sco_hfp(line)) {
-		dprintf(1, "err our Bluetooth stack isn't running\n");
-		return -1;
-	}
-	for (double t0 = sco_now(); !sco_abort && !sco_log_has("audio 2 ", mark); usleep(20000))
-		if (sco_now() - t0 > 6) {
-			dprintf(1, "err the headset didn't open its microphone\n");
-			goto fail;
-		}
-	if (sco_abort)
-		goto fail;
-	fd = open(SCO_DEV, O_RDWR);
-	if (fd < 0) {
-		dprintf(1, "err %s: %s\n", SCO_DEV, strerror(errno));
-		goto fail;
-	}
-	sco_wide = sco_log_has(" codec 2 ", mark);	/* cyberslate-hfp agreed mSBC with the headset for this link */
-	ioctl(fd, SCO_BAND, sco_wide);
-	sco_skip_s = 0;
-	if (beep) {
-		/* Wait for the headset's microphone to actually send before playing the start beep: 16 packets in a row
-		 * marked valid (60 ms), or 3 s after the link at most. The OpenMove sends within 0.2 s of the link; the
-		 * OpenRun only after 1.3 s, and plays nothing on the speaker until then either. */
-		uint8_t b[32 * 8];
-		int good = 0;
-		double t0 = sco_now();
-
-		while (!sco_abort && good < 16 && sco_now() - t0 < 3) {
-			ssize_t r = read(fd, b, sizeof b);
-
-			if (r <= 0 && errno != ETIMEDOUT && errno != EINTR)
-				break;
-			for (ssize_t i = 0; i + 32 <= r; i += 32)
-				good = b[i + 30] | b[i + 31] ? good + 1 : 0;
-		}
-		if (sco_abort) {
-			close(fd);
-			goto fail;
-		}
-		if (getenv("SCO_DEBUG"))	/* (by hand: where a start's time went) */
-			dprintf(2, "start: the microphone %s, the beep %.2f s after the device opened\n",
-				good >= 16 ? "sending" : "never valid", sco_now() - t0);
-		if (beep == 1) {
-			cue_play(fd, CUE_START);
-			/* the chime leaks back through the microphone: written in one go (the driver buffers 18 packets, 135 ms,
-			 * before a write waits), it rings out ~0.48 s for the 0.20 s two-note chime */
-			sco_skip_s = 0.48;
-		}
-	}
-	return fd;
-fail:
-	snprintf(line, sizeof line, "noaudio %s", addr);
-	sco_hfp(line);
-	return -1;
 }
 
 int sco_open(char *addr, const char *addr_arg) { return open_locked(addr, addr_arg, 1); }
@@ -536,41 +339,26 @@ int sco_open_quiet(char *addr, const char *addr_arg) { return open_locked(addr, 
 
 static void close_(int fd, const char *addr, int beep)
 {
-	char line[64];
-
+	(void)addr;
 	if (beep == 1)
 		cue_play(fd, CUE_END);
 	else if (beep == 2)
 		cue_play(fd, CUE_SENT);
-	/* what is still in the driver plays out before the device closes: 18 packets at most (rossini_sco.c's
+	/* what is still in the driver plays out before the device closes: 18 packets at most (monza_sco.ko's
 	 * SCO_TX_PACKER_BUF_NUM: 135 ms of mSBC), since a write waits for room, so the cue has almost finished by the
 	 * time cue_play returns */
 	usleep(250000);
 	close(fd);
-	if (sco_using_btd) {
-		const char *cmd = (beep == 2) ? "mic close keep\n" : "mic close\n";
-		if (sco_ctl_fd >= 0) {
-			if (write(sco_ctl_fd, cmd, strlen(cmd)) < 0) {}
-			struct timeval tv = {0, 200000};
-			setsockopt(sco_ctl_fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-			char r[64];
-			if (read(sco_ctl_fd, r, sizeof r) < 0) {}
-			close(sco_ctl_fd);
-			sco_ctl_fd = -1;
-		} else {
-			btd_send_oneshot(beep == 2 ? "mic close keep" : "mic close");
-		}
-		sco_using_btd = 0;
-		sco_unlock();
-		return;
+	const char *cmd = (beep == 2) ? "mic close keep" : "mic close";
+	if (sco_ctl_fd >= 0) {
+		btd_ctl_write_line(sco_ctl_fd, cmd);
+		char r[64];
+		btd_ctl_read_line(sco_ctl_fd, r, sizeof r, 200);
+		close(sco_ctl_fd);
+		sco_ctl_fd = -1;
+	} else {
+		btd_ctl_rpc(cmd, NULL, 0, 1000);
 	}
-	snprintf(line, sizeof line, "noaudio %s", addr);
-	sco_hfp(line);
-	/* voice recognition off as well (+BVRA: 0), whoever turned it on: holding the headset's voice button latches VR
-	 * on in the headset, and closing audio alone leaves it latched so the next hold sends AT+BVRA=0 ("off") instead
-	 * of starting a new session */
-	snprintf(line, sizeof line, "%s %s", getenv("SCO_MODE") && !strcmp(getenv("SCO_MODE"), "call") ? "endcall" : "novr", addr);
-	sco_hfp(line);
 	sco_unlock();
 }
 void sco_close(int fd, const char *addr) { close_(fd, addr, 1); }

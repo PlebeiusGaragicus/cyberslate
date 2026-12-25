@@ -14,6 +14,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "btd_pcm_proto.h"
 #include "btstate.h"
 #include "call.h"
 #include "cyberslate.h"
@@ -70,16 +71,11 @@ void os_click(int kind) {
 			double e = i < fade ? (double)i / fade : i > per - fade ? (double)(per - i) / fade : 1;
 			pcm[2 * n] = pcm[2 * n + 1] = (int16_t)(7000 * e * sin(2 * M_PI * S[kind].hz[k] * i / 48000.0));
 		}
-	struct { uint32_t cmd, len; } hdr = {5, (uint32_t)n * 4u};   /* (BTD_PCM_CMD_CLICK) */
+	btd_pcm_hdr_t hdr = {BTD_PCM_CMD_CLICK, (uint32_t)n * 4u};
 	for (int tries = 0; tries < 2; tries++) {
 		if (fd < 0) {
-			struct sockaddr_un sa = {.sun_family = AF_UNIX};
-			snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", env_or("CYBERSLATE_BTD_PCM", "/var/run/cyberslate/a2dp.pcm"));
-			fd = socket(AF_UNIX, SOCK_STREAM, 0);
-			if (fd < 0 || connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) {
-				if (fd >= 0) close(fd), fd = -1;
-				return;
-			}
+			fd = btd_pcm_dial(0, 0, 0);
+			if (fd < 0) return;
 		}
 		if (send(fd, &hdr, sizeof(hdr), MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)sizeof(hdr) &&
 		    send(fd, pcm, (size_t)n * 4, MSG_DONTWAIT | MSG_NOSIGNAL) == (ssize_t)n * 4)

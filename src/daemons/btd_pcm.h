@@ -1,6 +1,5 @@
 /*
- * btd_pcm.h — shared direct 48 kHz stereo PCM client for /var/run/cyberslate/a2dp.pcm (cyberslate-btd)
- * with automatic fallback to libaudioClient.so.1 (audiomgrd) when on the legacy BT stack.
+ * btd_pcm.h — shared direct 48 kHz stereo PCM client for /var/run/cyberslate/a2dp.pcm (cyberslate-btd).
  *
  * Used by cyberslate-tts (Joanna & Salli offline TTS + Studio), cyberslate-noise, and cyberslate-tone.
  * Zero stdio data symbols (no stdout/stderr/stdin).
@@ -8,40 +7,10 @@
 #ifndef BTD_PCM_H
 #define BTD_PCM_H
 
-#include <dlfcn.h>
-#include <errno.h>
 #include <pthread.h>
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <unistd.h>
 
-#define BTD_PCM_SOCK     "/var/run/cyberslate/a2dp.pcm"
-#define BTD_CTL_SOCK     "/var/run/cyberslate/btd.sock"
-#define BTD_PCM_HANDLE   0x52535432
-#define BTD_CLICK_HANDLE 0x5253434b
-#define BTD_OUT_RATE     48000
-
-enum {
-	BTD_PCM_CMD_PCM   = 1,
-	BTD_PCM_CMD_FLUSH = 2,
-	BTD_PCM_CMD_PAUSE = 3,
-	BTD_PCM_CMD_DRAIN = 4,
-	BTD_PCM_CMD_CLICK = 5,
-	BTD_PCM_CMD_ROUTE = 6,
-};
-typedef struct { uint32_t cmd, len; } btd_pcm_hdr_t;
-
-static int (*btd_lib_init)(int *, int *);
-static int (*btd_lib_samples)(int, const void *, int, void *);
-static int (*btd_lib_pause)(int);
-static int (*btd_lib_resume)(int);
-static int (*btd_lib_flush)(int);
-static int (*btd_lib_drain)(int);
-static int (*btd_lib_destroy)(int *, void *, void *, void *);
-static int btd_lib_loaded;
+#include "btd_ctl.h"
+#include "btd_pcm_proto.h"
 
 static pthread_mutex_t btd_pcm_mu = PTHREAD_MUTEX_INITIALIZER;
 static volatile int btd_pcm_fd = -1;
@@ -49,20 +18,6 @@ static int btd_pcm_ch = 2, btd_pcm_rate = BTD_OUT_RATE;
 static uint32_t btd_pcm_route = 0;   /* 0=default, 1=slot1, 2=slot2, 3=both */
 static double btd_rs_pos = 0.0;
 static int16_t btd_rs_prev[2];
-
-static int btd_pcm_send_all(int fd, const void *buf, size_t len) {
-	const uint8_t *p = (const uint8_t *)buf;
-	while (len > 0) {
-		ssize_t w = send(fd, p, len, MSG_NOSIGNAL);
-		if (w <= 0) {
-			if (w < 0 && errno == EINTR) continue;
-			return -1;
-		}
-		p += w;
-		len -= (size_t)w;
-	}
-	return 0;
-}
 
 static void btd_pcm_close_locked(void) {
 	if (btd_pcm_fd >= 0) {
@@ -73,9 +28,7 @@ static void btd_pcm_close_locked(void) {
 
 static int btd_pcm_send_cmd_locked(uint32_t cmd, const void *data, uint32_t len) {
 	if (btd_pcm_fd < 0) return -1;
-	btd_pcm_hdr_t h = {cmd, len};
-	if (btd_pcm_send_all(btd_pcm_fd, &h, sizeof(h)) < 0 ||
-	    (len > 0 && btd_pcm_send_all(btd_pcm_fd, data, len) < 0)) {
+	if (btd_pcm_send_cmd(btd_pcm_fd, cmd, data, len) < 0) {
 		btd_pcm_close_locked();
 		return -1;
 	}
@@ -85,19 +38,9 @@ static int btd_pcm_send_cmd_locked(uint32_t cmd, const void *data, uint32_t len)
 static int btd_pcm_connect_locked(void) {
 	if (btd_pcm_fd >= 0) return 0;
 	if (getenv("CYBERSLATE_NO_DIRECT_A2DP")) return -1;
-	if (access(BTD_PCM_SOCK, R_OK | W_OK) != 0) return -1;
-	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (access(btd_pcm_path(), R_OK | W_OK) != 0) return -1;
+	int fd = btd_pcm_dial(65536, 0, 0);
 	if (fd < 0) return -1;
-	struct sockaddr_un sa;
-	memset(&sa, 0, sizeof(sa));
-	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", BTD_PCM_SOCK);
-	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-		close(fd);
-		return -1;
-	}
-	int sb = 65536;
-	setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sb, sizeof(sb));
 	btd_pcm_fd = fd;
 	if (btd_pcm_route) {
 		uint32_t r = btd_pcm_route;
@@ -165,21 +108,7 @@ static int btd_pcm_push_locked(uint32_t cmd, const int16_t *in, int nframes, int
 }
 
 static int btd_pcm_load_audio(void) {
-	void *a = dlopen("/usr/lib/libaudioClient.so.1", RTLD_LAZY);
-	if (a) {
-		*(void **)&btd_lib_init    = dlsym(a, "audio_initializeStream");
-		*(void **)&btd_lib_samples = dlsym(a, "audio_playWaveSamples");
-		*(void **)&btd_lib_pause   = dlsym(a, "audio_pauseStream");
-		*(void **)&btd_lib_resume  = dlsym(a, "audio_resumeStream");
-		*(void **)&btd_lib_flush   = dlsym(a, "audio_flushStream");
-		*(void **)&btd_lib_drain   = dlsym(a, "audio_drainStream");
-		*(void **)&btd_lib_destroy = dlsym(a, "audio_destroyStream");
-		btd_lib_loaded = btd_lib_init && btd_lib_samples && btd_lib_pause &&
-				 btd_lib_resume && btd_lib_flush && btd_lib_drain && btd_lib_destroy;
-	}
-	if (access(BTD_PCM_SOCK, R_OK | W_OK) == 0 || access(BTD_CTL_SOCK, R_OK | W_OK) == 0)
-		return 0;
-	return btd_lib_loaded ? 0 : -1;
+	return (access(btd_pcm_path(), R_OK | W_OK) == 0 || access(btd_ctl_path(), R_OK | W_OK) == 0) ? 0 : -1;
 }
 
 static void btd_pcm_set_route(uint32_t mask) {
@@ -198,9 +127,6 @@ static int a_init(int *h, int *cfg) {
 	pthread_mutex_lock(&btd_pcm_mu);
 	int direct = btd_pcm_connect_locked() == 0;
 	if (direct) {
-		if (ch == 2 && rate == 44100 && btd_pcm_ch && *h == 0 && btd_pcm_fd >= 0) {
-			/* Distinguishing click stream (44100 stereo) when main stream is mono (TTS) or already open */
-		}
 		if (btd_pcm_ch != ch || btd_pcm_rate != rate) {
 			btd_rs_pos = 0.0;
 			btd_rs_prev[0] = btd_rs_prev[1] = 0;
@@ -209,26 +135,23 @@ static int a_init(int *h, int *cfg) {
 		btd_pcm_rate = rate;
 	}
 	pthread_mutex_unlock(&btd_pcm_mu);
-	if (direct) {
-		*h = BTD_PCM_HANDLE;
-		return 0;
-	}
-	if (access(BTD_CTL_SOCK, R_OK | W_OK) == 0) return -1;
-	if (!btd_lib_loaded) return -1;
-	return btd_lib_init(h, cfg);
+	if (!direct) return -1;
+	*h = BTD_PCM_HANDLE;
+	return 0;
 }
 
 static int a_init_click(int *h, int *cfg) {
+	(void)cfg;
 	pthread_mutex_lock(&btd_pcm_mu);
 	int direct = btd_pcm_connect_locked() == 0;
 	pthread_mutex_unlock(&btd_pcm_mu);
-	if (direct) { *h = BTD_CLICK_HANDLE; return 0; }
-	if (access(BTD_CTL_SOCK, R_OK | W_OK) == 0) return -1;
-	if (!btd_lib_loaded) return -1;
-	return btd_lib_init(h, cfg);
+	if (!direct) return -1;
+	*h = BTD_CLICK_HANDLE;
+	return 0;
 }
 
 static int a_samples(int h, const void *buf, int nsamples, void *ud) {
+	(void)ud;
 	if (h == BTD_PCM_HANDLE) {
 		pthread_mutex_lock(&btd_pcm_mu);
 		int rc = -1;
@@ -252,8 +175,7 @@ static int a_samples(int h, const void *buf, int nsamples, void *ud) {
 		pthread_mutex_unlock(&btd_pcm_mu);
 		return rc;
 	}
-	if (!btd_lib_loaded) return -1;
-	return btd_lib_samples(h, buf, nsamples, ud);
+	return -1;
 }
 
 static int a_pause(int h) {
@@ -265,14 +187,10 @@ static int a_pause(int h) {
 		pthread_mutex_unlock(&btd_pcm_mu);
 		return rc;
 	}
-	if (h == BTD_CLICK_HANDLE) return 0;
-	return btd_lib_loaded ? btd_lib_pause(h) : 0;
+	return 0;
 }
 
-static int a_resume(int h) {
-	if (h == BTD_PCM_HANDLE || h == BTD_CLICK_HANDLE) return 0;
-	return btd_lib_loaded ? btd_lib_resume(h) : 0;
-}
+static int a_resume(int h) { (void)h; return 0; }
 
 static inline int a_flush(int h) {
 	if (h == BTD_PCM_HANDLE) {
@@ -283,8 +201,7 @@ static inline int a_flush(int h) {
 		pthread_mutex_unlock(&btd_pcm_mu);
 		return rc;
 	}
-	if (h == BTD_CLICK_HANDLE) return 0;
-	return btd_lib_loaded ? btd_lib_flush(h) : 0;
+	return 0;
 }
 
 static int a_drain(int h) {
@@ -303,11 +220,11 @@ static int a_drain(int h) {
 		pthread_mutex_unlock(&btd_pcm_mu);
 		return rc;
 	}
-	if (h == BTD_CLICK_HANDLE) return 0;
-	return btd_lib_loaded ? btd_lib_drain(h) : 0;
+	return 0;
 }
 
 static int a_destroy(int *h, void *a, void *b, void *c) {
+	(void)a; (void)b; (void)c;
 	if (!h || !*h) return 0;
 	if (*h == BTD_PCM_HANDLE) {
 		int fd = btd_pcm_fd;
@@ -317,12 +234,9 @@ static int a_destroy(int *h, void *a, void *b, void *c) {
 		btd_rs_pos = 0.0;
 		btd_rs_prev[0] = btd_rs_prev[1] = 0;
 		pthread_mutex_unlock(&btd_pcm_mu);
-		*h = 0;
-		return 0;
 	}
-	if (*h == BTD_CLICK_HANDLE) { *h = 0; return 0; }
-	if (!btd_lib_loaded) { *h = 0; return 0; }
-	return btd_lib_destroy(h, a, b, c);
+	*h = 0;
+	return 0;
 }
 
 #endif /* BTD_PCM_H */

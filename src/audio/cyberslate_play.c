@@ -63,6 +63,7 @@
 #include "third_party/minimp3_ex.h"
 #include "third_party/sonic.h"
 #include "audio_fx.h"
+#include "btd_pcm_proto.h"
 #include "mp4.h"
 #include "neaacdec.h"
 
@@ -75,12 +76,15 @@ static int (*sp_proc)(SpeexResamplerState *, const int16_t *, uint32_t *, int16_
 static int (*sp_reset)(SpeexResamplerState *);
 static int sp_ok;
 
-#define PCM_SOCK            "/var/run/cyberslate/a2dp.pcm"
-#define DIRECT_HANDLE       0x52535432
-#define DIRECT_CLICK_HANDLE 0x5253434b
-#define DIRECT_OUT_RATE     48000
-enum { PCM_CMD_PCM = 1, PCM_CMD_FLUSH = 2, PCM_CMD_PAUSE = 3, PCM_CMD_DRAIN = 4, PCM_CMD_CLICK = 5, PCM_CMD_ROUTE = 6 };
-typedef struct { uint32_t cmd, len; } pcm_hdr_t;
+#define DIRECT_HANDLE       BTD_PCM_HANDLE
+#define DIRECT_CLICK_HANDLE BTD_CLICK_HANDLE
+#define DIRECT_OUT_RATE     BTD_OUT_RATE
+#define PCM_CMD_PCM         BTD_PCM_CMD_PCM
+#define PCM_CMD_FLUSH       BTD_PCM_CMD_FLUSH
+#define PCM_CMD_PAUSE       BTD_PCM_CMD_PAUSE
+#define PCM_CMD_DRAIN       BTD_PCM_CMD_DRAIN
+#define PCM_CMD_CLICK       BTD_PCM_CMD_CLICK
+#define PCM_CMD_ROUTE       BTD_PCM_CMD_ROUTE
 
 static pthread_mutex_t pcm_tx_mu = PTHREAD_MUTEX_INITIALIZER;
 static volatile int pcm_fd = -1;
@@ -542,44 +546,16 @@ static double src_ms(const Src *s) {
 #define AUDIO_SHARED_PART 3
 #include "audio_shared.h"
 
-/* ---- the stream (direct 48 kHz stereo to cyberslate-hfp.so, with automatic fallback to libaudioClient) ------------ */
-static int direct_send_all(int fd, const void *buf, size_t n) {
-	const uint8_t *p = buf;
-	size_t sent = 0;
-	while (sent < n) {
-		ssize_t r = send(fd, p + sent, n - sent, MSG_NOSIGNAL);
-		if (r < 0) {
-			if (errno == EINTR) continue;
-			return -1;
-		}
-		if (r == 0) return -1;
-		sent += (size_t)r;
-	}
-	return 0;
-}
+/* ---- the stream (direct 48 kHz stereo to cyberslate-btd over a2dp.pcm) ------------------------------------------- */
 static int direct_connect_locked(void) {
 	if (pcm_fd >= 0) return 0;
 	if (no_direct) return -1;
-	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	int fd = btd_pcm_dial(16384, 1500, 2000);
 	if (fd < 0) return -1;
-	int snd = 16384;
-	struct timeval tv_s = {1, 500000}, tv_r = {2, 0};
-	setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &snd, sizeof(snd));
-	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv_s, sizeof(tv_s));
-	setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv_r, sizeof(tv_r));
-	struct sockaddr_un sa;
-	memset(&sa, 0, sizeof(sa));
-	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", PCM_SOCK);
-	if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-		close(fd);
-		return -1;
-	}
 	pcm_fd = fd;
 	if (pcm_route) {
-		pcm_hdr_t rh = {PCM_CMD_ROUTE, sizeof(uint32_t)};
 		uint32_t r = pcm_route;
-		if (direct_send_all(fd, &rh, sizeof(rh)) < 0 || direct_send_all(fd, &r, sizeof(r)) < 0) {
+		if (btd_pcm_send_cmd(fd, PCM_CMD_ROUTE, &r, sizeof(r)) < 0) {
 			close(fd);
 			pcm_fd = -1;
 			return -1;
@@ -614,8 +590,7 @@ static int direct_change_rate(int rate) {
 }
 static int direct_send_cmd_locked(uint32_t cmd, const void *data, uint32_t len) {
 	if (pcm_fd < 0) return -1;
-	pcm_hdr_t h = {cmd, len};
-	if (direct_send_all(pcm_fd, &h, sizeof(h)) < 0 || (len > 0 && direct_send_all(pcm_fd, data, len) < 0)) {
+	if (btd_pcm_send_cmd(pcm_fd, cmd, data, len) < 0) {
 		direct_close_locked();
 		return -1;
 	}
@@ -689,7 +664,7 @@ static int direct_soft_push_locked(SoftRs *r, uint32_t cmd, const int16_t *in, i
 }
 static int a_init(int *h, int *cfg) {
 	(void)cfg;
-	if (!no_direct && access(PCM_SOCK, F_OK) == 0) {
+	if (!no_direct && access(btd_pcm_path(), F_OK) == 0) {
 		*h = DIRECT_CLICK_HANDLE;
 		return 0;
 	}

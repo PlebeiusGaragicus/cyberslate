@@ -74,23 +74,7 @@ static int hold_change(int *flag, int v) {
 }
 #elif AUDIO_SHARED_PART == 3
 #include <poll.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#define AUDIO_BTD_SOCK "/var/run/cyberslate/btd.sock"
-static const char *audio_btd_sock(void) {
-	const char *p = getenv("CYBERSLATE_BTD_SOCK");
-	return (p && *p) ? p : AUDIO_BTD_SOCK;
-}
-static int audio_btd_connect(void) {
-	int s = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (s < 0) return -1;
-	struct sockaddr_un sa;
-	memset(&sa, 0, sizeof(sa));
-	sa.sun_family = AF_UNIX;
-	snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", audio_btd_sock());
-	if (connect(s, (struct sockaddr *)&sa, sizeof(sa)) < 0) { close(s); return -1; }
-	return s;
-}
+#include "btd_ctl.h"
 static void bt_playing(void) { bt_on = 1; }
 static void bt_stopped(void) { bt_on = 0; }
 
@@ -163,7 +147,7 @@ static void *out_main(void *arg) {
 	char last_name[140] = "";
 	char buf[2048];
 	while (!quitting) {
-		int s = audio_btd_connect();
+		int s = btd_ctl_dial(0);
 		if (s < 0) {
 			if (!out_looked) { out_apply_btd(0, "", &last, last_name, sizeof(last_name)); out_looked_now(); }
 			sleep(1);

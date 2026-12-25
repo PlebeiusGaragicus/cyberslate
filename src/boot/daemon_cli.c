@@ -15,6 +15,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "btd_ctl.h"
 #include "cyberslate.h"
 
 typedef struct {
@@ -195,9 +196,9 @@ int netd_status(int *radio, char *state, size_t sn, int *sig, char *ssid, size_t
 	return 0;
 }
 
-/* ---- cyberslate-btd ---------------------------------------------------------------------------------------------- */
-int btd_active(void) { return active(&BTD); }
-int btd_cmd(const char *c, char *reply, size_t n) { return cmd(&BTD, c, reply, n); }
+/* ---- cyberslate-btd (shared btd_ctl.h socket client) ------------------------------------------------------------- */
+int btd_active(void) { struct stat st; return stat(btd_ctl_path(), &st) == 0 && S_ISSOCK(st.st_mode); }
+int btd_cmd(const char *c, char *reply, size_t n) { return btd_ctl_rpc(c, reply, n, BTD.cmd_ms); }
 int btd_dump(char *out, size_t n) { return lines(&BTD, "dump", out, n); }
 int btd_subscribe_fd(void) { return subscribe(&BTD, "subscribe"); }
 int btd_status(int *radio, int *btstate, int *nconn, char *route, size_t rn, int *sco_slot) {
