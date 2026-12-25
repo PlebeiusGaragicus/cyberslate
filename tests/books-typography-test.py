@@ -113,7 +113,6 @@ try:
     s.press_id(151, wait=0.35)  # Bitter (HOT_FAM0 + 1)
     s.press_id(142, wait=0.3)   # Weight +2 (HOT_BOLD_STOP0 + 2)
     s.press_id(113, wait=0.35)  # Layout tab (HOT_AA_TAB0 + 1)
-    s.press_id(176, wait=0.35)  # 2-col spread (HOT_COL0 + 1)
     s.press_id(179, wait=0.3)   # Para gap ON (HOT_PARAGAP)
     s.press_id(114, wait=0.35)  # Theme tab (HOT_AA_TAB0 + 2)
     s.press_id(184, wait=0.35)  # Night theme (HOT_THEME0 + 2)
@@ -121,8 +120,8 @@ try:
 
     conf_path = os.path.join(s.home, "books", "reader.conf")
     conf = open(conf_path).read() if os.path.exists(conf_path) else ""
-    check("reader.conf persists font=bitter, bold=2, cols=2, para_gap=1, theme=2, hyphen=1",
-          all(kv in conf for kv in ("font=bitter", "bold=2", "cols=2", "para_gap=1", "theme=2", "hyphen=1")),
+    check("reader.conf persists font=bitter, bold=2, para_gap=1, theme=2, hyphen=1",
+          all(kv in conf for kv in ("font=bitter", "bold=2", "para_gap=1", "theme=2", "hyphen=1")),
           conf)
     s.close()
 

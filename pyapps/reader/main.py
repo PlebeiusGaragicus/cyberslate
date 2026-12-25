@@ -177,16 +177,13 @@ class BooksHomeScreen(Screen):
             x = MARGIN + col * cw + 10.0
             y = gy + row * rh + 4.0
             thumb = b.get("thumb") or ""
-            # Subtle hardcover shadow behind every book cover
-            d.round_rect(x + 3.0, y + 4.0, cbw, cbh, 8.0, LIGHT)
             if thumb:
-                # NOTE: Never gate on os.path.exists(thumb) — inside the Linux mount jail, covers live in
-                # $CYBERSLATE_HOME/cache/books/covers/ which C's pa_open_app_file() reads directly outside the jail!
-                d.round_rect(x, y, cbw, cbh, 6.0, WHITE)
-                d.image(thumb, x + 2.0, y + 2.0, cbw - 4.0, cbh - 4.0, 0, None)
-                d.round_frame(x, y, cbw, cbh, 6.0, 1.5, DARK)
+                # mode=3 draws cover at its exact natural aspect ratio bottom-aligned on the shelf
+                # with shadow & border hugging the actual artwork (no white letterbox bars!).
+                d.image(thumb, x, y, cbw, cbh, 3, None)
             else:
                 # Crisp literary typographic cover with left spine groove when an EPUB has no embedded cover
+                d.round_rect(x + 3.0, y + 4.0, cbw, cbh, 8.0, LIGHT)
                 d.round_rect(x, y, cbw, cbh, 8.0, WHITE)
                 d.fill_rect(x + 12.0, y + 2.0, 1.5, cbh - 4.0, LIGHT)
                 d.round_frame(x, y, cbw, cbh, 8.0, 2.0, BLACK)
@@ -269,12 +266,11 @@ class BookSheetScreen(Screen):
         cw = min(w * 0.43, ch * 0.68)
         cx, cy = x + pad, y + pad
         thumb = self.book.get("thumb") or ""
-        d.round_rect(cx + 4.0, cy + 5.0, cw, ch, 10.0, LIGHT)
         if thumb:
-            d.round_rect(cx, cy, cw, ch, 8.0, WHITE)
-            d.image(thumb, cx + 2.0, cy + 2.0, cw - 4.0, ch - 4.0, 0, None)
-            d.round_frame(cx, cy, cw, ch, 8.0, 1.8, DARK)
+            # mode=4 centers the large cover at its natural aspect ratio with shadow & frame hugging it (zero white bars!)
+            d.image(thumb, cx, cy, cw, ch, 4, None)
         else:
+            d.round_rect(cx + 4.0, cy + 5.0, cw, ch, 10.0, LIGHT)
             d.round_rect(cx, cy, cw, ch, 10.0, WHITE)
             d.fill_rect(cx + 16.0, cy + 2.0, 2.0, ch - 4.0, LIGHT)
             d.round_frame(cx, cy, cw, ch, 10.0, 2.2, BLACK)

@@ -172,10 +172,19 @@ void pa_preload_tick(void) {
 static void draw_image(const PyApp *a, const char *path, double x, double y, double w, double h, int mode, const char *missing, int turn) {
 	Gray *g = path[0] ? pa_pic_get_turned(a, path, px(w), px(h), turn) : NULL;
 	if (g && g->px) {
+		double iw = g->w / U, ih = g->h / U;
 		if (mode == 1) image_draw(g, (int)((X(x + w) - X(x) - g->w) / 2 + X(x)), (int)((Y(y + h) - Y(y) - g->h) / 2 + Y(y)));
-		else if (mode == 2) image_draw(g, (int)lround(X(x + (w - g->w / U) / 2)), (int)lround(Y(y)));   /* (top, centred across) */
-		else {
-			double iw = g->w / U, ih = g->h / U;
+		else if (mode == 2) image_draw(g, (int)lround(X(x + (w - iw) / 2)), (int)lround(Y(y)));   /* (top, centred across) */
+		else if (mode == 3 || mode == 4) {
+			/* Framed book cover hugging exact natural aspect ratio (ZERO white letterbox bars):
+			 * mode 3 = bottom-aligned on shelf baseline; mode 4 = centered in BookSheet panel. */
+			double dx = x + (w - iw) / 2.0;
+			double dy = mode == 3 ? (y + h - ih) : (y + (h - ih) / 2.0);
+			double sh = mode == 4 ? 4.0 : 3.0;
+			fill_rect(dx + sh, dy + sh, iw, ih, LIGHT);
+			image_draw(g, (int)lround(X(dx)), (int)lround(Y(dy)));
+			round_frame(dx, dy, iw, ih, 0.0, 1.5, DARK);
+		} else {
 			image_draw(g, (int)(X(x + (w - iw) / 2) + 0.5), (int)(Y(y + (h - ih) / 2) + 0.5));
 		}
 	} else if (missing) {

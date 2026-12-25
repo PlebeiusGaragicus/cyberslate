@@ -315,8 +315,7 @@ class ReaderSession:
         self.ch = ch
         self.words_cache = []
         c = self.conf
-        cols = 2 if (c.cols == 2 and DW > DH) else 1
-        m_tbl = MARGINS_2COL if cols == 2 else (MARGINS_1COL_LAND if DW > DH else MARGINS_1COL_PORT)
+        m_tbl = MARGINS_1COL_LAND if DW > DH else MARGINS_1COL_PORT
         mx = m_tbl[max(0, min(2, c.margin))]
         top_y = TEXT_TOP_CHROME if c.chrome else TEXT_TOP_ZEN
         bot = (DH - FOOT_TALL - 6.0) if self.foot_tall else (DH - 92.0)
@@ -324,7 +323,7 @@ class ReaderSession:
             self.dir, ch, c.pt, c.serif,
             SPACINGS[max(0, min(2, c.spacing))], mx,
             c.justify, top_y, bot,
-            font_id=c.font, hyphen=c.hyphen, cols=cols,
+            font_id=c.font, hyphen=c.hyphen, cols=1,
             para_gap=c.para_gap, theme=c.theme,
         )
         if not res:
@@ -1335,14 +1334,11 @@ class BookReaderScreen(Screen):
             self._draw_icon_seg(d, HOT_SPACING0, x + pad, ry + 26.0, hw, 54.0, ["sp0", "sp1", "sp2"], c.spacing)
             self._draw_icon_seg(d, HOT_MARGIN0, x + pad + hw + 16.0, ry + 26.0, hw, 54.0, ["mg0", "mg1", "mg2"], c.margin)
 
-            ry += 92.0
-            d.text_box(SEMI, 8.2, x + pad, ry, hw, 22.0, LEFT, DARK, "ALIGNMENT")
-            d.text_box(SEMI, 8.2, x + pad + hw + 16.0, ry, hw, 22.0, LEFT, DARK, "COLUMNS")
-            self._draw_icon_seg(d, HOT_JUSTIFY0, x + pad, ry + 26.0, hw, 54.0, ["al_left", "al_just"], c.justify)
-            self._draw_icon_seg(d, HOT_COL0, x + pad + hw + 16.0, ry + 26.0, hw, 54.0, ["col1", "col2"],
-                                1 if c.cols == 2 else 0)
-
             ry += 94.0
+            d.text_box(SEMI, 8.2, x + pad, ry, iw, 22.0, LEFT, DARK, "ALIGNMENT")
+            self._draw_icon_seg(d, HOT_JUSTIFY0, x + pad, ry + 26.0, iw, 54.0, ["al_left", "al_just"], c.justify)
+
+            ry += 92.0
             d.hline(x + pad, x + w - pad, ry - 8.0, 1.2, LIGHT)
             # Hyphenation toggle on left half
             _draw_rd_icon(d, "hyphen", x + pad + 16.0, ry + 30.0, DARK)
