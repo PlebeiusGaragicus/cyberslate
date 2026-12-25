@@ -23,7 +23,7 @@ T=$R/toolkit
 D=$R/daemons
 A=$R/audio
 S=$R/sidecars
-SRC_DIRS="$T $R/boot $R/shell $R/shell/settings $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/messages $R/apps/example $D $A $S"
+SRC_DIRS="$T $R/boot $R/shell $R/shell/settings $R/runtime $R/apps $R/apps/audio $R/apps/books $R/apps/agent $R/apps/messages $D $A $S"
 w() {
 	for d in $SRC_DIRS; do [ -f "$d/$1" ] && { echo "$d/$1"; return 0; }; done
 	echo "build.sh: no source named $1" >&2; echo "/nonexistent/$1"
@@ -134,7 +134,7 @@ CYBERSLATE_FILES="
 	app_audio.c app_audiobooks.c ab_engine.c ab_ai.c ab_cards.c player_ui.c abook.c abook_serve.c mp4.c app_podcasts.c pod.c app_pinknoise.c noise_synth.c
 	calsync.c ical.c
 	app_messages.c app_whitenoise.c app_bitchat.c chat_ui.c
-	app_papers.c papers_topics.c papers_files.c app_storytime.c app_hotspot.c app_example.c"
+	app_papers.c papers_topics.c papers_files.c app_storytime.c app_hotspot.c"
 LINUX_ONLY="xfbink.c hwkbd.c"
 SRCS=
 for f in $CYBERSLATE_FILES; do SRCS="$SRCS $(w "$f")"; done

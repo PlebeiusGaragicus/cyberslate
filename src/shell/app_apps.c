@@ -17,7 +17,6 @@
 #include "abook.h"
 #include "agent.h"
 #include "app_audio.h"
-#include "app_example.h"   /* (an app's own header says what its row names: docs/writing-an-app.md) */
 #include "app_books.h"
 #include "app_hotspot.h"
 #include "app_messages.h"
@@ -77,7 +76,6 @@ static const RApp C_APPS[] = {
 	{"bitchat", "Bitchat", "", NULL, -1, &bitchat_screen, 0},
 	{"day", "", "", NULL, -1, NULL, 1},
 	{"tomorrow", "", "", NULL, -1, NULL, 1},
-	{"example", "Tally", "The example app", icon_example, -1, &example_screen, 0, .settings = example_settings, .settings_tap = example_settings_tap},
 };
 #pragma GCC diagnostic pop
 #define NC_APPS (int)(sizeof(C_APPS) / sizeof(C_APPS[0]))
