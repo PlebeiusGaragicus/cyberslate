@@ -349,7 +349,7 @@ static void radio_tap(void) {
 	} else {
 		if (held_say()) return;
 		net_user_switch(1);
-		if (netd_active()) logm("wifi: on (cyberslate-netd)"), netd_cmd("on", NULL, 0);
+		wifi_on("Wi-Fi's switch");
 	}
 	radio = !radio, joining[0] = 0, working_until = now_ms() + 15000;
 	wifi_note_joining(0);

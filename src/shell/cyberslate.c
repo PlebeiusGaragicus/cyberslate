@@ -589,11 +589,6 @@ static int command(const char *app, int argc, char **argv) {   /* (children with
 		return llm_stream_main(argc, argv);
 	}
 	if (!strcmp(app, "https-once")) return https_once_main(argc, argv);
-	if (!strcmp(app, "radio-look")) {   /* (no window: radio.c's guard, its look by hand and for tools/bt-idle-test.py) */
-		cs_dir = env_or("CYBERSLATE_DIR", prog_dir);
-		cs_home = env_or("CYBERSLATE_HOME", cs_dir);
-		return radio_look_main(argc, argv);
-	}
 	if (!strcmp(app, "image-fit")) return image_fit_main(argc, argv);   /* (no window: a downloaded picture made ours, a child, as nobody) */
 	if (!strcmp(app, "ws-relay")) return ws_relay_main(argc, argv);    /* (no window: a Python app's WebSocket, a child, as nobody) */
 	return NO_CMD;

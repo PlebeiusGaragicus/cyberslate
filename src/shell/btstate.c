@@ -353,7 +353,7 @@ void bt_pin(int i) {   /* pinned as #1, then as #2, then not */
 	btd_refresh();
 }
 
-/* ---- off when unused (config/radio.conf bt_idle_min, which cyberslate-btd and radio.c read) --------------------------- */
+/* ---- off when unused (config/radio.conf bt_idle_min, enforced by cyberslate-btd) ------------------------------------- */
 int bt_idle_on(void) {
 	char p[600];
 	cfg_path(p, sizeof(p), "radio.conf");

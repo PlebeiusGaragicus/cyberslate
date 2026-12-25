@@ -341,6 +341,7 @@ void wifi_ensure(const char *why) {
 }
 void (*wifi_auto_on_hook)(void);
 int wifi_radio(void) { return radio; }
+void wifi_on(const char *why) { turn_on(why); }
 void wifi_on_if_off(const char *why) {
 	snprintf(want_why, sizeof(want_why), "%s", why);
 	want_on = 1;

@@ -128,8 +128,6 @@ fail() {
 
 case "$1" in
 start)
-	m=$(sed -n 's/^mode=//p' "${RADIO_CONF:-$H/config/radio.conf}" 2>/dev/null)
-	if [ -n "$m" ]; then log "start refused: $m holds Wi-Fi off"; echo "fail $m holds Wi-Fi off"; exit 1; fi
 	if alive $R/hostapd.pid && [ -f $R/state ]; then echo "on $(cat $R/state)"; exit 0; fi
 	[ -x "$HOSTAPD" ] || { echo "fail no hostapd"; exit 1; }
 	exec 8> $R/stoplock
@@ -142,7 +140,11 @@ start)
 		w=$("$NETD" --cmd radio 2>/dev/null)
 		echo "${w:-1}" > $R/wireless
 		if [ "$w" = 0 ]; then
-			"$NETD" --cmd on > /dev/null 2>&1
+			a=$("$NETD" --cmd on 2>&1)
+			case "$a" in
+			ok*) ;;
+			*) log "on: cyberslate-netd: $a"; fail "AP mode refused" ;;
+			esac
 			i=0
 			while [ $i -lt 20 ] && ! ip link show wlan0 > /dev/null 2>&1; do sleep 1; i=$((i + 1)); done
 		fi

@@ -471,6 +471,7 @@ void wifi_off(const char *why);       /* airplane mode; Bluetooth on again after
 extern void (*wifi_auto_on_hook)(void);   /* (wifi.c) the CyberSlate: wifi_need.c's, for wifi_auto_on */
 extern void (*wifi_user_switch)(int on);  /* (wifi.c) the user's own switch, on or off: the CyberSlate's needs hear it */
 int wifi_radio(void);                     /* wirelessEnable: 1, 0, -1 not known yet */
+void wifi_on(const char *why);            /* turn Wi-Fi on now (via cyberslate-netd, honoring radio mode) */
 void wifi_on_if_off(const char *why);     /* on, if it's off; if on and disconnected, nudge reconnect */
 void wifi_ensure(const char *why);        /* radio is on but disconnected: nudge cmd ensureConnection wifi */
 void wifi_sleeping(void), wifi_woke(void); /* power 1 / power 0: pause retries asleep, refresh on wake */
@@ -550,6 +551,4 @@ int radio_mode(void);                         /* config/radio.conf's, read again
 long radio_mode_since(void);                  /* when the mode came on (an epoch; 0 none) */
 void radio_mode_set(int m, const char *who);  /* the user's tap: M on (its radios off), or RADIO_NORMAL */
 void radio_init(void);                        /* (prog_init) the hook every radio-on asks */
-void radio_guard_look(const char *why);       /* enforce radio modes and idle Bluetooth auto-off */
-int radio_look_main(int argc, char **argv);   /* `cyberslate radio-look SECONDS` */
 #endif
