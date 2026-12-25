@@ -21,8 +21,8 @@ import time
 import uuid
 from typing import Any, Callable
 
-DEFAULT_CAL_URL = "https://cal.abvstudio.net/myca/assistant-cal/"
-DEFAULT_TODO_URL = "https://cal.abvstudio.net/myca/assistant-todo/"
+DEFAULT_CAL_URL = "https://mini-hoster.tailacb9e2.ts.net/myca/assistant-cal/"
+DEFAULT_TODO_URL = "https://mini-hoster.tailacb9e2.ts.net/myca/assistant-todo/"
 PRODID = "-//cyberslate//assistant//EN"
 
 MKCAL_EVENT = (
@@ -219,6 +219,16 @@ class RadicaleStore:
 
     def _load_urls(self) -> tuple[str, str]:
         cal_u, todo_u = DEFAULT_CAL_URL, DEFAULT_TODO_URL
+        try:
+            info = self.app.secret_info("caldav")
+            if isinstance(info, dict) and info.get("machine"):
+                mach = str(info["machine"]).strip().rstrip("/")
+                user = str(info.get("login") or "myca").strip() or "myca"
+                if mach and "://" not in mach:
+                    cal_u = f"https://{mach}/{user}/assistant-cal/"
+                    todo_u = f"https://{mach}/{user}/assistant-todo/"
+        except Exception:
+            pass
         cfg_p = os.path.join(self.app.data, "radicale.conf")
         if os.path.isfile(cfg_p):
             try:
