@@ -71,6 +71,7 @@ class AudioApp(App):
         self.pod_tab = 0             # 0 Episodes, 1 Shows, 2 Bookmarks (under standalone Podcasts)
         self.refreshing = False
         self.status_note = ""
+        self._dl_id = ""
         self._pending_resume: dict[str, Any] | None = None
 
     def _ensure_init(self) -> None:
@@ -116,6 +117,7 @@ class AudioApp(App):
             "files": [[t["path"], t["title"], 0.0, 0.0] for t in order],
             "chs": [],
         }
+        self._dl_id = ""
         self.eng.on_notes = None
         self.eng.play(bk, "audiobooks", at_file=idx, at_ms=0.0, add_mode=True, force_respawn=shuffle)
         if not isinstance(self.top(), kit_player.PlayerScreen):
@@ -129,7 +131,7 @@ class AudioApp(App):
         rows: list[tuple[dict[str, Any], dict[str, Any]]] = []
         for s in self.pods.get("shows") or []:
             for e in s.get("eps") or []:
-                if e.get("have") or e.get("added"):
+                if e.get("have") or e.get("added") or float(e.get("at") or 0) > 0:
                     rows.append((s, e))
         rows.sort(key=lambda se: (-int(se[1].get("when") or 0), -int(se[1].get("pub") or 0)))
         if not rows:
@@ -201,16 +203,44 @@ class AudioApp(App):
 
     def _on_place(self, b: dict[str, Any]) -> None:
         assert self.eng is not None
+        now_ts = int(time.time())
         if self.eng.kind == "podcasts" and b.get("sid"):
-            self.pod_mutate("ep_state", sid=b["sid"], eid=b["id"], at=b.get("at", 0), ms=b.get("ms", 0), when=int(time.time()))
+            at_v = float(b.get("at") or 0)
+            ms_v = float(b.get("ms") or 0)
+            hit = self.find_episode(str(b.get("id") or ""))
+            if hit:
+                hit[1]["at"] = at_v
+                if ms_v > 0:
+                    hit[1]["ms"] = ms_v
+                hit[1]["when"] = now_ts
+                if at_v > 0:
+                    hit[1]["played"] = 0
+            kw = {"sid": b["sid"], "eid": b["id"], "at": at_v, "ms": ms_v, "when": now_ts}
+            if at_v > 5000:
+                kw["played"] = 0
+            self.pod_mutate("ep_state", **kw)
         else:
+            ab = self.find_abook(str(b.get("id") or ""))
+            if ab:
+                ab["file"] = int(b.get("file") or 0)
+                ab["at"] = float(b.get("at") or 0)
             self.abook_save_place(b["id"], int(b.get("file", 0)), float(b.get("at", 0)), 0)
 
     def _on_ended(self, b: dict[str, Any]) -> None:
         assert self.eng is not None
+        now_ts = int(time.time())
         if self.eng.kind == "podcasts" and b.get("sid"):
-            self.pod_mutate("ep_state", sid=b["sid"], eid=b["id"], played=1, at=0, when=int(time.time()))
+            hit = self.find_episode(str(b.get("id") or ""))
+            if hit:
+                hit[1]["played"] = 1
+                hit[1]["at"] = 0.0
+                hit[1]["when"] = now_ts
+            self.pod_mutate("ep_state", sid=b["sid"], eid=b["id"], played=1, at=0, when=now_ts)
         else:
+            ab = self.find_abook(str(b.get("id") or ""))
+            if ab:
+                ab["file"] = 0
+                ab["at"] = 0.0
             self.abook_save_place(b["id"], 0, 0.0, 1)
 
     def _on_saved(self, ms: float) -> None:
@@ -223,6 +253,9 @@ class AudioApp(App):
         show, ep = hit
         if ep.get("have") or not ep.get("url") or not ep.get("file"):
             return False
+        if self._dl_id == ep["id"]:
+            # Already downloading this exact episode: don't spawn a duplicate download or resume stale audio!
+            return True
         self.play_episode(show, ep, open_player=False)
         return True
 
@@ -231,18 +264,30 @@ class AudioApp(App):
         b = self.ep_to_book(show, ep)
         self.eng.on_notes = lambda s=show, e=ep: self.push(PodcastNotesScreen, s, e)
         if not ep.get("have") and ep.get("url") and ep.get("file"):
-            # Episode isn't downloaded locally yet: cue on player, download it, then auto-play when ready!
+            # Episode isn't downloaded locally yet: cue on player (stopping any previous audio!), download, then auto-play!
+            already = (self._dl_id == ep["id"])
+            self._dl_id = ep["id"]
             self.eng.cue(b, "podcasts")
             self.eng.note, self.eng.note_until = "Downloading episode…", time.monotonic() + 600.0
             if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
                 self.push(kit_player.PlayerScreen, self.eng)
             else:
                 self.redraw(RD_FAST)
+            if already:
+                return
+
+            dl_eid = ep["id"]
 
             def done_dl(ok: bool, out: str) -> None:
                 assert self.eng is not None
                 if ok:
                     ep["have"] = 1
+                if self._dl_id != dl_eid:
+                    # User switched to another episode while this downloaded; don't hijack playback!
+                    self.redraw(RD_FAST)
+                    return
+                self._dl_id = ""
+                if ok:
                     self.eng.note, self.eng.note_until = "", 0.0
                     self.eng.play(self.ep_to_book(show, ep), "podcasts", at_file=0,
                                   at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0), force_respawn=True)
@@ -252,12 +297,14 @@ class AudioApp(App):
 
             self.pod_sub("fetch_ep", show["id"], f"{ep['file']}\t{ep['url']}", done_dl)
             return
+        self._dl_id = ""
         self.eng.play(b, "podcasts", at_file=0, at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0))
         if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
             self.push(kit_player.PlayerScreen, self.eng)
 
     def play_abook(self, ab: dict[str, Any], open_player: bool = True, at_s: float = -1.0) -> None:
         assert self.eng is not None
+        self._dl_id = ""
         self.eng.on_notes = None
         self.eng.play(ab, "audiobooks", at_ms=(at_s * 1000.0 if at_s >= 0 else -1.0))
         if open_player and not isinstance(self.top(), kit_player.PlayerScreen):
@@ -522,9 +569,23 @@ class AudioHomeScreen(Screen):
             d.text_box(SEMI, 10.5, tx, y + 8, tw, 36, LEFT, BLACK,
                        self.a.fit_text(ep.get("title") or "", SEMI, 10.5, tw))
             sub = f"{sh.get('title') or ''} · {_fmt_date(int(ep.get('pub') or 0))}"
-            if ep.get("ms"):
-                sub += f" · {kit_player.fmt_clock(float(ep['ms']))}"
+            at_ms = float(ep.get("at") or 0)
+            dur_ms = float(ep.get("ms") or 0)
+            if ep.get("played") and at_ms <= 0:
+                sub += " · Played"
+            elif at_ms >= 5000:
+                if dur_ms > at_ms:
+                    sub += f" · {kit_player.fmt_clock(dur_ms - at_ms)} left"
+                else:
+                    sub += f" · {kit_player.fmt_clock(at_ms)}"
+            elif dur_ms > 0:
+                sub += f" · {kit_player.fmt_clock(dur_ms)}"
+            if not ep.get("have"):
+                sub += " · Cloud"
             d.text_box(SANS, 8.8, tx, y + 44, tw, 30, LEFT, DARK, self.a.fit_text(sub, SANS, 8.8, tw))
+            if at_ms >= 5000 and dur_ms > 0:
+                frac = max(0.0, min(1.0, at_ms / dur_ms))
+                d.fill_rect(tx, y + rh - 6, tw * frac, 3.0, BLACK)
             d.hot(HOT_ROW0 + k, MARGIN, y, dw - 2 * MARGIN, rh - 4, 10)
             d.hline(MARGIN, dw - MARGIN, y + rh - 2, 1.0, LIGHT)
             y += rh
@@ -918,8 +979,21 @@ class PodcastShowScreen(Screen):
             ep = eps[i0 + k]
             d.text_box(SEMI, 10.5, MARGIN, y + 6, dw - 2 * MARGIN, 36, LEFT, BLACK,
                        self.a.fit_text(ep.get("title") or "", SEMI, 10.5, dw - 2 * MARGIN))
-            d.text_box(SANS, 9.0, MARGIN, y + 42, dw - 2 * MARGIN, 30, LEFT, DARK,
-                       f"{_fmt_date(int(ep.get('pub') or 0))} · {kit_player.fmt_clock(float(ep.get('ms') or 0))}")
+            sub = _fmt_date(int(ep.get("pub") or 0))
+            at_ms = float(ep.get("at") or 0)
+            dur_ms = float(ep.get("ms") or 0)
+            if ep.get("played") and at_ms <= 0:
+                sub += " · Played"
+            elif at_ms >= 5000:
+                sub += f" · {kit_player.fmt_clock(dur_ms - at_ms)} left" if dur_ms > at_ms else f" · {kit_player.fmt_clock(at_ms)}"
+            elif dur_ms > 0:
+                sub += f" · {kit_player.fmt_clock(dur_ms)}"
+            if not ep.get("have"):
+                sub += " · Cloud"
+            d.text_box(SANS, 9.0, MARGIN, y + 42, dw - 2 * MARGIN, 30, LEFT, DARK, sub)
+            if at_ms >= 5000 and dur_ms > 0:
+                frac = max(0.0, min(1.0, at_ms / dur_ms))
+                d.fill_rect(MARGIN, y + rh - 6, (dw - 2 * MARGIN) * frac, 3.0, BLACK)
             d.hot(HOT_ROW0 + k, MARGIN, y, dw - 2 * MARGIN, rh - 4, 10)
             d.hline(MARGIN, dw - MARGIN, y + rh - 2, 1.0, LIGHT)
             y += rh

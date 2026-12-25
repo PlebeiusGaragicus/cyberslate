@@ -155,6 +155,9 @@ class AudioPlayerEngine:
         self.playing = 0                  # 0 stopped, 1 playing, 2 paused
         self.helper_up = False
         self.helper_ready = False
+        self._had_err = False
+        self._got_file = False
+        self._last_save_t = 0.0
         self.file_idx = 0
         self.pos_ms = 0.0
         self.file_ms = 0.0
@@ -236,18 +239,31 @@ class AudioPlayerEngine:
 
     def cue(self, book: dict[str, Any], kind: str) -> None:
         self.use_kind(kind)
+        old_id = self.book.get("id") if self.book else None
+        new_id = book.get("id")
+        if self.book and old_id != new_id:
+            if self.pos_ms > 0:
+                self.save_place()
+            if self.helper_up:
+                self.app.ab_play_stop()
+                self.helper_up = False
+                self.helper_ready = False
+            self.playing = 0
         self.book = dict(book)
         self.file_idx = int(book.get("file") or 0)
         self.pos_ms = float(book.get("at") or 0.0)
         self.total_ms = float(book.get("ms") or 0.0)
         fs = book.get("files") or []
         self.file_ms = float(fs[self.file_idx][2]) if 0 <= self.file_idx < len(fs) else self.total_ms
+        self._publish_now()
         self.app.logm(f"{kind}: in the player: {self.book.get('title', '')}")
 
     def play(self, book: dict[str, Any], kind: str, at_file: int = -1, at_ms: float = -1.0,
              keep_ret: bool = False, add_mode: bool = False, force_respawn: bool = False) -> None:
         if keep_ret and self.book and self.book.get("id") == book.get("id"):
             self.ret_file, self.ret_ms, self.ret_landed = self.file_idx, self.pos_ms, time.monotonic()
+        if self.book and self.book.get("id") != book.get("id") and self.pos_ms > 0:
+            self.save_place()
         self.use_kind(kind)
         if kind == "podcasts" and not book.get("have", 1) and book.get("url") and self.on_need_download:
             if self.on_need_download(book):
@@ -270,10 +286,13 @@ class AudioPlayerEngine:
             self.pos_ms = float(self.book.get("at") or 0.0)
         self.total_ms = float(self.book.get("ms") or 0.0)
         self.playing = 1
+        self._had_err = False
+        self._last_save_t = time.monotonic()
         self.app.logm(f"audiobooks: playing {self.book.get('title', '')}")
         if not same:
             self.helper_up = True
             self.helper_ready = False
+            self._got_file = False
             self.app.ab_play_start(paths, self._on_line, add_mode=add_mode)
         else:
             self.app.ab_play_send(f"go {self.file_idx} {int(self.pos_ms)}")
@@ -524,6 +543,7 @@ class AudioPlayerEngine:
             return
         if line.startswith("err "):
             msg = line[4:].strip()
+            self._had_err = True
             self.app.logm(f"audiobooks: player error: {msg}")
             self.note, self.note_until = msg, time.monotonic() + 5.0
             if self.on_change:
@@ -543,6 +563,7 @@ class AudioPlayerEngine:
             parts = line.split()
             if len(parts) >= 3:
                 try:
+                    self._got_file = True
                     self.file_idx = int(parts[1])
                     self.file_ms = float(parts[2])
                     if self.book and self.total_ms <= 0:
@@ -561,6 +582,10 @@ class AudioPlayerEngine:
                     self.pos_ms = float(parts[2])
                 except ValueError:
                     pass
+            now = time.monotonic()
+            if self.playing == 1 and now - self._last_save_t >= 10.0:
+                self._last_save_t = now
+                self.save_place()
             self.tick_sleep()
             if self.on_change:
                 self.on_change()
@@ -577,9 +602,10 @@ class AudioPlayerEngine:
         if line == "end":
             self.playing = 0
             self.helper_up = False
-            self.save_place()
-            if self.on_ended and self.book:
-                self.on_ended(self.book)
+            if self._got_file and not self._had_err:
+                self.save_place()
+                if self.on_ended and self.book:
+                    self.on_ended(self.book)
             self._publish_now()
             if self.on_change:
                 self.on_change()
