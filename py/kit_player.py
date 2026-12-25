@@ -1297,8 +1297,8 @@ class PlayerScreen(Screen):
 
         px, py = x + 18.0, y + 12.0
         pw = w - 36.0
-        ph = h - 52.0   # reserve subtle bottom bar inside window for scroll / Live indicator
-        pt = 9.0
+        ph = h - 24.0   # full height for clean live underlined prose (swipe up/down to scroll)
+        pt = 9.2
         lh_reg = self.app.line_h(SERIF, pt)
         lh_act = self.app.line_h(SEMI, pt)
         lh = max(lh_reg, lh_act) + 5.0
@@ -1411,36 +1411,21 @@ class PlayerScreen(Screen):
                 if slot is not None:
                     d.hot_plain(HOT_PANE_SENT0 + slot, px + sx0, max(py, sy), max(24.0, sx1 - sx0), min(lh, py + ph - max(py, sy)))
 
-        # Quiet bottom mini-bar inside the transcript window: timestamp + scroll ▲ ▼ + Follow/Live chip
-        fy = y + h - 38.0
-        d.hline(x + 14.0, x + w - 14.0, fy - 4.0, 1.0, PALE)
-        cur_ts = self._sents[cur_i][0] if 0 <= cur_i < len(self._sents) else 0.0
-        d.text_box(SANS, 7.8, x + 18.0, fy, w - 210.0, 32.0, LEFT, GRAY,
-                   f"Tap any sentence to jump · {fmt_clock(cur_ts * 1000.0)}")
+        # Only show a small floating "Live" chip if the user manually scrolled away from live playback
         if not self._follow_live:
-            d.small_button(HOT_PANE_LIVE, x + w - 208.0, fy, 84.0, 32.0, "Live", 1)
-        d.small_button(HOT_PANE_UP, x + w - 114.0, fy, 46.0, 32.0, "▲", 0)
-        d.small_button(HOT_PANE_DN, x + w - 62.0, fy, 46.0, 32.0, "▼", 0)
+            d.small_button(HOT_PANE_LIVE, x + w - 96.0, y + h - 42.0, 82.0, 32.0, "Live", 1)
 
     def _draw_notes_pane(self, d: Draw, x: float, y: float, w: float, h: float) -> None:
-        """Scrollable Show notes / Book details window on the right."""
+        """Scrollable Show notes / Book details window on the right (swipe up/down to scroll)."""
         d.round_rect(x, y, w, h, 14.0, WHITE)
         d.round_frame(x, y, w, h, 14.0, 1.5, LIGHT)
         px, py = x + 18.0, y + 14.0
-        pw, ph = w - 36.0, h - 54.0
+        pw, ph = w - 36.0, h - 28.0
         txt = self._notes_text or "No show notes for this episode."
         self._notes_h = self.app.rich_h(pw, txt, 9.5, 1)
         self._notes_y = max(0.0, min(max(0.0, self._notes_h - ph), self._notes_y))
         with d.clip(px, py, pw, ph):
             d.rich(px, py, pw, txt, pt=9.5, y0=self._notes_y, y1=self._notes_y + ph, style=1)
-        if self._notes_h > ph + 4.0:
-            fy = y + h - 38.0
-            d.hline(x + 14.0, x + w - 14.0, fy - 4.0, 1.0, PALE)
-            pg = int(self._notes_y / max(1.0, ph * 0.85)) + 1
-            np = max(1, int(math.ceil(self._notes_h / max(1.0, ph * 0.85))))
-            d.text_box(SANS, 7.8, x + 18.0, fy, w - 150.0, 32.0, LEFT, GRAY, f"Page {pg} of {np}")
-            d.small_button(HOT_PANE_UP, x + w - 114.0, fy, 46.0, 32.0, "▲", 0)
-            d.small_button(HOT_PANE_DN, x + w - 62.0, fy, 46.0, 32.0, "▼", 0)
 
     def _draw_artwork_info_pane(self, d: Draw, x: float, y: float, w: float, h: float, b: dict[str, Any]) -> None:
         """Serene Artwork-mode right pane showing full title, show/author, chapter & return chip."""
@@ -1473,20 +1458,26 @@ class PlayerScreen(Screen):
         dw, dh = slate.DW, slate.DH
         d.clear(WHITE)
         b = self.eng.book or {}
-        d.header(self.app.fit_text(
-            b.get("title") or ("Podcasts" if self.eng.kind == "podcasts" else "Audiobooks"),
-            SEMI, 12.5, dw - 290.0,
-        ))
+        d.header("Audio")
 
-        # ---- Upper Split Stage: [Large Artwork + (Chat)]  |  [(Artwork | Show notes | Transcription) + Live Pane] ----
-        top_y = HEADER_H + 12.0
+        # Top-bar (💬 Chat) pill cleanly to the left of Genie lamp & Status pill (HOT_AI = 82)
+        cw_btn, ch_btn = 122.0, HEADER_H - 32.0
+        cx_btn = dw - MARGIN - slate.STATUS_W - 12.0 - 58.0 - 14.0 - cw_btn
+        cy_btn = 16.0
+        d.round_rect(cx_btn, cy_btn, cw_btn, ch_btn, ch_btn / 2.0, WHITE)
+        d.round_frame(cx_btn, cy_btn, cw_btn, ch_btn, ch_btn / 2.0, 2.5, BLACK)
+        d.glyph("agent", cx_btn + 30.0, cy_btn + ch_btn / 2.0, 26.0, BLACK)
+        d.text_box(SEMI, 10.0, cx_btn + 48.0, cy_btn, cw_btn - 56.0, ch_btn, LEFT, BLACK, "Chat")
+        d.hot(HOT_AI, cx_btn, cy_btn, cw_btn, ch_btn, ch_btn / 2.0)
+
+        # ---- Upper Split Stage: [Extra-Large Artwork]  |  [(Artwork | Show notes | Transcription) + Live Pane] ----
+        top_y = HEADER_H + 14.0
         ctrl_ry = dh - 216.0          # 542 on 758h
         stage_bot = ctrl_ry - 46.0    # 496 on 758h
 
         lx = MARGIN
-        lw = 316.0
-        chat_h = 56.0
-        cov_h = min(lw, stage_bot - top_y - chat_h - 14.0)
+        cov_h = stage_bot - top_y     # 394 du full-height large artwork!
+        lw = min(382.0, cov_h)
         cov = b.get("cover_big") or b.get("cover") or ""
         if cov:
             d.image(cov, lx, top_y, lw, cov_h, 4, None)
@@ -1494,23 +1485,15 @@ class PlayerScreen(Screen):
             d.round_rect(lx + 4, top_y + 5, lw, cov_h, 14, LIGHT)
             d.round_rect(lx, top_y, lw, cov_h, 14, WHITE)
             d.round_frame(lx, top_y, lw, cov_h, 14, 2.0, BLACK)
-            d.text_wrap(SERIF_B, 12.5, lx + 18, top_y + 44, lw - 36, 5, 0, CENTRE, BLACK, b.get("title") or "")
-
-        # (Chat) pill right beneath artwork (HOT_AI = 82)
-        chat_y = stage_bot - chat_h
-        d.round_rect(lx, chat_y, lw, chat_h, 16.0, WHITE)
-        d.round_frame(lx, chat_y, lw, chat_h, 16.0, 2.2, BLACK)
-        d.glyph("agent", lx + lw / 2.0 - 38.0, chat_y + chat_h / 2.0, 28.0, BLACK)
-        d.text_box(SEMI, 10.8, lx + lw / 2.0 - 14.0, chat_y, 88.0, chat_h, LEFT, BLACK, "Chat")
-        d.hot(HOT_AI, lx, chat_y, lw, chat_h, 16.0)
+            d.text_wrap(SERIF_B, 13.0, lx + 20, top_y + 56, lw - 40, 5, 0, CENTRE, BLACK, b.get("title") or "")
 
         # Subtle vertical divider
-        d.line(lx + lw + 20.0, top_y + 4.0, lx + lw + 20.0, stage_bot - 4.0, 1.2, LIGHT)
+        d.line(lx + lw + 18.0, top_y + 4.0, lx + lw + 18.0, stage_bot - 4.0, 1.2, LIGHT)
 
-        # Right Column: 3-mode toggle pill + active view pane
-        rx = lx + lw + 40.0
+        # Right Column: 3-mode toggle pill + full-height clean pane
+        rx = lx + lw + 36.0
         rw = dw - MARGIN - rx
-        d.segmented_pill(HOT_PANE_TAB0, rx, top_y, rw, 44.0, ["Artwork", "Show notes", "Transcription"], self.pane_tab)
+        d.segmented_pill(HOT_PANE_TAB0, rx, top_y, rw, 44.0, ["Artwork", "Show notes", "Transcript"], self.pane_tab)
 
         py = top_y + 54.0
         ph = stage_bot - py
