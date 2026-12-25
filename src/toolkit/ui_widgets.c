@@ -13,6 +13,7 @@
 double header_extra_w;
 void (*header_extra_draw)(double x, double y, double w, double h);
 void (*header_extra_tap)(void);
+int (*header_extra_drag)(int what, double x, double y);
 int (*ui_home)(void);
 int ui_kb_up;
 int (*header_extra_show)(void);
@@ -126,12 +127,31 @@ void header_n(const char *title, const HeaderBtn *b, int n) {
 		double gy = 14, gh = HEADER_H - 28, gcx = hxg_x + gw / 2, gcy = gy + gh / 2;
 		round_rect(hxg_x, gy, gw, gh, gh / 2, WHITE);
 		round_frame(hxg_x, gy, gw, gh, gh / 2, 3, BLACK);
-		double sp[] = {gcx - 2, gcy - 15, gcx + 2.5, gcy - 3.5, gcx + 14, gcy + 1, gcx + 2.5, gcy + 5.5,
-			       gcx - 2, gcy + 17, gcx - 6.5, gcy + 5.5, gcx - 18, gcy + 1, gcx - 6.5, gcy - 3.5};
-		double sm[] = {gcx + 12, gcy - 16, gcx + 13.8, gcy - 11.2, gcx + 18.5, gcy - 9.5, gcx + 13.8, gcy - 7.8,
-			       gcx + 12, gcy - 3, gcx + 10.2, gcy - 7.8, gcx + 5.5, gcy - 9.5, gcx + 10.2, gcy - 11.2};
-		polygon(sp, 8, BLACK);
-		polygon(sm, 8, BLACK);
+		/* Aladdin Genie lamp with curved handle, upturned spout, pedestal foot, and curling wisps */
+		double foot[] = {gcx - 8.5, gcy + 15.5, gcx + 6.5, gcy + 15.5, gcx + 3.0, gcy + 11.5, gcx - 5.0, gcy + 11.5};
+		polygon(foot, 4, BLACK);
+		double lamp[] = {
+			gcx - 10.5, gcy + 3.5,
+			gcx - 7.5,  gcy + 11.5,
+			gcx + 4.5,  gcy + 11.5,
+			gcx + 12.5, gcy + 5.5,
+			gcx + 18.0, gcy - 1.5,
+			gcx + 15.0, gcy - 3.0,
+			gcx + 8.0,  gcy + 2.5,
+			gcx + 2.5,  gcy + 1.5,
+			gcx - 4.5,  gcy + 1.5,
+		};
+		polygon(lamp, 9, BLACK);
+		disc(gcx - 1.0, gcy + 1.0, 3.2, BLACK);     /* domed lid */
+		disc(gcx - 1.0, gcy - 2.8, 1.5, BLACK);     /* lid finial */
+		arc(gcx - 11.5, gcy + 6.0, 4.6, 2.3, 95, 290, BLACK);   /* C-handle loop */
+		/* Curling smoke wisps rising gracefully from the spout tip */
+		line(gcx + 16.5, gcy - 4.5, gcx + 12.5, gcy - 9.0, 2.1, BLACK);
+		line(gcx + 12.5, gcy - 9.0, gcx + 15.5, gcy - 13.5, 1.9, BLACK);
+		line(gcx + 15.5, gcy - 13.5, gcx + 11.5, gcy - 17.5, 1.6, BLACK);
+		line(gcx + 9.5,  gcy - 7.0, gcx + 6.5,  gcy - 11.0, 1.7, DARK);
+		line(gcx + 6.5,  gcy - 11.0, gcx + 9.0, gcy - 15.0, 1.5, DARK);
+		disc(gcx + 17.0, gcy - 16.5, 1.3, DARK);    /* tiny magic wisp speck */
 		hot_shape(HOT_HEADER_GENIE, hxg_x - 4, 4, gw + 8, HEADER_H - 8, hxg_x, gy, gw, gh, gh / 2);
 		rw += (rw > 0 ? 12 : 0) + gw;
 	}

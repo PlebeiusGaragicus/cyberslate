@@ -100,7 +100,7 @@ finally:
 s = drive.Slate("journal", host=HOST, env={"CYBERSLATE_PAGEKEYS": "1", "CYBERSLATE_HEADSET": "60 100 1 6"}, wait=2.5)   # (a headset: a microphone)
 try:
     s.press_id(9003, wait=1.0)           # (the header's slot) the control center, over Journal's list …
-    s.tap(788, 58, wait=1.0)             # … its Wi-Fi ›: a Settings page over Journal
+    s.press("Wi-Fi", wait=1.0)           # … its Wi-Fi ›: a Settings page over Journal
     n = len(s.logtext())
     button("left", secs=1.4, wait=3.0)
     check("3b. a voice memo asked for over a screen that covers Journal: that screen closes for the notebook",

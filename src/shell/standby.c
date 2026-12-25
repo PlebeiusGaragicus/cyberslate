@@ -307,7 +307,7 @@ static void dock_set(int kind) {
 		int back = !pagebtn_swapped();
 		dock[0][D_TAP] = (DockCell){"Page", back ? '<' : '>', strchr(note_can, back ? '<' : '>') != NULL, k_page0};
 		dock[1][D_TAP] = (DockCell){"Page", back ? '>' : '<', strchr(note_can, back ? '>' : '<') != NULL, k_page1};
-		dock[0][D_HOLD] = (DockCell){"Record", 'r', 1, k_record};
+		dock[0][D_HOLD] = (DockCell){"Journal", 'r', 1, k_record};
 		dock[1][D_HOLD] = (DockCell){"Save", 'v', 1, k_saved};
 		return;
 	}
@@ -334,8 +334,8 @@ static void dock_set(int kind) {
 		if (back_s > 0) dock[0][D_TWICE] = (DockCell){skip[0], 'b', 1, k_back};
 		if (fwd_s > 0) dock[1][D_TWICE] = (DockCell){skip[1], 'f', 1, k_fwd};
 	}
-	dock[0][D_HOLD] = (DockCell){"Record", 'r', 1, k_record};
-	dock[1][D_HOLD] = (DockCell){"Note", 'n', 1, k_note};
+	dock[0][D_HOLD] = (DockCell){"Journal", 'r', 1, k_record};
+	dock[1][D_HOLD] = (DockCell){"Scratch", 'n', 1, k_note};
 }
 /* The dock has two sizes. Whole: standby's, a player's, a session's and a screen's own places, each a finger wide, and
  * awake each answers one. Marks: under a screen that turns pages (a list, a book's page) the same places at half the
@@ -506,7 +506,8 @@ void dock_pages(int page, int pages, const char *hold) {
 	DockSpec c[2][3] = {{{0}}};
 	c[0][D_TAP] = (DockSpec){"Page", back ? '<' : '>', turns, NULL};
 	c[1][D_TAP] = (DockSpec){"Page", back ? '>' : '<', turns, NULL};
-	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Record", hold && *hold == '+' ? 0 : 'r', 1, NULL};
+	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Journal", hold && *hold == '+' ? 0 : 'r', 1, NULL};
+	c[1][D_HOLD] = (DockSpec){"Scratch", 'n', 1, NULL};
 	adock_set(c, at, page < 0 ? &QUIET : &MARKS);
 }
 int dock_pager(int page, int pages) { dock_pages(page, pages, NULL); return !pagebtn_swapped(); }   /* (ui.c's pager) */
@@ -518,7 +519,8 @@ void dock_player(int playing, int back_s, int fwd_s, const char *hold) {
 	c[1][D_TAP] = (DockSpec){"Play", 't', playing ? 0 : 2, NULL};
 	if (back_s > 0) c[0][D_TWICE] = (DockSpec){skip[0], 'b', 1, NULL};
 	if (fwd_s > 0) c[1][D_TWICE] = (DockSpec){skip[1], 'f', 1, NULL};
-	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Record", hold && *hold == '+' ? 0 : 'r', 1, NULL};
+	c[0][D_HOLD] = (DockSpec){hold && *hold ? hold : "Journal", hold && *hold == '+' ? 0 : 'r', 1, NULL};
+	c[1][D_HOLD] = (DockSpec){"Scratch", 'n', 1, NULL};
 	dock_cells(c, NULL);
 	adock_plays = 1;
 }

@@ -86,7 +86,7 @@ app = App("pomo", PomoScreen)
         check("2. standby shows Python app's custom StandbyFace (no STANDBY card, no bogus Pause/Play)",
               s.wait_sees("POMODORO", 4.0) and s.sees("STEP 1") and s.sees("FOCUS")
               and not s.sees("STANDBY") and not s.sees("Pause") and not s.sees("Play")
-              and s.sees("Record") and s.sees("Note"), s.seen().words())
+              and s.sees("Journal") and s.sees("Scratch"), s.seen().words())
         check("3. live standby_face update from Python timer repaints while in standby",
               s.wait_sees("STEP 2", 4.0) and s.sees("POMODORO"), s.seen().words())
         check("4. standby_face(None) reverts cleanly to the system's STANDBY card",

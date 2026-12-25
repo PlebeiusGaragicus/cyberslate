@@ -419,7 +419,16 @@ static double tx0, ty0;
 static int hold_armed, hold_fired;
 static double hold_at;
 static Ev hold_ev;
+static int cc_pull;   /* 0: idle, 1: armed on top-right down, 2: Control Center opened mid-swipe (dragging) */
 static void wake_global(void);
+
+static int in_cc_corner(Screen *t, double x, double y) {
+	if (!t || t->overlay || t->no_home) return 0;
+	if (hot_at(x, y) == HOT_HEADER_EXTRA) return 1;
+	if (ui_hex_owner == t && ui_hex_w > 0 && x >= ui_hex_x && x <= ui_hex_x + ui_hex_w && y >= ui_hex_y && y <= ui_hex_y + ui_hex_h) return 1;
+	/* Also allow pulling down directly from the top-right corner on full-screen apps (Books, Scratch, etc.) */
+	return x >= DW - 210.0 && y < HOME_EDGE_H;
+}
 
 static void do_redraw(void);
 static void dispatch_touch(long cs, const char *what, int devx, int devy, int rawx, int rawy) {
@@ -430,6 +439,7 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 		if (ui_fb_settling()) { if (tlog_on) tlog("down dropped: the screen is still being shown"); return; }
 		touching = 1;
 		tx0 = e.x, ty0 = e.y;
+		cc_pull = (header_extra_drag && in_cc_corner(t, e.x, e.y)) ? 1 : 0;
 		e.type = EV_DOWN, e.x0 = e.x, e.y0 = e.y;
 		e.hot = hot_at(e.x, e.y);
 		hold_fired = 0;
@@ -442,6 +452,24 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 	if (!touching) return;
 	e.x0 = tx0, e.y0 = ty0;
 	if (!strcmp(what, "move")) {
+		if (cc_pull == 1) {
+			double ddy = e.y - ty0, ddx = fabs(e.x - tx0);
+			if (ddx > 65.0 && ddy < 40.0) {
+				cc_pull = 0;
+			} else if (ddy >= 54.0 && ddy > 1.5 * ddx && header_extra_drag) {
+				press_end(1);
+				press_dirty = (Rect){0, 0, 0, 0};
+				hold_armed = 0;
+				if (header_extra_drag(0, e.x, e.y)) {
+					cc_pull = 2;
+					return;
+				}
+				cc_pull = 0;
+			}
+		} else if (cc_pull == 2 && header_extra_drag) {
+			header_extra_drag(1, e.x, e.y);
+			return;
+		}
 		e.type = EV_MOVE;
 		if (hold_armed && fabs(e.x - tx0) + fabs(e.y - ty0) > 30) hold_armed = 0;
 		if (t && t->moves) deliver(&e);
@@ -451,6 +479,12 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 	touching = 0;
 	hold_armed = 0;
 	if (ui_on_input) ui_on_input();
+	if (cc_pull == 2) {
+		cc_pull = 0;
+		if (header_extra_drag) header_extra_drag(2, e.x, e.y);
+		return;
+	}
+	cc_pull = 0;
 	if (t && t->moves) {
 		e.type = EV_UP;
 		deliver(&e);
@@ -478,10 +512,8 @@ static void dispatch_touch(long cs, const char *what, int devx, int devy, int ra
 	else if (ax >= 120 && ax > 2 * ay) e.type = EV_SWIPE, e.dir = ddx < 0 ? 'l' : 'r';
 	else return;
 	if (top() != t) return;   /* EV_UP already closed the screen this gesture belonged to */
-	/* a swipe down starting directly inside the header's control-center shortcut activates it (only on screens that
-	 * show the slot — not overlays, lock, or fullscreen book pages) */
-	int in_cc = hot_at(tx0, ty0) == HOT_HEADER_EXTRA ||
-		    (ui_hex_owner == t && ui_hex_w > 0 && tx0 >= ui_hex_x && tx0 <= ui_hex_x + ui_hex_w && ty0 >= ui_hex_y && ty0 <= ui_hex_y + ui_hex_h);
+	/* a swipe down starting in the top-right corner / control-center slot opens Control Center */
+	int in_cc = in_cc_corner(t, tx0, ty0);
 	if (e.dir == 'd' && header_extra_tap && in_cc) {
 		header_extra_tap();
 		return;

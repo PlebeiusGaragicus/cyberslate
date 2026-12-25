@@ -373,7 +373,9 @@ enum { HOT_HEADER_EXTRA = 9003 };
 extern double header_extra_w;
 extern void (*header_extra_draw)(double x, double y, double w, double h);
 extern void (*header_extra_tap)(void);
-extern int (*header_extra_show)(void);   /* NULL = on every header; else only where it returns 1 */
+extern int (*header_extra_show)(void);
+/* Continuous top-right pull-down hook (status.c): what = 0 open mid-swipe, 1 drag move, 2 finger up. */
+extern int (*header_extra_drag)(int what, double x, double y);   /* NULL = on every header; else only where it returns 1 */
 /* swipe down from within HOME_EDGE_H of the top edge (at least HOME_SWIPE_H down, outside the control-center slot):
  * routed to ui_home unless the top screen is an overlay or sets .no_home, or a keyboard is visible (ui_kb_up).
  * ui_home returns 1 if handled (0 passes the swipe to the screen). */
