@@ -670,6 +670,7 @@ void pa_on_line(PyApp *a, char *l) {
 		else pa_log(a, "about_pick: refused");
 	}
 	else if (json_eq(l, t, c, "open_book")) pa_open_book(a, l, t);
+	else if (json_eq(l, t, c, "book_prepare")) pa_start_book_prepare(a, l, t);
 	else if (json_eq(l, t, c, "chat_seed")) pa_chat_seed(a, l, t);
 	else if (json_eq(l, t, c, "chat_resume")) pa_chat_resume(a, l, t);
 	else if (json_eq(l, t, c, "voice_rate")) {   /* {"i": STEP}: the read-aloud speed (the Agent's: readaloud_rate_set) */

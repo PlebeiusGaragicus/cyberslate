@@ -788,7 +788,7 @@ if __name__ == '__main__':
     whitenoise()
     memos()
     blockclock()
-    for a in ('blockclock', 'journal', 'photos', 'quizme', 'calendar', 'tidewater', 'blankslate'): put(a + '/.pyapp', '')   # (an app's data folder: marked)
+    for a in ('blockclock', 'journal', 'photos', 'quizme', 'calendar', 'tidewater', 'blankslate', 'storytime'): put(a + '/.pyapp', '')   # (an app's data folder: marked)
     settings()
     put('MTIMES', ''.join('%s %s\n' % (stamp(t), rel) for t, rel in sorted(mtimes, key=lambda x: x[1])))
     total = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(SEED) for f in fs)

@@ -864,5 +864,12 @@ const OsPlayer rd_player = {
 	.face = &rz_face, .bookmark = bookmark_now, .plays = row_plays, .holds = row_holds, .toggle = reader_listen_toggle, .open = row_open,
 };
 static void rd_open_dir(const char *dir, int from_chat) { reader_from_chat = from_chat; reader_open_dir(dir); }
-static const OsReader rd_reader = {.open_dir = rd_open_dir, .open_find = reader_open_find};
+static void rd_open_file(const char *path, const char *title, const char *author, const char *cover,
+			 int listen, void (*failed)(const char *why)) {
+	snprintf(reader_author, sizeof(reader_author), "%s", author ? author : "");
+	snprintf(reader_cover, sizeof(reader_cover), "%s", cover ? cover : "");
+	reader_listen_next = listen;
+	reader_open(path, title, failed);
+}
+static const OsReader rd_reader = {.open_dir = rd_open_dir, .open_find = reader_open_find, .open_file = rd_open_file};
 void reader_setup(void) { os_player(&rd_player); os_reader_register(&rd_reader); }

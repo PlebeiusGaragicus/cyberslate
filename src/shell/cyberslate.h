@@ -80,8 +80,6 @@ void apps_setup(void);              /* what the C apps give the system as it sta
 int (*apps_sub(const char *name))(int argc, char **argv);   /* a C app's subcommand (os.h: os_sub); NULL: no app has it */
 Screen *apps_inner_screen(const char *name);                /* a C app's inner screen for `shot APP+NAME`; NULL: not one */
 const char *apps_open_route(const char *app, Screen **push_only);   /* C-app tab aliases (push_only NULL) and open-time routing */
-int apps_deep_parse(const char *app, const char **base_out, int *st_out);   /* C-app CLI deep links (Storytime) */
-void apps_deep_push(int st);
 int apps_wn_active(void);           /* 1: White Noise is Messages' chosen protocol (statusrow.c) */
 const char *apps_settings_owner(const char *front);   /* C-app parent tile for header ✦ (app_info.c) */
 const RApp *rapp(const char *id);   /* ID's row ("todo:3" is todo's), NULL if there is none */

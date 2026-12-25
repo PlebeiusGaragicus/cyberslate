@@ -270,6 +270,7 @@ int pa_dev_book_cmp(const void *a, const void *b);
 void pa_scan_books_dir(const char *root, int root_i, const char *sub, DevBook *out, int *n, int cap, int depth);
 int pa_import_device_book(PyApp *a, const char *rel, char *out_rel, size_t on);
 void pa_open_book(PyApp *a, const char *l, const jtok *t);
+void pa_start_book_prepare(PyApp *a, const char *l, const jtok *t);
 
 /* Media, audio, tone instrument, and call bridges (pyapp_media.c) */
 extern Helper pa_snd_mic;

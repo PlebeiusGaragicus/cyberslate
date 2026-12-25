@@ -1,0 +1,8 @@
+{
+  "name": "Storytime",
+  "what": "Endless new adventures",
+  "icon": "storybook",
+  "util": 2,
+  "after": "math",
+  "net": 1
+}

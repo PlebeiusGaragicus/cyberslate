@@ -21,7 +21,6 @@
 #include "app_hotspot.h"
 #include "app_messages.h"
 #include "app_papers.h"
-#include "app_storytime.h"
 #include "papers_files.h"
 #include "pod.h"
 
@@ -42,7 +41,6 @@ static const RApp C_APPS[] = {
 	{"podcasts", "Podcasts", "Listen to the world", icon_podcasts, 0, &podcasts_screen, 0, .settings = podcasts_settings, .settings_tap = podcasts_settings_tap, .sync_open = 1},
 	{"audiobooks", "Audiobooks", "Remember cassette tapes?", icon_audiobooks, 0, &audiobooks_screen, 0, .settings = audiobooks_settings, .settings_tap = audiobooks_settings_tap},
 	{"experiments", "Beta", "Apps still being tried", icon_experiments, 0, NULL, 0},   /* (folder: util 2) */
-	{"storytime", "Storytime", "Endless new adventures", icon_storytime, 2, &storytime_screen, 1, .settings = storytime_settings, .settings_tap = storytime_settings_tap},
 	{"utilities", "Settings", "Wi-Fi, SSH and more!", icon_utilities, 0, NULL, 0},
 	/* C apps treated as vibe-coded tiles (placed after Settings on page 2) */
 	{"pinknoise", "Pink Noise", "Rain, fire, waves… mixed", icon_pinknoise, 0, &pinknoise_screen, 0, pinknoise_tick, .vibe = 1},
@@ -136,21 +134,6 @@ const char *apps_open_route(const char *app, Screen **push_only) {
 		return NULL;
 	}
 	return app;
-}
-/* C-app deep links for CLI / `cyberslate shot` (Storytime): returns 1 if APP matched */
-int apps_deep_parse(const char *app, const char **base_out, int *st_out) {
-	int st = !strcmp(app, "storytime:new") ? 1 : !strcmp(app, "storytime:pick") ? 2 :
-		 !strncmp(app, "storytime:story:", 16) ? 3 : !strncmp(app, "storytime:read:", 15) ? 4 : 0;
-	if (!st) return 0;
-	if (st == 3) storytime_show(app + 16, 0);
-	if (st == 4) storytime_show(app + 15, 1), st = 3;
-	*base_out = "storytime", *st_out = st;
-	return 1;
-}
-void apps_deep_push(int st) {
-	if (st == 3) push(&storytime_story_screen);
-	else if (st) push(&storytime_new_screen);
-	if (st == 2) push(&storytime_pick_screen);
 }
 int apps_wn_active(void) { return !strcmp(messages_proto(), "whitenoise"); }
 const char *apps_settings_owner(const char *front) {

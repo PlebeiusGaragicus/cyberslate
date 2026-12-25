@@ -350,7 +350,6 @@ int prog_start_parse(const char *app, Start *st) {
 	memset(st, 0, sizeof(*st));
 	static char al[80];
 	snprintf(al, sizeof(al), "%s", app_alias(app)), app = al;
-	apps_deep_parse(app, &app, &st->st);
 	static char pyid[32];
 	const char *c = strchr(app, ':');
 	const RApp *pa = c && strncmp(app, "apps:", 5) ? rapp(app) : NULL;
@@ -386,7 +385,6 @@ void prog_start_push(const Start *st) {
 	if (st->light) status_open_soon();
 	if (st->util) push(st->util == 2 ? &experiments_screen : &settings_screen);
 	if (st->info && !apps_info(st->info)) fprintf(stderr, "cyberslate: no app %s\n", st->info);
-	apps_deep_push(st->st);
 }
 /* a helper program we can run: a regular file with an x bit. Not access(X_OK): on the Oasis 3, Amazon's fsp FUSE
  * storage returns EACCES for every file even though exec succeeds */

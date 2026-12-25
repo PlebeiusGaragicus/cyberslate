@@ -197,41 +197,71 @@ static void pa_book_failed(const char *why) {
 	if (o) pa_send_json(a, o), free(o);
 }
 void pa_open_book(PyApp *a, const char *l, const jtok *t) {
-	char file[320] = "", title[240] = "", quote[200] = "", ch[200] = "";
-	int k;
+	char file[600] = "", title[240] = "", quote[200] = "", ch[200] = "", author[256] = "", cover[600] = "", cover_abs[760] = "";
+	int k, listen = 0;
 	if ((k = json_get(l, t, 0, "file")) >= 0) json_str(l, t, k, file, sizeof(file));
 	if ((k = json_get(l, t, 0, "title")) >= 0) json_str(l, t, k, title, sizeof(title));
 	if ((k = json_get(l, t, 0, "quote")) >= 0) json_str(l, t, k, quote, sizeof(quote));
 	if ((k = json_get(l, t, 0, "chapter")) >= 0) json_str(l, t, k, ch, sizeof(ch));
+	if ((k = json_get(l, t, 0, "author")) >= 0) json_str(l, t, k, author, sizeof(author));
+	if ((k = json_get(l, t, 0, "cover")) >= 0) json_str(l, t, k, cover, sizeof(cover));
+	if ((k = json_get(l, t, 0, "listen")) >= 0) listen = (int)json_int(l, t, k);
 	if (a->vibe || pa_sandboxed() || !a->visible || top_base() != a->screen) return;
+	char dd[700], found[1200] = "";
+	pa_data(a->id, dd, sizeof(dd));
+	size_t ddl = strlen(dd);
+	/* First allow a file inside the app's own data folder (e.g. Storytime's books/ID.epub), validated via open_beneath */
+	if (file[0] && reader_ext_ok(file) && !strstr(file, "..")) {
+		const char *rel = !strncmp(file, dd, ddl) && file[ddl] == '/' ? file + ddl + 1 : file[0] != '/' ? file : NULL;
+		if (rel && rel[0]) {
+			int fd = open_beneath(dd, rel, O_RDONLY | O_NONBLOCK, 0);
+			struct stat st;
+			if (fd >= 0) {
+				if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) snprintf(found, sizeof(found), "%s/%s", dd, rel);
+				close(fd);
+			}
+		}
+	}
+	if (cover[0] && !strstr(cover, "..")) {
+		const char *rel = !strncmp(cover, dd, ddl) && cover[ddl] == '/' ? cover + ddl + 1 : cover[0] != '/' ? cover : NULL;
+		if (rel && rel[0]) {
+			int fd = open_beneath(dd, rel, O_RDONLY | O_NONBLOCK, 0);
+			struct stat st;
+			if (fd >= 0) {
+				if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode)) snprintf(cover_abs, sizeof(cover_abs), "%s/%s", dd, rel);
+				close(fd);
+			}
+		}
+	}
 	const char *bn = strrchr(file, '/');
 	bn = bn ? bn + 1 : file;
-	char roots[4][700], found[1200] = "";
-	int nr = pa_book_scan_roots(roots, 4);
-	DevBook *bs = malloc(sizeof(DevBook) * 200);
-	int nb = 0;
-	if (bs) {
-		for (int r = 0; r < nr; r++) pa_scan_books_dir(roots[r], r, "", bs, &nb, 200, 0);
-		char want_fn[220], want_ti[220], cand_k[220];
-		book_norm_key(bn, want_fn, sizeof(want_fn));
-		book_norm_key(title, want_ti, sizeof(want_ti));
-		for (int i = 0; i < nb && !found[0]; i++) {
-			if (!reader_ext_ok(bs[i].rel)) continue;
-			const char *cb = strrchr(bs[i].rel, '/');
-			cb = cb ? cb + 1 : bs[i].rel;
-			if (bn[0] && !strcasecmp(cb, bn)) snprintf(found, sizeof(found), "%s/%s", roots[bs[i].root_i], bs[i].rel);
+	if (!found[0]) {
+		char roots[4][700];
+		int nr = pa_book_scan_roots(roots, 4);
+		DevBook *bs = malloc(sizeof(DevBook) * 200);
+		int nb = 0;
+		if (bs) {
+			for (int r = 0; r < nr; r++) pa_scan_books_dir(roots[r], r, "", bs, &nb, 200, 0);
+			char want_fn[220], want_ti[220], cand_k[220];
+			book_norm_key(bn, want_fn, sizeof(want_fn));
+			book_norm_key(title, want_ti, sizeof(want_ti));
+			for (int i = 0; i < nb && !found[0]; i++) {
+				if (!reader_ext_ok(bs[i].rel)) continue;
+				const char *cb = strrchr(bs[i].rel, '/');
+				cb = cb ? cb + 1 : bs[i].rel;
+				if (bn[0] && !strcasecmp(cb, bn)) snprintf(found, sizeof(found), "%s/%s", roots[bs[i].root_i], bs[i].rel);
+			}
+			for (int i = 0; i < nb && !found[0]; i++) {
+				if (!reader_ext_ok(bs[i].rel)) continue;
+				book_norm_key(bs[i].rel, cand_k, sizeof(cand_k));
+				if ((strlen(want_ti) >= 6 && strstr(cand_k, want_ti)) || (strlen(want_fn) >= 8 && strstr(cand_k, want_fn)))
+					snprintf(found, sizeof(found), "%s/%s", roots[bs[i].root_i], bs[i].rel);
+			}
+			free(bs);
 		}
-		for (int i = 0; i < nb && !found[0]; i++) {
-			if (!reader_ext_ok(bs[i].rel)) continue;
-			book_norm_key(bs[i].rel, cand_k, sizeof(cand_k));
-			if ((strlen(want_ti) >= 6 && strstr(cand_k, want_ti)) || (strlen(want_fn) >= 8 && strstr(cand_k, want_fn)))
-				snprintf(found, sizeof(found), "%s/%s", roots[bs[i].root_i], bs[i].rel);
-		}
-		free(bs);
 	}
 	if (!found[0] && bn[0] && reader_ext_ok(bn) && !strstr(bn, "..")) {
-		char dd[700], imp[1200];
-		pa_data(a->id, dd, sizeof(dd));
+		char imp[1200];
 		snprintf(imp, sizeof(imp), "%s/imports/%s", dd, bn);
 		struct stat st;
 		if (!lstat(imp, &st) && S_ISREG(st.st_mode)) snprintf(found, sizeof(found), "%s", imp);
@@ -242,7 +272,80 @@ void pa_open_book(PyApp *a, const char *l, const jtok *t) {
 		pa_book_failed("Copy the EPUB to your library to open it in Books");
 		return;
 	}
+	if ((author[0] || cover_abs[0] || listen) && !quote[0] && !ch[0]) {
+		pa_log(a, "open_book: %s (listen=%d)", found, listen);
+		bookdirs_open_file(found, title[0] ? title : bn, author, cover_abs, listen, pa_book_failed);
+		return;
+	}
 	pa_log(a, "open_book: %s (q=%.40s ch=%.40s)", found, quote, ch);
 	bookdirs_open_find(found, title[0] ? title : bn, quote, ch, pa_book_failed);
+}
+
+/* {"c":"book_prepare","id":N,"rel":REL}: (core apps only) ingest device book REL via reader-ingest and pack its
+ * meta/toc/ch into app.data/prepared/<sha>.tgz so a sandboxed app can upload it via app.https without leaving its jail. */
+void pa_start_book_prepare(PyApp *a, const char *l, const jtok *t) {
+	int id = json_get(l, t, 0, "id"), rk = json_get(l, t, 0, "rel");
+	if (id < 0 || rk < 0) return;
+	char rel[360] = "";
+	json_str(l, t, rk, rel, sizeof(rel));
+	PaJob *j = malloc(sizeof(PaJob));
+	if (!j) return;
+	*j = (PaJob){a, (long)json_int(l, t, id), a->jobs_gen, 0, ""};
+	if (a->vibe || pa_sandboxed() || !rel[0] || rel[0] == '/' || strstr(rel, "..") || !reader_ext_ok(rel)) {
+		pa_llm_done(1, "err invalid book", j);
+		return;
+	}
+	char roots[4][700], src[1100] = "";
+	int nr = pa_book_scan_roots(roots, 4);
+	struct stat st;
+	for (int r = 0; r < nr && !src[0]; r++) {
+		char cand[1100];
+		snprintf(cand, sizeof(cand), "%s/%s", roots[r], rel);
+		if (!lstat(cand, &st) && S_ISREG(st.st_mode)) snprintf(src, sizeof(src), "%s", cand);
+	}
+	if (!src[0]) {
+		pa_llm_done(1, "err book not found", j);
+		return;
+	}
+	char dd[700], pdir[760], cache[760];
+	pa_data(a->id, dd, sizeof(dd));
+	mkdir(dd, 0755), pa_own(a->id, dd);
+	snprintf(pdir, sizeof(pdir), "%s/prepared", dd);
+	mkdir(pdir, 0755), pa_own(a->id, pdir);
+	snprintf(cache, sizeof(cache), "%s/cache/books", cs_home);
+	char qexe[1100], qsrc[2300], qca[1600], qpd[1600], cmd[8192];
+	sh_quote(qexe, sizeof(qexe), self_exe);
+	sh_quote(qsrc, sizeof(qsrc), src);
+	sh_quote(qca, sizeof(qca), cache);
+	sh_quote(qpd, sizeof(qpd), pdir);
+	uid_t u = geteuid() == 0 ? jail_uid(a->id) : 0;
+	snprintf(cmd, sizeof(cmd),
+		 "mkdir -p %s %s && out=$(%s reader-ingest %s %s 2>&1) || { printf '%%s\\n' \"$out\"; exit 1; }; "
+		 "sha=$(printf '%%s\\n' \"$out\" | sed -n 's/^book_id=//p' | head -1); "
+		 "[ -n \"$sha\" ] && [ -d %s/\"$sha\"/ch ] || { printf '%%s\\n' \"$out\"; exit 1; }; "
+		 "tmp=%s/\"$sha\".tgz.$$; dst=%s/\"$sha\".tgz; "
+		 "(cd %s/\"$sha\" && tar cf - meta toc ch) | gzip > \"$tmp\" && mv \"$tmp\" \"$dst\" || { rm -f \"$tmp\"; exit 1; }; "
+		 "%s"
+		 "printf 'sha=%%s\\ntgz=prepared/%%s.tgz\\n' \"$sha\" \"$sha\"; cat %s/\"$sha\"/meta 2>/dev/null",
+		 qca, qpd, qexe, qsrc, qca, qca, qpd, qpd, qca,
+		 u ? "chown " : "", qca);
+	if (u) {
+		char ch[80];
+		snprintf(ch, sizeof(ch), "chown %u:%u \"$dst\" 2>/dev/null; ", (unsigned)u, (unsigned)u);
+		snprintf(cmd, sizeof(cmd),
+			 "mkdir -p %s %s && out=$(%s reader-ingest %s %s 2>&1) || { printf '%%s\\n' \"$out\"; exit 1; }; "
+			 "sha=$(printf '%%s\\n' \"$out\" | sed -n 's/^book_id=//p' | head -1); "
+			 "[ -n \"$sha\" ] && [ -d %s/\"$sha\"/ch ] || { printf '%%s\\n' \"$out\"; exit 1; }; "
+			 "tmp=%s/\"$sha\".tgz.$$; dst=%s/\"$sha\".tgz; "
+			 "(cd %s/\"$sha\" && tar cf - meta toc ch) | gzip > \"$tmp\" && mv \"$tmp\" \"$dst\" || { rm -f \"$tmp\"; exit 1; }; "
+			 "%s"
+			 "printf 'sha=%%s\\ntgz=prepared/%%s.tgz\\n' \"$sha\" \"$sha\"; cat %s/\"$sha\"/meta 2>/dev/null",
+			 qca, qpd, qexe, qsrc, qca, qca, qpd, qpd, qca, ch, qca);
+	}
+	pa_log(a, "book_prepare: %s", rel);
+	j->pid = spawn(cmd, pa_llm_done, j);
+	if (j->pid <= 0) return;
+	for (int i = 0; i < PA_JOBS; i++)
+		if (!pa_jobs[i]) { pa_jobs[i] = j; break; }
 }
 /* root grant SECRETS/grants/ID "tickets=1": read all tickets and create new ones (never edit or delete) */

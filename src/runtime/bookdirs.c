@@ -33,3 +33,8 @@ void bookdirs_open_find(const char *path, const char *title, const char *quote, 
 	if (reader_ops && reader_ops->open_find) reader_ops->open_find(path, title, quote, chapter, failed);
 	else if (failed) failed("Books isn't available");
 }
+void bookdirs_open_file(const char *path, const char *title, const char *author, const char *cover,
+			int listen, void (*failed)(const char *why)) {
+	if (reader_ops && reader_ops->open_file) reader_ops->open_file(path, title, author, cover, listen, failed);
+	else if (failed) failed("Books isn't available");
+}

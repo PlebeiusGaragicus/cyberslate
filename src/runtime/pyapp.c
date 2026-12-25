@@ -64,7 +64,7 @@ int pa_reserved(const char *id) {
 	static const char *const RES[] = {
 		"audiobooks", "bin", "books", "cache", "chats", "config", "dict", "documents", "examples", "fonts",
 		"icons", "inbox", "library", "localsend", "logs", "memos", "migrations", "notes", "pages", "papers",
-		"pictures", "podcasts", "py", "pyapps", "spoken", "ssh", "storytime", "tickets", "touchlog", "vault",
+		"pictures", "podcasts", "py", "pyapps", "spoken", "ssh", "tickets", "touchlog", "vault",
 		"vibe", "vibecode", "voice", "whitenoise",
 	};
 	for (size_t i = 0; i < sizeof(RES) / sizeof(RES[0]); i++)

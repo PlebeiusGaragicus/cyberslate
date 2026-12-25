@@ -163,7 +163,7 @@ check("3b a vibe-coded app that names a built-in one: after Settings all the sam
       ids.index("wander") > ids.index("hotspot") and ids[ids.index("papers") + 1] == "hello", ids)
 check("3b … one that names a vibe-coded app is after it", ids[ids.index("wander") + 1] == "wander2", ids)
 check('3b "last": 1 is the first after Settings, before every vibe-coded app',
-      ids[ids.index("plain") + 1:ids.index("first")] == ["storytime"] and ids.index("first") + 1 == ids.index("pinknoise"), ids)
+      ids[ids.index("plain") + 1] == "first" and ids[ids.index("first") + 1] == "pinknoise", ids)
 for d in ("vibe/wander", "vibe/wander2", "pyapps/first"): shutil.rmtree(f"{KD}/{d}")
 
 # ---- 4: its Settings: the header's button in the open app (ui.h's HOT_HEADER_GENIE, which has no words)

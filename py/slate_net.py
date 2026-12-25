@@ -193,10 +193,38 @@ class _AppNetMixin:
         """(Core apps only.) Open the system Default model picker."""
         self._send({"c": "open_model_default"})
 
-    def open_book(self, file: str = "", title: str = "", quote: str = "", chapter: str = "") -> None:
-        """(Core apps only.) Open a DRM-free EPUB/ebook from the library in Books, jumping straight to
-        QUOTE (or CHAPTER title fallback) while preserving the user's prior spot in Back to N%."""
-        self._send({"c": "open_book", "file": file, "title": title, "quote": quote, "chapter": chapter})
+    def open_book(self, file: str = "", title: str = "", quote: str = "", chapter: str = "", *,
+                  author: str = "", cover: str = "", listen: int = 0) -> None:
+        """(Core apps only.) Open a DRM-free EPUB/ebook from the library or app.data in Books, optionally jumping to
+        QUOTE/CHAPTER or opening in Listen mode with AUTHOR and COVER metadata."""
+        msg = {"c": "open_book", "file": file, "title": title, "quote": quote, "chapter": chapter}
+        if author: msg["author"] = author
+        if cover: msg["cover"] = cover
+        if listen: msg["listen"] = int(listen)
+        self._send(msg)
+
+    def book_prepare(self, rel: str, done: "Callable[[bool, dict], None]") -> int:
+        """(Core apps only.) Ingest device book REL via reader-ingest and pack meta/toc/ch into app.data/prepared/<sha>.tgz."""
+        self._jid += 1
+        j = self._jid
+
+        def got(ok, out):
+            info: dict[str, Any] = {}
+            if ok:
+                for line in (out or "").splitlines():
+                    if "=" in line:
+                        k, v = line.split("=", 1)
+                        info[k.strip()] = v.strip()
+            else:
+                r = out or ""
+                idx = r.find("REFUSED: ")
+                info["error"] = ("Our reader can't open this book: " + r[idx + 9:].splitlines()[0]) if idx >= 0 else (r.strip()[-200:] or "Couldn't prepare this book")
+            done(bool(ok and info.get("sha") and info.get("tgz")), info)
+
+        self._jobs[j] = got
+        self._busy += 1
+        self._send({"c": "book_prepare", "id": j, "rel": rel})
+        return j
 
     def open_providers(self) -> None:
         """(Core apps only.) Open Settings › Providers so the user can enter or LocalSend an API key."""

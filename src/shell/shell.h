@@ -9,7 +9,7 @@
 typedef struct {
 	const char *app, *open, *info;
 	Screen *first;
-	int st, ph, light, util;
+	int light, util;
 } Start;
 
 /* ---- program hooks (cyberslate.c) -------------------------------------------------------------------------------- */

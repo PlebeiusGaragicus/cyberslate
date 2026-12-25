@@ -16,9 +16,13 @@ typedef struct {
 	void (*open_dir)(const char *dir, int from_chat);
 	void (*open_find)(const char *path, const char *title, const char *quote, const char *chapter,
 			  void (*failed)(const char *why));
+	void (*open_file)(const char *path, const char *title, const char *author, const char *cover,
+			  int listen, void (*failed)(const char *why));
 } OsReader;
 void os_reader_register(const OsReader *r);
 void bookdirs_open_dir(const char *dir, int from_chat);
 void bookdirs_open_find(const char *path, const char *title, const char *quote, const char *chapter,
 			void (*failed)(const char *why));
+void bookdirs_open_file(const char *path, const char *title, const char *author, const char *cover,
+			int listen, void (*failed)(const char *why));
 #endif
