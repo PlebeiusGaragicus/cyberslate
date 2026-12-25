@@ -479,7 +479,7 @@ static void net_draw(void) {
 	Net *nt = page_net_now();
 	header(page_net, NULL, 0);
 	if (!nt) {
-		text_box(SANS, 11, MARGIN, HEADER_H + 60, DW - 2 * MARGIN, 60, CENTRE, DARK, "Not saved on this Kobo");
+		text_box(SANS, 11, MARGIN, HEADER_H + 60, DW - 2 * MARGIN, 60, CENTRE, DARK, "Not saved on this slate");
 		return;
 	}
 	int on = cur_connected && !strcmp(nt->name, cur), jn = joining[0] && !strcmp(joining, nt->name);

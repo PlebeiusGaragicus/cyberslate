@@ -283,17 +283,17 @@ static void pb_draw(void) {
 	if (net == N_OFF) {
 		if (note[0]) y = text_wrap(SEMI, 11.5, MARGIN, y, w, 3, 0, LEFT, BLACK, note) + 20;
 		y = text_wrap(SANS, 11.5, MARGIN, y, w, 5, 0, LEFT, BLACK,
-			      "No Wi-Fi where you are? Your phone can carry this Kobo's voice memos out to be put into words, over "
+			      "No Wi-Fi where you are? Your phone can carry this slate's voice memos out to be put into words, over "
 			      "its own mobile data. No hotspot is needed.") + 18;
 		y = text_wrap(SANS, 11.5, MARGIN, y, w, 5, 0, LEFT, BLACK,
-			      "The Kobo makes a small Wi-Fi network of its own. Your phone joins it, keeps its mobile data, and "
+			      "The slate makes a small Wi-Fi network of its own. Your phone joins it, keeps its mobile data, and "
 			      "keeps one page open in its browser.") + 18;
 		if (wifi_online())
 			y = text_wrap(SANS, 10.5, MARGIN, y, w, 3, 0, LEFT, DARK,
-				      "This Kobo is on Wi-Fi now and doesn't need this. Starting takes it off Wi-Fi until you stop.") + 18;
+				      "This slate is on Wi-Fi now and doesn't need this. Starting takes it off Wi-Fi until you stop.") + 18;
 		button(HOT_START, MARGIN, y + 10, w, 84, "Start", 1);
 	} else if (net == N_STARTING) {
-		text_wrap(SANS, 12, MARGIN, y + 140, w, 4, 0, CENTRE, BLACK, "Making the Kobo's own Wi-Fi network\xe2\x80\xa6");
+		text_wrap(SANS, 12, MARGIN, y + 140, w, 4, 0, CENTRE, BLACK, "Making the slate's own Wi-Fi network\xe2\x80\xa6");
 	} else if (lnk == L_ALLOWED) {
 		int linked = piggyback_linked();
 		text_box(BOLD, 16, MARGIN, y, w, 56, CENTRE, BLACK, linked ? "Linked" : "The phone's page isn't answering");
@@ -301,7 +301,7 @@ static void pb_draw(void) {
 		y = text_wrap(SANS, 11.5, MARGIN, y + 122, w, 5, 0, LEFT, BLACK,
 			      linked ? "Voice memos get their words through the phone now, the ones that waited first. Keep the page open on "
 				       "the phone, and the phone unlocked."
-				     : "Open the page again on the phone (it must stay open, and the phone on this Kobo's Wi-Fi).") + 24;
+				     : "Open the page again on the phone (it must stay open, and the phone on this slate's Wi-Fi).") + 24;
 		snprintf(l, sizeof(l), "Carried so far: %d", carried);
 		text(SEMI, 12, MARGIN, y, BLACK, l);
 		if (last[0]) text_wrap(SANS, 11, MARGIN, y + 40, w, 2, 0, LEFT, DARK, last);
@@ -317,7 +317,7 @@ static void pb_draw(void) {
 			snprintf(l, sizeof(l), "%s \xc2\xb7 password %s", ssid, psk);
 			text_box(SEMI, 10.5, rx, y + 60, rw, 36, LEFT, DARK, l);
 			text_wrap(SANS, 10.8, rx, y + 108, rw, 5, 0, LEFT, BLACK,
-				  "Scan this with your phone's camera to join the Kobo's network. Keep mobile data on: the phone will say "
+				  "Scan this with your phone's camera to join the slate's network. Keep mobile data on: the phone will say "
 				  "this Wi-Fi has no internet, and that is right.");
 			small_button(HOT_STEP, rx, y + 270, 310, 64, "It has joined: next", 0);
 			small_button(HOT_STOP, rx + 324, y + 270, 150, 64, "Stop", 0);
@@ -328,14 +328,14 @@ static void pb_draw(void) {
 			snprintf(l, sizeof(l), "password %s", psk);
 			text_box(SANS, 10, MARGIN, y + 466, w, 40, CENTRE, DARK, l);
 			text_wrap(SANS, 11, MARGIN, y + 520, w, 4, 0, LEFT, BLACK,
-				  "Scan this with your phone's camera to join the Kobo's network. Keep mobile data on.");
+				  "Scan this with your phone's camera to join the slate's network. Keep mobile data on.");
 			small_button(HOT_STEP, MARGIN, DH - 196, 330, 64, "It has joined: next", 0);
 			small_button(HOT_STOP, DW - MARGIN - 160, DH - 196, 160, 64, "Stop", 0);
 		}
 	} else {
 		snprintf(url, sizeof(url), "http://%s/%s/", ip, token);
 		double qs = wide ? 320.0 : 360.0;
-		snprintf(l, sizeof(l), "%s joined. Now scan this one: a page opens in the phone's browser, and this Kobo asks you "
+		snprintf(l, sizeof(l), "%s joined. Now scan this one: a page opens in the phone's browser, and this slate asks you "
 				       "whether to allow it.", who_name[0] ? who_name : "A device");
 		if (wide) {
 			double qcx = MARGIN + qs / 2 + 16;
@@ -356,8 +356,8 @@ static void pb_draw(void) {
 		}
 	}
 	text_wrap(SANS, 9, MARGIN, DH - 74, w, 2, 0, CENTRE, GRAY,
-		  net == N_OFF ? "The Kobo's key for ABVStudio is used by the phone's page while it runs."
-			       : "It ends when the Kobo sleeps, after 30 minutes, or at Stop: the Kobo goes back to its Wi-Fi.");
+		  net == N_OFF ? "The slate's key for ABVStudio is used by the phone's page while it runs."
+			       : "It ends when the slate sleeps, after 30 minutes, or at Stop: the slate goes back to its Wi-Fi.");
 }
 static void pb_event(const Ev *e) {
 	if (e->type != EV_TAP) return;
@@ -376,7 +376,7 @@ static void pb_enter(void) {
 }
 Screen piggyback_screen = {.name = "piggyback", .enter = pb_enter, .draw = pb_draw, .event = pb_event};
 
-/* the card: a browser asks to carry the Kobo's requests */
+/* the card: a browser asks to carry the slate's requests */
 #define AK_W 600.0
 #define AK_X ((DW - AK_W) / 2)
 #define AK_H 440.0

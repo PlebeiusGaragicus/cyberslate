@@ -109,7 +109,7 @@ void prog_init(void) {   /* (the shared files' settings: the CyberSlate's are th
 	if (getenv("CYBERSLATE_STAY_FILE")) ssh_stay_file = getenv("CYBERSLATE_STAY_FILE");
 	else {
 		static char kstay[600];
-		snprintf(kstay, sizeof(kstay), "%s/config/ssh-stay-on", env_or("CYBERSLATE_HOME", "/mnt/onboard/cyberslate"));
+		snprintf(kstay, sizeof(kstay), "%s/config/ssh-stay-on", env_or("CYBERSLATE_HOME", CS_DEFAULT_HOME));
 		ssh_stay_file = kstay;
 	}
 	wifi_off_keeps_bt = 1;   /* (Wi-Fi off in one tap; Bluetooth on again) */
@@ -305,7 +305,7 @@ void prog_powerkey(void) { power_tap(); }
 static int sleep_sync(int argc, char **argv) {
 	int force = argc > 2 && !strcmp(argv[2], "--force");
 	defenv("CYBERSLATE_DIR", "/opt/cyberslate");
-	defenv("CYBERSLATE_HOME", "/mnt/onboard/cyberslate");
+	defenv("CYBERSLATE_HOME", CS_DEFAULT_HOME);
 	char p[600];
 	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("CYBERSLATE_HOME"));
 	defenv("CYBERSLATE_LOG", p);

@@ -390,7 +390,7 @@ static void ls_draw(void) {
 	wants(l, sizeof(l));
 	y = text_wrap(SANS, 11, x, y + 62, w, 2, 0, CENTRE, DARK, l) + 26;
 	if (L.state == W_LISTEN) {
-		text_box(SANS, 10, x, y, w, 34, CENTRE, DARK, "This Kobo is");
+		text_box(SANS, 10, x, y, w, 34, CENTRE, DARK, "This slate is");
 		text_box(BOLD, 18, x, y + 36, w, 64, CENTRE, BLACK, L.name);
 		y += 112;
 		if (L.pin[0]) snprintf(l, sizeof(l), "PIN %s", L.pin), text_box(SEMI, 14, x, y, w, 48, CENTRE, BLACK, l), y += 56;

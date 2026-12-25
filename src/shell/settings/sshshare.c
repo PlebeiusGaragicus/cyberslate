@@ -203,7 +203,7 @@ static void sh_draw(void) {
 	double y = HEADER_H + 26, bh = wide ? 88.0 : 110.0;
 	if (!ssh_share_have()) {
 		double ty = text_wrap(SANS, 11, MARGIN, y, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
-			  "Makes a key that logs in to this Kobo as root, for a laptop or a phone. It's shown here as a QR "
+			  "Makes a key that logs in to this slate as root, for a laptop or a phone. It's shown here as a QR "
 			  "code and offered by Web config as a file to download, with the steps to connect.");
 		ty = text_wrap(SANS, 11, MARGIN, ty + 24, DW - 2 * MARGIN, 0, 0, LEFT, BLACK,
 			  "Anyone who sees the code or gets the file can log in. Forget the key here when your computers "

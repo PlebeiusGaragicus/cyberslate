@@ -188,7 +188,7 @@ static void ss_draw(void) {
 	clear_screen(WHITE);
 	header("Screensaver", NULL, 0);
 	text_wrap(SANS, 9.5, MARGIN, HEADER_H + 14, DW - 2 * MARGIN, 2, 0, LEFT, DARK,
-		  "What the Kobo shows while it sleeps");
+		  "What the slate shows while it sleeps");
 	cards_draw();
 }
 static void ss_event(const Ev *e) {

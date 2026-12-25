@@ -171,7 +171,7 @@ static int sleepscreen_render(int argc, char **argv) {
 		else if (!strcmp(argv[i], "--png") && i + 1 < argc) png = argv[++i], force = 1;
 		else mode = argv[i];
 	defenv("CYBERSLATE_DIR", prog_dir);
-	defenv("CYBERSLATE_HOME", env_or("CYBERSLATE_HOME", "/mnt/onboard/cyberslate"));
+	defenv("CYBERSLATE_HOME", env_or("CYBERSLATE_HOME", CS_DEFAULT_HOME));
 	char p[600];
 	snprintf(p, sizeof(p), "%s/logs/sleep.txt", getenv("CYBERSLATE_HOME"));
 	defenv("CYBERSLATE_LOG", p);
@@ -222,13 +222,13 @@ static void setup_hooks(const Start *st, int shot) {
 	ssh_script = "/opt/cyberslate/kobo-ssh.sh";
 	ssh_keys_file = "/.ssh/authorized_keys";
 	static char kwake[600];
-	snprintf(kwake, sizeof(kwake), "%s/config/ssh-on-wake", cs_home ? cs_home : "/mnt/onboard/cyberslate");
+	snprintf(kwake, sizeof(kwake), "%s/config/ssh-on-wake", cs_home ? cs_home : CS_DEFAULT_HOME);
 	ssh_wake_file = kwake;
 	{
 		static char nm[48];
 		char raw[64] = "", nf[600];
 		int k = 0;
-		snprintf(nf, sizeof(nf), "%s/config/ssh-name", cs_home ? cs_home : "/mnt/onboard/cyberslate");
+		snprintf(nf, sizeof(nf), "%s/config/ssh-name", cs_home ? cs_home : CS_DEFAULT_HOME);
 		FILE *f = fopen(nf, "r");
 		if (!f) f = fopen("/etc/hostname", "r");
 		if (f) { if (!fgets(raw, 41, f)) raw[0] = 0; fclose(f); }
@@ -354,7 +354,7 @@ int main(int argc, char **argv) {
 	app = st.app;
 	shell_main_pid = getpid();
 	defenv("CYBERSLATE_DIR", prog_dir);
-	defenv("CYBERSLATE_HOME", "/mnt/onboard/cyberslate");
+	defenv("CYBERSLATE_HOME", CS_DEFAULT_HOME);
 	char p[600];
 	snprintf(p, sizeof(p), "%s/logs", getenv("CYBERSLATE_HOME"));
 	mkdir(p, 0755);

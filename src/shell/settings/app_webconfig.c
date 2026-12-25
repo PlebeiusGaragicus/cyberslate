@@ -115,13 +115,13 @@ static void wc_draw(void) {
 			else text_box(SANS, 12, MARGIN, y + 18, qs + 40, qs, CENTRE, GRAY, note[0] ? note : "Starting…");
 			double rx = MARGIN + qs + 72, rw = DW - MARGIN - rx;
 			double ry = text_wrap(SANS, 11.5, rx, y + 24, rw, 4, 0, LEFT, BLACK,
-					      "Scan with your phone's camera: the Kobo's settings open in its browser (your phone on this Wi-Fi).") + 24;
+					      "Scan with your phone's camera: the slate's settings open in its browser (your phone on this Wi-Fi).") + 24;
 			ry = text_wrap(MONO, 8.8, rx, ry, rw, 2, 0, LEFT, DARK, url) + 28;
 			button(HOT_DIRECT, rx, ry, rw, 78, "Connect directly instead", 0);
 			saved_list_at(rx, ry + 102);
 		} else {
 			text_wrap(SANS, 12, MARGIN, y, DW - 2 * MARGIN, 3, 0, LEFT, BLACK,
-				  "Scan with your phone's camera: the Kobo's settings open in its browser (your phone on this Wi-Fi).");
+				  "Scan with your phone's camera: the slate's settings open in its browser (your phone on this Wi-Fi).");
 			if (ready) qr_draw(url, DW / 2, y + 100, 380);
 			else text_box(SANS, 12, 0, y + 100, DW, 380, CENTRE, GRAY, note[0] ? note : "Starting…");
 			text_wrap(SANS, 9, MARGIN, y + 490, DW - 2 * MARGIN, 2, 0, CENTRE, DARK, url);
@@ -130,7 +130,7 @@ static void wc_draw(void) {
 		}
 	} else if (mode == M_STARTING) {
 		text_wrap(SANS, 12, MARGIN, y + 140, DW - 2 * MARGIN, 4, 0, CENTRE, BLACK,
-			  "Making the Kobo's own Wi-Fi network… It leaves your Wi-Fi until you close this.");
+			  "Making the slate's own Wi-Fi network… It leaves your Wi-Fi until you close this.");
 	} else if (mode == M_DIRECT) {   /* two QR codes: join the AP, then open the page in a browser tab */
 		snprintf(qr, sizeof(qr), "WIFI:T:WPA;S:%s;P:%s;;", ssid, psk);
 		snprintf(url, sizeof(url), "http://%s/", ip);
@@ -147,16 +147,16 @@ static void wc_draw(void) {
 		snprintf(l, sizeof(l), "password %s", psk);
 		text_box(SANS, 10, MARGIN, ty + 32, half, 34, CENTRE, DARK, l);
 		text_wrap(SANS, 10.5, MARGIN, ty + 74, DW - 2 * MARGIN, 2, 0, CENTRE, BLACK,
-			  "Scan the first with your phone's camera to join the Kobo's network, then the second to open settings in your browser.");
+			  "Scan the first with your phone's camera to join the slate's network, then the second to open settings in your browser.");
 		if (!ready) text_box(SANS, 10, 0, ty + 142, DW, 36, CENTRE, GRAY, note[0] ? note : "The page is starting…");
 		saved_list_at(MARGIN, ty + 178);
 	} else {
 		text_wrap(SANS, 12, MARGIN, y + 60, DW - 2 * MARGIN, 4, 0, CENTRE, BLACK, note[0] ? note : "Stopped.");
-		button(HOT_DIRECT, MARGIN, y + 220, DW - 2 * MARGIN, 84, "Start the Kobo's network again", 1);
+		button(HOT_DIRECT, MARGIN, y + 220, DW - 2 * MARGIN, 84, "Start the slate's network again", 1);
 		saved_list_at(MARGIN, y + 340);
 	}
 	text_wrap(SANS, 9, MARGIN, DH - 56, DW - 2 * MARGIN, 2, 0, CENTRE, GRAY,
-		  mode == M_HOME ? "Closing this ends the page." : "Closing this ends the page and puts the Kobo back on its Wi-Fi.");
+		  mode == M_HOME ? "Closing this ends the page." : "Closing this ends the page and puts the slate back on its Wi-Fi.");
 }
 static void wc_event(const Ev *e) {
 	if (e->type != EV_TAP) return;

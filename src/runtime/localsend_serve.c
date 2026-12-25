@@ -151,7 +151,7 @@ static char *info_json(int announce) {   /* malloc'd; ANNOUNCE: 1 true, 0 false,
 	size_t ol = 0, oc = 0;
 	json_put(&o, &ol, &oc, "{\"alias\":", 9);
 	json_quote(&o, &ol, &oc, alias, strlen(alias));
-	snprintf(tail, sizeof(tail), ",\"version\":\"2.1\",\"deviceModel\":\"Kindle\",\"deviceType\":\"headless\",\"fingerprint\":\"%s\","
+	snprintf(tail, sizeof(tail), ",\"version\":\"2.1\",\"deviceModel\":\"CyberSlate\",\"deviceType\":\"headless\",\"fingerprint\":\"%s\","
 				     "\"port\":%d,\"protocol\":\"http\",\"download\":false%s}",
 		 fpr, port, announce < 0 ? "" : announce ? ",\"announce\":true" : ",\"announce\":false");
 	json_put(&o, &ol, &oc, tail, strlen(tail));

@@ -185,12 +185,12 @@ static void draw(void) {
 		text(SANS, 9.5, rx + 22, py + 114, DARK, "Host key (SHA256)");
 		text_wrap(MONO, 8.2, rx + 22, py + 148, rw - 44, 2, 0, LEFT, BLACK, fp[0] ? (strncmp(fp, "SHA256:", 7) ? fp : fp + 7) : "…");
 		if (!ssh_stay_file) text_wrap(SANS, 9.5, MARGIN, sw_y - 68, DW - 2 * MARGIN, 2, 0, LEFT, BLACK,
-			  "While SSH is on the Kobo stays awake. Pressing the power button turns SSH off and puts the Kobo to sleep.");
+			  "While SSH is on the slate stays awake. Pressing the power button turns SSH off and puts the slate to sleep.");
 	} else {
 		int port = ssh_port();
 		snprintf(s, sizeof(s),
 			 "Turning it on turns Wi-Fi on and starts an SSH server on port %d (key login only; %d key%s). "
-			 "It keeps the Kobo awake.", port, keys, keys == 1 ? "" : "s");
+			 "It keeps the slate awake.", port, keys, keys == 1 ? "" : "s");
 		double ty = HEADER_H + 104;
 		ty = text_wrap(SANS, 10.5, MARGIN, ty, DW - 2 * MARGIN, 3, 0, LEFT, BLACK, s) + 18;
 		panel(MARGIN, ty, DW - 2 * MARGIN, 72);

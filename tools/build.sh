@@ -108,7 +108,7 @@ objs() {
 	# shellcheck disable=SC2086
 	printf '%s\n' $todo | OD=$od CCF=$ccf UID_=$UI_DEFS SYS_I=$INC TK_I=$TK_INC APP_I=$APPS_INC xargs -P "$NCPU" -n 1 sh -c '
 		base=$(basename "${1%.c}")
-		case $1 in */ui.c) x=$UID_ ;; *) x= ;; esac
+		case $1 in */ui_fb.c) x=$UID_ ;; *) x= ;; esac
 		case $1 in */src/toolkit/*) inc=$TK_I ;; */src/apps/*) inc=$APP_I ;; *) inc=$SYS_I ;; esac
 		$CCF $inc $x -MMD -MF "$OD/$base.d" -c "$1" -o "$OD/$base.o"' _
 }
@@ -125,7 +125,7 @@ RB="-Dfbink_open=cs_fbink_open -Dfbink_close=cs_fbink_close -Dfbink_init=cs_fbin
 	-Dfbink_wait_for_complete=cs_fbink_wait_for_complete -Dfbink_get_last_marker=cs_fbink_get_last_marker"
 RB=$(echo $RB)
 CYBERSLATE_FILES="
-	draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c blur.c
+	ui_fb.c ui_widgets.c draw.c text.c sys.c cfg.c httpd.c helper.c keyboard.c editor.c dict.c json.c net.c pixcache.c rich.c icons.c image.c stb_impl.c qrcodegen.c settings.c jail.c svg.c blur.c
 	shell.c power_state.c watchers.c media_session.c os.c cyberslate.c stubs.c evdev_input.c daemon_cli.c app_apps.c app_icons.c app_wordmark.c app_info.c tiles.c status.c statusrow.c btstate.c nightshift.c ssh.c light.c wifi.c wifi_need.c radio.c awake.c battlog.c
 	startup.c cover.c voicepick.c lockscreen.c screensaver.c sleepscreen.c powermenu.c standby.c buttons.c screenshot.c markup.c datepick.c field.c app_tickets.c
 	app_wifinets.c app_ssh.c sshshare.c app_bluetooth.c app_display.c app_screensaver.c app_sync.c app_button.c
@@ -162,9 +162,10 @@ if [ -n "$HOST" ]; then
 	ls -l "$B/cyberslate-btd-host"
 	fresh "$L/sonic.o" "$R/third_party/sonic.c" ||
 		cc -O2 -c -o "$L/sonic.o" "$R/third_party/sonic.c"
-	fresh "$B/cyberslate-call-host" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_cue.c" "$A/sco_cue.h" "$A/host_audio_stubs.c" "$R/toolkit/json.c" "$R/toolkit/json.h" "$L/sonic.o" ||
+	CALLSRC="$A/cyberslate_call.c $A/call_mic.c $A/call_tts.c $A/call_llm.c $A/call_stt.c"
+	fresh "$B/cyberslate-call-host" $CALLSRC "$A/call_int.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_cue.c" "$A/sco_cue.h" "$A/host_audio_stubs.c" "$R/toolkit/json.c" "$R/toolkit/json.h" "$L/sonic.o" ||
 		cc -O1 -g -Wall -Wextra -I"$A" -I"$D" -I"$S" -I"$R" -I"$R/toolkit" -o "$B/cyberslate-call-host" \
-			"$A/cyberslate_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_cue.c" "$A/host_audio_stubs.c" "$R/toolkit/json.c" "$L/sonic.o" -lpthread -lm
+			$CALLSRC "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_cue.c" "$A/host_audio_stubs.c" "$R/toolkit/json.c" "$L/sonic.o" -lpthread -lm
 	ls -l "$B/cyberslate-call-host"
 	exit 0
 fi
@@ -256,8 +257,9 @@ MICLIB="$L/rnnoise/librnnoise.a $L/sbc/libsbc.a"
 fresh "$OUT/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/record_words.c" "$A/record_words.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB ||
 $GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$OUT/cyberslate-mic" "$A/cyberslate_mic.c" "$A/mic_wave.c" "$A/record_words.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB -lpthread -lm -ldl
-fresh "$OUT/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
-$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$OUT/cyberslate-call" "$A/cyberslate_call.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
+CALLSRC="$A/cyberslate_call.c $A/call_mic.c $A/call_tts.c $A/call_llm.c $A/call_stt.c"
+fresh "$OUT/cyberslate-call" $CALLSRC "$A/call_int.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/stt_ws.c" "$A/stt_ws.h" "$R/toolkit/json.c" "$R/toolkit/json.h" $MICSRC $MICLIB "$L/sonic.o" ||
+$GCC -O2 -s -Wall -Wextra $HINC -I"$RD/include" -I"$SD" -I"$R" -I"$R/toolkit" -o "$OUT/cyberslate-call" $CALLSRC "$A/mic_wave.c" "$A/sco_dict.c" "$A/stt_ws.c" "$R/toolkit/json.c" $MICSRC \
 	$MICLIB "$L/sonic.o" -lpthread -lm -ldl
 fresh "$OUT/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/playout.h" "$A/mic_wave.c" "$A/mic_wave.h" "$A/sco_dict.c" "$A/sco_dict.h" "$A/sco_session.c" "$A/sco_cue.c" "$A/sco_cue.h" "$A/cvsd.c" "$A/msbc.c" "$L/sbc/libsbc.a" ||
 $GCC -O2 -s -Wall -Wextra $HINC -I"$SD" -o "$OUT/cyberslate-duplex" "$A/cyberslate_duplex.c" "$A/playout.c" "$A/mic_wave.c" "$A/sco_dict.c" "$A/sco_session.c" "$A/sco_cue.c" "$A/cvsd.c" "$A/msbc.c" \
