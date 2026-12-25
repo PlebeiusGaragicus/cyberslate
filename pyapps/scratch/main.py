@@ -439,7 +439,7 @@ class MenuSheet(Screen):
         self.app.paper(None)
 
     def _box(self):
-        w, h = 580.0, 560.0
+        w, h = 580.0, 496.0
         return (slate.DW - w) / 2.0, (slate.DH - h) / 2.0, w, h
 
     def draw(self, d):
@@ -472,15 +472,15 @@ class MenuSheet(Screen):
         # Auto-hide UI while drawing switch
         ay = y + 216.0
         d.hline(x + 24, x + w - 24, ay - 6, 1.0, LIGHT)
-        d.text_box(SEMI, 10.2, x + 24, ay + 2, w - 170, 30, LEFT, BLACK, "Auto-hide toolbar while drawing")
-        d.text_box(SANS, 8.4, x + 24, ay + 30, w - 170, 24, LEFT, DARK, "Ducks to a tiny corner pill when the pen touches")
+        d.text_box(SEMI, 10.2, x + 24, ay + 2, w - 165, 30, LEFT, BLACK, "Auto-hide toolbar")
+        d.text_box(SANS, 8.6, x + 24, ay + 30, w - 165, 24, LEFT, DARK, "Ducks to corner pill while writing")
         d.switch_pill(x + w - 24 - 108, ay + 8, self.auto_duck)
         d.hot(6, x + w - 24 - 118, ay, 124, 58, 28)
 
         by = ay + 68.0
         hw = (w - 48.0 - 12.0) / 2.0
         d.small_button(1, x + 24, by, hw, 56, "Clean Refresh", 0)
-        d.small_button(7, x + 24 + hw + 12.0, by, hw, 56, "Save PNG to Images", 0)
+        d.small_button(7, x + 24 + hw + 12.0, by, hw, 56, "Save PNG", 0)
         by += 68.0
         d.small_button(2, x + 24, by, w - 48, 56, "Notebooks…", 0)
         by += 68.0
@@ -740,22 +740,38 @@ class ScratchScreen(Screen):
             return 94.0, HEADER_H + 6.0, slate.DW - 104.0, slate.DH - HEADER_H - 12.0 - self._foot()
         return 0.0, 0.0, float(slate.DW), float(slate.DH)
 
+    def _top_left_rect(self):
+        title = self.nb.get("title", "Scratchpad") if self.nb else "Scratchpad"
+        max_tw = max(90.0, slate.DW - STATUS_W - 470.0)
+        shown = self.app.fit_text(title + " ▾", SEMI, 11.2, max_tw)
+        tw = min(max_tw + 10.0, self.app.text_w(SEMI, 11.2, shown) + 18.0)
+        return (12.0, 12.0, 96.0 + tw + 10.0, 48.0)
+
+    def _top_right_rect(self):
+        n_pages = len(self.nb["pages"]) if self.nb else 1
+        pg_lbl = "%d/%d" % (self.page_idx + 1, n_pages)
+        lw = max(44.0, self.app.text_w(SEMI, 9.2, pg_lbl) + 14.0)
+        pw = 38.0 + lw + 38.0 + 44.0 + 44.0 + 12.0
+        sx = slate.DW - STATUS_W - 14.0
+        return (sx - 10.0 - pw, 12.0, pw, 48.0)
+
     def _ui_rects(self) -> list:
-        """Exact bounding boxes of floating UI chrome over paper so both finger and stylus tap them cleanly."""
+        """Exact bounding boxes of minimal floating pills over full-bleed paper (finger & stylus both tap them!)."""
         if self._exporting:
             return []
         if self.app.standby:
-            return [(0.0, 0.0, slate.DW, HEADER_H + 4.0), (0.0, HEADER_H, 92.0, slate.DH - HEADER_H)]
+            return [(0.0, 0.0, slate.DW, HEADER_H + 4.0), (0.0, HEADER_H, 74.0, slate.DH - HEADER_H)]
         rects = []
         if self.ducked:
-            # Tiny floating corner pill (Expand UI + Undo)
-            rects.append((10.0, 10.0, 174.0, 56.0))
+            # Tiny icon-only corner pill: [ ● | ↶ ]
+            rects.append((10.0, 10.0, 92.0, 50.0))
         else:
-            # Top-left floating bar (Back, Duck, Title) + Top-right floating bar (Page nav, +, Menu, System status)
-            rects.append((0.0, 0.0, slate.DW, HEADER_H))
-            # Left floating tool rail (x=6..88, y=88..DH-8)
-            rects.append((6.0, HEADER_H, 84.0, slate.DH - HEADER_H - 6.0))
-        # Floating lasso action bar when strokes are selected
+            rects.append(self._top_left_rect())
+            rects.append(self._top_right_rect())
+            # System status slot pill at top-right
+            rects.append((slate.DW - STATUS_W - 18.0, 6.0, STATUS_W + 18.0, 60.0))
+            # Whisper-thin floating left icon-only tool capsule (x=10..70)
+            rects.append((10.0, 92.0, 60.0, slate.DH - 104.0))
         sb = self._sel_bar_rect()
         if sb:
             rects.append(sb)
@@ -872,168 +888,158 @@ class ScratchScreen(Screen):
             return
 
         if self.ducked:
-            # Minimal floating corner pill over full-bleed paper: [ ● Tools | ↶ ]
-            px, py, pw, ph = 12.0, 12.0, 170.0, 52.0
-            d.round_rect(px + 2, py + 3, pw, ph, ph / 2.0, LIGHT)
+            # Ultra-minimal icon-only floating corner pill: [ ● | ↶ ] (no text!)
+            px, py, pw, ph = 12.0, 12.0, 88.0, 46.0
+            d.round_rect(px + 1.5, py + 2.5, pw, ph, ph / 2.0, LIGHT)
             d.round_rect(px, py, pw, ph, ph / 2.0, WHITE)
-            d.round_frame(px, py, pw, ph, ph / 2.0, 2.2, BLACK)
-            # Active color dot + Tools label
+            d.round_frame(px, py, pw, ph, ph / 2.0, 1.8, DARK)
+            # Active color dot + subtle expand chevron
             col = self._active_color()
-            cx = px + 26.0
+            cx = px + 23.0
             cy = py + ph / 2.0
             if col[0] == col[1] == col[2]:
-                d.disc(cx, cy, 10.0, col[0])
+                d.disc(cx, cy, 9.0, col[0])
             else:
                 with d.tint(col[0], col[1], col[2]):
-                    d.disc(cx, cy, 10.0, BLACK)
-            d.ring(cx, cy, 10.0, 1.5, DARK)
-            d.text_box(SEMI, 9.2, px + 42.0, py, 74.0, ph, LEFT, BLACK, "Tools")
-            d.hot(HOT_DUCK, px, py, 118.0, ph, ph / 2.0)
-            # Divider + quick Undo right on the ducked pill
-            d.line(px + 118.0, py + 10.0, px + 118.0, py + ph - 10.0, 1.5, LIGHT)
+                    d.disc(cx, cy, 9.0, BLACK)
+            d.ring(cx, cy, 9.0, 1.4, DARK)
+            d.hot(HOT_DUCK, px, py, 44.0, ph, ph / 2.0)
+            # Divider + Undo icon
+            d.line(px + 44.0, py + 10.0, px + 44.0, py + ph - 10.0, 1.2, LIGHT)
             can_u = bool(self.undo_stack)
-            d.text_box(BOLD, 12.5, px + 120.0, py, 46.0, ph, CENTRE, BLACK if can_u else LIGHT, "↶")
+            d.text_box(BOLD, 12.0, px + 45.0, py, 41.0, ph, CENTRE, BLACK if can_u else LIGHT, "↶")
             if can_u:
-                d.hot(HOT_UNDO, px + 118.0, py, 52.0, ph, ph / 2.0)
+                d.hot(HOT_UNDO, px + 44.0, py, 44.0, ph, ph / 2.0)
             return
 
-        # Expanded minimal floating top chrome (clean white backdrop band for system header/status slot)
-        d.fill_rect(0.0, 0.0, slate.DW, HEADER_H - 2.0, WHITE)
-        d.hline(0.0, slate.DW, HEADER_H - 2.0, 1.2, LIGHT)
-        d.header("")
-
-        # Duck / Hide UI pill right beside Back ✕
-        bh = 50.0
-        by = (HEADER_H - bh) / 2.0
-        dx = 74.0
-        dw_ = 50.0
-        d.round_rect(dx, by, dw_, bh, bh / 2.0, WHITE)
-        d.round_frame(dx, by, dw_, bh, bh / 2.0, 2.0, BLACK)
-        d.text_box(BOLD, 12.5, dx, by, dw_, bh, CENTRE, BLACK, "«")
-        d.hot(HOT_DUCK, dx, by, dw_, bh, bh / 2.0)
-
-        # Notebook title selector pill
+        # ---- Expanded ultra-minimal floating top pills (NO full-width header bar — full-bleed paper up to y=0!) ----
+        # 1. Top-left pill: [ ✕ | « | Title ▾ ]
+        lx, ly, lw, lh = self._top_left_rect()
+        r = lh / 2.0
+        d.round_rect(lx + 1.5, ly + 2.5, lw, lh, r, LIGHT)
+        d.round_rect(lx, ly, lw, lh, r, WHITE)
+        d.round_frame(lx, ly, lw, lh, r, 1.6, DARK)
+        # Close ✕ (crisp vector cross)
+        cx0, cy0 = lx + 24.0, ly + lh / 2.0
+        d.line(cx0 - 7.5, cy0 - 7.5, cx0 + 7.5, cy0 + 7.5, 2.6, BLACK)
+        d.line(cx0 + 7.5, cy0 - 7.5, cx0 - 7.5, cy0 + 7.5, 2.6, BLACK)
+        d.hot(HOT_BACK, lx, ly, 46.0, lh, r)
+        # Duck «
+        d.line(lx + 46.0, ly + 10.0, lx + 46.0, ly + lh - 10.0, 1.2, LIGHT)
+        d.text_box(BOLD, 12.0, lx + 48.0, ly, 42.0, lh, CENTRE, BLACK, "«")
+        d.hot(HOT_DUCK, lx + 46.0, ly, 44.0, lh, 12.0)
+        # Notebook title selector
+        d.line(lx + 92.0, ly + 10.0, lx + 92.0, ly + lh - 10.0, 1.2, LIGHT)
         title = self.nb.get("title", "Scratchpad") if self.nb else "Scratchpad"
-        max_tw = max(120.0, slate.DW - STATUS_W - 540.0)
-        shown = self.app.fit_text(title + " ▾", SEMI, 13.0, max_tw)
-        tw = min(max_tw + 16.0, self.app.text_w(SEMI, 13.0, shown) + 18.0)
-        d.text_box(SEMI, 13.0, dx + dw_ + 12.0, 0.0, tw, HEADER_H, LEFT, BLACK, shown)
-        d.hot(HOT_NB_TITLE, dx + dw_ + 8.0, 12.0, tw + 8.0, HEADER_H - 24.0, 14.0)
+        max_tw = max(90.0, slate.DW - STATUS_W - 470.0)
+        shown = self.app.fit_text(title + " ▾", SEMI, 11.2, max_tw)
+        d.text_box(SEMI, 11.2, lx + 102.0, ly, lw - 110.0, lh, LEFT, BLACK, shown)
+        d.hot(HOT_NB_TITLE, lx + 92.0, ly, lw - 92.0, lh, r)
 
-        # Page navigation + New Page + Menu pills
-        right = slate.DW - MARGIN - STATUS_W - 14.0
-        mw = 52.0
-        mx = right - mw
-        d.round_rect(mx, by, mw, bh, bh / 2.0, WHITE)
-        d.round_frame(mx, by, mw, bh, bh / 2.0, 2.2, BLACK)
-        for i in (-1, 0, 1):
-            d.disc(mx + mw / 2.0 + i * 9.5, by + bh / 2.0, 2.8, BLACK)
-        d.hot(HOT_MENU, mx, by, mw, bh, bh / 2.0)
-
-        aw = 52.0
-        ax = mx - 10.0 - aw
-        d.round_rect(ax, by, aw, bh, bh / 2.0, WHITE)
-        d.round_frame(ax, by, aw, bh, bh / 2.0, 2.2, BLACK)
-        acx, acy = ax + aw / 2.0, by + bh / 2.0
-        d.line(acx - 9.5, acy, acx + 9.5, acy, 3.2, BLACK)
-        d.line(acx, acy - 9.5, acx, acy + 9.5, 3.2, BLACK)
-        d.hot(HOT_ADD_PG, ax, by, aw, bh, bh / 2.0)
-
+        # 2. Top-right pill: [ ‹ 1/1 › | + | ⋯ ]
+        rx, ry, rw, rh = self._top_right_rect()
+        rr = rh / 2.0
+        d.round_rect(rx + 1.5, ry + 2.5, rw, rh, rr, LIGHT)
+        d.round_rect(rx, ry, rw, rh, rr, WHITE)
+        d.round_frame(rx, ry, rw, rh, rr, 1.6, DARK)
         n_pages = len(self.nb["pages"]) if self.nb else 1
         can_prev = self.page_idx > 0
         can_next = self.page_idx < n_pages - 1
+        pg_lbl = "%d/%d" % (self.page_idx + 1, n_pages)
+        plw = max(44.0, self.app.text_w(SEMI, 9.2, pg_lbl) + 14.0)
 
-        nw = 46.0
-        nx = ax - 10.0 - nw
-        d.round_rect(nx, by, nw, bh, bh / 2.0, WHITE)
-        d.round_frame(nx, by, nw, bh, bh / 2.0, 2.0, BLACK if can_next else LIGHT)
-        d.text_box(BOLD, 12.5, nx, by, nw, bh, CENTRE, BLACK if can_next else LIGHT, "›")
-        if can_next:
-            d.hot(HOT_NEXT_PG, nx, by, nw, bh, bh / 2.0)
-
-        pg_lbl = "%d / %d" % (self.page_idx + 1, n_pages)
-        lw = max(62.0, self.app.text_w(SEMI, 9.8, pg_lbl) + 16.0)
-        lx = nx - lw
-        d.text_box(SEMI, 9.8, lx, by, lw, bh, CENTRE, DARK, pg_lbl)
-
-        pw_ = 46.0
-        px_ = lx - pw_
-        d.round_rect(px_, by, pw_, bh, bh / 2.0, WHITE)
-        d.round_frame(px_, by, pw_, bh, bh / 2.0, 2.0, BLACK if can_prev else LIGHT)
-        d.text_box(BOLD, 12.5, px_, by, pw_, bh, CENTRE, BLACK if can_prev else LIGHT, "‹")
+        x_ = rx + 4.0
+        d.text_box(BOLD, 12.0, x_, ry, 36.0, rh, CENTRE, BLACK if can_prev else LIGHT, "‹")
         if can_prev:
-            d.hot(HOT_PREV_PG, px_, by, pw_, bh, bh / 2.0)
+            d.hot(HOT_PREV_PG, x_, ry, 36.0, rh, rr)
+        x_ += 36.0
+        d.text_box(SEMI, 9.2, x_, ry, plw, rh, CENTRE, DARK, pg_lbl)
+        x_ += plw
+        d.text_box(BOLD, 12.0, x_, ry, 36.0, rh, CENTRE, BLACK if can_next else LIGHT, "›")
+        if can_next:
+            d.hot(HOT_NEXT_PG, x_, ry, 36.0, rh, 12.0)
+        x_ += 38.0
+        d.line(x_, ry + 10.0, x_, ry + rh - 10.0, 1.2, LIGHT)
+        # + New page
+        acx, acy = x_ + 22.0, ry + rh / 2.0
+        d.line(acx - 7.5, acy, acx + 7.5, acy, 2.6, BLACK)
+        d.line(acx, acy - 7.5, acx, acy + 7.5, 2.6, BLACK)
+        d.hot(HOT_ADD_PG, x_ + 2.0, ry, 40.0, rh, 12.0)
+        x_ += 44.0
+        d.line(x_, ry + 10.0, x_, ry + rh - 10.0, 1.2, LIGHT)
+        # ⋯ Menu
+        mcx, mcy = x_ + 22.0, ry + rh / 2.0
+        for k in (-1, 0, 1):
+            d.disc(mcx + k * 7.5, mcy, 2.4, BLACK)
+        d.hot(HOT_MENU, x_ + 2.0, ry, 42.0, rh, rr)
+
+        # 3. Floating system status slot pill (Wi-Fi / BT / Battery / Control Center)
+        sx = slate.DW - STATUS_W - 14.0
+        d.round_rect(sx - 2, 10.0, STATUS_W + 4, 52.0, 26.0, WHITE)
+        d.status_slot(sx, 4.0, STATUS_W, 64.0)
 
     def _draw_floating_rail(self, d):
         if self.ducked and not self.app.standby:
             return
-        rx = 10.0
-        rw = 74.0
-        top_y = HEADER_H + 6.0
-        bot_y = slate.DH - 12.0 - self._foot()
-        # Floating rounded rail card over edge-to-edge paper
-        d.round_rect(rx - 2, top_y - 1, rw + 5, bot_y - top_y + 4, 20.0, LIGHT)
-        d.round_rect(rx - 3, top_y - 3, rw + 6, bot_y - top_y + 4, 20.0, WHITE)
-        d.round_frame(rx - 3, top_y - 3, rw + 6, bot_y - top_y + 4, 20.0, 2.0, BLACK)
+        # Whisper-thin 56-du-wide icon-only floating capsule (no text labels, no cluttered inner boxes!)
+        rx = 12.0
+        rw = 56.0
+        top_y = 94.0
+        bot_y = slate.DH - 14.0 - self._foot()
+        cr = 26.0
+        d.round_rect(rx + 1.5, top_y + 2.5, rw, bot_y - top_y, cr, LIGHT)
+        d.round_rect(rx, top_y, rw, bot_y - top_y, cr, WHITE)
+        d.round_frame(rx, top_y, rw, bot_y - top_y, cr, 1.6, DARK)
 
-        # Tool buttons (Nib at 98..154 center 126, Pen at 162..218 center 190 -> exact match for scratch-stylus-test.py!)
-        y = HEADER_H + 10.0
-        bh = 56.0
-        gap = 8.0
-        for i, (tid, lbl) in enumerate(RAIL_TOOLS):
-            # Slot 3 shows either Calligraphy or Brush depending on self.alt_brush
+        cx = rx + rw / 2.0
+        # Exact vertical centers for Nib (126) and Pen (190), then compact 50-du spacing below
+        if self.app.standby:
+            centers = (126.0, 190.0, 238.0, 286.0, 334.0, 382.0, 430.0)
+        else:
+            centers = (126.0, 190.0, 244.0, 296.0, 348.0, 400.0, 452.0)
+
+        for i, (tid, _lbl) in enumerate(RAIL_TOOLS):
+            cy = centers[i]
             eff_tid = self.alt_brush if tid == "calligraphy" else tid
-            eff_lbl = ("Brush" if self.alt_brush == "brush" else "Callig") if tid == "calligraphy" else lbl
-            # Compress lower slots slightly when in standby so everything fits above the 86px dock
-            slot_h = bh if i < 2 else (44.0 if self.app.standby else 50.0)
-            slot_g = gap if i < 2 else (4.0 if self.app.standby else 6.0)
             on = (self.tool == eff_tid)
             fg = WHITE if on else BLACK
             if on:
-                d.round_rect(rx + 2, y, rw - 4, slot_h, 14.0, BLACK)
-            else:
-                d.round_rect(rx + 2, y, rw - 4, slot_h, 14.0, WHITE)
-                d.round_frame(rx + 2, y, rw - 4, slot_h, 14.0, 1.5, LIGHT)
-            _draw_tool_glyph(d, eff_tid, rx + rw / 2.0, y + (18.0 if slot_h >= 50 else 15.0), fg)
-            tag = ("Area" if self.erase_mode == "erase_area" else "Stroke") if (eff_tid == "erase_stroke" and on) else eff_lbl
-            d.text_box(SEMI if on else SANS, 6.6, rx + 2, y + slot_h - 20.0, rw - 4, 17.0, CENTRE, fg, tag)
-            d.hot(HOT_TOOL_BASE + i, rx, y, rw, slot_h, 14.0)
-            y += slot_h + slot_g
+                d.round_rect(rx + 6.0, cy - 22.0, rw - 12.0, 44.0, 16.0, BLACK)
+            _draw_tool_glyph(d, eff_tid, cx, cy, fg)
+            # Tiny mode indicator dot on active Erase (solid=stroke, hollow=area) or Callig/Brush
+            if on and eff_tid == "erase_stroke" and self.erase_mode == "erase_area":
+                d.disc(cx, cy + 16.0, 2.2, WHITE)
+            elif on and eff_tid == "brush":
+                d.disc(cx, cy + 16.0, 2.2, WHITE)
+            d.hot(HOT_TOOL_BASE + i, rx + 2.0, cy - 25.0, rw - 4.0, 50.0, 16.0)
 
-        # Combined Style button (color swatch + size dot -> opens BrushSheet)
+        # Subtle divider + Live Color/Size Swatch button (opens BrushSheet)
         if not self.app.standby:
+            dy = 488.0
+            d.hline(rx + 12.0, rx + rw - 12.0, dy, 1.2, LIGHT)
+            sy = 528.0
             col = self._active_color()
-            sy = y + 4.0
-            sh = 54.0
-            d.round_rect(rx + 2, sy, rw - 4, sh, 14.0, WHITE)
-            d.round_frame(rx + 2, sy, rw - 4, sh, 14.0, 2.0, BLACK)
-            dot_r = (5.0, 7.0, 9.0, 11.0, 13.0)[self.size_idx]
-            cx, cy = rx + rw / 2.0, sy + 20.0
+            dot_r = (6.0, 8.0, 10.5, 13.0, 15.5)[self.size_idx]
             if col[0] == col[1] == col[2]:
-                d.disc(cx, cy, dot_r, col[0])
+                d.disc(cx, sy, dot_r, col[0])
             else:
                 with d.tint(col[0], col[1], col[2]):
-                    d.disc(cx, cy, dot_r, BLACK)
-            d.ring(cx, cy, dot_r, 1.5, DARK)
-            d.text_box(SEMI, 6.6, rx + 2, sy + 35.0, rw - 4, 16.0, CENTRE, DARK, "Style")
-            d.hot(HOT_STYLE, rx, sy, rw, sh, 14.0)
+                    d.disc(cx, sy, dot_r, BLACK)
+            d.ring(cx, sy, dot_r, 1.6, DARK)
+            d.hot(HOT_STYLE, rx + 2.0, sy - 26.0, rw - 4.0, 52.0, 18.0)
 
-        # Undo & Redo anchored at bottom (y=624..676 center 650, y=684..736 center 710 -> exact match for tests!)
-        uy = slate.DH - 18.0 - 116.0 - self._foot() + (10.0 if self._foot() else 0.0)
+        # Subtle divider + Icon-only Undo (y=650) & Redo (y=710) anchored at bottom
+        uy = slate.DH - 108.0 - self._foot() + (10.0 if self._foot() else 0.0)
+        ry = uy + 60.0
+        d.hline(rx + 12.0, rx + rw - 12.0, uy - 34.0, 1.2, LIGHT)
         can_u = bool(self.undo_stack)
         can_r = bool(self.redo_stack)
-        d.round_rect(rx + 2, uy, rw - 4, 52.0, 14.0, WHITE)
-        d.round_frame(rx + 2, uy, rw - 4, 52.0, 14.0, 2.0, BLACK if can_u else LIGHT)
-        d.text_box(SEMI, 7.8, rx + 4, uy, rw - 8, 52.0, CENTRE, BLACK if can_u else LIGHT, "Undo")
+        d.text_box(BOLD, 14.0, rx, uy - 24.0, rw, 48.0, CENTRE, BLACK if can_u else LIGHT, "↶")
         if can_u:
-            d.hot(HOT_UNDO, rx, uy, rw, 52.0, 14.0)
-
-        ry = uy + 60.0
-        d.round_rect(rx + 2, ry, rw - 4, 52.0, 14.0, WHITE)
-        d.round_frame(rx + 2, ry, rw - 4, 52.0, 14.0, 2.0, BLACK if can_r else LIGHT)
-        d.text_box(SEMI, 7.8, rx + 4, ry, rw - 8, 52.0, CENTRE, BLACK if can_r else LIGHT, "Redo")
+            d.hot(HOT_UNDO, rx + 2.0, uy - 24.0, rw - 4.0, 48.0, 16.0)
+        d.text_box(BOLD, 14.0, rx, ry - 24.0, rw, 48.0, CENTRE, BLACK if can_r else LIGHT, "↷")
         if can_r:
-            d.hot(HOT_REDO, rx, ry, rw, 52.0, 14.0)
+            d.hot(HOT_REDO, rx + 2.0, ry - 24.0, rw - 4.0, 48.0, 16.0)
 
     def _draw_lasso_selection(self, d):
         sb = self._sel_bbox()

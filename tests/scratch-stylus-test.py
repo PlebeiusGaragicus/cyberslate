@@ -142,14 +142,14 @@ check("finger tap Redo reapplies erase",
       pg is not None and len(pg["strokes"]) == 2,
       len(pg["strokes"]) if pg else None)
 
-# 7. Select iPad textured Pencil via finger tap and draw graphite + red colored pencil strokes
-s.press("Pencil", wait=0.3)
+# 7. Select iPad textured Pencil (HOT_TOOL_BASE+2 = 22) via finger tap and draw graphite + red colored pencil strokes
+s.press_id(22, wait=0.3)
 send_pen(s, "down", 180, 260, 1800, 0)
 for step in range(1, 10):
     send_pen(s, "move", 180 + step * 30, 260, 1800, 0)
 send_pen(s, "up", 450, 260, 0, 0)
 time.sleep(0.7)
-s.press("Style", wait=0.35)
+s.press_id(30, wait=0.35)   # Style swatch dot -> BrushSheet
 s.press("Red", wait=0.25)
 s.press("Done", wait=0.3)
 send_pen(s, "down", 180, 310, 2200, 0)
@@ -163,9 +163,10 @@ check("textured graphite & colored pencil strokes persist with mode=2",
       and any(x["t"] == "pencil" and x["m"] == 2 and x["c"] == [198, 12, 48] for x in pg["strokes"]),
       [(x["t"], x["m"], x["c"]) for x in pg["strokes"]] if pg else None)
 
-# 8. Duck UI into minimal corner pill and draw where the left rail used to be
-s.press("«", wait=0.35)
-check("UI ducks to minimal corner Tools pill", s.sees("Tools") and not s.sees("Pencil"), s.seen().words()[:20])
+# 8. Duck UI into ultra-minimal icon-only corner pill (no word "Tools") and draw where the left rail used to be
+s.press_id(15, wait=0.35)   # HOT_DUCK
+check("UI ducks to icon-only corner pill without text",
+      s.seen().hot(15) is not None and not s.sees("Tools") and not s.sees("Scratchpad"), s.seen().words()[:20])
 n_before = len(load_current_page()["strokes"])
 send_pen(s, "down", 40, 360, 2400, 0)
 send_pen(s, "move", 40, 480, 2400, 0)
@@ -175,9 +176,9 @@ check("ducked full-bleed canvas accepts pen strokes over former tool rail area",
       len(load_current_page()["strokes"]) == n_before + 1,
       len(load_current_page()["strokes"]))
 
-# 9. Expand UI via corner pill and verify Lasso selection + Copy
-s.press("Tools", wait=0.35)
-s.press("Lasso", wait=0.3)
+# 9. Expand UI via icon-only corner pill and verify Lasso selection + Copy
+s.press_id(15, wait=0.35)
+s.press_id(26, wait=0.3)    # HOT_TOOL_BASE+6 = Lasso
 send_pen(s, "down", 150, 230, 2000, 0)
 for px_, py_ in ((500, 230), (500, 340), (150, 340), (150, 230)):
     send_pen(s, "move", px_, py_, 2000, 0)
