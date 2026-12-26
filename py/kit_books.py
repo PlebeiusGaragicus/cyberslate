@@ -1191,7 +1191,12 @@ class BookReaderScreen(Screen):
                 self.app.redraw(RD_FULL)
 
     def _sense_orient(self) -> int:
-        """Read native rotate=0 KX122 gravity vector and classify clear 90-degree orientation (0..3), or -1 if flat/ambiguous."""
+        """Read native KX122 gravity vector (mounted in Kobo portrait frame, 90° offset from fb0/rotate=0)
+        and classify clear 90-degree fb0 orientation (0..3), or -1 if flat/ambiguous:
+          rx < 0 -> rot 0 (Landscape, buttons down)
+          ry < 0 -> rot 1 (Portrait RH, buttons on right)
+          rx > 0 -> rot 2 (Landscape 180°, buttons on top)
+          ry > 0 -> rot 3 (Portrait LH, buttons on left)"""
         g = self.app.accel_raw()
         if not g:
             return -1
@@ -1201,9 +1206,9 @@ class BookReaderScreen(Screen):
         ax, ay = abs(rx), abs(ry)
         if max(ax, ay) < 0.58 or abs(ax - ay) < 0.22:
             return -1   # near 45-degree diagonal -> hysteresis hold
-        if ay >= ax:
-            return 0 if ry > 0 else 2
-        return 1 if rx < 0 else 3
+        if ax >= ay:
+            return 0 if rx < 0 else 2
+        return 1 if ry < 0 else 3
 
     def tick(self) -> None:
         if self.app.top() is not self or self.ses.conf.orient_lock:
