@@ -161,6 +161,8 @@ class ReaderConf:
                 if k in kv:
                     try: setattr(self, attr, max(lo, min(hi, int(kv[k]))))
                     except ValueError: pass
+            if self.orient == 2:
+                self.orient = 0
         sv = _cfg_parse(self.app.book_store_get("reader-voice.conf"))
         if sv:
             if "on" in sv:
@@ -1180,6 +1182,8 @@ class BookReaderScreen(Screen):
 
     def _apply_orient(self, rot: int, redraw_now: bool = True) -> None:
         rot = int(rot) & 3
+        if rot == 2:
+            return   # buttons-on-top orientation disallowed
         cur = self.app.orient()
         if cur != rot:
             self.app.set_orient(rot)
@@ -1192,10 +1196,10 @@ class BookReaderScreen(Screen):
 
     def _sense_orient(self) -> int:
         """Read native KX122 gravity vector (mounted in Kobo portrait frame, 90° offset from fb0/rotate=0)
-        and classify clear 90-degree fb0 orientation (0..3), or -1 if flat/ambiguous:
+        and classify allowed orientations (0, 1, 3), or -1 if flat/ambiguous/upside-down:
           rx < 0 -> rot 0 (Landscape, buttons down)
           ry < 0 -> rot 1 (Portrait RH, buttons on right)
-          rx > 0 -> rot 2 (Landscape 180°, buttons on top)
+          rx > 0 -> -1    (buttons on top — disallowed!)
           ry > 0 -> rot 3 (Portrait LH, buttons on left)"""
         g = self.app.accel_raw()
         if not g:
@@ -1207,7 +1211,7 @@ class BookReaderScreen(Screen):
         if max(ax, ay) < 0.58 or abs(ax - ay) < 0.22:
             return -1   # near 45-degree diagonal -> hysteresis hold
         if ax >= ay:
-            return 0 if rx < 0 else 2
+            return 0 if rx < 0 else -1
         return 1 if ry < 0 else 3
 
     def tick(self) -> None:
@@ -1534,8 +1538,9 @@ class BookReaderScreen(Screen):
                     self._turn(1 if e.dir == "l" else -1)
             return
         if e.type == "hold" and self.menu == 1 and e.hot == HOT_ORIENT_LOCK:
-            # Long-press Orientation Lock to manually rotate 90° even when flat on a desk
-            self._apply_orient((self.app.orient() + 1) & 3, redraw_now=True)
+            # Long-press Orientation Lock to cycle allowed orientations (Landscape -> Portrait RH -> Portrait LH)
+            nxt = {0: 1, 1: 3, 3: 0}.get(self.app.orient(), 0)
+            self._apply_orient(nxt, redraw_now=True)
             return
         if e.type != "tap":
             return
