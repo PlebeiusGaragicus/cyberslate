@@ -617,6 +617,10 @@ class _AppAudioMixin:
         """(Core apps.) Delete a book file inside device books folders and its reading state."""
         self._send({"c": "book_delete", "path": path, "sha": sha})
 
+    def book_chat(self, cache_dir: str, title: str = "") -> None:
+        """(Core apps.) Force Landscape and stack a fresh Blank Slate thread about ingested book CACHE_DIR."""
+        self._send({"c": "book_chat", "dir": cache_dir, "title": title})
+
     def book_store_get(self, name: str) -> str:
         """(Core apps.) Read a settings/state/marks file inside $CYBERSLATE_HOME/books/."""
         r = self._ask("book_store_get", [[name]])[0]

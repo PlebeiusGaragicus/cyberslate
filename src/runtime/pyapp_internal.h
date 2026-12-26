@@ -363,6 +363,7 @@ void pa_q_book_find(PyApp *a, const char *dir, const char *quote, const char *ch
 void pa_q_book_voices(PyApp *a, const char *nar_id, const char *chr_id, char **o, size_t *ol, size_t *oc);
 void pa_start_book_ingest(PyApp *a, const char *l, const jtok *t);
 void pa_book_delete(PyApp *a, const char *l, const jtok *t);
+void pa_book_chat(PyApp *a, const char *l, const jtok *t);
 void pa_q_book_store_get(PyApp *a, const char *name, char **o, size_t *ol, size_t *oc);
 void pa_book_store_set(PyApp *a, const char *l, const jtok *t);
 void pa_open_light_card(PyApp *a, double y);

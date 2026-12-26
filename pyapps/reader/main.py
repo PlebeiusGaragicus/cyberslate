@@ -415,16 +415,11 @@ class BookSheetScreen(Screen):
         elif h == HOT_SH_READAL:
             self.a.open_book_item(self.book, listen=2)
         elif h == HOT_SH_CHAT:
-            sha = self.book.get("sha") or ""
-            if sha:
-                self.a.chat_about(sha, self.book.get("title") or "")
-            else:
-                def ready(ok: bool, out: str) -> None:
-                    if ok and out:
-                        s = os.path.basename(out)
-                        self.book["sha"] = s
-                        self.a.chat_about(s, self.book.get("title") or "")
-                self.a.book_ingest(self.book.get("loc") or "", ready)
+            def ready(ok: bool, out: str) -> None:
+                if ok and out:
+                    self.book["sha"] = os.path.basename(out)
+                    self.a.book_chat(out, self.book.get("title") or "")
+            self.a.book_ingest(self.book.get("loc") or "", ready)
         elif h == HOT_SH_INFO:
             self.a.push(BookInfoScreen, self.book)
 

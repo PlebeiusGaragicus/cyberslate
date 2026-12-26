@@ -29,7 +29,7 @@ SPACINGS = (1.12, 1.28, 1.48)
 MARGINS_1COL_LAND = (52.0, 96.0, 156.0)
 MARGINS_1COL_PORT = (32.0, 56.0, 88.0)
 MARGINS_2COL = (32.0, 48.0, 68.0)
-TEXT_TOP_CHROME = 44.0
+TEXT_TOP_CHROME = 46.0
 TEXT_TOP_ZEN = 24.0
 FOOT_TALL = 92.0
 
@@ -321,7 +321,7 @@ class ReaderSession:
         m_tbl = MARGINS_1COL_LAND if dw > dh else MARGINS_1COL_PORT
         mx = m_tbl[max(0, min(2, c.margin))]
         top_y = TEXT_TOP_CHROME
-        bot = (dh - FOOT_TALL - 6.0) if self.foot_tall else (dh - 92.0)
+        bot = (dh - FOOT_TALL - 6.0) if self.foot_tall else (dh - 28.0)
         res = self.app.book_layout(
             self.dir, ch, c.pt, c.serif,
             SPACINGS[max(0, min(2, c.spacing))], mx,
@@ -1267,6 +1267,19 @@ class BookReaderScreen(Screen):
             self.open_listen = 0
             self.ses.listen_start()
 
+    def resume(self) -> None:
+        """Restored after Blank Slate chat or TOC closes on top of Books: re-apply reading orientation cleanly."""
+        self.ses.on_change = self._changed
+        want_rot = self.ses.conf.orient
+        if not self.ses.conf.orient_lock:
+            sensed = self._sense_orient()
+            if sensed >= 0:
+                want_rot = sensed
+        cur_rot = self.app.orient()
+        if want_rot != cur_rot and want_rot != 2:
+            self._apply_orient(want_rot, redraw_now=False)
+            self.app.redraw(RD_FULL)
+
     def leave(self) -> None:
         self.ses.save_state()
         # Restore upright Landscape when popping back to the Books shelf
@@ -1451,7 +1464,6 @@ class BookReaderScreen(Screen):
                       self.ses.cur_b if self.ses.listening else -1, c.bold)
 
         frac = self.ses.book_frac()
-        pct = int(frac * 100 + 0.5)
         if self.ses.listening:
             ry = dh - 48.0
             d.fill_rect(0, dh - FOOT_TALL, dw, FOOT_TALL, WHITE)
@@ -1461,18 +1473,28 @@ class BookReaderScreen(Screen):
             d.small_button(HOT_FPAUSE if self.ses.listening == 1 else HOT_FPLAY, dw - MARGIN - 160.0, ry - 26.0, 160.0, 52.0,
                            "Pause" if self.ses.listening == 1 else "Play", 1)
         else:
-            # Always-visible hairline visual progress bar along the top + centered Book Title (no progress %!)
-            d.hline(0, dw, 0.0, 1.5, LIGHT)
+            # Always-visible chapter-segmented top progress bar (7 du tall) + centered Book Title (no bottom UI, no %!)
+            bar_h = 7.0
+            d.fill_rect(0, 0, dw, bar_h, LIGHT)
             if frac > 0.0:
-                d.fill_rect(0, 0, dw * frac, 3.5, DARK)
+                d.fill_rect(0, 0, dw * frac, bar_h, BLACK)
+            # Crisp white chapter boundary notches along the top progress bar
+            if self.ses.nchapters > 1 and self.ses.total_size > 0:
+                acc = 0
+                last_x = -10.0
+                for sz in self.ses.sizes[:-1]:
+                    acc += sz
+                    cx_bar = dw * (acc / self.ses.total_size)
+                    if 6.0 <= cx_bar <= dw - 6.0 and cx_bar - last_x >= 5.0:
+                        d.fill_rect(cx_bar - 1.0, 0.0, 2.0, bar_h, WHITE)
+                        last_x = cx_bar
             hdr_m = 48.0 if dw > dh else 28.0
-            d.text_box(SANS, 8.2, hdr_m, 8.0, dw - 2 * hdr_m, 26.0, CENTRE, GRAY,
+            d.text_box(SANS, 8.2, hdr_m, 12.0, dw - 2 * hdr_m, 24.0, CENTRE, GRAY,
                        self.app.fit_text(self.ses.title, SANS, 8.2, dw - 2 * hdr_m))
-            if self.menu == 0:
-                d.dock_pages(self.ses.page, self.ses.npages)
 
         if self.menu == 1:
-            # Clean floating top reading bar: ‹ Books | [Aa] [TOC] [Orientation Lock] [Listen] [Ask] | [Control Center]
+            # Clean floating top reading bar only (no bottom bar!):
+            # ‹ Books | [Aa] [TOC] [Orientation Lock] [Listen] [Ask] | [Control Center]
             d.fill_rect(0, 0, dw, HEADER_H, WHITE)
             d.hline(0, dw, HEADER_H - 1.5, 2.0, BLACK)
             # Left: ‹ Books (book title removed from top bar — lives cleanly centered in the page header!)
@@ -1508,22 +1530,6 @@ class BookReaderScreen(Screen):
                     _draw_rd_icon(d, kind, bx + btn_w / 2.0, by + 25.0, fg)
                 d.hot(hot_id, bx, by, btn_w, 50.0, 14.0)
                 bx -= btn_g
-
-            # Clean bottom chapter scrubber band
-            by = dh - 134.0
-            d.fill_rect(0, by, dw, 134.0, WHITE)
-            d.hline(0, dw, by, 2.0, BLACK)
-            d.hot_plain(HOT_BAND, 0, by, dw, 134.0)
-            d.text_box(SEMI, 10.2, MARGIN + 64, by + 12, dw - 2 * MARGIN - 128, 32, CENTRE, BLACK,
-                       self.app.fit_text(self.ses.sec_title(), SEMI, 10.2, dw - 2 * MARGIN - 128))
-            d.text_box(SANS, 8.2, MARGIN + 64, by + 40, dw - 2 * MARGIN - 128, 22, CENTRE, DARK,
-                       f"Page {self.ses.page + 1} of {self.ses.npages} · {pct}%")
-            if self.ses.ch > 0:
-                d.small_button(HOT_PREVCH, MARGIN, by + 14, 52, 44, "‹", 0)
-            if self.ses.ch + 1 < self.ses.nchapters:
-                d.small_button(HOT_NEXTCH, dw - MARGIN - 52, by + 14, 52, 44, "›", 0)
-            d.progress_bar(MARGIN, by + 78, dw - 2 * MARGIN, 16.0, frac)
-            d.hot_plain(HOT_SCRUB, MARGIN, by + 62, dw - 2 * MARGIN, 54.0)
         elif self.menu == 2:
             self._draw_aa_sheet(d)
 
@@ -1591,24 +1597,8 @@ class BookReaderScreen(Screen):
                 return
             if h == HOT_ASK:
                 self.menu = 0
-                self.app.chat_about(self.ses.sha, self.ses.title)
-                return
-            if h in (HOT_PREVCH, HOT_NEXTCH):
-                self.ses.open_chapter(self.ses.ch + (1 if h == HOT_NEXTCH else -1), at_block=0)
-                self.app.redraw(RD_FAST)
-                return
-            if h == HOT_SCRUB:
-                f = max(0.0, min(1.0, (e.x - MARGIN) / max(1.0, slate.DW - 2 * MARGIN)))
-                target = int(f * self.ses.total_size)
-                acc = 0
-                for ci, sz in enumerate(self.ses.sizes):
-                    if acc + sz >= target or ci == self.ses.nchapters - 1:
-                        self.ses.open_chapter(ci, at_block=0)
-                        break
-                    acc += sz
-                self.app.redraw(RD_FAST)
-                return
-            if h == HOT_BAND:
+                self.ses.save_state()
+                self.app.book_chat(self.ses.dir, self.ses.title)
                 return
             self.menu = 0
             self.app.redraw(RD_FAST)
@@ -1682,7 +1672,7 @@ class BookReaderScreen(Screen):
             return
         # Reading mode taps: center opens menu, left/right turn pages
         dw, dh = slate.DW, slate.DH
-        if dw * 0.28 <= e.x <= dw * 0.72 and e.y < dh - 110:
+        if dw * 0.28 <= e.x <= dw * 0.72 and e.y < dh - 36.0:
             self.menu = 1
             self.app.redraw(RD_FAST)
         else:

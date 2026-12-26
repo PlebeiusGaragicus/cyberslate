@@ -69,7 +69,7 @@ double rb_last_refresh_at;
 
 static unsigned char *mem;
 static int w, h;
-static int fb32, hw_stride, soft_dark, kobo_mtk, hw_synced;
+static int fb32, hw_stride, soft_dark, kobo_mtk, hw_synced, last_cfa_skip;
 static uint32_t hwtcon_marker;
 static unsigned char *hw_fb;
 static unsigned r_off = 0, g_off = 8, b_off = 16, a_off = 24;
@@ -114,6 +114,7 @@ static int fb32_setup(int fd, const FBInkConfig *c) {
 	}
 	fb32 = 1;
 	hw_synced = 0;
+	last_cfa_skip = 1;   /* force clean HWTCON sync before first color CFA pass after init/rotate */
 	logm("fb32: %dx%d 32bpp shadow (stride %d, RGBA=%u/%u/%u/%u, color=%d, mtk=%d)",
 	     w, h, hw_stride, r_off, g_off, b_off, a_off, fb_rgb != NULL, kobo_mtk);
 	return 0;
@@ -360,6 +361,14 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 	/* Full-rect color check (matching KoboScreenMTK::fbIsGray): never crush untouched nearby colors to 1-bit B&W! */
 	if (!has_color && fb_rgb_on) has_color = fb32_rect_has_color(top, left, ww, hh);
 
+	/* Kaleido 3 HWTCON race guard: when transitioning from a CFA_SKIP monochrome update (or fb0 rotation)
+	 * to a chromatic CFA update, let the previous monochrome pipeline finish first so cfa_color_mapping
+	 * never collides with an in-flight CFA_SKIP update and silently drops color to greyscale. */
+	if (has_color && last_cfa_skip && hwtcon_marker) {
+		struct kobo_hwtcon_marker_data md = { hwtcon_marker, 0 };
+		ioctl(fd, KOBO_HWTCON_WAIT_FOR_UPDATE_COMPLETE, &md);
+	}
+
 	hwtcon_marker = hwtcon_marker >= 0x7ffffffeu ? 1u : hwtcon_marker + 1u;
 	struct kobo_hwtcon_update_data upd;
 	memset(&upd, 0, sizeof(upd));
@@ -425,6 +434,7 @@ static int kobo_hwtcon_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww,
 		     left, top, ww, hh, upd.waveform_mode, upd.update_mode, upd.flags, strerror(errno));
 		return -1;
 	}
+	last_cfa_skip = (upd.flags & KOBO_HWTCON_FLAG_CFA_SKIP) ? 1 : 0;
 	return 0;
 }
 #endif
@@ -460,10 +470,14 @@ int cs_fbink_refresh(int fd, uint32_t top, uint32_t left, uint32_t ww, uint32_t 
 		ui_actual_nrects = bi.nbands;
 		if (bi.nbands == 0) return 0;
 		int r = 0;
+		/* Never mix CFA_SKIP and color CFA bands back-to-back in the same refresh batch. */
+		int batch_color = bi.any_color;
+		for (int i = 0; i < bi.nbands && !batch_color; i++)
+			if (bi.bands[i].color) batch_color = 1;
 		for (int i = 0; i < bi.nbands; i++) {
 			const DirtyBand *b = &bi.bands[i];
 			ui_actual_rects[i] = (Rect){(int)b->left, (int)b->top, (int)b->width, (int)b->height};
-			if (kobo_hwtcon_refresh(fd, b->top, b->left, b->width, b->height, c, b->color) < 0)
+			if (kobo_hwtcon_refresh(fd, b->top, b->left, b->width, b->height, c, batch_color ? 1 : b->color) < 0)
 				r = -1;
 		}
 		rb_last_refresh_at = now_ms();

@@ -907,6 +907,7 @@ void pa_on_line(PyApp *a, char *l) {
 	else if (json_eq(l, t, c, "book_prepare")) pa_start_book_prepare(a, l, t);
 	else if (json_eq(l, t, c, "book_ingest")) pa_start_book_ingest(a, l, t);
 	else if (json_eq(l, t, c, "book_delete")) pa_book_delete(a, l, t);
+	else if (json_eq(l, t, c, "book_chat")) pa_book_chat(a, l, t);
 	else if (json_eq(l, t, c, "book_store_set")) pa_book_store_set(a, l, t);
 	else if (json_eq(l, t, c, "light_card")) {
 		int yk = json_get(l, t, 0, "y");

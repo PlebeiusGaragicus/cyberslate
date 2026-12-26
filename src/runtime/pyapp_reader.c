@@ -1078,6 +1078,18 @@ static void push_reader_item(const char *json_item) {
 	pyapp_push_at(s, "open");
 }
 
+void pa_book_chat(PyApp *a, const char *l, const jtok *t) {
+	if (a->vibe || pa_sandboxed() || !a->visible) return;
+	char dir[1200] = "", title[300] = "";
+	int dk = json_get(l, t, 0, "dir"), tk = json_get(l, t, 0, "title");
+	if (dk >= 0 && t[dk].type == J_STR) json_str(l, t, dk, dir, sizeof(dir));
+	if (tk >= 0 && t[tk].type == J_STR) json_str(l, t, tk, title, sizeof(title));
+	if (!dir[0] || strstr(dir, "..")) return;
+	/* Force upright Landscape before stacking a fresh Blank Slate chat with full book context on top of Books. */
+	if (fb_rotate != 0) ui_set_rotate_quiet(0);
+	chat_about(dir, title[0] ? title : "Book", 1);
+}
+
 static void os_rd_open_dir(const char *dir, int from_chat) {
 	if (!dir || !dir[0]) return;
 	char *o = NULL;
