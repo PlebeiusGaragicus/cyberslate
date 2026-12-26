@@ -116,7 +116,7 @@ try:
         s.d.cmd("poll")
         check("2a. never for charging: the charger plugged in lights nothing", s.wait_for(lambda: "chg=1 " in s.d.cmd("status"))
               and led() == ("none", "0"), s.d.cmd("status") + str(led()))
-        s.mark(); s.button("left", secs=1.4, wait=0)   # (held: Journal's voice notebook records)
+        s.mark(); s.button("left", secs=3.3, wait=0)   # (held: Journal's voice notebook records)
         check("2b. blinking: recording", s.wait_log("led: the microphone is hot: blinking", 6.0, since=True)
               and s.wait_for(lambda: led()[0] == "timer"), str(led()) + s.since()[-300:])
         s.wait_sees("Save note"); s.wait_log("journal: offline: the words after Stop", 6.0, since=True)   # (the notebook is up)
@@ -229,7 +229,7 @@ try:
         s.mark(); s.d.cmd("sleep"); slept = s.wait_log("power 1: sleeping", 5.0, since=True) and s.wait_state("screenSaver")
         s.mark(); s.tap(640, 300, wait=0); pull("0.50,0.50,-0.70"); s.line("pen down 600 500"); s.line("pen up 600 500")
         f = watch(s, None)
-        s.button("left", wait=0); s.button("right", secs=1.4, wait=0)
+        s.button("left", wait=0); s.button("right", secs=3.3, wait=0)
         f += watch(s, None)
         check("4f. asleep, touched by a finger and by the pen, moved and its buttons pressed: nothing is lit, nothing is asked and it sleeps on",
               slept and set(f) == {0} and not asked() and "state=screenSaver" in s.d.cmd("status") and "power 0" not in s.since(),

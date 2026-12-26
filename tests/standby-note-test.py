@@ -72,7 +72,7 @@ try:
     check("1. the face's dock has the hold at the right: Note", "Note" in " ".join(s.seen().words()), s.seen().words()[-12:])
     stroke(300)
     check("1b. the pen on the face does nothing", "open" not in since() and books() == (None, []), since()[-300:])
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     nb, pages = books()
     check("2. the right button held on the face: a fresh page of Scratch, shown in standby with no face over it",
           "standby: the right button held: Note" in since() and "open scratch" in since() and "a quick note: page 1 of 1" in since()
@@ -82,7 +82,7 @@ try:
     check("3. its dock: the presses turn its pages, the right one held saves it; nothing of it is a finger's",
           "Save" in words and "Page" in words and "Record" in words and "page 1 of 1" in words, words[-300:])
     n = len(s.logtext())
-    button("right", wait=1.0); button("left", secs=1.4, wait=1.5)
+    button("right", wait=1.0); button("left", secs=3.3, wait=1.5)
     nb, pages = books()
     said = "No microphone connected" in " ".join(s.seen().words())
     time.sleep(4.5)
@@ -112,7 +112,7 @@ try:
     nb, pages = books()
     check("7. … and of the left one: the page before", "standby: the left button: Page" in since() and nb and nb["page_idx"] == 0, (since()[-300:], nb))
     n = len(s.logtext())
-    button("right", secs=1.4, wait=2.5)
+    button("right", secs=3.3, wait=2.5)
     nb, pages = books()
     check("8. the right button held again: saved, the face back and Scratch closed under it",
           "standby: the right button held: Save" in since() and "open standby\n" in since() and "pyapp scratch: ended" in since()
@@ -121,7 +121,7 @@ try:
     nb, pages = books()
     check("8b. … and the pen is no longer answered", len(pages) == 2 and len(pages[0]) == 2 and pages[1] == [], pages)
     n = len(s.logtext())
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     nb, pages = books()
     check("9. the next quick note is the page nothing was drawn on, not one more", "a quick note: page 2 of 2" in since() and len(pages) == 2, since()[-300:])
     stroke(300)
@@ -141,7 +141,7 @@ d, s = slate(app="demo", CYBERSLATE_NOTE_IDLE_MS="5000")
 try:
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n = len(s.logtext())
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     up = "open scratch" in since() and "open standby" not in since()
     stroke(300)
     time.sleep(8.0)
@@ -160,7 +160,7 @@ d, s = slate()
 try:
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     n = len(s.logtext())
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     stroke(300)
     s._line("power 1 0 0"); time.sleep(2.0)   # (the daemon's line, as the slate sleeps)
     nb, pages = books()
@@ -211,8 +211,8 @@ echo "done 2.0"
         s._line("powerkey 1 0 0"); time.sleep(1.5)
         button("left")   # (Pause)
         n = len(s.logtext())
-        button("left", secs=1.4, wait=3.0)   # (a recording, over what is paused …)
-        button("right", secs=1.4, wait=3.0)   # (… put away)
+        button("left", secs=3.3, wait=3.0)   # (a recording, over what is paused …)
+        button("right", secs=3.3, wait=3.0)   # (… put away)
         words = s.seen().words()
         back = "standby: the left button held: Record" in since() and "standby: the right button held: Close" in since() and "open standby\n" in since()
         check("13. after a recording over a paused player its face has Pause and Play still", up and back and "Play" in words and "Pause" in words,
@@ -221,7 +221,7 @@ echo "done 2.0"
         button("right", wait=1.5)
         check("14. … and Play plays what was in it", "standby: the right button: Play" in since() and "audiobooks: playing" in since(), since()[-300:])
         n = len(s.logtext())
-        button("left", secs=1.4, wait=3.0); button("right", secs=1.4, wait=3.0)   # (a recording over what plays, put away)
+        button("left", secs=3.3, wait=3.0); button("right", secs=3.3, wait=3.0)   # (a recording over what plays, put away)
         words = s.seen().words()
         check("15. a recording over a player that plays: it plays on after, its face and buttons back",
               "standby: the right button held: Close" in since() and "what was playing plays on" in since() and "open standby\n" in since()
@@ -237,24 +237,24 @@ echo "done 2.0"
         own = index()["current_nb"]
         s._line("powerkey 1 0 0"); time.sleep(1.5)
         n = len(s.logtext())
-        button("right", secs=1.4, wait=3.0)
+        button("right", secs=3.3, wait=3.0)
         stroke(400)
         nb, pages = books()
         check("16. a note over a Scratch that was open: a fresh page of the quick notebook, the one it had open still its current one",
               "its app is open already" in since() and "a quick note: page 1 of 1" in since() and pages == [pages[0]] and len(pages[0]) == 1
               and index()["current_nb"] == own and nb["id"] != own and index()["notebooks"][-1]["id"] == nb["id"], (since()[-300:], pages))
         n = len(s.logtext())
-        button("left", secs=1.4, wait=3.0)
+        button("left", secs=3.3, wait=3.0)
         rec = "standby: the left button held: Record" in since() and "open journal" in since()
         stroke(500)   # (over the recording the pen is nobody's)
-        button("right", secs=1.4, wait=3.0)
+        button("right", secs=3.3, wait=3.0)
         words = s.seen().words()
         nb, pages = books()
         check("17. the left one held over a note records; put away, the note is in front again, and the pen drew nothing meanwhile",
               rec and "standby: the right button held: Close" in since() and "open standby" not in since() and "Save" in words and "Page" in words
               and len(pages[0]) == 1, (since()[-400:], words[-8:], pages))
         n = len(s.logtext())
-        button("right", secs=1.4, wait=2.5)
+        button("right", secs=3.3, wait=2.5)
         s._line("powerkey 1 0 0"); time.sleep(2.0)
         check("18. the note put away: Scratch is left open, on the page it was on, and the wake finds it there",
               "standby: the right button held: Save" in since() and "the quick note put away: back on page 1 of" in since()
@@ -271,33 +271,33 @@ try:
     n = len(s.logtext())
     s.press_id(9003, wait=1.0)               # (the control center is up)
     menu = s.seen().screen == "status"
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     check("19. awake, the right button held: a quick note over the app, a control center that was up closed first",
           menu and "status closed" in since() and s.seen().screen == "scratch" and "state=active " in d.cmd("status"), since()[-300:])
     stroke(300)
     nb, pages = books()
     check("20. … the pen draws on it", len(pages) == 1 and len(pages[0] or []) == 1, pages)
-    button("right", secs=1.4)
+    button("right", secs=3.3)
     check("21. held again: put away, the app in front again", "a quick note: put away" in since() and s.seen().screen == "demo", since()[-300:])
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     nb, pages = books()
     fresh = len(pages) == 2 and s.seen().screen == "scratch"
     s.back(); time.sleep(1.2)
     closed = s.seen().screen == "demo"
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     again = s.seen().screen == "scratch"
-    button("right", secs=1.4)
+    button("right", secs=3.3)
     check("22. the next is a fresh page; closed by its ✕ the hold opens one again, and does not close what is not there",
           fresh and closed and again and s.seen().screen == "demo", (fresh, closed, again, s.seen().screen))
     n = len(s.logtext())
-    button("left", secs=1.4, wait=3.5)
+    button("left", secs=3.3, wait=3.5)
     rec = "the microphone is hot" in since() or "journal" == s.seen().screen
     m = len(s.logtext())
-    button("right", secs=1.4, wait=3.0)
+    button("right", secs=3.3, wait=3.0)
     over = s.seen().screen == "scratch"
     time.sleep(1.5)
     quiet = "led: off" not in s.logtext()[m:] and "ended" not in s.logtext()[m:]
-    button("right", secs=1.4, wait=1.5)
+    button("right", secs=3.3, wait=1.5)
     check("23. a note taken while a memo records: the memo goes on under it and is there again after",
           rec and over and quiet and s.seen().screen == "journal", (rec, over, quiet, s.seen().screen, s.logtext()[m:][-500:]))
 finally:

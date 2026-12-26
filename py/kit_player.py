@@ -5,6 +5,7 @@ read-along transcript viewer, Standby player face, AVRCP headset buttons, and No
 """
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -1167,22 +1168,48 @@ class PlayerScreen(Screen):
         self._tr_page = 0
         # Fixed-page transcript cache (Journal-style: steady uniform SERIF text, zero window refresh on sentence change!)
         self._tr_layout_key: tuple[str, int, int, int] | None = None
-        self._tr_pages: list[list[tuple[float, float, float, str, int, float]]] = []
+        # Each segment: (ry, sx0, sx1, txt_s, sent_idx, seg_ts, word_spans: [(wx0, wx1, word_ts), ...])
+        self._tr_pages: list[list[tuple[float, float, float, str, int, float, list[tuple[float, float, float]]]]] = []
         self._tr_sent_page: dict[int, int] = {}
         self._tr_sent_spans: dict[int, list[tuple[int, float]]] = {}   # sent_idx -> [(page_idx, char_frac_start), ...]
         self._tr_sent_uls: dict[int, dict[int, list[tuple[float, float, float]]]] = {}   # sent_idx -> {pg: [(x0, x1, uy)]}
         self._tr_laid_next = 0
         self._tr_cur_y = 0.0
         self._tr_cur_x = 0.0
-        self._tr_in_para = 0
-        self._tr_prev_ts = -1e9
+        self._tr_para_chars = 0
+        self._tr_prev_end = -1e9
         self._tr_lh = 30.0
         self._tr_ul_off = 25.0
         self._tr_box = (448.0, 102.0, 546.0, 394.0)
         self._shown_sent = -1
         self._shown_pg = -1
         self._shown_sec = -1
-        self._sent_hits: list[float] = []
+        self._sent_hits: list[tuple[float, list[tuple[float, float, float]], float]] = []
+
+    def _load_tr_vis_map(self) -> dict[str, int]:
+        try:
+            raw = self.app.audio_store_get("podcasts", "transcript_vis.json").strip()
+            if raw:
+                obj = json.loads(raw)
+                if isinstance(obj, dict):
+                    return {str(k): (1 if v else 0) for k, v in obj.items()}
+        except Exception:
+            pass
+        return {}
+
+    def _save_tr_vis(self, key: str, on: bool) -> None:
+        if not key:
+            return
+        try:
+            mp = self._load_tr_vis_map()
+            mp[key] = 1 if on else 0
+            # Keep map compact (most recent 256 items)
+            if len(mp) > 256:
+                for k in list(mp.keys())[:-256]:
+                    del mp[k]
+            self.app.audio_store_set("podcasts", "transcript_vis.json", json.dumps(mp, separators=(",", ":")))
+        except Exception:
+            pass
 
     def _tkey(self) -> str:
         b = self.eng.book or {}
@@ -1202,8 +1229,8 @@ class PlayerScreen(Screen):
         self._tr_laid_next = 0
         self._tr_cur_y = 0.0
         self._tr_cur_x = 0.0
-        self._tr_in_para = 0
-        self._tr_prev_ts = -1e9
+        self._tr_para_chars = 0
+        self._tr_prev_end = -1e9
         self._tr_page = 0
         self._shown_sent = -1
         self._shown_pg = -1
@@ -1213,9 +1240,12 @@ class PlayerScreen(Screen):
         bid = str(b.get("id") or "")
         if not force and bid == self._book_id:
             return
+        changed_book = (bid != self._book_id)
         self._book_id = bid
         self._follow_live = True
         self._reset_tr_layout()
+        if bid and changed_book:
+            self.transcript_on = bool(self._load_tr_vis_map().get(self._tkey(), 0))
         self._tinfo = self.app.transcript_info(self._tkey()) if bid else {}
         if int(self._tinfo.get("state") or 0) == 2:
             self._sents = _parse_transcript_sentences(
@@ -1267,10 +1297,13 @@ class PlayerScreen(Screen):
             sp = wm.get(" ", 6.0)
 
             for idx, ts, te, ws in chunk_ws:
-                if self._tr_in_para > 0 and (self._tr_in_para >= 4 or (self._tr_prev_ts > -1e8 and ts - self._tr_prev_ts > 7.0)):
+                # Flow sentences continuously into natural book-like paragraphs; only start a new paragraph
+                # on a genuine silence gap (>2.5 s after previous sentence ENDED) or after ~520 chars of prose!
+                silence_gap = (self._tr_prev_end > -1e8 and (ts - self._tr_prev_end) > 2.5)
+                if self._tr_para_chars > 0 and (silence_gap or self._tr_para_chars >= 520):
                     self._tr_cur_y += lh + para_gap
                     self._tr_cur_x = 0.0
-                    self._tr_in_para = 0
+                    self._tr_para_chars = 0
                     if self._tr_cur_y + lh > ph + 1.0:
                         self._tr_pages.append([])
                         self._tr_cur_y = 0.0
@@ -1283,6 +1316,7 @@ class PlayerScreen(Screen):
                         dur = max(0.5, nxt_ts - ts)
 
                 seg_words: list[str] = []
+                seg_wspans: list[tuple[float, float, float]] = []
                 seg_x0 = self._tr_cur_x
                 seg_w = 0.0
                 seg_wt_before = 0.0
@@ -1292,7 +1326,7 @@ class PlayerScreen(Screen):
                 uls_by_pg = self._tr_sent_uls.setdefault(idx, {})
 
                 def flush_seg() -> None:
-                    nonlocal seg_words, seg_x0, seg_w
+                    nonlocal seg_words, seg_wspans, seg_x0, seg_w
                     if not seg_words:
                         return
                     pg_i = len(self._tr_pages) - 1
@@ -1304,10 +1338,11 @@ class PlayerScreen(Screen):
                         spans.append((pg_i, frac))
                     seg_ts = ts if pg_i == spans[0][0] else (ts + dur * frac)
                     txt_s = " ".join(seg_words)
-                    self._tr_pages[pg_i].append((self._tr_cur_y, seg_x0, seg_x0 + seg_w, txt_s, idx, seg_ts))
+                    self._tr_pages[pg_i].append((self._tr_cur_y, seg_x0, seg_x0 + seg_w, txt_s, idx, seg_ts, seg_wspans))
                     uls_by_pg.setdefault(pg_i, []).append((seg_x0, seg_x0 + seg_w, self._tr_cur_y + ul_off))
                     self._tr_cur_x = seg_x0 + seg_w
                     seg_words = []
+                    seg_wspans = []
                     seg_w = 0.0
 
                 def new_line() -> None:
@@ -1319,6 +1354,7 @@ class PlayerScreen(Screen):
 
                 for wd in ws:
                     ww = wm.get(wd, 20.0)
+                    w_ts = ts + dur * (done_wt / total_wt)
                     need_sp = sp if (self._tr_cur_x > 0.0 or seg_words) else 0.0
                     if seg_words and seg_x0 + seg_w + need_sp + ww > pw:
                         flush_seg()
@@ -1326,12 +1362,14 @@ class PlayerScreen(Screen):
                         seg_wt_before = done_wt
                         seg_x0 = 0.0
                         seg_words = [wd]
+                        seg_wspans = [(0.0, ww, w_ts)]
                         seg_w = ww
                     elif not seg_words and self._tr_cur_x > 0.0 and self._tr_cur_x + need_sp + ww > pw:
                         new_line()
                         seg_wt_before = done_wt
                         seg_x0 = 0.0
                         seg_words = [wd]
+                        seg_wspans = [(0.0, ww, w_ts)]
                         seg_w = ww
                     else:
                         if not seg_words:
@@ -1342,14 +1380,17 @@ class PlayerScreen(Screen):
                             seg_wt_before = done_wt
                             seg_x0 = self._tr_cur_x + (sp if self._tr_cur_x > 0.0 else 0.0)
                             seg_words = [wd]
+                            seg_wspans = [(seg_x0, seg_x0 + ww, w_ts)]
                             seg_w = ww
                         else:
+                            wx0 = seg_x0 + seg_w + sp
                             seg_words.append(wd)
+                            seg_wspans.append((wx0, wx0 + ww, w_ts))
                             seg_w += sp + ww
                     done_wt += len(wd) + 1
                 flush_seg()
-                self._tr_in_para += 1
-                self._tr_prev_ts = ts
+                self._tr_para_chars += int(total_wt)
+                self._tr_prev_end = max(te, ts)
             self._tr_laid_next = chunk_end
 
     def _target_page_for_sent(self, idx: int, cur_s: float) -> int:
@@ -1557,19 +1598,16 @@ class PlayerScreen(Screen):
 
         lh = self._tr_lh
         ul_off = self._tr_ul_off
-        seen_slots: dict[int, int] = {}
         with d.clip(px - 2.0, py - 2.0, pw + 4.0, ph + 4.0):
-            for ry, sx0, sx1, txt, idx, ts in self._tr_pages[self._tr_page]:
+            for ry, sx0, sx1, txt, idx, ts, wspans in self._tr_pages[self._tr_page]:
                 sy = py + ry
                 # Uniform SERIF BLACK text across all sentences -> zero reflow when underline moves!
                 d.text(SERIF, pt, px + sx0, sy, BLACK, txt)
                 if idx == cur_i:
                     d.hline(px + sx0, px + sx1, sy + ul_off, 2.5, BLACK)
-                if idx not in seen_slots and len(self._sent_hits) < 95:
-                    seen_slots[idx] = len(self._sent_hits)
-                    self._sent_hits.append(ts)
-                slot = seen_slots.get(idx)
-                if slot is not None:
+                if len(self._sent_hits) < 95:
+                    slot = len(self._sent_hits)
+                    self._sent_hits.append((px, wspans, ts))
                     d.hot_plain(HOT_PANE_SENT0 + slot, px + sx0, sy, max(24.0, sx1 - sx0), lh)
 
         if not self._follow_live:
@@ -1776,6 +1814,7 @@ class PlayerScreen(Screen):
             self.transcript_on = not self.transcript_on
             if self.transcript_on:
                 self._follow_live = True
+            self._save_tr_vis(self._tkey(), self.transcript_on)
             self.app.redraw(RD_FAST)
         elif h == HOT_PANE_TRANS:
             b = self.eng.book or {}
@@ -1799,15 +1838,28 @@ class PlayerScreen(Screen):
                 self.app.redraw(RD_QUIET)
                 self.app.update(rx, py, rw, ph, "GL16")
         elif HOT_PANE_SENT0 <= h < HOT_PANE_SENT0 + len(self._sent_hits):
-            st = self._sent_hits[h - HOT_PANE_SENT0]
-            self.app.logm(f"audiobooks: the transcript: from {int(round(st))} s")
+            px_hit, wspans, fallback_ts = self._sent_hits[h - HOT_PANE_SENT0]
+            # Jump straight to the exact tapped word (not the start of the sentence!), matching Journal!
+            st = fallback_ts
+            if wspans:
+                rel_x = e.x - px_hit
+                best_d = 1e9
+                for wx0, wx1, w_ts in wspans:
+                    if wx0 - 2.0 <= rel_x <= wx1 + 2.0:
+                        st = w_ts
+                        break
+                    dist = abs(rel_x - (wx0 + wx1) * 0.5)
+                    if dist < best_d:
+                        best_d = dist
+                        st = w_ts
+            self.app.logm(f"audiobooks: the transcript: from {st:.1f} s")
             old_sent = self._shown_sent
             old_pg = self._shown_pg
             self._follow_live = True
             self.eng.go_global_s(st, keep_ret=True)
             if self.eng.playing != 1:
                 self.eng.pause(False)
-            # If the tapped sentence stays on the SAME fixed page, move ONLY the underline in DU (zero window refresh!)
+            # If the tapped word stays on the SAME fixed page, move ONLY the underline in DU (zero window refresh!)
             cur_i = self._active_sent_idx()
             new_pg = self._target_page_for_sent(cur_i, st)
             rx, py, rw, ph = self._tr_box

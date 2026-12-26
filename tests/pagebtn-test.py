@@ -81,17 +81,17 @@ try:
           and len(clicks) == k + 1 and clicks[-1][1] > clicks[0][1], since()[-300:] + str(clicks))
     s.tap(40, 44, wait=0.8)
     n = len(s.logtext())
-    button("right", secs=0.7); button("left")
-    check("1d. a button let go within a second is a press, not a hold",
+    button("right", secs=1.2); button("left")
+    check("1d. a button let go before 3 s is a press, not a hold",
           "the right one: pagedown" in since() and "held" not in since() and "open status" not in since(), since()[-300:])
     n = len(s.logtext())
-    button("right", secs=1.4)
+    button("right", secs=3.3)
     opened = "the right one held: a quick note" in since() and s.wait_log("open scratch") and "open status" not in since() and "apps: page " not in since()
-    button("right", secs=1.4)
+    button("right", secs=3.3)
     check("2. the right one held: a quick note, and held again it is put away",
           opened and "a quick note: put away" in since() and s.seen().screen == "apps", since()[-300:])
     n = len(s.logtext())
-    button("left", secs=1.4, wait=3.0)
+    button("left", secs=3.3, wait=3.0)
     check("3. the left one held: a voice memo", "the left one held: a voice memo" in since() and "open journal" in since(), since()[-300:])
 finally:
     s.close(); md.close(); srv.close()
@@ -102,7 +102,7 @@ try:
     s.press_id(9003, wait=1.0)           # (the header's slot) the control center, over Journal's list …
     s.press("Wi-Fi", wait=1.0)           # … its Wi-Fi ›: a Settings page over Journal
     n = len(s.logtext())
-    button("left", secs=1.4, wait=3.0)
+    button("left", secs=3.3, wait=3.0)
     check("3b. a voice memo asked for over a screen that covers Journal: that screen closes for the notebook",
           "open wifi" in s.logtext() and "open under wifi, which closes for record" in since() and "not opened" not in since(), since()[-400:])
 finally:
@@ -203,7 +203,7 @@ s = drive.Slate("journal", host=HOST, seed=seed, env={"CYBERSLATE_PAGEKEYS": "1"
 try:
     s.tap(500, 185, wait=1.5)   # (the memo, the newest of the list)
     n = len(s.logtext())
-    button("right"); button("right", secs=1.4, wait=1.5)
+    button("right"); button("right", secs=3.3, wait=1.5)
     check("9. Journal's memo: its dock's places are its own (Play by the right button; held, the memo goes to the Agent)",
           "the right one: Play (dock_play)" in since() and "the right one held: Share (dock_share)" in since()
           and "journal: shared with Blank Slate" in since() and "open status" not in since(), since()[-500:])

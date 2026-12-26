@@ -115,7 +115,7 @@ def button(s, which, secs=0.05, wait=0.8): s.button(which, secs, wait)
 
 def memo_then_standby(s):   # (awake: the left button held opens Journal's voice notebook)
     n = len(s.logtext())
-    button(s, "left", secs=1.4, wait=4.0)
+    button(s, "left", secs=3.3, wait=4.0)
     s._line("powerkey 1 0 0"); time.sleep(1.5)
     return "open journal" in s.logtext()[n:] and "standby: the power button" in s.logtext()[n:] and "open standby" not in s.logtext()[n:]
 
@@ -125,7 +125,7 @@ try:
     s._line("powerkey 1 0 0"); time.sleep(1.0)
     button(s, "left"); button(s, "right")
     check("5a. on the face a press of a button with nothing in a player does nothing", s.logged("open standby") and not s.logged("the left button") and not s.logged("the right button"), s.logtext()[-300:])
-    button(s, "left", secs=1.4)
+    button(s, "left", secs=3.3)
     check("5b. the left button held: a recording asked for (here: no microphone)",
           s.logged("standby: the left button held: Record") and s.logged("no microphone connected") and not s.logged("open journal"), s.logtext()[-300:])
 finally:
@@ -141,7 +141,7 @@ finally:
 d, s = front()
 try:
     up = memo_then_standby(s)
-    button(s, "left"); button(s, "right", secs=1.4, wait=1.5)
+    button(s, "left"); button(s, "right", secs=3.3, wait=1.5)
     check("5e. on a session left is the microphone, and right held puts the exchange away: the face again",
           up and s.logged("standby: the left button: Speak") and s.logged("standby: the right button held: Close") and s.logged("open standby\n"), s.logtext()[-400:])
 finally:

@@ -32,10 +32,10 @@
 #include "os.h"
 #include "pyapp.h"
 
-#define BTN_HOLD_MS 1000.0
+#define BTN_HOLD_MS 3000.0
 #define AGAIN_MS 350.0
 #define FILL_MS 60.0   /* standby: a frame of a hold's place filling */
-#define FILL_WAIT_MS 150.0   /* … the first of them, after the button went down */
+#define FILL_WAIT_MS 400.0   /* … the first of them, after the button went down */
 #define BOTH_MS 2000.0
 static double both_at;       /* both are down since (0: not, or one was let go) */
 static struct {

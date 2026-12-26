@@ -194,12 +194,12 @@ try:
     s = slate("apps", headset=False)
     try:
         s.power(wait=0); there = s.wait_state("standby") and s.wait_log("open standby")
-        s.mark(); n = len(mic()); s.button("left", secs=1.4, wait=0.2)
+        s.mark(); n = len(mic()); s.button("left", secs=3.3, wait=0.2)
         check("3. there is no microphone without a headset: in standby the left button held says so, and no recorder starts",
               s.up and there and s.wait_log("no microphone connected", since=True) and s.wait_sees("No microphone connected")
               and not s.wait_for(lambda: mic()[n:] or "open journal" in s.since(), 1.5), mic()[n:] + s.since()[-300:])
         s.power(wait=0); s.wait_state("active"); time.sleep(1.0)
-        s.mark(); n = len(mic()); s.button("left", secs=1.4, wait=0.2)
+        s.mark(); n = len(mic()); s.button("left", secs=3.3, wait=0.2)
         check("3b. … and awake the same: a short message, and neither Journal nor a recorder opens",
               s.wait_log("the left one held: a voice memo", since=True) and s.wait_log("no microphone connected", since=True)
               and s.wait_sees("No microphone connected") and not s.wait_for(lambda: mic()[n:] or "open journal" in s.since(), 1.5),
@@ -209,7 +209,7 @@ try:
 
     s = slate("apps", btd=False)
     try:
-        s.mark(); n = len(mic()); s.button("left", secs=1.4, wait=0.2)
+        s.mark(); n = len(mic()); s.button("left", secs=3.3, wait=0.2)
         check("3c. … and with no Bluetooth daemon at all there is no headset: nothing stays a standby, the left button held says so, no recorder starts",
               s.up and s.logged("standby: stayed by nothing") and s.wait_log("no microphone connected", since=True)
               and s.wait_sees("No microphone connected") and not s.wait_for(lambda: mic()[n:] or "open journal" in s.since(), 1.5)
