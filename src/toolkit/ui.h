@@ -471,6 +471,7 @@ int ui_init(void);
 void ui_loop(void);
 void ui_close(void);
 int ui_set_rotate(int rot); /* rotate /dev/fb0 (0..3), reinit geometry, and redraw (no-op if unchanged) */
+int ui_set_rotate_quiet(int rot); /* rotate /dev/fb0 (0..3) and reinit geometry without triggering redraw yet */
 void tap_reset(void);       /* ignore input made before now */
 void set_moves(int on);
 void ui_inject_finger(const char *what, int finger, int devx, int devy);   /* (evdev_input.c: per-slot multi-touch) */

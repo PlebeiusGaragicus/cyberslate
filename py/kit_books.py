@@ -14,11 +14,12 @@ import time
 from typing import Any, Callable
 
 import kit
+import slate
 from slate import (
     App, Screen, Draw, Ev,
     SANS, SEMI, BOLD, SERIF, SERIF_B, LEFT, RIGHT, CENTRE,
     BLACK, DARK, GRAY, LIGHT, PALE, WHITE,
-    DW, DH, MARGIN, HEADER_H, HOT_BACK,
+    MARGIN, HEADER_H, STATUS_W, HOT_BACK,
     RD_FAST, RD_FULL, RD_FLASH, PG_WRAP, PG_POP, pager_event,
     PLAYER_RATES,
 )
@@ -30,23 +31,21 @@ MARGINS_1COL_PORT = (32.0, 56.0, 88.0)
 MARGINS_2COL = (32.0, 48.0, 68.0)
 TEXT_TOP_CHROME = 44.0
 TEXT_TOP_ZEN = 24.0
-FOOT_Y = DH - 38.0
 FOOT_TALL = 92.0
 
 # Reader hot IDs
 HOT_ASK, HOT_CONTENTS, HOT_AA, HOT_PREVCH, HOT_NEXTCH, HOT_SHEET = 60, 61, 62, 63, 64, 65
-HOT_SIZE_DN, HOT_SIZE_UP, HOT_RLIGHT = 66, 67, 69
+HOT_SIZE_DN, HOT_SIZE_UP, HOT_ORIENT_LOCK = 66, 67, 68
 HOT_FONT0, HOT_SPACING0, HOT_MARGIN0, HOT_JUSTIFY0 = 70, 75, 80, 85
 HOT_LISTEN, HOT_TOPLAYER, HOT_VOICE = 90, 96, 97
 HOT_AA_CLOSE = 110
-HOT_AA_TAB0 = 112        # 112..114: Font, Layout, Theme
+HOT_AA_TAB0 = 112        # 112..113: Font, Layout
 HOT_PT_STOP0 = 120       # 120..129: direct size slider stops
 HOT_BOLD_DN, HOT_BOLD_UP = 138, 139
 HOT_BOLD_STOP0 = 140     # 140..145: direct weight 0..5 stops
 HOT_FAM0 = 150           # 150..169: visual font specimen cards
 HOT_COL0 = 175           # 175..176: 1-col / 2-col spread
-HOT_HYPHEN, HOT_PARAGAP, HOT_CHROME = 178, 179, 180
-HOT_THEME0 = 182         # 182..184: Paper / Warm / Night
+HOT_HYPHEN, HOT_PARAGAP = 178, 179
 HOT_FVOLDOWN, HOT_FVOLUP, HOT_FSLOWER, HOT_FFASTER, HOT_FPLAY, HOT_FREADALOUD, HOT_FPAUSE = 900, 901, 902, 903, 904, 905, 955
 HOT_BAND, HOT_SCRUB, HOT_JUMPBACK = 920, 921, 922
 
@@ -128,8 +127,8 @@ class ReaderConf:
         self.hyphen = 1
         self.cols = 1
         self.para_gap = 0
-        self.theme = 0        # 0: Paper, 1: Warm Sepia, 2: Night
-        self.chrome = 1       # 1: subtle running header/footer, 0: pure Zen
+        self.orient = 0       # last used reading orientation (0 landscape, 1 portrait RH, 2 land 180, 3 portrait LH)
+        self.orient_lock = 0  # 0: auto-rotate with accelerometer, 1: locked to current orientation
         self.rate = 2
         self.expr = 1
         self.voice = 0
@@ -153,8 +152,9 @@ class ReaderConf:
             for k, attr, lo, hi in (
                 ("serif", "serif", 0, 1), ("spacing", "spacing", 0, 2), ("margin", "margin", 0, 2),
                 ("justify", "justify", 0, 1), ("bold", "bold", 0, 5), ("hyphen", "hyphen", 0, 1),
-                ("cols", "cols", 1, 2), ("para_gap", "para_gap", 0, 1), ("theme", "theme", 0, 2),
-                ("chrome", "chrome", 0, 1), ("rate", "rate", 0, len(PLAYER_RATES) - 1),
+                ("cols", "cols", 1, 2), ("para_gap", "para_gap", 0, 1),
+                ("orient", "orient", 0, 3), ("orient_lock", "orient_lock", 0, 1),
+                ("rate", "rate", 0, len(PLAYER_RATES) - 1),
                 ("expression", "expr", 0, 1), ("voice", "voice", 0, 1), ("character", "chr", 0, 1),
                 ("narrator_deep", "ndeep", 0, 1), ("character_deep", "cdeep", 0, 1), ("volume", "vol", 0, 100),
             ):
@@ -175,7 +175,7 @@ class ReaderConf:
         txt = (
             f"pt={self.pt:.2f}\nserif={self.serif}\nfont={self.font}\nspacing={self.spacing}\n"
             f"margin={self.margin}\njustify={self.justify}\nbold={self.bold}\nhyphen={self.hyphen}\n"
-            f"cols={self.cols}\npara_gap={self.para_gap}\ntheme={self.theme}\nchrome={self.chrome}\n"
+            f"cols={self.cols}\npara_gap={self.para_gap}\norient={self.orient}\norient_lock={self.orient_lock}\n"
             f"rate={self.rate}\nexpression={self.expr}\nvoice={self.voice}\ncharacter={self.chr}\n"
             f"narrator_deep={self.ndeep}\ncharacter_deep={self.cdeep}\nvolume={self.vol}\n"
         )
@@ -315,16 +315,17 @@ class ReaderSession:
         self.ch = ch
         self.words_cache = []
         c = self.conf
-        m_tbl = MARGINS_1COL_LAND if DW > DH else MARGINS_1COL_PORT
+        dw, dh = slate.DW, slate.DH
+        m_tbl = MARGINS_1COL_LAND if dw > dh else MARGINS_1COL_PORT
         mx = m_tbl[max(0, min(2, c.margin))]
-        top_y = TEXT_TOP_CHROME if c.chrome else TEXT_TOP_ZEN
-        bot = (DH - FOOT_TALL - 6.0) if self.foot_tall else (DH - 92.0)
+        top_y = TEXT_TOP_CHROME
+        bot = (dh - FOOT_TALL - 6.0) if self.foot_tall else (dh - 92.0)
         res = self.app.book_layout(
             self.dir, ch, c.pt, c.serif,
             SPACINGS[max(0, min(2, c.spacing))], mx,
             c.justify, top_y, bot,
             font_id=c.font, hyphen=c.hyphen, cols=1,
-            para_gap=c.para_gap, theme=c.theme,
+            para_gap=c.para_gap, theme=0,
         )
         if not res:
             self.npages, self.pages, self.nwords = 1, [[0, 0]], 0
@@ -726,11 +727,12 @@ class VoicePanelScreen(Screen):
         self.app.logm("open voice")
 
     def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
         d.backdrop()
-        w = min(680.0, DW - 2 * MARGIN)
+        w = min(680.0, dw - 2 * MARGIN)
         h = 460.0
-        x = (DW - w) / 2.0
-        y0 = (DH - h) / 2.0
+        x = (dw - w) / 2.0
+        y0 = (dh - h) / 2.0
         d.card_frame(x, y0, w, h)
         d.hot_plain(HOT_VP_SHEET, x, y0, w, h)
         c = self.ses.conf
@@ -842,14 +844,15 @@ class TocMarksScreen(Screen):
 
     def _per(self) -> int:
         top_y = HEADER_H + (80.0 if self.show_tabs else 16.0)
-        return max(1, int((DH - 76.0 - top_y) / (92.0 if self.tab == 1 else 62.0)))
+        return max(1, int((slate.DH - 76.0 - top_y) / (92.0 if self.tab == 1 else 62.0)))
 
     def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
         d.clear(WHITE)
         d.header("Contents" if not self.show_tabs else ("Contents" if self.tab == 0 else "Bookmarks"))
         y = HEADER_H + 12.0
         if self.show_tabs:
-            d.segmented_pill(HOT_MK_TAB0, MARGIN, y, DW - 2 * MARGIN, 56, ["Contents", "Bookmarks"], self.tab)
+            d.segmented_pill(HOT_MK_TAB0, MARGIN, y, dw - 2 * MARGIN, 56, ["Contents", "Bookmarks"], self.tab)
             y += 68.0
         rows = self._rows()
         per = self._per()
@@ -864,29 +867,29 @@ class TocMarksScreen(Screen):
             if self.tab == 0:
                 lv, ch, _off, ttl = r
                 indent = min(3, max(0, int(lv))) * 24.0
-                d.text_box(SEMI if ch == self.ses.ch else SANS, 10.5, MARGIN + indent, y, DW - 2 * MARGIN - indent, rh - 4,
-                           LEFT, BLACK if ch >= 0 else GRAY, self.app.fit_text(str(ttl), SANS, 10.5, DW - 2 * MARGIN - indent))
+                d.text_box(SEMI if ch == self.ses.ch else SANS, 10.5, MARGIN + indent, y, dw - 2 * MARGIN - indent, rh - 4,
+                           LEFT, BLACK if ch >= 0 else GRAY, self.app.fit_text(str(ttl), SANS, 10.5, dw - 2 * MARGIN - indent))
                 if ch >= 0:
-                    d.hot(HOT_CT0 + i0 + k, MARGIN, y, DW - 2 * MARGIN, rh - 4, 10)
+                    d.hot(HOT_CT0 + i0 + k, MARGIN, y, dw - 2 * MARGIN, rh - 4, 10)
             else:
                 # bookmark: [ch, blk, wi, when, snip, (note)]
                 ch = int(r[0]) if len(r) > 0 and r[0].isdigit() else 0
                 snip = r[4] if len(r) > 4 else ""
                 note = r[5] if len(r) > 5 else ""
-                rw = DW - 2 * MARGIN - 64.0
+                rw = dw - 2 * MARGIN - 64.0
                 d.text_box(SEMI, 10.2, MARGIN, y + 6, rw, 36, LEFT, BLACK,
                            self.app.fit_text(f"Ch. {ch + 1} · {snip}", SEMI, 10.2, rw))
                 if note:
                     d.text_box(SANS, 9.2, MARGIN, y + 44, rw, 34, LEFT, DARK, self.app.fit_text(note, SANS, 9.2, rw))
                 d.hot(HOT_CT0 + i0 + k, MARGIN, y, rw, rh - 4, 10)
-                d.text_box(SEMI, 13, DW - MARGIN - 56, y, 56, rh - 4, CENTRE, DARK, "×")
-                d.hot(HOT_MK_DEL0 + i0 + k, DW - MARGIN - 60, y, 60, rh - 4, 12)
-            d.hline(MARGIN, DW - MARGIN, y + rh - 2, 1.0, LIGHT)
+                d.text_box(SEMI, 13, dw - MARGIN - 56, y, 56, rh - 4, CENTRE, DARK, "×")
+                d.hot(HOT_MK_DEL0 + i0 + k, dw - MARGIN - 60, y, 60, rh - 4, 12)
+            d.hline(MARGIN, dw - MARGIN, y + rh - 2, 1.0, LIGHT)
             y += rh
         if not rows:
-            d.text_box(SANS, 11, MARGIN, y + 60, DW - 2 * MARGIN, 48, CENTRE, GRAY,
+            d.text_box(SANS, 11, MARGIN, y + 60, dw - 2 * MARGIN, 48, CENTRE, GRAY,
                        "No bookmarks yet." if self.tab == 1 else "No table of contents.")
-        d.pager(DH - 76.0, self.page, np)
+        d.pager(dh - 76.0, self.page, np)
         d.dock_pages(self.page, np)
 
     def event(self, e: Ev) -> None:
@@ -968,19 +971,21 @@ class ListenPlayerScreen(Screen):
             self.app.standby_face(None)
             return
         def draw_sb(d: Draw) -> None:
+            dw = slate.DW
             d.clear(WHITE)
             pct = int(self.ses.book_frac() * 100 + 0.5)
-            d.text_box(BOLD, 16, MARGIN, 120, DW - 2 * MARGIN, 60, CENTRE, BLACK,
-                       self.app.fit_text(self.ses.title, BOLD, 16, DW - 2 * MARGIN))
-            d.text_box(SANS, 11, MARGIN, 190, DW - 2 * MARGIN, 44, CENTRE, DARK,
-                       self.app.fit_text(self.ses.sec_title(), SANS, 11, DW - 2 * MARGIN))
-            d.text_box(SEMI, 12, MARGIN, 260, DW - 2 * MARGIN, 44, CENTRE, BLACK,
+            d.text_box(BOLD, 16, MARGIN, 120, dw - 2 * MARGIN, 60, CENTRE, BLACK,
+                       self.app.fit_text(self.ses.title, BOLD, 16, dw - 2 * MARGIN))
+            d.text_box(SANS, 11, MARGIN, 190, dw - 2 * MARGIN, 44, CENTRE, DARK,
+                       self.app.fit_text(self.ses.sec_title(), SANS, 11, dw - 2 * MARGIN))
+            d.text_box(SEMI, 12, MARGIN, 260, dw - 2 * MARGIN, 44, CENTRE, BLACK,
                        f"{'Playing' if self.ses.listening == 1 else 'Paused'} · {pct}%")
         self.app.standby_face(draw_sb, look=self.ses.listening * 1000 + int(self.ses.book_frac() * 100), back_s=30, fwd_s=30)
 
     def draw(self, d: Draw) -> None:
+        dw, dh = slate.DW, slate.DH
         d.clear(WHITE)
-        d.header(self.app.fit_text(self.ses.title, SEMI, 14, DW - 260))
+        d.header(self.app.fit_text(self.ses.title, SEMI, 14, dw - 260))
         # Left column: cover art + quick controls (Contents, Bookmark, Read page)
         cx, cy, cs = MARGIN + 20.0, HEADER_H + 24.0, 320.0
         if self.ses.cover:
@@ -997,7 +1002,7 @@ class ListenPlayerScreen(Screen):
 
         # Right column: title, section, progress bar, transport, bottom controls (volume, speed, voice)
         rx = MARGIN + 390.0
-        rw = DW - MARGIN - rx
+        rw = dw - MARGIN - rx
         d.text_box(BOLD, 14, rx, HEADER_H + 30.0, rw, 50, LEFT, BLACK, self.app.fit_text(self.ses.title, BOLD, 14, rw))
         d.text_box(SANS, 10.5, rx, HEADER_H + 86.0, rw, 40, LEFT, DARK,
                    self.app.fit_text(self.ses.author or self.ses.sec_title(), SANS, 10.5, rw))
@@ -1009,18 +1014,18 @@ class ListenPlayerScreen(Screen):
         d.small_button(HOT_PL_NEXTCH, rx + 166.0, HEADER_H + 204.0, 152.0, 44.0, "Section ›", 0)
 
         # Transport row
-        d.ptransport_small(rx, DW - MARGIN, HEADER_H + 324.0, 1 if self.ses.listening == 1 else 0,
+        d.ptransport_small(rx, dw - MARGIN, HEADER_H + 324.0, 1 if self.ses.listening == 1 else 0,
                            HOT_PL_BACK30, HOT_PL_PLAY, HOT_PL_FWD30, 30, 30)
 
         # Bottom controls row: Volume, Speed, Voice button (HOT_PL_EXPR = 11)
-        ry = DH - 88.0
+        ry = dh - 88.0
         vw = 240.0
         d.pvolume(rx, ry, vw, self.ses.conf.vol, HOT_PL_VOLDOWN, HOT_PL_VOLUP)
         d.pspeed(rx + vw + 18.0, ry, self.ses.conf.rate, HOT_PL_SLOWER, HOT_PL_FASTER)
-        d.picon("voice", DW - MARGIN - 72.0, ry - 36.0, HOT_PL_EXPR, 72.0)
+        d.picon("voice", dw - MARGIN - 72.0, ry - 36.0, HOT_PL_EXPR, 72.0)
 
         # Invisible dock skip hot (matches bookmark-note-test.py FWD30 = 9014)
-        d.hot_plain(HOT_DOCK_FWD30, DW - 180, DH - 44, 180, 44)
+        d.hot_plain(HOT_DOCK_FWD30, dw - 180, dh - 44, 180, 44)
 
     def _add_bookmark(self) -> None:
         when_lbl, _snip = self.ses.bookmark_add()
@@ -1087,12 +1092,28 @@ def _draw_rd_icon(d: Draw, kind: str, cx: float, cy: float, fg: int = BLACK) -> 
         for dy in (-7.5, 0.0, 7.5):
             d.disc(cx - 9.0, cy + dy, 2.0, fg)
             d.line(cx - 3.5, cy + dy, cx + 10.0, cy + dy, 2.3, fg)
-    elif kind == "light":
-        d.disc(cx, cy, 5.2, fg)
-        for k in range(8):
-            a = k * math.pi / 4.0
-            d.line(cx + 8.5 * math.cos(a), cy + 8.5 * math.sin(a),
-                   cx + 12.2 * math.cos(a), cy + 12.2 * math.sin(a), 2.1, fg)
+    elif kind in ("orient_lock", "orient_unlock"):
+        # iPadOS-style circular rotation arrow surrounding a crisp padlock
+        r = 13.5
+        d.arc(cx, cy, r, 2.2, 46.0, 326.0, fg)
+        a = 326.0 * math.pi / 180.0
+        tx, ty = cx + r * math.cos(a), cy + r * math.sin(a)
+        ux, uy = -math.sin(a), math.cos(a)
+        nx, ny = math.cos(a), math.sin(a)
+        d.polygon([
+            tx + ux * 4.8, ty + uy * 4.8,
+            tx - ux * 3.4 + nx * 4.4, ty - uy * 3.4 + ny * 4.4,
+            tx - ux * 3.4 - nx * 4.4, ty - uy * 3.4 - ny * 4.4,
+        ], fg)
+        # Padlock body + shackle (closed when locked, lifted open when unlocked)
+        d.round_rect(cx - 5.0, cy - 0.5, 10.0, 7.8, 1.8, fg)
+        if kind == "orient_lock":
+            d.arc(cx, cy - 1.5, 3.2, 2.0, 180.0, 360.0, fg)
+            d.line(cx - 3.2, cy - 1.5, cx - 3.2, cy + 0.5, 2.0, fg)
+            d.line(cx + 3.2, cy - 1.5, cx + 3.2, cy + 0.5, 2.0, fg)
+        else:
+            d.arc(cx + 1.4, cy - 3.4, 3.2, 1.9, 195.0, 345.0, fg)
+            d.line(cx - 1.8, cy - 3.4, cx - 1.8, cy + 0.2, 1.9, fg)
     elif kind == "listen":
         d.glyph("speaking_head", cx, cy, 26.0, fg)
     elif kind == "ask":
@@ -1139,24 +1160,79 @@ def _draw_rd_icon(d: Draw, kind: str, cx: float, cy: float, fg: int = BLACK) -> 
 class BookReaderScreen(Screen):
     name = "reader"
     seen_name = True
+    ticks = True
 
     def __init__(self, app: App, ses: ReaderSession, open_listen: int = 0):
         super().__init__(app)
         self.ses = ses
+        self.tick_ms = 450
         self.open_listen = open_listen   # 1: full Listen player, 2: page Read Aloud
         self.menu = 0                    # 0 reading, 1 top bar + jump band, 2 live Aa sheet
-        self.aa_tab = 0                  # 0 Font, 1 Layout, 2 Theme
+        self.aa_tab = 0                  # 0 Font, 1 Layout
         self.fonts: list[dict[str, Any]] = []
+        self._pend_rot = -1
+        self._pend_rot_n = 0
 
     def _ensure_fonts(self) -> list[dict[str, Any]]:
         if not self.fonts:
             self.fonts = self.app.book_fonts()
         return self.fonts
 
+    def _apply_orient(self, rot: int, redraw_now: bool = True) -> None:
+        rot = int(rot) & 3
+        cur = self.app.orient()
+        if cur != rot:
+            self.app.set_orient(rot)
+            if self.ses.conf.orient != rot:
+                self.ses.conf.orient = rot
+                self.ses.conf.save()
+            self.ses.relayout()
+            if redraw_now and self.app.top() is self:
+                self.app.redraw(RD_FULL)
+
+    def _sense_orient(self) -> int:
+        """Read native rotate=0 KX122 gravity vector and classify clear 90-degree orientation (0..3), or -1 if flat/ambiguous."""
+        g = self.app.accel_raw()
+        if not g:
+            return -1
+        rx, ry, rz = g
+        if abs(rz) > 0.78:
+            return -1   # lying flat on a desk/table -> hold current orientation
+        ax, ay = abs(rx), abs(ry)
+        if max(ax, ay) < 0.58 or abs(ax - ay) < 0.22:
+            return -1   # near 45-degree diagonal -> hysteresis hold
+        if ay >= ax:
+            return 0 if ry > 0 else 2
+        return 1 if rx < 0 else 3
+
+    def tick(self) -> None:
+        if self.app.top() is not self or self.ses.conf.orient_lock:
+            self._pend_rot, self._pend_rot_n = -1, 0
+            return
+        cand = self._sense_orient()
+        if cand < 0 or cand == self.app.orient():
+            self._pend_rot, self._pend_rot_n = -1, 0
+            return
+        if cand == self._pend_rot:
+            self._pend_rot_n += 1
+        else:
+            self._pend_rot, self._pend_rot_n = cand, 1
+        if self._pend_rot_n >= 2:
+            self._pend_rot, self._pend_rot_n = -1, 0
+            self._apply_orient(cand, redraw_now=True)
+
     def enter(self) -> None:
         self.app.logm("open reader")
         self.ses.on_change = self._changed
         self._ensure_fonts()
+        # Restore last used reading orientation before drawing!
+        want_rot = self.ses.conf.orient
+        if not self.ses.conf.orient_lock:
+            sensed = self._sense_orient()
+            if sensed >= 0:
+                want_rot = sensed
+        if want_rot != self.app.orient():
+            self._apply_orient(want_rot, redraw_now=False)
         if os.environ.get("CYBERSLATE_READER_CHAPTER"):
             self.ses.open_chapter(max(0, int(os.environ["CYBERSLATE_READER_CHAPTER"]) - 1), at_block=0)
         if os.environ.get("CYBERSLATE_READER_PAGE"):
@@ -1164,7 +1240,7 @@ class BookReaderScreen(Screen):
         if os.environ.get("CYBERSLATE_READER_MENU"):
             self.menu = int(os.environ["CYBERSLATE_READER_MENU"])
         if os.environ.get("CYBERSLATE_READER_AATAB"):
-            self.aa_tab = max(0, min(2, int(os.environ["CYBERSLATE_READER_AATAB"])))
+            self.aa_tab = max(0, min(1, int(os.environ["CYBERSLATE_READER_AATAB"])))
         if os.environ.get("CYBERSLATE_READER_LISTEN"):
             lv = int(os.environ["CYBERSLATE_READER_LISTEN"])
             self.ses.listening = lv
@@ -1184,6 +1260,9 @@ class BookReaderScreen(Screen):
 
     def leave(self) -> None:
         self.ses.save_state()
+        # Restore upright Landscape when popping back to the Books shelf
+        if self.app.orient() != 0:
+            self.app.set_orient(0)
 
     def _changed(self) -> None:
         if self.app.top() is self:
@@ -1207,9 +1286,10 @@ class BookReaderScreen(Screen):
         self.app.redraw(RD_FAST)
 
     def _aa_box(self) -> tuple[float, float, float, float]:
-        w = min(748.0, DW - 36.0)
+        dw, dh = slate.DW, slate.DH
+        w = min(748.0, dw - 36.0)
         h = 342.0
-        return (DW - w) / 2.0, DH - h - 14.0, w, h
+        return (dw - w) / 2.0, dh - h - 14.0, w, h
 
     def _draw_icon_seg(self, d: Draw, hot0: int, x: float, y: float, w: float, h: float,
                        icons: list[str], sel: int) -> None:
@@ -1256,10 +1336,11 @@ class BookReaderScreen(Screen):
         d.round_frame(x, y0, w, h, 24, 2.8, BLACK)
         d.hot_plain(HOT_SHEET, x, y0, w, h)
 
-        # Header: 3 compact pill tabs (Font | Layout | Theme) + circular ✕ close button
-        tw = min(390.0, w - 110.0)
+        # Header: 2 clean pill tabs (Font | Layout) + circular ✕ close button (no Theme tab!)
+        tw = min(290.0, w - 110.0)
         tx = x + 20.0
-        d.segmented_pill(HOT_AA_TAB0, tx, y0 + 14.0, tw, 44.0, ["Font", "Layout", "Theme"], self.aa_tab)
+        self.aa_tab = 0 if self.aa_tab != 1 else 1
+        d.segmented_pill(HOT_AA_TAB0, tx, y0 + 14.0, tw, 44.0, ["Font", "Layout"], self.aa_tab)
         cx0, cy0 = x + w - 20.0 - 44.0, y0 + 14.0
         d.round_rect(cx0, cy0, 44.0, 44.0, 22.0, WHITE)
         d.round_frame(cx0, cy0, 44.0, 44.0, 22.0, 2.0, BLACK)
@@ -1354,122 +1435,86 @@ class BookReaderScreen(Screen):
             d.switch_pill(px, ry, bool(c.para_gap))
             d.hot(HOT_PARAGAP, px - 6.0, ry - 4.0, 124.0, 68.0, 30.0)
 
-        else:
-            # ---- Tab 2: 3 Visual Theme Preview Cards + Header/Progress Toggle ----
-            gap = 14.0
-            cw = (iw - gap * 2) / 3.0
-            ch = 166.0
-            ty = y0 + 72.0
-            themes = (
-                (0, "Paper", WHITE, BLACK, LIGHT, None),
-                (1, "Warm", WHITE, BLACK, LIGHT, (30, 24, 18, 246, 239, 224)),
-                (2, "Night", BLACK, WHITE, DARK, None),
-            )
-            for idx, lbl, bg_g, fg_g, ln_g, ramp in themes:
-                tx0 = x + pad + idx * (cw + gap)
-                on = (c.theme == idx)
-                if ramp and self.app.color:
-                    with d.tint(ramp[3], ramp[4], ramp[5]):
-                        d.round_rect(tx0, ty, cw, ch, 14.0, BLACK)
-                else:
-                    d.round_rect(tx0, ty, cw, ch, 14.0, bg_g)
-                # Miniature book page lines inside card
-                d.text_box(SERIF_B, 14.0, tx0 + 16.0, ty + 18.0, cw - 32.0, 32.0, LEFT, fg_g, "Aa")
-                for k, frac in enumerate((0.82, 0.92, 0.88, 0.70, 0.90, 0.62)):
-                    ly = ty + 62.0 + k * 12.0
-                    d.line(tx0 + 18.0, ly, tx0 + 18.0 + (cw - 36.0) * frac, ly, 2.0,
-                           DARK if idx == 0 else (DARK if idx == 1 else GRAY))
-                d.round_frame(tx0, ty, cw, ch, 14.0, 3.2 if on else 1.6, BLACK if on else LIGHT)
-                if on:
-                    d.round_rect(tx0 + 2.0, ty + ch - 28.0, cw - 4.0, 26.0, 9.0, BLACK)
-                    d.text_box(SEMI, 8.6, tx0 + 4.0, ty + ch - 28.0, cw - 8.0, 26.0, CENTRE, WHITE, lbl)
-                else:
-                    d.text_box(SANS, 8.6, tx0 + 4.0, ty + ch - 27.0, cw - 8.0, 25.0, CENTRE,
-                               WHITE if idx == 2 else DARK, lbl)
-                d.hot(HOT_THEME0 + idx, tx0, ty, cw, ch, 14.0)
-
-            ry = y0 + 258.0
-            d.hline(x + pad, x + w - pad, ry - 10.0, 1.2, LIGHT)
-            d.text_box(SEMI, 9.6, x + pad, ry, iw - 140.0, 60.0, LEFT, BLACK, "Running header & progress")
-            sx = x + w - pad - 112.0
-            d.switch_pill(sx, ry, bool(c.chrome))
-            d.hot(HOT_CHROME, sx - 6.0, ry - 4.0, 124.0, 68.0, 30.0)
-
     def draw(self, d: Draw) -> None:
         c = self.ses.conf
+        dw, dh = slate.DW, slate.DH
         d.reader_page(self.ses.page + 1, self.ses.cur_a if self.ses.listening else -1,
                       self.ses.cur_b if self.ses.listening else -1, c.bold)
 
-        # Whisper-quiet theme-aware reading header & footer (zero "Read Aloud" clutter!)
-        pct = int(self.ses.book_frac() * 100 + 0.5)
-        night = (c.theme == 2)
-        sub_g = GRAY if not night else GRAY
-        rule_g = LIGHT if not night else DARK
-        bar_g = DARK if not night else LIGHT
+        frac = self.ses.book_frac()
+        pct = int(frac * 100 + 0.5)
         if self.ses.listening:
-            ry = DH - 48.0
-            d.fill_rect(0, DH - FOOT_TALL, DW, FOOT_TALL, WHITE)
-            d.hline(MARGIN, DW - MARGIN, DH - FOOT_TALL, 1.2, LIGHT)
+            ry = dh - 48.0
+            d.fill_rect(0, dh - FOOT_TALL, dw, FOOT_TALL, WHITE)
+            d.hline(MARGIN, dw - MARGIN, dh - FOOT_TALL, 1.2, LIGHT)
             d.pvolume(MARGIN, ry, 210.0, c.vol, HOT_FVOLDOWN, HOT_FVOLUP)
             d.pspeed(MARGIN + 226.0, ry, c.rate, HOT_FSLOWER, HOT_FFASTER)
-            d.small_button(HOT_FPAUSE if self.ses.listening == 1 else HOT_FPLAY, DW - MARGIN - 160.0, ry - 26.0, 160.0, 52.0,
+            d.small_button(HOT_FPAUSE if self.ses.listening == 1 else HOT_FPLAY, dw - MARGIN - 160.0, ry - 26.0, 160.0, 52.0,
                            "Pause" if self.ses.listening == 1 else "Play", 1)
         else:
-            if c.chrome:
-                # Hairline top progress bar + quiet running header
-                d.hline(0, DW, 0.0, 1.5, rule_g)
-                if pct > 0:
-                    d.fill_rect(0, 0, DW * self.ses.book_frac(), 3.0, bar_g)
-                hdr_m = 48.0 if DW > DH else 32.0
-                d.text_box(SANS, 8.0, hdr_m, 8.0, DW * 0.62, 26.0, LEFT, sub_g,
-                           self.app.fit_text(self.ses.sec_title(), SANS, 8.0, DW * 0.62))
-                d.text_box(SANS, 8.0, DW - hdr_m - 120.0, 8.0, 120.0, 26.0, RIGHT, sub_g, f"{pct}%")
-                # Quiet book-folio footer (only when chrome on and dock not covering it)
-                if self.menu == 0:
-                    d.dock_pages(self.ses.page, self.ses.npages)
-            elif self.menu == 0:
+            # Always-visible hairline visual progress bar along the top + centered Book Title (no progress %!)
+            d.hline(0, dw, 0.0, 1.5, LIGHT)
+            if frac > 0.0:
+                d.fill_rect(0, 0, dw * frac, 3.5, DARK)
+            hdr_m = 48.0 if dw > dh else 28.0
+            d.text_box(SANS, 8.2, hdr_m, 8.0, dw - 2 * hdr_m, 26.0, CENTRE, GRAY,
+                       self.app.fit_text(self.ses.title, SANS, 8.2, dw - 2 * hdr_m))
+            if self.menu == 0:
                 d.dock_pages(self.ses.page, self.ses.npages)
 
         if self.menu == 1:
-            # Sleek icon-first floating top reading bar (all 5 actions fit cleanly!)
-            d.fill_rect(0, 0, DW, HEADER_H, WHITE)
-            d.hline(0, DW, HEADER_H - 1.0, 2.0, BLACK)
-            # Back arrow + Book Title
-            d.text_box(BOLD, 16.0, 10.0, 0.0, 56.0, HEADER_H, CENTRE, BLACK, "‹")
-            d.hot(HOT_BACK, 6.0, 10.0, 64.0, HEADER_H - 20.0, 16.0)
-            btns = ((HOT_ASK, "ask"), (HOT_LISTEN, "listen"), (HOT_RLIGHT, "light"),
-                    (HOT_CONTENTS, "toc"), (HOT_AA, "aa"))
-            bx = DW - 20.0
-            for hot_id, kind in btns:
-                bx -= 54.0
+            # Clean floating top reading bar: ‹ Books | [Aa] [TOC] [Orientation Lock] [Listen] [Ask] | [Control Center]
+            d.fill_rect(0, 0, dw, HEADER_H, WHITE)
+            d.hline(0, dw, HEADER_H - 1.5, 2.0, BLACK)
+            # Left: ‹ Books (book title removed from top bar — lives cleanly centered in the page header!)
+            d.line(48.0, 28.0, 32.0, 44.0, 4.5, BLACK)
+            d.line(32.0, 44.0, 48.0, 60.0, 4.5, BLACK)
+            d.text_box(SEMI, 15.0, 64.0, 0.0, 170.0, HEADER_H, LEFT, BLACK, "Books")
+            d.hot(HOT_BACK, 10.0, 8.0, 196.0, HEADER_H - 16.0, 18.0)
+
+            # Far right: Control Center status slot (handles Brightness, Warmth, Dark mode, Wi-Fi, BT, Battery)
+            sx = dw - MARGIN - STATUS_W
+            d.status_slot(sx, 14.0, STATUS_W, HEADER_H - 28.0)
+
+            # 5 crisp icon buttons right beside the status slot (no Light button — Control Center handles it!)
+            btns = (
+                (HOT_ASK, "ask", False),
+                (HOT_LISTEN, "listen", False),
+                (HOT_ORIENT_LOCK, "orient_lock" if c.orient_lock else "orient_unlock", bool(c.orient_lock)),
+                (HOT_CONTENTS, "toc", False),
+                (HOT_AA, "aa", False),
+            )
+            btn_w = 54.0 if dw >= 860 else 48.0
+            btn_g = 10.0 if dw >= 860 else 8.0
+            bx = sx - 14.0
+            for hot_id, kind, active in btns:
+                bx -= btn_w
                 by = (HEADER_H - 50.0) / 2.0
-                d.round_rect(bx, by, 54.0, 50.0, 14.0, WHITE)
-                d.round_frame(bx, by, 54.0, 50.0, 14.0, 2.0, BLACK)
+                fg = WHITE if active else BLACK
+                d.round_rect(bx, by, btn_w, 50.0, 14.0, BLACK if active else WHITE)
+                d.round_frame(bx, by, btn_w, 50.0, 14.0, 2.0, BLACK)
                 if kind == "aa":
-                    d.text_box(SERIF_B, 12.0, bx, by, 54.0, 50.0, CENTRE, BLACK, "Aa")
+                    d.text_box(SERIF_B, 12.0, bx, by, btn_w, 50.0, CENTRE, fg, "Aa")
                 else:
-                    _draw_rd_icon(d, kind, bx + 27.0, by + 25.0, BLACK)
-                d.hot(hot_id, bx, by, 54.0, 50.0, 14.0)
-                bx -= 10.0
-            title_w = max(80.0, bx - 76.0)
-            d.text_box(SEMI, 12.5, 70.0, 0.0, title_w, HEADER_H, LEFT, BLACK,
-                       self.app.fit_text(self.ses.title, SEMI, 12.5, title_w))
+                    _draw_rd_icon(d, kind, bx + btn_w / 2.0, by + 25.0, fg)
+                d.hot(hot_id, bx, by, btn_w, 50.0, 14.0)
+                bx -= btn_g
 
             # Clean bottom chapter scrubber band
-            by = DH - 134.0
-            d.fill_rect(0, by, DW, 134.0, WHITE)
-            d.hline(0, DW, by, 2.0, BLACK)
-            d.hot_plain(HOT_BAND, 0, by, DW, 134.0)
-            d.text_box(SEMI, 10.2, MARGIN + 64, by + 12, DW - 2 * MARGIN - 128, 32, CENTRE, BLACK,
-                       self.app.fit_text(self.ses.sec_title(), SEMI, 10.2, DW - 2 * MARGIN - 128))
-            d.text_box(SANS, 8.2, MARGIN + 64, by + 40, DW - 2 * MARGIN - 128, 22, CENTRE, DARK,
+            by = dh - 134.0
+            d.fill_rect(0, by, dw, 134.0, WHITE)
+            d.hline(0, dw, by, 2.0, BLACK)
+            d.hot_plain(HOT_BAND, 0, by, dw, 134.0)
+            d.text_box(SEMI, 10.2, MARGIN + 64, by + 12, dw - 2 * MARGIN - 128, 32, CENTRE, BLACK,
+                       self.app.fit_text(self.ses.sec_title(), SEMI, 10.2, dw - 2 * MARGIN - 128))
+            d.text_box(SANS, 8.2, MARGIN + 64, by + 40, dw - 2 * MARGIN - 128, 22, CENTRE, DARK,
                        f"Page {self.ses.page + 1} of {self.ses.npages} · {pct}%")
             if self.ses.ch > 0:
                 d.small_button(HOT_PREVCH, MARGIN, by + 14, 52, 44, "‹", 0)
             if self.ses.ch + 1 < self.ses.nchapters:
-                d.small_button(HOT_NEXTCH, DW - MARGIN - 52, by + 14, 52, 44, "›", 0)
-            d.progress_bar(MARGIN, by + 78, DW - 2 * MARGIN, 16.0, self.ses.book_frac())
-            d.hot_plain(HOT_SCRUB, MARGIN, by + 62, DW - 2 * MARGIN, 54.0)
+                d.small_button(HOT_NEXTCH, dw - MARGIN - 52, by + 14, 52, 44, "›", 0)
+            d.progress_bar(MARGIN, by + 78, dw - 2 * MARGIN, 16.0, frac)
+            d.hot_plain(HOT_SCRUB, MARGIN, by + 62, dw - 2 * MARGIN, 54.0)
         elif self.menu == 2:
             self._draw_aa_sheet(d)
 
@@ -1482,6 +1527,10 @@ class BookReaderScreen(Screen):
             if self.menu == 0:
                 if e.dir in ("l", "r"):
                     self._turn(1 if e.dir == "l" else -1)
+            return
+        if e.type == "hold" and self.menu == 1 and e.hot == HOT_ORIENT_LOCK:
+            # Long-press Orientation Lock to manually rotate 90° even when flat on a desk
+            self._apply_orient((self.app.orient() + 1) & 3, redraw_now=True)
             return
         if e.type != "tap":
             return
@@ -1518,9 +1567,13 @@ class BookReaderScreen(Screen):
                 self.menu = 0
                 self.app.push(TocMarksScreen, self.ses, False, "reader_toc")
                 return
-            if h == HOT_RLIGHT:
-                self.menu = 0
-                self.app.light_card(HEADER_H + 16)
+            if h == HOT_ORIENT_LOCK:
+                c = self.ses.conf
+                c.orient_lock = 0 if c.orient_lock else 1
+                c.orient = self.app.orient()
+                c.save()
+                self._pend_rot, self._pend_rot_n = -1, 0
+                self.app.redraw(RD_FAST)
                 return
             if h == HOT_LISTEN:
                 self.menu = 0
@@ -1535,7 +1588,7 @@ class BookReaderScreen(Screen):
                 self.app.redraw(RD_FAST)
                 return
             if h == HOT_SCRUB:
-                f = max(0.0, min(1.0, (e.x - MARGIN) / max(1.0, DW - 2 * MARGIN)))
+                f = max(0.0, min(1.0, (e.x - MARGIN) / max(1.0, slate.DW - 2 * MARGIN)))
                 target = int(f * self.ses.total_size)
                 acc = 0
                 for ci, sz in enumerate(self.ses.sizes):
@@ -1558,7 +1611,7 @@ class BookReaderScreen(Screen):
                 self.menu = 0
                 self.app.redraw(RD_FAST)
                 return
-            elif HOT_AA_TAB0 <= h < HOT_AA_TAB0 + 3:
+            elif HOT_AA_TAB0 <= h < HOT_AA_TAB0 + 2:
                 self.aa_tab = h - HOT_AA_TAB0
                 self.app.redraw(RD_FAST)
                 return
@@ -1605,12 +1658,6 @@ class BookReaderScreen(Screen):
             elif h == HOT_PARAGAP:
                 c.para_gap = 0 if c.para_gap else 1
                 changed = True
-            elif HOT_THEME0 <= h < HOT_THEME0 + 3:
-                c.theme = h - HOT_THEME0
-                changed = True
-            elif h == HOT_CHROME:
-                c.chrome = 0 if c.chrome else 1
-                changed = True
             elif h == HOT_SHEET:
                 return
             else:
@@ -1624,8 +1671,9 @@ class BookReaderScreen(Screen):
                 self.app.redraw(RD_FAST)
             return
         # Reading mode taps: center opens menu, left/right turn pages
-        if DW * 0.28 <= e.x <= DW * 0.72 and e.y < DH - 110:
+        dw, dh = slate.DW, slate.DH
+        if dw * 0.28 <= e.x <= dw * 0.72 and e.y < dh - 110:
             self.menu = 1
             self.app.redraw(RD_FAST)
         else:
-            self._turn(1 if e.x >= DW * 0.5 else -1)
+            self._turn(1 if e.x >= dw * 0.5 else -1)

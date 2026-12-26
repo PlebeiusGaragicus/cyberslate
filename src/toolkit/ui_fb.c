@@ -83,7 +83,7 @@ void ui_fb_info(const char **name, const char **codename) {
 int host_fbink_set_rotate(int rot);
 #endif
 
-int ui_set_rotate(int rot) {
+int ui_set_rotate_quiet(int rot) {
 #ifdef __linux__
 	if (fbfd < 0 || rot < 0 || rot > 3) return -1;
 	struct fb_var_screeninfo v;
@@ -98,15 +98,21 @@ int ui_set_rotate(int rot) {
 	if (fbink_reinit(fbfd, &cfg) < 0 || geometry() < 0) return -1;
 	fb_rotate = rot;
 	logm("ui: rotated fb0 to %d (%dx%d, canvas %.0fx%.0f)", rot, W, H, DW, DH);
-	redraw(RD_FULL);
 	return 0;
 #else
 	if (rot < 0 || rot > 3) return -1;
 	if (host_fbink_set_rotate(rot) != 0 || geometry() < 0) return -1;
 	fb_rotate = rot;
-	redraw(RD_FULL);
+	logm("ui: rotated host fb to %d (%dx%d, canvas %.0fx%.0f)", rot, W, H, DW, DH);
 	return 0;
 #endif
+}
+
+int ui_set_rotate(int rot) {
+	int prev = fb_rotate;
+	if (ui_set_rotate_quiet(rot) != 0) return -1;
+	if (prev != fb_rotate) redraw(RD_FULL);
+	return 0;
 }
 
 /* ---- refresh -------------------------------------------------------------------- */

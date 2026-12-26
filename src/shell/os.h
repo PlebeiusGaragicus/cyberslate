@@ -45,6 +45,7 @@ int os_awake(void);
  *   gz: perpendicular  (-1.0 g when lying flat face-up)
  * Returns 0 on success, -1 when no accelerometer is available. */
 int os_accel_read(double *gx, double *gy, double *gz);
+int os_accel_raw(double *rx, double *ry, double *rz);   /* native rotate=0 frame (orientation-invariant) */
 
 /* ---- Media Session (src/shell/media_session.c) ---- */
 enum {

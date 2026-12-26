@@ -42,6 +42,23 @@ class BooksApp(App):
         self.preparing = ""
         self.err_msg = ""
         self._pending_open: dict[str, Any] | None = None
+        self._auto_opened = False
+
+    def _save_last_book(self, cache_dir: str, title: str, author: str, cover: str, sha: str = "") -> None:
+        clean = lambda s: (s or "").replace("\t", " ").replace("\n", " ").strip()
+        line = "\t".join((clean(cache_dir), clean(title), clean(author), clean(cover), clean(sha))) + "\n"
+        self.book_store_set("last_book.tsv", line)
+
+    def _load_last_book(self) -> tuple[str, str, str, str, str] | None:
+        raw = self.book_store_get("last_book.tsv").strip()
+        if not raw:
+            return None
+        f = raw.splitlines()[0].split("\t")
+        if not f or not f[0]:
+            return None
+        while len(f) < 5:
+            f.append("")
+        return f[0], f[1], f[2], f[3], f[4]
 
     def _ensure_init(self) -> None:
         if self.conf is not None and self.ses is not None:
@@ -80,6 +97,7 @@ class BooksApp(App):
                 return
             assert self.ses is not None
             if self.ses.open_dir(out, title=title, author=author, cover=cover):
+                self._save_last_book(out, title, author, cover, self.ses.sha)
                 # Pop book_sheet if on top so Back from Reader returns to shelf
                 if isinstance(self.top(), BookSheetScreen):
                     self.pop()
@@ -103,6 +121,7 @@ class BooksApp(App):
             quote=str(item.get("quote") or ""),
             ch_title=str(item.get("chapter") or ""),
         ):
+            self._save_last_book(d, self.ses.title, self.ses.author, self.ses.cover, self.ses.sha)
             listen = int(item.get("listen") or 0)
             if self.over and self.stack and isinstance(self.stack[-1], BooksHomeScreen):
                 self.replace_top(kit_reader.BookReaderScreen, self.ses, listen)
@@ -138,6 +157,29 @@ class BooksHomeScreen(Screen):
             self.page = max(0, int(pg) - 1)
         # Drain any pending open_book handoff
         self.a._on_inbox(self.a)
+        if self.a._pending_open is not None:
+            self.a._auto_opened = True
+            it, self.a._pending_open = self.a._pending_open, None
+            self.a._open_item_now(it)
+            return
+        # Open straight to the last read book (and restore its last used orientation inside BookReaderScreen.enter)
+        if not self.a._auto_opened and not pg and self.a.ses is not None:
+            self.a._auto_opened = True
+            last = self.a._load_last_book()
+            if last:
+                ldir, ltitle, lauthor, lcover, lsha = last
+                hit = next(
+                    (b for b in self.a.books if (lsha and b.get("sha") == lsha) or (ltitle and b.get("title") == ltitle)),
+                    None,
+                )
+                if hit:
+                    t = hit.get("title") or ltitle
+                    au = hit.get("author") or lauthor
+                    cv = hit.get("thumb") or lcover
+                    if ldir and self.a.ses.open_dir(ldir, title=t, author=au, cover=cv):
+                        self.a.push(kit_reader.BookReaderScreen, self.a.ses, 0)
+                    else:
+                        self.a.open_book_item(hit, 0)
 
     def resume(self) -> None:
         self.a.reload_books()
@@ -417,7 +459,11 @@ class BookInfoScreen(Screen):
             self.a.pop()
         elif e.hot == HOT_INFO_DEL:
             def do_del() -> None:
-                self.a.book_delete(self.book.get("loc") or "", self.book.get("sha") or "")
+                sha = self.book.get("sha") or ""
+                last = self.a._load_last_book()
+                if last and ((sha and last[4] == sha) or last[1] == (self.book.get("title") or "")):
+                    self.a.book_store_set("last_book.tsv", "")
+                self.a.book_delete(self.book.get("loc") or "", sha)
                 self.a.pop()
                 if isinstance(self.a.top(), BookSheetScreen):
                     self.a.pop()

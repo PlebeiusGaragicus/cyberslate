@@ -436,6 +436,21 @@ static void answer(PyApp *a, const char *l, const jtok *t) {
 			double gx = 0, gy = 0, gz = 0;
 			if (os_accel_read(&gx, &gy, &gz) == 0) snprintf(num, sizeof(num), "[%.5f,%.5f,%.5f]", gx, gy, gz);
 			else snprintf(num, sizeof(num), "null");
+		} else if (!strcmp(f, "accel_raw")) {   /* [rx, ry, rz] in native rotate=0 frame */
+			double rx = 0, ry = 0, rz = 0;
+			if (os_accel_raw(&rx, &ry, &rz) == 0) snprintf(num, sizeof(num), "[%.5f,%.5f,%.5f]", rx, ry, rz);
+			else snprintf(num, sizeof(num), "null");
+		} else if (!strcmp(f, "orient")) {   /* [rot, DW, DH, W, H, KB_TOP, KB_Y] */
+			snprintf(num, sizeof(num), "[%d,%.2f,%.2f,%d,%d,%.2f,%.2f]",
+				 os_display_orient(), (double)DW, (double)DH, W, H, (double)KB_TOP, (double)KB_Y);
+		} else if (!strcmp(f, "set_orient")) {   /* [rot] -> [rot, DW, DH, W, H, KB_TOP, KB_Y] */
+			int e0 = json_at(t, it, 0);
+			if (!a->vibe && !pa_sandboxed() && e0 >= 0) {
+				int want = ((int)json_int(l, t, e0)) & 3;
+				ui_set_rotate_quiet(want);
+			}
+			snprintf(num, sizeof(num), "[%d,%.2f,%.2f,%d,%d,%.2f,%.2f]",
+				 os_display_orient(), (double)DW, (double)DH, W, H, (double)KB_TOP, (double)KB_Y);
 		} else if (!strcmp(f, "mic")) {   /* the headset's microphone: 0 none to be had (no recorder here, our Bluetooth stack
 						    * off), 1 no headset connected for calls yet, 2 ready */
 			snprintf(num, sizeof(num), "%d", !voice_mic_cmd && !getenv("CYBERSLATE_HEADSET") ? 0 : !headset_stack() ? 0 : headset_calls() ? 2 : 1);

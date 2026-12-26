@@ -29,7 +29,7 @@
 
 /* ---- Display & Orientation -------------------------------------------------------------------------------------- */
 int os_display_orient(void) {
-	return (fb_rotate == OS_ORIENT_PORTRAIT_RH || fb_rotate == OS_ORIENT_PORTRAIT_LH) ? fb_rotate : OS_ORIENT_LANDSCAPE;
+	return (fb_rotate >= 0 && fb_rotate <= 3) ? fb_rotate : OS_ORIENT_LANDSCAPE;
 }
 
 int os_display_set_orient(int orient) {
@@ -84,28 +84,41 @@ void os_click(int kind) {
 }
 
 /* ---- Accelerometer (KX122 / Linux input sysfs) ------------------------------------------------------------------ */
-int os_accel_read(double *gx, double *gy, double *gz) {
-	if (gx) *gx = 0;
-	if (gy) *gy = 0;
-	if (gz) *gz = 0;
+int os_accel_raw(double *rx, double *ry, double *rz) {
+	if (rx) *rx = 0;
+	if (ry) *ry = 0;
+	if (rz) *rz = 0;
 	const char *ov = getenv("CYBERSLATE_ACCEL");   /* (the tests': "X,Y,Z", or a file that holds it, read each time) */
 	if (ov && *ov) {
 		double x = 0, y = 0, z = 0;
 		char fb[96] = "";
 		if (ov[0] == '/') ov = read_file(ov, fb, sizeof(fb)) > 0 ? fb : "";
 		if (sscanf(ov, "%lf,%lf,%lf", &x, &y, &z) == 3) {
-			if (gx) *gx = x;
-			if (gy) *gy = y;
-			if (gz) *gz = z;
+			if (rx) *rx = x;
+			if (ry) *ry = y;
+			if (rz) *rz = z;
 			return 0;
 		}
 		return -1;
 	}
+	double x = 0, y = 0, z = 0;
+	if (powerd_accel(&x, &y, &z) != 0) return -1;
+	if (rx) *rx = x;
+	if (ry) *ry = y;
+	if (rz) *rz = z;
+	return 0;
+}
+
+int os_accel_read(double *gx, double *gy, double *gz) {
+	if (gx) *gx = 0;
+	if (gy) *gy = 0;
+	if (gz) *gz = 0;
 	double rx = 0, ry = 0, rz = 0;
-	if (powerd_accel(&rx, &ry, &rz) != 0) return -1;
+	if (os_accel_raw(&rx, &ry, &rz) != 0) return -1;
 	int orient = os_display_orient();
 	double sx = rx, sy = ry;
 	if (orient == OS_ORIENT_PORTRAIT_RH) sx = ry, sy = -rx;
+	else if (orient == 2) sx = -rx, sy = -ry;
 	else if (orient == OS_ORIENT_PORTRAIT_LH) sx = -ry, sy = rx;
 	if (gx) *gx = sx;
 	if (gy) *gy = sy;

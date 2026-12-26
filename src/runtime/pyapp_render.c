@@ -520,6 +520,7 @@ static void draw_op_in(PyApp *a, const char *l, jtok *t, int cap, int depth) {
 			double sx = N(1), sy = N(2), sw = N(3), sh = N(4);
 			status_slot(sx, sy, sw, sh);   /* (the header's: Wi-Fi, BT, battery, light) */
 			header_extra_mark(sx - 6, 0, DW - sx + 6, sy + sh + 10);
+			hot_shape(HOT_HEADER_EXTRA, sx - 6, 0, DW - sx + 6, HEADER_H - 2, sx, sy, sw + 16, sh, sh / 2);
 		}
 		break;
 	case 'T':
@@ -1407,6 +1408,7 @@ static void pa_leave(PyApp *a) {
 	free(a->backdrop), a->backdrop = NULL;
 	a->visible = 0, a->hidden_at = now_ms(), a->back_at = 0;
 	if (a->state != PA_RUNNING) a->state = PA_OFF;
+	if (fb_rotate != 0) ui_set_rotate(0);
 }
 static void pa_resume(PyApp *a) {
 	if (a->state != PA_RUNNING) return;

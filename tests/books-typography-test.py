@@ -102,26 +102,36 @@ try:
             break
     check("BF_KEEP keeps heading with following paragraph and 'carried' stays intact", found_chart, t[:240])
 
-    # Open tap-center menu -> Aa sheet -> verify 6 OFL font specimen cards, switch to Bitter + Weight +2 + 2-col + Night
+    # Open tap-center menu -> verify ‹ Books top bar, Orientation Lock, no Light/Theme, and Aa 2-tab sheet
     s.tap(512, 360, 0.35)
+    menu_txts = txts_of(s.seen())
+    check("Reading top bar shows 'Books' (not book title) and has Orientation Lock (68) & Control Center (9003)",
+          "Books" in menu_txts and s.seen().hot(68) is not None and s.seen().hot(9003) is not None,
+          f"txts={menu_txts} hot68={s.seen().hot(68)} hot9003={s.seen().hot(9003)}")
+    s.press_id(68, wait=0.3)   # Toggle Orientation Lock ON (HOT_ORIENT_LOCK = 68)
     s.press_id(62, wait=0.4)   # HOT_AA = 62
     aa_txts = txts_of(s.seen())
-    check("Aa Font tab displays all 6 bundled OFL reading fonts",
-          all(n in aa_txts for n in ("Vollkorn", "Bitter", "Plex Serif", "Atkinson", "Plex Sans", "Dyslexic")),
+    check("Aa Font tab displays all 6 bundled OFL reading fonts and only Font | Layout tabs (no Theme)",
+          all(n in aa_txts for n in ("Vollkorn", "Bitter", "Plex Serif", "Atkinson", "Plex Sans", "Dyslexic"))
+          and "Theme" not in aa_txts,
           aa_txts)
 
     s.press_id(151, wait=0.35)  # Bitter (HOT_FAM0 + 1)
     s.press_id(142, wait=0.3)   # Weight +2 (HOT_BOLD_STOP0 + 2)
     s.press_id(113, wait=0.35)  # Layout tab (HOT_AA_TAB0 + 1)
     s.press_id(179, wait=0.3)   # Para gap ON (HOT_PARAGAP)
-    s.press_id(114, wait=0.35)  # Theme tab (HOT_AA_TAB0 + 2)
-    s.press_id(184, wait=0.35)  # Night theme (HOT_THEME0 + 2)
     s.press_id(110, wait=0.3)   # Close Aa (HOT_AA_CLOSE)
+
+    # Verify running header shows centered Book Title and NO progress '%'
+    read_txts = txts_of(s.seen())
+    check("Running header shows book title without percentage",
+          not any(t.endswith("%") for t in read_txts),
+          read_txts)
 
     conf_path = os.path.join(s.home, "books", "reader.conf")
     conf = open(conf_path).read() if os.path.exists(conf_path) else ""
-    check("reader.conf persists font=bitter, bold=2, para_gap=1, theme=2, hyphen=1",
-          all(kv in conf for kv in ("font=bitter", "bold=2", "para_gap=1", "theme=2", "hyphen=1")),
+    check("reader.conf persists font=bitter, bold=2, para_gap=1, orient_lock=1, hyphen=1",
+          all(kv in conf for kv in ("font=bitter", "bold=2", "para_gap=1", "orient_lock=1", "hyphen=1")),
           conf)
     s.close()
 

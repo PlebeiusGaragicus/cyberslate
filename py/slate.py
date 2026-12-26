@@ -385,6 +385,29 @@ class App(_AppNetMixin, _AppAudioMixin):
         v = self._ask("accel", [[]])[0]
         return (float(v[0]), float(v[1]), float(v[2])) if v else None
 
+    def accel_raw(self) -> "tuple[float, float, float] | None":
+        """The 3-axis accelerometer in g in native rotate=0 frame (orientation-invariant), or None."""
+        v = self._ask("accel_raw", [[]])[0]
+        return (float(v[0]), float(v[1]), float(v[2])) if v else None
+
+    def _apply_geom(self, g: "list") -> int:
+        global DW, DH, KB_TOP, KB_KEYS
+        rot = int(g[0]) & 3
+        DW, DH = float(g[1]), float(g[2])
+        self.w, self.h = int(g[3]), int(g[4])
+        KB_TOP, KB_KEYS = float(g[5]), float(g[6])
+        return rot
+
+    def orient(self) -> int:
+        """Current display rotation (0 landscape, 1 portrait RH, 2 landscape 180, 3 portrait LH), syncing DW/DH."""
+        g = self._ask("orient", [[]])[0]
+        return self._apply_geom(g) if isinstance(g, list) and len(g) >= 7 else 0
+
+    def set_orient(self, rot: int) -> int:
+        """Rotate display to ROT (0..3) and update slate.DW / slate.DH / W / H immediately."""
+        g = self._ask("set_orient", [[int(rot) & 3]])[0]
+        return self._apply_geom(g) if isinstance(g, list) and len(g) >= 7 else 0
+
     def piggyback(self) -> bool:
         """A phone's page is linked (Settings › Piggyback: the slate on its own network, the phone's mobile data
         carrying its requests): transcribe() works through it though wifi() says there is no internet. Nothing else
